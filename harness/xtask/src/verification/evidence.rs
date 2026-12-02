@@ -2,6 +2,7 @@
 
 use serde_json::{Value, json};
 use std::{
+    collections::BTreeSet,
     fs,
     io::Write,
     path::Path,
@@ -34,6 +35,8 @@ pub(super) fn outcome(outcome: &Outcome) -> Value {
         Outcome::NotRun { reason } => json!({ "status": "not-run", "reason": reason }),
     }
 }
+
+pub(super) const SCHEMA_VERSION: u64 = 1;
 
 const DIRECTORY: &str = "target/verification";
 
@@ -90,7 +93,13 @@ pub(super) fn write(root: &Path, group: Group, report: &Value) -> Result<String,
 }
 
 /// Keep the ordinary verifier receipt when its fresh checkout is disposable.
-pub(super) fn retain(source: &Path, destination: &Path, group: Group) -> Result<String, String> {
+pub(super) fn retain(
+    source: &Path,
+    destination: &Path,
+    group: Group,
+    commit: &str,
+    succeeded: bool,
+) -> Result<String, String> {
     let missing = "isolated verifier produced no receipt";
     let entries = fs::read_dir(directory(source)?).map_err(|error| {
         if error.kind() == std::io::ErrorKind::NotFound {
@@ -114,12 +123,116 @@ pub(super) fn retain(source: &Path, destination: &Path, group: Group) -> Result<
         receipt = Some(entry);
     }
     let entry = receipt.ok_or(missing)?;
-    let mut source =
+    let source =
         fs::File::open(entry.path()).map_err(|_| "cannot open isolated verification receipt")?;
-    let name = entry.file_name();
-    let mut output = create(destination, &name)?;
-    std::io::copy(&mut source, &mut output).map_err(|_| "cannot retain verification receipt")?;
-    Ok(Path::new(DIRECTORY).join(name).display().to_string())
+    let invalid = "invalid isolated verification receipt";
+    let report = serde_json::from_reader(source).map_err(|_| invalid)?;
+    if !valid_receipt(&report, group, commit, succeeded) {
+        return Err(invalid.into());
+    }
+    write(destination, group, &report)
+}
+
+fn valid_receipt(report: &Value, group: Group, commit: &str, succeeded: bool) -> bool {
+    let source = json!({ "commit": commit, "dirty": false });
+    let Some(checks) = report["checks"].as_array() else {
+        return false;
+    };
+    let Some(complete_checks) = valid_check_results(checks, group) else {
+        return false;
+    };
+    let Some(run_blocker) = report.get("run_blocker") else {
+        return false;
+    };
+    report.as_object().is_some_and(|fields| fields.len() == 9)
+        && report["schema_version"] == SCHEMA_VERSION
+        && report["group"] == group.name()
+        && report["source"] == source
+        && report.get("source_at_end").is_some_and(valid_end_context)
+        && report.get("trusted_base") == Some(&Value::Null)
+        && valid_tool_observations(&report["tool_observations"], group)
+        && (run_blocker.is_null() || run_blocker.is_string())
+        && (run_blocker.is_string() || report["source_at_end"] == source)
+        && report["complete_pass"] == succeeded
+        && succeeded == (complete_checks && run_blocker.is_null())
+}
+
+fn valid_end_context(value: &Value) -> bool {
+    value.is_null()
+        || value.as_object().is_some_and(|source| {
+            source.len() == 2
+                && value["dirty"].is_boolean()
+                && value["commit"].as_str().is_some_and(|commit| {
+                    matches!(commit.len(), 40 | 64)
+                        && commit.as_bytes().iter().all(u8::is_ascii_hexdigit)
+                })
+        })
+}
+
+fn valid_tool_observations(value: &Value, group: Group) -> bool {
+    let Some(observations) = value.as_array() else {
+        return false;
+    };
+    let tools: BTreeSet<_> = group
+        .checks()
+        .flat_map(|check| check.tools.iter())
+        .map(|tool| tool.name())
+        .collect();
+    observations.len() == tools.len()
+        && observations.iter().zip(tools).all(|(item, tool)| {
+            item.as_object().is_some_and(|fields| fields.len() == 3)
+                && item["tool"] == tool
+                && (item["version"].as_str().is_some_and(|version| {
+                    version.split('.').count() == 3
+                        && version.split('.').all(|part| {
+                            !part.is_empty() && part.as_bytes().iter().all(u8::is_ascii_digit)
+                        })
+                }) && item.get("blocker") == Some(&Value::Null)
+                    || item.get("version") == Some(&Value::Null) && item["blocker"].is_string())
+        })
+}
+
+fn valid_check_results(checks: &[Value], group: Group) -> Option<bool> {
+    if checks.len() != group.checks().count() {
+        return None;
+    }
+    let mut complete = true;
+    for (item, check) in checks.iter().zip(group.checks()) {
+        let mut metadata = item.as_object()?.clone();
+        let result = metadata.remove("result")?;
+        let executed_args = metadata.remove("executed_args")?;
+        if metadata.remove("elapsed_ms")?.as_u64().is_none()
+            || metadata.remove("execution_adapter")? != "external-tool"
+            || Value::Object(metadata) != inventory_entry(check)
+        {
+            return None;
+        }
+        let status = result["status"].as_str()?;
+        let valid_result = match status {
+            "passed" => result == outcome(&Outcome::Passed),
+            "failed" => {
+                result.as_object()?.len() == 2
+                    && result.get("exit_code").is_some_and(|code| {
+                        code.is_null()
+                            || code
+                                .as_i64()
+                                .is_some_and(|code| code != 0 && i32::try_from(code).is_ok())
+                    })
+            }
+            "not-run" => result.as_object()?.len() == 2 && result["reason"].is_string(),
+            _ => false,
+        };
+        let expected_args = if status == "not-run" {
+            Value::Null
+        } else {
+            json!(check.args)
+        };
+        if !valid_result || executed_args != expected_args {
+            return None;
+        }
+        complete &= status == "passed";
+    }
+    Some(complete)
 }
 
 #[cfg(test)]

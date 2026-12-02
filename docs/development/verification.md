@@ -157,18 +157,22 @@ setting, undo it with `git config --local --unset core.hooksPath`.
 
 The same [local Git hooks setup](#enable-the-local-git-hooks) enables the
 [pre-push hook](../../harness/hooks/pre-push). Git supplies each outgoing
-destination ref and source commit ID. For branch updates the hook runs
+destination ref and source commit ID. For branch updates the hook loads its
+launcher from a private snapshot of the harness sources and Rust toolchain file
+at the originating checkout's committed HEAD. It runs
 `cargo xtask verify --group supply-chain` in a detached local checkout of each
-distinct outgoing commit. The files in that checkout come from the outgoing
-commit, including both lockfiles and the dependency policy. This also applies
-to documentation-only commits. Branch deletions and tag updates do not need
-a supply-chain run.
+distinct outgoing commit. The checkout uses committed file bytes for both
+lockfiles and the dependency policy and rejects symlinks and submodules.
+This also applies to documentation-only commits. Branch deletions and tag
+updates do not need a supply-chain run.
 
 The hook leaves the current branch, working tree, index and Git configuration
-in place and retains each ordinary `supply-chain-*.json` receipt under the
-originating checkout's ignored `target/verification/`. Receipts record the
-outgoing commit and the verifier's check results. The hook rejects the push
-if any selected check fails, cannot run or cannot produce a receipt. Follow
+in place and retains each validated `supply-chain-*.json` receipt under the
+originating checkout's ignored `target/verification/`. The receipt must name
+the outgoing commit, describe the supply-chain checks, and agree with the
+verifier's exit status. The hook retains valid failed or not-run results and
+rejects the push if a check fails, cannot run, or produces missing or invalid
+evidence. Follow
 the tool diagnostics for an advisory ID, affected package and version, an
 advisory-fetch failure, or a missing prerequisite. The hook uses the existing
 [pinned tools and live advisory data](#prepare-prerequisites). CI runs the

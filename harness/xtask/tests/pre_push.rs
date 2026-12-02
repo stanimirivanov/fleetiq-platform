@@ -10,6 +10,10 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+use serde_json::{Value, json};
+
+const XTASK: &str = env!("CARGO_BIN_EXE_fleetiq-xtask");
+
 struct Fixture(PathBuf);
 
 impl Fixture {
@@ -87,14 +91,19 @@ fn install_hook_and_tools(source: &Path, tools: &Path) -> std::ffi::OsString {
     fs::copy(hook_source, &hook).unwrap();
     assert_ne!(fs::metadata(&hook).unwrap().permissions().mode() & 0o111, 0);
     run_git(source, &["config", "core.hooksPath", "harness/hooks"]);
+    write_receipt_templates(tools);
     let cargo = tools.join("cargo");
     fs::write(
         &cargo,
         r#"#!/bin/sh
 set -eu
 case "$*" in
-    "xtask verify --pre-push")
+    "run --locked --manifest-path harness/Cargo.toml -- verify --pre-push")
         test "$TEST_POLICY_CASE" != cargo-unavailable
+        test "$PWD" != "$TEST_SOURCE"
+        test "$FLEETIQ_PRE_PUSH_ROOT" = "$TEST_SOURCE"
+        test ! -f .cargo/config.toml
+        test "$(cat harness/Cargo.toml)" = 'committed harness'
         exec "$TEST_XTASK" verify --pre-push
         ;;
     "xtask verify --group supply-chain")
@@ -103,7 +112,8 @@ case "$*" in
         test -z "$(git status --porcelain)"
         mkdir -p target/verification
         case "$TEST_POLICY_CASE" in
-            pass) result=passed ;;
+            pass|bad-schema|wrong-source|unexpected-data|failed-with-passing-receipt) result=passed ;;
+            passed-with-failed-receipt) result=failed ;;
             advisory)
                 echo 'error[vulnerability]: RUSTSEC-2000-0001 affects fixture-dependency 1.0.0' >&2
                 result=failed ;;
@@ -115,8 +125,22 @@ case "$*" in
                 result=not-run ;;
             *) exit 98 ;;
         esac
-        printf '{"source":{"commit":"%s"},"result":"%s"}\n' "$commit" "$result" > "target/verification/supply-chain-$commit-$$.json"
+        case "$TEST_POLICY_CASE" in
+            wrong-source) reported_commit=0000000000000000000000000000000000000001 ;;
+            *) reported_commit=$commit ;;
+        esac
+        template="$(dirname "$0")/$result.json"
+        receipt="target/verification/supply-chain-$commit-$$.json"
+        case "$TEST_POLICY_CASE" in
+            bad-schema) sed "s/FIXTURE_COMMIT/$reported_commit/g; s/\"schema_version\":1/\"schema_version\":999/" "$template" > "$receipt" ;;
+            unexpected-data) sed "s/FIXTURE_COMMIT/$reported_commit/g; s/\"schema_version\":1/\"stdout\":\"arbitrary data\",\"schema_version\":1/" "$template" > "$receipt" ;;
+            *) sed "s/FIXTURE_COMMIT/$reported_commit/g" "$template" > "$receipt" ;;
+        esac
         printf '%s\n' "$commit" >> "$TEST_INVOCATIONS"
+        case "$TEST_POLICY_CASE" in
+            passed-with-failed-receipt) exit 0 ;;
+            failed-with-passing-receipt) exit 1 ;;
+        esac
         test "$result" = passed
         ;;
     *) exit 99 ;;
@@ -144,7 +168,9 @@ fn push_verifies_each_distinct_branch_tip_from_an_isolated_checkout() {
     run_git(&source, &["init", "--initial-branch=current"]);
     run_git(&remote, &["init", "--bare", "--initial-branch=current"]);
     fs::write(source.join("Cargo.lock"), "clean locked graph\n").unwrap();
+    fs::write(source.join(".gitattributes"), "Cargo.lock text eol=crlf\n").unwrap();
     fs::write(source.join("README.md"), "# initial\n").unwrap();
+    write_bootstrap_inputs(&source);
     fs::write(source.join(".gitignore"), "/target/\n/harness/hooks/\n").unwrap();
     run_git(&source, &["add", "."]);
     run_git(&source, &["commit", "-m", "clean base"]);
@@ -153,10 +179,13 @@ fn push_verifies_each_distinct_branch_tip_from_an_isolated_checkout() {
     fs::write(source.join("README.md"), "# docs only\n").unwrap();
     run_git(&source, &["commit", "-am", "docs only"]);
     let outgoing = run_git(&source, &["rev-parse", "HEAD"]);
+    commit_nonregular_tips(&source, &fixture.0.join("external-deny.toml"));
     run_git(&source, &["switch", "current"]);
     fs::write(source.join("Cargo.lock"), "different staged graph\n").unwrap();
     run_git(&source, &["add", "Cargo.lock"]);
     fs::write(source.join("Cargo.lock"), "different working graph\n").unwrap();
+    fs::write(source.join(".cargo/config.toml"), "[malformed\n").unwrap();
+    fs::write(source.join("harness/Cargo.toml"), "malformed manifest\n").unwrap();
     let before = run_git(&source, &["status", "--porcelain"]);
 
     let before_index = fs::read(source.join(".git/index")).unwrap();
@@ -167,7 +196,8 @@ fn push_verifies_each_distinct_branch_tip_from_an_isolated_checkout() {
             .args(["push", remote.to_str().unwrap()])
             .args(specs)
             .env("PATH", &path)
-            .env("TEST_XTASK", env!("CARGO_BIN_EXE_fleetiq-xtask"))
+            .env("TEST_XTASK", XTASK)
+            .env("TEST_SOURCE", &source)
             .env("TEST_INVOCATIONS", &invocations)
             .env("TEST_POLICY_CASE", policy_case)
             .output()
@@ -193,6 +223,8 @@ fn push_verifies_each_distinct_branch_tip_from_an_isolated_checkout() {
     );
 
     verify_blocked_updates(&source, &remote, &outgoing, &clean, push);
+    verify_nonregular_updates(&remote, &clean, push);
+    verify_invalid_receipts(&source, &remote, &clean, push);
 
     let before_calls = fs::read_to_string(&invocations).unwrap();
     checked(push(
@@ -251,6 +283,137 @@ fn verify_blocked_updates(
         let receipt: serde_json::Value =
             serde_json::from_slice(&fs::read(source.join(receipt)).unwrap()).unwrap();
         assert_eq!(receipt["source"]["commit"], outgoing);
-        assert_eq!(receipt["result"], result);
+        assert_eq!(receipt["checks"][0]["result"]["status"], result);
+    }
+}
+
+fn commit_nonregular_tips(source: &Path, outside: &Path) {
+    fs::write(outside, "# ambient policy\n").unwrap();
+    run_git(source, &["switch", "-c", "redirected"]);
+    std::os::unix::fs::symlink(outside, source.join("deny.toml")).unwrap();
+    run_git(source, &["add", "deny.toml"]);
+    run_git(source, &["commit", "-m", "redirected policy"]);
+
+    run_git(source, &["switch", "-c", "submodule", "outgoing"]);
+    let head = run_git(source, &["rev-parse", "HEAD"]);
+    run_git(
+        source,
+        &[
+            "update-index",
+            "--add",
+            "--cacheinfo",
+            &format!("160000,{head},harness-extra"),
+        ],
+    );
+    run_git(source, &["commit", "-m", "gitlink"]);
+}
+
+fn verify_nonregular_updates(remote: &Path, clean: &str, push: impl Fn(&str, &[&str]) -> Output) {
+    for (spec, path) in [
+        ("redirected:refs/heads/third", "deny.toml"),
+        ("submodule:refs/heads/third", "harness-extra"),
+    ] {
+        let rejected = push("pass", &[spec]);
+        assert!(!rejected.status.success());
+        let stderr = String::from_utf8_lossy(&rejected.stderr);
+        assert!(
+            stderr.contains("regular file") && stderr.contains(path),
+            "{stderr}"
+        );
+        assert_eq!(run_git(remote, &["rev-parse", "refs/heads/third"]), clean);
+    }
+}
+
+fn write_bootstrap_inputs(source: &Path) {
+    fs::create_dir(source.join(".cargo")).unwrap();
+    fs::write(source.join(".cargo/config.toml"), "[alias]\n").unwrap();
+    fs::create_dir_all(source.join("harness/xtask/src")).unwrap();
+    fs::write(source.join("harness/Cargo.toml"), "committed harness\n").unwrap();
+    fs::write(source.join("harness/Cargo.lock"), "").unwrap();
+    fs::write(source.join("harness/xtask/Cargo.toml"), "").unwrap();
+    fs::write(source.join("harness/xtask/src/main.rs"), "").unwrap();
+    fs::write(source.join("rust-toolchain.toml"), "").unwrap();
+}
+
+fn write_receipt_templates(tools: &Path) {
+    let inventory = checked(
+        Command::new(XTASK)
+            .args(["verify", "--list"])
+            .output()
+            .unwrap(),
+    );
+    let inventory: Vec<Value> = serde_json::from_str(&inventory).unwrap();
+    let checks: Vec<_> = inventory
+        .into_iter()
+        .filter(|check| check["group"] == "supply-chain")
+        .collect();
+    let observed_tools: std::collections::BTreeMap<_, _> = checks
+        .iter()
+        .flat_map(|check| check["tools"].as_array().unwrap())
+        .map(|tool| (tool["name"].as_str().unwrap(), &tool["required"]))
+        .collect();
+    let tool_observations: Vec<_> = observed_tools
+        .into_iter()
+        .map(|(tool, version)| json!({"tool":tool,"version":version,"blocker":null}))
+        .collect();
+    for (status, result) in [
+        ("passed", json!({"status":"passed","exit_code":0})),
+        ("failed", json!({"status":"failed","exit_code":1})),
+        (
+            "not-run",
+            json!({"status":"not-run","reason":"pinned cargo-deny unavailable"}),
+        ),
+    ] {
+        let source = json!({"commit":"FIXTURE_COMMIT","dirty":false});
+        let mut checks = checks.clone();
+        for check in &mut checks {
+            check["result"] = result.clone();
+            check["elapsed_ms"] = json!(0);
+            check["execution_adapter"] = json!("external-tool");
+            check["executed_args"] = if status == "not-run" {
+                Value::Null
+            } else {
+                check["args"].clone()
+            };
+        }
+        let receipt = json!({
+            "schema_version": 1,
+            "group": "supply-chain",
+            "source": source,
+            "source_at_end": source,
+            "trusted_base": null,
+            "tool_observations": tool_observations,
+            "run_blocker": null,
+            "complete_pass": status == "passed",
+            "checks": checks,
+        });
+        fs::write(tools.join(format!("{status}.json")), receipt.to_string()).unwrap();
+    }
+}
+
+fn verify_invalid_receipts(
+    source: &Path,
+    remote: &Path,
+    clean: &str,
+    push: impl Fn(&str, &[&str]) -> Output,
+) {
+    let receipts = source.join("target/verification");
+    let before = fs::read_dir(&receipts).unwrap().count();
+    for policy_case in [
+        "bad-schema",
+        "wrong-source",
+        "unexpected-data",
+        "failed-with-passing-receipt",
+        "passed-with-failed-receipt",
+    ] {
+        let rejected = push(policy_case, &["outgoing:refs/heads/third"]);
+        let stderr = String::from_utf8_lossy(&rejected.stderr);
+        assert!(!rejected.status.success(), "{policy_case}: {stderr}");
+        assert!(
+            stderr.contains("invalid isolated verification receipt"),
+            "{stderr}"
+        );
+        assert_eq!(run_git(remote, &["rev-parse", "refs/heads/third"]), clean);
+        assert_eq!(fs::read_dir(&receipts).unwrap().count(), before);
     }
 }

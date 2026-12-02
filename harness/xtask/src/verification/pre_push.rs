@@ -2,12 +2,13 @@
 
 use std::{
     collections::BTreeSet,
+    fs,
     io::BufRead,
     path::Path,
     process::{Command, Stdio},
 };
 
-use crate::migrations::git::{command as git, isolate_repository};
+use crate::migrations::git::{self, isolate_repository};
 
 use super::{Group, evidence, isolation};
 
@@ -67,17 +68,34 @@ fn valid_object_id(value: &[u8]) -> bool {
 }
 
 fn verify(root: &Path, scratch: &Path, tip: &str) -> Result<(), String> {
+    require_regular_tree(root, tip)?;
     let candidate = scratch.join(tip);
     git_step(
         git(root)
-            .args(["clone", "--shared", "--no-checkout", "--quiet", "--"])
+            .args([
+                "clone",
+                "--shared",
+                "--no-checkout",
+                "--quiet",
+                "--template=",
+                "--",
+            ])
             .arg(root)
             .arg(&candidate),
         "create an isolated local checkout",
     )?;
+    let info = candidate.join(".git/info");
+    fs::create_dir_all(&info)
+        .and_then(|()| {
+            fs::write(
+                info.join("attributes"),
+                "* -text -eol -ident -filter -working-tree-encoding\n",
+            )
+        })
+        .map_err(|_| "could not disable checkout transformations; verification not run")?;
     git_step(
         git(&candidate)
-            .args(["--no-replace-objects", "-c", "core.hooksPath=/dev/null"])
+            .args(["-c", "core.hooksPath=/dev/null"])
             .args(["checkout", "--detach", "--quiet", tip, "--"]),
         "check out the outgoing commit",
     )?;
@@ -91,21 +109,66 @@ fn verify(root: &Path, scratch: &Path, tip: &str) -> Result<(), String> {
 
     let mut verify = isolation::cargo(&candidate, &scratch.join("cargo-target"));
     isolate_repository(&mut verify);
+    isolate_checkout_settings(&mut verify);
     verify
         .args(["xtask", "verify", "--group", "supply-chain"])
-        .env_remove("GIT_CONFIG_COUNT")
-        .env_remove("GIT_CONFIG_PARAMETERS")
         .stdin(Stdio::null());
     let status = verify
         .status()
         .map_err(|_| "could not start Cargo; supply-chain verification not run")?;
-    let receipt = evidence::retain(&candidate, root, Group::SupplyChain)
+    let receipt = evidence::retain(&candidate, root, Group::SupplyChain, tip, status.success())
         .map_err(|error| format!("supply-chain verifier exited with {status}, and {error}"))?;
     println!("pre-push verification evidence: {receipt}");
     if !status.success() {
         return Err("supply-chain verifier reported failed or not-run checks".into());
     }
     Ok(())
+}
+
+fn require_regular_tree(root: &Path, tip: &str) -> Result<(), String> {
+    let output = git(root)
+        .args(["ls-tree", "-r", "-z", tip, "--"])
+        .output()
+        .map_err(|_| "could not inspect the outgoing tree; verification not run")?;
+    if !output.status.success() {
+        return Err("could not inspect the outgoing tree; verification not run".into());
+    }
+    for entry in output
+        .stdout
+        .split(|byte| *byte == 0)
+        .filter(|entry| !entry.is_empty())
+    {
+        if entry.starts_with(b"100644 blob ") || entry.starts_with(b"100755 blob ") {
+            continue;
+        }
+        let path = entry
+            .splitn(2, |byte| *byte == b'\t')
+            .nth(1)
+            .unwrap_or_default();
+        let path = String::from_utf8_lossy(path);
+        return Err(format!(
+            "outgoing path {path:?} must be a regular file; verification not run"
+        ));
+    }
+    Ok(())
+}
+
+fn git(root: &Path) -> Command {
+    let mut command = git::command(root);
+    isolate_checkout_settings(&mut command);
+    command.arg("--no-replace-objects");
+    command
+}
+
+fn isolate_checkout_settings(command: &mut Command) {
+    command
+        .env_remove("GIT_CONFIG")
+        .env_remove("GIT_CONFIG_COUNT")
+        .env_remove("GIT_CONFIG_PARAMETERS")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env_remove("GIT_ATTR_SOURCE")
+        .env("GIT_ATTR_NOSYSTEM", "1");
 }
 
 fn git_step(command: &mut Command, operation: &str) -> Result<(), String> {

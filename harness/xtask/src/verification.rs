@@ -49,6 +49,7 @@ pub(crate) fn app_isolation(root: &Path) -> Result<(), String> {
 
 /// Runs the supply-chain group for the outgoing branch commits provided by Git.
 pub(crate) fn pre_push() -> Result<(), String> {
-    let root = std::env::current_dir().map_err(|_| "cannot resolve the push checkout")?;
-    pre_push::run(&root, std::io::stdin().lock())
+    let root =
+        std::env::var_os("FLEETIQ_PRE_PUSH_ROOT").ok_or("missing originating push checkout")?;
+    pre_push::run(Path::new(&root), std::io::stdin().lock())
 }
