@@ -6,6 +6,7 @@ use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     net::TcpListener,
     sync::{mpsc, watch},
+    task::JoinSet,
 };
 use tokio_rustls::{
     TlsAcceptor,
@@ -70,26 +71,36 @@ impl ReviewPeer {
         let (reply, current_reply) =
             watch::channel(Some((StatusCode::CREATED, accepted().to_string())));
         let task = tokio::spawn(async move {
+            let mut connections = JoinSet::new();
             loop {
-                let (stream, _) = listener.accept().await.unwrap();
-                let Ok(stream) = acceptor.accept(stream).await else {
-                    continue;
-                };
-                let (reviewer, request, mut stream) = review_request(stream).await;
-                sent.send((reviewer, request)).unwrap();
+                tokio::select! {
+                    accepted = listener.accept() => {
+                        let (stream, _) = accepted.unwrap();
+                        let acceptor = acceptor.clone();
+                        let sent = sent.clone();
+                        let mut current_reply = current_reply.clone();
+                        connections.spawn(async move {
+                            let Ok(stream) = acceptor.accept(stream).await else {
+                                return;
+                            };
+                            let (reviewer, request, mut stream) = review_request(stream).await;
+                            sent.send((reviewer, request)).unwrap();
 
-                let response = current_reply.borrow().clone();
-                let Some((status, body)) = response else {
-                    // Keep the handshake and request intact while withholding a response.
-                    let _ = stream.read_u8().await;
-                    continue;
-                };
-                let reply = format!(
-                    "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                    body.len()
-                );
-                stream.write_all(reply.as_bytes()).await.unwrap();
-                stream.shutdown().await.unwrap();
+                            let response = tokio::select! {
+                                reply = current_reply.wait_for(Option::is_some) => reply.unwrap().clone(),
+                                _ = stream.read_u8() => return,
+                            };
+                            let (status, body) = response.unwrap();
+                            let reply = format!(
+                                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                                body.len()
+                            );
+                            stream.write_all(reply.as_bytes()).await.unwrap();
+                            stream.shutdown().await.unwrap();
+                        });
+                    }
+                    Some(result) = connections.join_next() => result.unwrap(),
+                }
             }
         });
         Self {
@@ -413,4 +424,39 @@ async fn stalled_token_review_finishes_inside_the_read_budget(pool: PgPool) {
         .unwrap();
     tokio::time::resume();
     assert_safe_review_error(status, &body);
+}
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn saturated_token_reviews_reject_excess_work_and_recover(pool: PgPool) {
+    let mut peer = ReviewPeer::start().await;
+    let app = process_router(&pool, &peer).await;
+    peer.reply.send_replace(None);
+    let mut pending = JoinSet::new();
+    for _ in 0..8 {
+        let app = app.clone();
+        pending.spawn(async move { observer_get(&app).await });
+    }
+    tokio::time::timeout(Duration::from_secs(5), async {
+        for _ in 0..8 {
+            peer.requests
+                .recv()
+                .await
+                .expect("TLS peer receives each review");
+        }
+    })
+    .await
+    .expect("all eight review slots are occupied");
+
+    let (status, body) = tokio::select! {
+        _ = peer.requests.recv() => panic!("a saturated GET reached the TLS peer"),
+        result = observer_get(&app) => result,
+    };
+    assert_safe_review_error(status, &body);
+
+    peer.send_json(&accepted());
+    while let Some(result) = pending.join_next().await {
+        assert_eq!(result.unwrap().0, StatusCode::OK);
+    }
+    assert_eq!(observer_get(&app).await.0, StatusCode::OK);
+    peer.assert_reviewed(REVIEWER);
 }

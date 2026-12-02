@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use fleetiq_domain::{ExternalIdentity, ExternalIdentitySubject, IdentityAuthorityId};
 use url::Url;
@@ -10,11 +10,11 @@ const MAX_AUDIENCE_BYTES: usize = 512;
 
 #[derive(Clone)]
 pub(crate) struct TokenReviewConfig {
-    pub(crate) endpoint: Url,
-    pub(crate) ca_bundle: PathBuf,
-    pub(crate) reviewer_token_file: PathBuf,
-    pub(crate) identity: ExternalIdentity,
-    pub(crate) audience: String,
+    endpoint: Url,
+    ca_bundle: PathBuf,
+    reviewer_token_file: PathBuf,
+    identity: ExternalIdentity,
+    audience: String,
 }
 
 impl TokenReviewConfig {
@@ -57,5 +57,25 @@ impl TokenReviewConfig {
             identity: ExternalIdentity::new(authority, subject),
             audience: audience.to_owned(),
         })
+    }
+
+    pub(crate) const fn endpoint(&self) -> &Url {
+        &self.endpoint
+    }
+
+    pub(crate) fn ca_bundle(&self) -> &Path {
+        &self.ca_bundle
+    }
+
+    pub(crate) fn reviewer_token_file(&self) -> &Path {
+        &self.reviewer_token_file
+    }
+
+    pub(crate) const fn identity(&self) -> &ExternalIdentity {
+        &self.identity
+    }
+
+    pub(crate) fn audience(&self) -> &str {
+        &self.audience
     }
 }

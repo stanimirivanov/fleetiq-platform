@@ -1,10 +1,11 @@
 //! Direct authentication against one reviewed Kubernetes API and `ServiceAccount`.
-use std::{error::Error, fmt, path::Path, time::Duration};
+use std::{error::Error, fmt, path::Path, sync::Arc, time::Duration};
 
 use fleetiq_access::ExternalIdentityAuthenticator;
 use fleetiq_domain::ExternalIdentity;
 use reqwest::{Client, StatusCode, header};
 use serde::Deserialize;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use crate::{
     config::token_review::TokenReviewConfig,
@@ -16,6 +17,7 @@ const API_VERSION: &str = "authentication.k8s.io/v1";
 const REVIEW_KIND: &str = "TokenReview";
 const MAX_BEARER_BYTES: usize = 8 * 1024;
 const MAX_RESPONSE_BYTES: usize = 64 * 1024;
+const MAX_IN_FLIGHT_REVIEWS: usize = 8;
 // The status client owns a 15s refresh deadline across Job and property reads.
 const REVIEW_TIMEOUT: Duration = Duration::from_secs(3);
 
@@ -31,12 +33,13 @@ impl HttpBearerCredential for ObserverBearer {
 pub(crate) struct KubernetesTokenReviewer {
     client: Client,
     config: TokenReviewConfig,
+    capacity: Arc<Semaphore>,
 }
 
 impl KubernetesTokenReviewer {
     pub(crate) fn new(config: TokenReviewConfig) -> Result<Self, crate::ServerError> {
         let certificates =
-            read_certificates(&config.ca_bundle).ok_or(crate::ServerError::TokenReviewStartup)?;
+            read_certificates(config.ca_bundle()).ok_or(crate::ServerError::TokenReviewStartup)?;
         let mut builder = Client::builder()
             .https_only(true)
             .tls_built_in_root_certs(false)
@@ -49,29 +52,37 @@ impl KubernetesTokenReviewer {
         let client = builder
             .build()
             .map_err(|_| crate::ServerError::TokenReviewStartup)?;
-        Ok(Self { client, config })
+        Ok(Self {
+            client,
+            config,
+            capacity: Arc::new(Semaphore::new(MAX_IN_FLIGHT_REVIEWS)),
+        })
     }
 
-    async fn review(&self, credential: &ObserverBearer) -> Result<bool, ReviewError> {
-        // Reopen the projection on every review so kubelet's atomic rotation
-        // does not require a process or client restart.
-        let path = self.config.reviewer_token_file.clone();
-        let reviewer = tokio::task::spawn_blocking(move || reviewer_token(&path))
-            .await
-            .ok()
-            .flatten()
-            .ok_or(ReviewError::ReviewerCredential)?;
+    async fn review(
+        &self,
+        credential: &ObserverBearer,
+        permit: OwnedSemaphorePermit,
+    ) -> Result<bool, ReviewError> {
+        // Reopen the projection for kubelet's atomic rotation. The read can
+        // outlive the request deadline, so it owns the slot until it returns.
+        let path = self.config.reviewer_token_file().to_owned();
+        let (reviewer, _permit) =
+            tokio::task::spawn_blocking(move || (reviewer_token(&path), permit))
+                .await
+                .map_err(|_| ReviewError::ReviewerCredential)?;
+        let reviewer = reviewer.ok_or(ReviewError::ReviewerCredential)?;
         let request = serde_json::json!({
             "apiVersion": API_VERSION,
             "kind": REVIEW_KIND,
             "spec": {
                 "token": credential.0,
-                "audiences": [&self.config.audience],
+                "audiences": [self.config.audience()],
             },
         });
         let mut response = self
             .client
-            .post(self.config.endpoint.clone())
+            .post(self.config.endpoint().clone())
             .bearer_auth(reviewer)
             .header(header::CONTENT_TYPE, "application/json")
             .header(header::ACCEPT, "application/json")
@@ -115,8 +126,11 @@ impl KubernetesTokenReviewer {
             return Err(ReviewError::InvalidResponse);
         }
         Ok(is_service_account(&user.username)
-            && user.uid == self.config.identity.subject().as_str()
-            && status.audiences.contains(&self.config.audience))
+            && user.uid == self.config.identity().subject().as_str()
+            && status
+                .audiences
+                .iter()
+                .any(|audience| audience == self.config.audience()))
     }
 }
 
@@ -128,11 +142,16 @@ impl ExternalIdentityAuthenticator for KubernetesTokenReviewer {
         &self,
         credential: &Self::Credential,
     ) -> Result<Option<ExternalIdentity>, Self::Error> {
-        match tokio::time::timeout(REVIEW_TIMEOUT, self.review(credential))
+        let permit = self
+            .capacity
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| ReviewError::Capacity)?;
+        match tokio::time::timeout(REVIEW_TIMEOUT, self.review(credential, permit))
             .await
             .unwrap_or(Err(ReviewError::Deadline))
         {
-            Ok(valid) => Ok(valid.then(|| self.config.identity.clone())),
+            Ok(valid) => Ok(valid.then(|| self.config.identity().clone())),
             Err(error) => {
                 eprintln!("Kubernetes TokenReview could not complete: {error}");
                 Err(error)
@@ -197,6 +216,7 @@ fn valid_bearer(token: &str) -> bool {
 
 #[derive(Debug)]
 pub(crate) enum ReviewError {
+    Capacity,
     Deadline,
     ReviewerCredential,
     ReviewerAuthorization,
@@ -208,6 +228,7 @@ pub(crate) enum ReviewError {
 impl fmt::Display for ReviewError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(match self {
+            Self::Capacity => "review capacity exhausted",
             Self::Deadline => "review deadline exceeded",
             Self::ReviewerCredential => "projected reviewer credential unavailable or invalid",
             Self::ReviewerAuthorization => "Kubernetes API denied the reviewer",

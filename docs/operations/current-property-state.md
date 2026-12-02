@@ -91,7 +91,7 @@ property GET.
 | Setting | Reviewed value |
 | --- | --- |
 | `FLEETIQ_KUBERNETES_TOKEN_REVIEW_API_ORIGIN` | HTTPS origin of the verified registered cluster API server. Supply the certificate's hostname or IP address and any required port. |
-| `FLEETIQ_KUBERNETES_TOKEN_REVIEW_CA_BUNDLE` | Absolute mounted path to the cluster API CA PEM bundle. Platform uses only these roots and verifies the API server's identity. |
+| `FLEETIQ_KUBERNETES_TOKEN_REVIEW_CA_BUNDLE` | Absolute mounted path to the cluster API CA PEM bundle. Platform uses only these roots and verifies the API server's identity. Restart the observer after updating the bundle so it loads the new roots. |
 | `FLEETIQ_KUBERNETES_TOKEN_REVIEW_REVIEWER_TOKEN_FILE` | Absolute path to the observer Pod's projected reviewer credential. Mount the rotating file through its projected volume so each request can reopen it. |
 | `FLEETIQ_KUBERNETES_TOKEN_REVIEW_IDENTITY_AUTHORITY` | Stable FleetIQ authority ID scoped to this verified registered cluster. |
 | `FLEETIQ_KUBERNETES_TOKEN_REVIEW_SERVICE_ACCOUNT_UID` | Exact UID of the approved ServiceAccount that presents the protected GET credential. |
@@ -103,13 +103,25 @@ a separate ServiceAccount bearer scoped to the dedicated audience. Map the
 configured authority and ServiceAccount UID to an active FleetIQ actor, then
 grant that actor `telemetry.read` for the intended tenant.
 
-Each eligible GET makes a fresh, directly authenticated API request within
-three seconds. A completed credential rejection returns 401. A valid
-unregistered identity also returns 401, and an actor without the tenant grant
-receives 403. An unavailable review returns the existing safe 500 response
-and records a bounded failure category in server diagnostics. Keep TokenReview
-request and response bodies out of the cluster's audit logs because they may
-contain the observer credential.
+Each admitted GET allows up to three seconds for a fresh, directly
+authenticated API review. Each observer process admits up to eight reviews at once.
+Excess requests receive the safe 500 response immediately. A completed
+credential rejection or valid unregistered identity returns 401. An actor
+without the tenant grant receives 403. An unavailable admitted review returns
+the safe 500 response and records a bounded failure category in server
+diagnostics. Keep TokenReview request and response bodies out of the cluster's
+audit logs because they may contain the observer credential.
+
+After enabling the mode, changing the CA bundle, or rotating credentials, run
+the exact current property GET with the intended projected client credential
+and confirm a 200 response. Readiness covers platform and database health.
+The authenticated GET also checks Kubernetes trust, reviewer permission and
+the current FleetIQ actor mapping and tenant grant.
+
+To disable this scoped mode, remove all six settings from the dedicated
+observer and restart it. The protected GET is then unavailable on that
+listener. Remove the observer from the status client's routing and revoke its
+`tokenreviews` permission when the deployment no longer uses it.
 
 ## Interpretation and age
 
