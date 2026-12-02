@@ -1,0 +1,13 @@
+#!/bin/sh
+# A tag or deletion alone does not need the Cargo verifier.
+updates=$(LC_ALL=C awk '
+    function oid(value) {
+        return (length(value) == 40 || length(value) == 64) && value !~ /[^0-9a-f]/
+    }
+    NF < 4 || !oid($NF) || !oid($(NF-2)) || $(NF-1) !~ /^refs\// ||
+        ($(NF-1) ~ /^refs\/heads\// && $(NF-2) ~ /[^0]/)
+') || exit 1
+[ -n "$updates" ] || exit 0
+exec cargo xtask verify --pre-push <<EOF_GIT_REFS
+$updates
+EOF_GIT_REFS

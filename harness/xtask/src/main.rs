@@ -26,6 +26,7 @@ fn main() -> ExitCode {
             verification_result(verification::app_isolation(root))
         }
         Ok(cli::Command::VerifyList) => verification_result(verification::list()),
+        Ok(cli::Command::VerifyPrePush) => verification_result(verification::pre_push()),
         Ok(cli::Command::VerifyCi { write }) => {
             let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
             verification_result(if write {
@@ -156,6 +157,7 @@ fn print_usage() {
            cargo xtask secrets [--base REV]   Scan files, index, and optional incoming history\n\
            cargo xtask secrets --fixtures     Verify the pinned detector against bypasses\n\
            cargo xtask app-isolation          Build and test the application without harness/\n\
+           cargo xtask verify --pre-push      Verify outgoing branch tips from Git hook input\n\
            cargo xtask verify --list          List commands, prerequisites, and tool pins\n\
            cargo xtask verify --stage edit --base REV  Run fast local verification\n\
            cargo xtask verify --stage commit --base REV  Run local pre-commit verification\n\

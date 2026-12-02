@@ -35,12 +35,11 @@ pub(super) fn outcome(outcome: &Outcome) -> Value {
     }
 }
 
-/// Creates a distinct report per invocation. No arbitrary output path, process
-/// output, URL, or environment dump can enter this artifact. Reject redirects
-/// through existing symlinks/junctions before creating the owned directory.
-pub(super) fn write(root: &Path, group: Group, report: &Value) -> Result<String, String> {
-    let relative = Path::new("target/verification");
-    for part in [root.join("target"), root.join(relative)] {
+const DIRECTORY: &str = "target/verification";
+
+fn directory(root: &Path) -> Result<std::path::PathBuf, String> {
+    let path = root.join(DIRECTORY);
+    for part in [root.join("target"), path.clone()] {
         match fs::symlink_metadata(&part) {
             Ok(metadata) if metadata.file_type().is_symlink() => {
                 return Err(
@@ -55,8 +54,23 @@ pub(super) fn write(root: &Path, group: Group, report: &Value) -> Result<String,
             Err(_) => return Err("cannot inspect verification evidence directory".into()),
         }
     }
-    fs::create_dir_all(root.join(relative))
-        .map_err(|_| "cannot create verification evidence directory")?;
+    Ok(path)
+}
+
+fn create(root: &Path, name: &std::ffi::OsStr) -> Result<fs::File, String> {
+    let directory = directory(root)?;
+    fs::create_dir_all(&directory).map_err(|_| "cannot create verification evidence directory")?;
+    fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(directory.join(name))
+        .map_err(|_| "cannot create fresh verification evidence".into())
+}
+
+/// Creates a distinct report per invocation. No arbitrary output path, process
+/// output, URL, or environment dump can enter this artifact. Reject redirects
+/// through existing symlinks/junctions before creating the owned directory.
+pub(super) fn write(root: &Path, group: Group, report: &Value) -> Result<String, String> {
     let timestamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(|_| "cannot timestamp evidence")?;
@@ -66,18 +80,46 @@ pub(super) fn write(root: &Path, group: Group, report: &Value) -> Result<String,
         std::process::id(),
         timestamp.as_nanos()
     );
-    let path = root.join(relative).join(&name);
-    let mut file = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(path)
-        .map_err(|_| "cannot create fresh verification evidence")?;
+    let mut file = create(root, name.as_ref())?;
     let mut bytes =
         serde_json::to_vec_pretty(report).map_err(|_| "cannot serialize verification evidence")?;
     bytes.push(b'\n');
     file.write_all(&bytes)
         .map_err(|_| "cannot write verification evidence")?;
-    Ok(format!("target/verification/{name}"))
+    Ok(format!("{DIRECTORY}/{name}"))
+}
+
+/// Keep the ordinary verifier receipt when its fresh checkout is disposable.
+pub(super) fn retain(source: &Path, destination: &Path, group: Group) -> Result<String, String> {
+    let missing = "isolated verifier produced no receipt";
+    let entries = fs::read_dir(directory(source)?).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::NotFound {
+            missing
+        } else {
+            "cannot inspect isolated verification receipts"
+        }
+    })?;
+    let prefix = format!("{}-", group.name());
+    let mut receipt = None;
+    for entry in entries {
+        let entry = entry.map_err(|_| "cannot read isolated verification receipt entry")?;
+        let name = entry.file_name();
+        let Some(text) = name.to_str() else { continue };
+        if !text.starts_with(&prefix) || !text.ends_with(".json") {
+            continue;
+        }
+        if receipt.is_some() || !entry.file_type().is_ok_and(|kind| kind.is_file()) {
+            return Err("expected exactly one regular isolated verification receipt".into());
+        }
+        receipt = Some(entry);
+    }
+    let entry = receipt.ok_or(missing)?;
+    let mut source =
+        fs::File::open(entry.path()).map_err(|_| "cannot open isolated verification receipt")?;
+    let name = entry.file_name();
+    let mut output = create(destination, &name)?;
+    std::io::copy(&mut source, &mut output).map_err(|_| "cannot retain verification receipt")?;
+    Ok(Path::new(DIRECTORY).join(name).display().to_string())
 }
 
 #[cfg(test)]
