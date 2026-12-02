@@ -1,4 +1,4 @@
-//! Exercise TokenReview opt-in through the production process environment.
+//! Exercise `TokenReview` opt-in through the production process environment.
 use sqlx::{ConnectOptions, PgPool};
 use std::{error::Error, time::Duration};
 use tokio::{process::Command, time::timeout};
