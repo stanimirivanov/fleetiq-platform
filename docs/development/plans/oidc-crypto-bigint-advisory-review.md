@@ -1,6 +1,8 @@
 # OIDC crypto-bigint advisory review
 
-Status: Owner-approved on 2026-10-25; verification-only exception implemented.
+Historical review. The exception and its guards were retired when OpenID
+Connect 4.1.0 selected crypto-bigint 0.7.11. See the [current browser identity
+dependency review](browser-identity-dependency-review.md#upgrade-review).
 
 ## TL;DR
 
@@ -63,8 +65,8 @@ be replaced with ad-hoc JWT verification or an unreviewed vendored crypto patch.
 
 ## Verification status
 
-The Tokio floor is now ~1.53.3 and Cargo.lock selects Tokio 1.53.3 and ctutils
-0.4.4. Focused checks passed: 118 runtime tests and four compile-fail doctests
+At the time of this review, the Tokio floor was ~1.53.3 and Cargo.lock selected
+Tokio 1.53.3 and ctutils 0.4.4. Focused checks passed: 118 runtime tests and four compile-fail doctests
 across access, ingestion, semantics and protocol-wasm, including both source-built
 guest conformance journeys. Repository/architecture and unused-dependency checks
 passed. Before approval, the advisory rescan reported only RUSTSEC-2026-0387.
