@@ -19,7 +19,7 @@ const HTTP_SHUTDOWN_GRACE: Duration = Duration::from_secs(7);
 /// # Errors
 ///
 /// Returns [`ServerError`] when PostgreSQL connection or migration, listener
-/// binding, trusted OIDC discovery, or HTTP serving fails, or the drain expires.
+/// binding, HTTP identity setup, or HTTP serving fails, or the drain expires.
 pub async fn run(config: ServerConfig) -> Result<(), ServerError> {
     run_until(config, shutdown_signal()).await
 }
@@ -186,6 +186,8 @@ pub enum ServerError {
     Schema(SchemaPreparationError),
     /// Trusted OIDC discovery or HTTP-client setup failed before serving.
     BrowserIdentityStartup,
+    /// The reviewed Kubernetes API trust could not be initialized.
+    TokenReviewStartup,
     /// The configured network listener could not be bound.
     Listener(io::Error),
     /// The HTTP server terminated with an I/O failure.
@@ -204,6 +206,9 @@ impl fmt::Display for ServerError {
             Self::BrowserIdentityStartup => {
                 formatter.write_str("browser identity provider could not be initialized")
             }
+            Self::TokenReviewStartup => {
+                formatter.write_str("Kubernetes TokenReview trust could not be initialized")
+            }
             Self::Listener(error) => write!(formatter, "failed to bind HTTP listener: {error}"),
             Self::Serving(error) => write!(formatter, "HTTP server failed: {error}"),
             Self::ShutdownDeadline => formatter.write_str("HTTP shutdown deadline exceeded"),
@@ -221,7 +226,9 @@ impl Error for ServerError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::DatabaseConnection(error) => Some(error),
-            Self::BrowserIdentityStartup | Self::ShutdownDeadline => None,
+            Self::BrowserIdentityStartup | Self::TokenReviewStartup | Self::ShutdownDeadline => {
+                None
+            }
             Self::Schema(error) => Some(error),
             Self::Listener(error) | Self::Serving(error) => Some(error),
         }

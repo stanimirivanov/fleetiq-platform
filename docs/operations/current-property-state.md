@@ -58,7 +58,8 @@ SECURITY DEFINER elevation or permissions to unrelated consumers.
 ## Snapshot procedure
 
 1. Authenticate through the existing same-origin browser session or configured
-   server-side workload identity with current tenant `telemetry.read`.
+   server-side workload identity, or through the dedicated Kubernetes observer
+   below. Every request requires current tenant `telemetry.read`.
 2. GET `/api/v1/tenants/{tenant_id}/assets/{asset_id}/properties/{property_id}/versions/{version}/current`.
 3. Retain the exact asset/property/version request scope and tenant projection
    generation/revision. Counters are decimal strings; do not coerce them through
@@ -79,6 +80,36 @@ flowchart LR
     H -->|immutable joins| S
     S --> UI[Quality + age + provenance]
 ```
+
+## Dedicated Kubernetes observer
+
+Enable TokenReview on the fenced observer backend by supplying all six process
+settings. This mode is mutually exclusive with browser OIDC and configured
+fixed-bearer authentication. Its only protected route is the exact current
+property GET.
+
+| Setting | Reviewed value |
+| --- | --- |
+| `FLEETIQ_KUBERNETES_TOKEN_REVIEW_API_ORIGIN` | HTTPS origin of the verified registered cluster API server. Supply the certificate's hostname or IP address and any required port. |
+| `FLEETIQ_KUBERNETES_TOKEN_REVIEW_CA_BUNDLE` | Absolute mounted path to the cluster API CA PEM bundle. Platform uses only these roots and verifies the API server's identity. |
+| `FLEETIQ_KUBERNETES_TOKEN_REVIEW_REVIEWER_TOKEN_FILE` | Absolute path to the observer Pod's projected reviewer credential. Mount the rotating file through its projected volume so each request can reopen it. |
+| `FLEETIQ_KUBERNETES_TOKEN_REVIEW_IDENTITY_AUTHORITY` | Stable FleetIQ authority ID scoped to this verified registered cluster. |
+| `FLEETIQ_KUBERNETES_TOKEN_REVIEW_SERVICE_ACCOUNT_UID` | Exact UID of the approved ServiceAccount that presents the protected GET credential. |
+| `FLEETIQ_KUBERNETES_TOKEN_REVIEW_AUDIENCE` | Dedicated audience requested in the protected GET credential and in TokenReview. |
+
+Provision the reviewer identity for `create` on
+`authentication.k8s.io/tokenreviews`. The client of the protected GET presents
+a separate ServiceAccount bearer scoped to the dedicated audience. Map the
+configured authority and ServiceAccount UID to an active FleetIQ actor, then
+grant that actor `telemetry.read` for the intended tenant.
+
+Each eligible GET makes a fresh, directly authenticated API request within
+three seconds. A completed credential rejection returns 401. A valid
+unregistered identity also returns 401, and an actor without the tenant grant
+receives 403. An unavailable review returns the existing safe 500 response
+and records a bounded failure category in server diagnostics. Keep TokenReview
+request and response bodies out of the cluster's audit logs because they may
+contain the observer credential.
 
 ## Interpretation and age
 

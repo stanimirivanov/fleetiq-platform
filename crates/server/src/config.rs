@@ -1,10 +1,12 @@
-use std::{env, error::Error, fmt, net::SocketAddr};
+use std::{env, error::Error, fmt, net::SocketAddr, path::PathBuf};
 
 use fleetiq_domain::{ExternalIdentity, ExternalIdentitySubject, IdentityAuthorityId};
 
 use crate::SchemaMode;
 mod archive;
+pub(crate) mod token_review;
 use crate::browser_identity::{BrowserIdentityConfig, BrowserIdentityConfigError};
+use token_review::TokenReviewConfig;
 
 const DEFAULT_BIND_ADDRESS: &str = "127.0.0.1:8080";
 const BEARER_TOKEN: &str = "FLEETIQ_HTTP_BEARER_TOKEN";
@@ -53,6 +55,7 @@ pub struct ServerConfig {
     bind_address: SocketAddr,
     bearer_identity: Option<BearerIdentityConfig>,
     browser_identity: Option<BrowserIdentityConfig>,
+    token_review: Option<Box<TokenReviewConfig>>,
     archive: Option<fleetiq_archive::objects::S3ArchiveConfig>,
 }
 
@@ -77,15 +80,14 @@ impl ServerConfig {
     ///
     /// `DATABASE_URL` is required. `FLEETIQ_BIND_ADDRESS` defaults to
     /// `127.0.0.1:8080`, keeping an unconfigured development server local.
-    /// Protected metadata queries require a complete configured workload
-    /// identity or the five browser OIDC values, never both. Browser mode
-    /// requires an HTTPS public origin and provider issuer.
+    /// At most one protected HTTP mode may be configured. Browser mode and
+    /// `TokenReview` require HTTPS. Each mode requires its complete settings.
     ///
     /// # Errors
     ///
     /// Returns [`ServerConfigError`] when the database URL is absent or empty,
     /// an environment value is not Unicode, the bind address is invalid, or
-    /// the optional bearer identity configuration is incomplete or invalid.
+    /// the optional HTTP identity configuration is incomplete or invalid.
     pub fn from_env() -> Result<Self, ServerConfigError> {
         let mut config = Self::from_values(
             env::var("DATABASE_URL").map_err(|error| environment_error("DATABASE_URL", &error))?,
@@ -143,6 +145,35 @@ impl ServerConfig {
                     .map_err(ServerConfigError::BrowserIdentity)?,
             );
         }
+        let token_review_values = [
+            optional_environment("FLEETIQ_KUBERNETES_TOKEN_REVIEW_API_ORIGIN")?,
+            optional_environment("FLEETIQ_KUBERNETES_TOKEN_REVIEW_CA_BUNDLE")?,
+            optional_environment("FLEETIQ_KUBERNETES_TOKEN_REVIEW_REVIEWER_TOKEN_FILE")?,
+            optional_environment("FLEETIQ_KUBERNETES_TOKEN_REVIEW_IDENTITY_AUTHORITY")?,
+            optional_environment("FLEETIQ_KUBERNETES_TOKEN_REVIEW_SERVICE_ACCOUNT_UID")?,
+            optional_environment("FLEETIQ_KUBERNETES_TOKEN_REVIEW_AUDIENCE")?,
+        ];
+        match token_review_values {
+            [None, None, None, None, None, None] => {}
+            [
+                Some(origin),
+                Some(ca),
+                Some(reviewer),
+                Some(authority),
+                Some(uid),
+                Some(audience),
+            ] => {
+                config = config.with_kubernetes_token_review(
+                    &origin,
+                    ca.into(),
+                    reviewer.into(),
+                    &authority,
+                    &uid,
+                    &audience,
+                )?;
+            }
+            _ => return Err(ServerConfigError::IncompleteTokenReviewIdentity),
+        }
         config.archive = archive_from_env()?;
         Ok(config)
     }
@@ -179,6 +210,7 @@ impl ServerConfig {
             bind_address,
             bearer_identity: None,
             browser_identity: None,
+            token_review: None,
             archive: None,
         })
     }
@@ -195,7 +227,7 @@ impl ServerConfig {
         authority: impl Into<String>,
         subject: impl Into<String>,
     ) -> Result<Self, ServerConfigError> {
-        if self.browser_identity.is_some() {
+        if self.browser_identity.is_some() || self.token_review.is_some() {
             return Err(ServerConfigError::AmbiguousHttpIdentity);
         }
         let token = token.as_ref().as_bytes();
@@ -229,11 +261,38 @@ impl ServerConfig {
         mut self,
         browser: BrowserIdentityConfig,
     ) -> Result<Self, ServerConfigError> {
-        if self.bearer_identity.is_some() {
+        if self.bearer_identity.is_some() || self.token_review.is_some() {
             return Err(ServerConfigError::AmbiguousHttpIdentity);
         }
         self.browser_identity = Some(browser);
         Ok(self)
+    }
+
+    pub(crate) fn with_kubernetes_token_review(
+        mut self,
+        origin: &str,
+        ca_bundle: PathBuf,
+        reviewer_token_file: PathBuf,
+        authority: &str,
+        service_account_uid: &str,
+        audience: &str,
+    ) -> Result<Self, ServerConfigError> {
+        if self.browser_identity.is_some() || self.bearer_identity.is_some() {
+            return Err(ServerConfigError::AmbiguousHttpIdentity);
+        }
+        self.token_review = Some(Box::new(TokenReviewConfig::from_values(
+            origin,
+            ca_bundle,
+            reviewer_token_file,
+            authority,
+            service_account_uid,
+            audience,
+        )?));
+        Ok(self)
+    }
+
+    pub(crate) fn token_review(&self) -> Option<&TokenReviewConfig> {
+        self.token_review.as_deref()
     }
 
     pub(crate) fn browser_identity(&self) -> Option<&BrowserIdentityConfig> {
@@ -277,6 +336,7 @@ impl fmt::Debug for ServerConfig {
             .field("bind_address", &self.bind_address)
             .field("bearer_identity", &self.bearer_identity)
             .field("browser_identity", &self.browser_identity)
+            .field("token_review_enabled", &self.token_review.is_some())
             .field("archive", &self.archive)
             .finish()
     }
@@ -307,7 +367,11 @@ pub enum ServerConfigError {
     InvalidBearerIdentity,
     /// Some browser identity environment values are missing.
     IncompleteBrowserIdentity,
-    /// Browser and configured workload authentication were enabled together.
+    /// Some Kubernetes `TokenReview` environment values are missing.
+    IncompleteTokenReviewIdentity,
+    /// Kubernetes `TokenReview` settings violate their security invariants.
+    InvalidTokenReviewIdentity,
+    /// More than one protected HTTP authentication mode was configured.
     AmbiguousHttpIdentity,
     /// Browser identity configuration violates its security invariants.
     BrowserIdentity(BrowserIdentityConfigError),
@@ -342,7 +406,9 @@ impl fmt::Display for ServerConfigError {
             }
             Self::InvalidBearerIdentity => formatter.write_str("HTTP bearer identity is invalid"),
             Self::IncompleteBrowserIdentity => formatter.write_str("browser origin, OIDC issuer, client ID, client secret, and authority must be configured together"),
-            Self::AmbiguousHttpIdentity => formatter.write_str("browser and configured workload identity modes are mutually exclusive"),
+            Self::IncompleteTokenReviewIdentity => formatter.write_str("Kubernetes TokenReview settings must be configured together"),
+            Self::InvalidTokenReviewIdentity => formatter.write_str("Kubernetes TokenReview configuration is invalid"),
+            Self::AmbiguousHttpIdentity => formatter.write_str("protected HTTP authentication modes are mutually exclusive"),
             Self::BrowserIdentity(error) => error.fmt(formatter),
             Self::InvalidBindAddress { value, .. } => {
                 write!(formatter, "FLEETIQ_BIND_ADDRESS is invalid: {value}")
@@ -364,6 +430,8 @@ impl Error for ServerConfigError {
             | Self::InvalidBearerToken
             | Self::InvalidBearerIdentity
             | Self::IncompleteBrowserIdentity
+            | Self::IncompleteTokenReviewIdentity
+            | Self::InvalidTokenReviewIdentity
             | Self::AmbiguousHttpIdentity => None,
         }
     }
