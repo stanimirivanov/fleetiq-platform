@@ -85,12 +85,7 @@ fn verify(root: &Path, scratch: &Path, tip: &str) -> Result<(), String> {
         .args(["rev-parse", "--verify", "HEAD"])
         .output()
         .map_err(|_| "could not resolve detached HEAD; verification not run")?;
-    if !head.status.success()
-        || !head
-            .stdout
-            .strip_suffix(b"\n")
-            .is_some_and(|id| id == tip.as_bytes())
-    {
+    if !head.status.success() || head.stdout.strip_suffix(b"\n") != Some(tip.as_bytes()) {
         return Err("isolated HEAD differs from the outgoing commit; verification not run".into());
     }
 

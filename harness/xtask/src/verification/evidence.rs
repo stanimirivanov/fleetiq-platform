@@ -105,7 +105,7 @@ pub(super) fn retain(source: &Path, destination: &Path, group: Group) -> Result<
         let entry = entry.map_err(|_| "cannot read isolated verification receipt entry")?;
         let name = entry.file_name();
         let Some(text) = name.to_str() else { continue };
-        if !text.starts_with(&prefix) || !text.ends_with(".json") {
+        if !text.starts_with(&prefix) || Path::new(text).extension() != Some("json".as_ref()) {
             continue;
         }
         if receipt.is_some() || !entry.file_type().is_ok_and(|kind| kind.is_file()) {

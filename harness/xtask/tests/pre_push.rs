@@ -79,43 +79,14 @@ fn run_git(root: &Path, args: &[&str]) -> String {
     checked(git(root).args(args).output().unwrap())
 }
 
-#[test]
-fn push_verifies_each_distinct_branch_tip_from_an_isolated_checkout() {
-    let fixture = Fixture::new();
-    let source = fixture.0.join("source");
-    let remote = fixture.0.join("remote");
-    let tools = fixture.0.join("tools");
-    let invocations = fixture.0.join("invocations");
-    for directory in [&source, &remote, &tools] {
-        fs::create_dir(directory).unwrap();
-    }
-    run_git(&source, &["init", "--initial-branch=current"]);
-    run_git(&remote, &["init", "--bare", "--initial-branch=current"]);
-    fs::write(source.join("Cargo.lock"), "clean locked graph\n").unwrap();
-    fs::write(source.join("README.md"), "# initial\n").unwrap();
-    fs::write(source.join(".gitignore"), "/target/\n/harness/hooks/\n").unwrap();
-    run_git(&source, &["add", "."]);
-    run_git(&source, &["commit", "-m", "clean base"]);
-    let clean = run_git(&source, &["rev-parse", "HEAD"]);
-    run_git(&source, &["switch", "-c", "outgoing"]);
-    fs::write(source.join("README.md"), "# docs only\n").unwrap();
-    run_git(&source, &["commit", "-am", "docs only"]);
-    let outgoing = run_git(&source, &["rev-parse", "HEAD"]);
-    run_git(&source, &["switch", "current"]);
-    fs::write(source.join("Cargo.lock"), "different staged graph\n").unwrap();
-    run_git(&source, &["add", "Cargo.lock"]);
-    fs::write(source.join("Cargo.lock"), "different working graph\n").unwrap();
-    let before = run_git(&source, &["status", "--porcelain"]);
-
-    let before_index = fs::read(source.join(".git/index")).unwrap();
+fn install_hook_and_tools(source: &Path, tools: &Path) -> std::ffi::OsString {
     let hooks = source.join("harness/hooks");
     fs::create_dir_all(&hooks).unwrap();
     let hook = hooks.join("pre-push");
     let hook_source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../hooks/pre-push");
     fs::copy(hook_source, &hook).unwrap();
     assert_ne!(fs::metadata(&hook).unwrap().permissions().mode() & 0o111, 0);
-    run_git(&source, &["config", "core.hooksPath", "harness/hooks"]);
-    let config = fs::read(source.join(".git/config")).unwrap();
+    run_git(source, &["config", "core.hooksPath", "harness/hooks"]);
     let cargo = tools.join("cargo");
     fs::write(
         &cargo,
@@ -154,10 +125,43 @@ esac
     )
     .unwrap();
     executable(&cargo);
-    let path = env::join_paths(
-        std::iter::once(tools).chain(env::split_paths(&env::var_os("PATH").unwrap())),
+    env::join_paths(
+        std::iter::once(tools.to_path_buf()).chain(env::split_paths(&env::var_os("PATH").unwrap())),
     )
-    .unwrap();
+    .unwrap()
+}
+
+#[test]
+fn push_verifies_each_distinct_branch_tip_from_an_isolated_checkout() {
+    let fixture = Fixture::new();
+    let source = fixture.0.join("source");
+    let remote = fixture.0.join("remote");
+    let tools = fixture.0.join("tools");
+    let invocations = fixture.0.join("invocations");
+    for directory in [&source, &remote, &tools] {
+        fs::create_dir(directory).unwrap();
+    }
+    run_git(&source, &["init", "--initial-branch=current"]);
+    run_git(&remote, &["init", "--bare", "--initial-branch=current"]);
+    fs::write(source.join("Cargo.lock"), "clean locked graph\n").unwrap();
+    fs::write(source.join("README.md"), "# initial\n").unwrap();
+    fs::write(source.join(".gitignore"), "/target/\n/harness/hooks/\n").unwrap();
+    run_git(&source, &["add", "."]);
+    run_git(&source, &["commit", "-m", "clean base"]);
+    let clean = run_git(&source, &["rev-parse", "HEAD"]);
+    run_git(&source, &["switch", "-c", "outgoing"]);
+    fs::write(source.join("README.md"), "# docs only\n").unwrap();
+    run_git(&source, &["commit", "-am", "docs only"]);
+    let outgoing = run_git(&source, &["rev-parse", "HEAD"]);
+    run_git(&source, &["switch", "current"]);
+    fs::write(source.join("Cargo.lock"), "different staged graph\n").unwrap();
+    run_git(&source, &["add", "Cargo.lock"]);
+    fs::write(source.join("Cargo.lock"), "different working graph\n").unwrap();
+    let before = run_git(&source, &["status", "--porcelain"]);
+
+    let before_index = fs::read(source.join(".git/index")).unwrap();
+    let path = install_hook_and_tools(&source, &tools);
+    let config = fs::read(source.join(".git/config")).unwrap();
     let push = |policy_case: &str, specs: &[&str]| {
         git(&source)
             .args(["push", remote.to_str().unwrap()])
@@ -188,34 +192,7 @@ esac
         outgoing
     );
 
-    for (policy_case, diagnostic, result) in [
-        (
-            "advisory",
-            "RUSTSEC-2000-0001 affects fixture-dependency 1.0.0",
-            "failed",
-        ),
-        ("fetch", "could not fetch the advisory database", "failed"),
-        (
-            "prerequisite",
-            "not run, pinned cargo-deny unavailable",
-            "not-run",
-        ),
-    ] {
-        let rejected = push(policy_case, &["outgoing:refs/heads/third"]);
-        assert!(!rejected.status.success());
-        let console = [rejected.stdout, rejected.stderr].concat();
-        let console = String::from_utf8_lossy(&console);
-        assert!(console.contains(diagnostic), "{console}");
-        assert_eq!(run_git(&remote, &["rev-parse", "refs/heads/third"]), clean);
-        let receipt = console
-            .lines()
-            .find_map(|line| line.strip_prefix("pre-push verification evidence: "))
-            .unwrap();
-        let receipt: serde_json::Value =
-            serde_json::from_slice(&fs::read(source.join(receipt)).unwrap()).unwrap();
-        assert_eq!(receipt["source"]["commit"], outgoing);
-        assert_eq!(receipt["result"], result);
-    }
+    verify_blocked_updates(&source, &remote, &outgoing, &clean, push);
 
     let before_calls = fs::read_to_string(&invocations).unwrap();
     checked(push(
@@ -239,4 +216,41 @@ esac
     assert_eq!(fs::read(source.join(".git/index")).unwrap(), before_index);
     assert_eq!(fs::read(source.join(".git/config")).unwrap(), config);
     assert_eq!(run_git(&source, &["status", "--porcelain"]), before);
+}
+
+fn verify_blocked_updates(
+    source: &Path,
+    remote: &Path,
+    outgoing: &str,
+    clean: &str,
+    push: impl Fn(&str, &[&str]) -> Output,
+) {
+    for (policy_case, diagnostic, result) in [
+        (
+            "advisory",
+            "RUSTSEC-2000-0001 affects fixture-dependency 1.0.0",
+            "failed",
+        ),
+        ("fetch", "could not fetch the advisory database", "failed"),
+        (
+            "prerequisite",
+            "not run, pinned cargo-deny unavailable",
+            "not-run",
+        ),
+    ] {
+        let rejected = push(policy_case, &["outgoing:refs/heads/third"]);
+        assert!(!rejected.status.success());
+        let console = [rejected.stdout, rejected.stderr].concat();
+        let console = String::from_utf8_lossy(&console);
+        assert!(console.contains(diagnostic), "{console}");
+        assert_eq!(run_git(remote, &["rev-parse", "refs/heads/third"]), clean);
+        let receipt = console
+            .lines()
+            .find_map(|line| line.strip_prefix("pre-push verification evidence: "))
+            .unwrap();
+        let receipt: serde_json::Value =
+            serde_json::from_slice(&fs::read(source.join(receipt)).unwrap()).unwrap();
+        assert_eq!(receipt["source"]["commit"], outgoing);
+        assert_eq!(receipt["result"], result);
+    }
 }
