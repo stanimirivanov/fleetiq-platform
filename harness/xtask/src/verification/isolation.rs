@@ -15,7 +15,7 @@ pub(super) fn run(root: &Path) -> Result<(), String> {
         git(root).args(["diff", "--quiet", "HEAD", "--"]),
         "commit tracked changes before proving application isolation",
     )?;
-    let scratch = Scratch::create()?;
+    let scratch = Scratch::create("app-isolation")?;
     let archive = scratch.0.join("source.tar");
     let application = scratch.0.join("application");
     fs::create_dir(&application).map_err(|_| "could not create the application directory")?;
@@ -40,15 +40,12 @@ pub(super) fn run(root: &Path) -> Result<(), String> {
         .map_err(|_| "could not remove harness/ from the isolated tree")?;
 
     checked(
-        cargo(&application).env("SQLX_OFFLINE", "true").args([
-            "build",
-            "--workspace",
-            "--all-features",
-            "--locked",
-        ]),
+        cargo(&application, &application.join("target"))
+            .env("SQLX_OFFLINE", "true")
+            .args(["build", "--workspace", "--all-features", "--locked"]),
         "build the locked application workspace without harness/",
     )?;
-    let mut tests = cargo(&application);
+    let mut tests = cargo(&application, &application.join("target"));
     tests.args([
         "nextest",
         "run",
@@ -64,18 +61,24 @@ pub(super) fn run(root: &Path) -> Result<(), String> {
         "run the full application test suite without harness/",
     )?;
     checked(
-        cargo(&application).args(["test", "--workspace", "--all-features", "--locked", "--doc"]),
+        cargo(&application, &application.join("target")).args([
+            "test",
+            "--workspace",
+            "--all-features",
+            "--locked",
+            "--doc",
+        ]),
         "run application doctests without harness/",
     )?;
     println!("application isolation passed: locked build, full Nextest suite, and doctests");
     Ok(())
 }
 
-fn cargo(application: &Path) -> Command {
+pub(super) fn cargo(source: &Path, target: &Path) -> Command {
     let mut command = Command::new("cargo");
     command
-        .current_dir(application)
-        .env("CARGO_TARGET_DIR", application.join("target"))
+        .current_dir(source)
+        .env("CARGO_TARGET_DIR", target)
         .env("CARGO_INCREMENTAL", "0")
         .env_remove("CARGO_BUILD_BUILD_DIR")
         .env_remove("RUSTC_WRAPPER")
@@ -93,10 +96,10 @@ fn checked(command: &mut Command, operation: &str) -> Result<(), String> {
     Ok(())
 }
 
-struct Scratch(PathBuf);
+pub(super) struct Scratch(pub(super) PathBuf);
 
 impl Scratch {
-    fn create() -> Result<Self, String> {
+    pub(super) fn create(purpose: &str) -> Result<Self, String> {
         let stamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_err(|_| "could not name the isolation directory")?;
@@ -104,11 +107,19 @@ impl Scratch {
             .canonicalize()
             .map_err(|_| "could not resolve the temporary directory")?;
         let directory = parent.join(format!(
-            "fleetiq-app-isolation-{}-{}",
+            "fleetiq-{purpose}-{}-{}",
             std::process::id(),
             stamp.as_nanos()
         ));
-        fs::create_dir(&directory).map_err(|_| "could not create a fresh isolation directory")?;
+        let mut builder = fs::DirBuilder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            builder.mode(0o700);
+        }
+        builder
+            .create(&directory)
+            .map_err(|_| "could not create a fresh isolation directory")?;
         Ok(Self(directory))
     }
 }
@@ -116,7 +127,7 @@ impl Scratch {
 impl Drop for Scratch {
     fn drop(&mut self) {
         if fs::remove_dir_all(&self.0).is_err() {
-            eprintln!("could not clean up the application isolation directory");
+            eprintln!("could not clean up the isolation directory");
         }
     }
 }
@@ -127,9 +138,9 @@ mod tests {
 
     #[test]
     fn application_commands_have_a_private_source_and_target_directory() {
-        let scratch = Scratch::create().unwrap();
-        let command = cargo(&scratch.0);
+        let scratch = Scratch::create("app-isolation").unwrap();
         let target = scratch.0.join("target");
+        let command = cargo(&scratch.0, &target);
         assert_eq!(command.get_current_dir(), Some(scratch.0.as_path()));
         assert!(
             command.get_envs().any(

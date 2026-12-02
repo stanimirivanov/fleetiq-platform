@@ -10,6 +10,7 @@ mod evidence;
 mod isolation;
 mod mutation;
 mod nextest;
+mod pre_push;
 mod process;
 mod runner;
 
@@ -44,4 +45,11 @@ pub(crate) fn run(root: &Path, group: Group, base: Option<&str>) -> Result<bool,
 /// Proves application build and tests in a fresh committed tree without the harness.
 pub(crate) fn app_isolation(root: &Path) -> Result<(), String> {
     isolation::run(root)
+}
+
+/// Runs the supply-chain group for the outgoing branch commits provided by Git.
+pub(crate) fn pre_push() -> Result<(), String> {
+    let root =
+        std::env::var_os("FLEETIQ_PRE_PUSH_ROOT").ok_or("missing originating push checkout")?;
+    pre_push::run(Path::new(&root), std::io::stdin().lock())
 }

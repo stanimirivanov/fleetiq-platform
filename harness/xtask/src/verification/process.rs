@@ -75,7 +75,7 @@ impl<'a> System<'a> {
     pub(super) fn report(&self, group: Group, entries: &[ResultEntry], passed: bool) -> Value {
         let end = context(self.root);
         let mut report = json!({
-            "schema_version": 1,
+            "schema_version": evidence::SCHEMA_VERSION,
             "group": group.name(),
             "complete_pass": passed,
             "source": self.context.as_ref().ok().map(|context| json!({ "commit": context.head, "dirty": context.dirty })),

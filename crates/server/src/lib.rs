@@ -1,9 +1,9 @@
 //! Backend composition root, HTTP health surface, and protected identity/metadata operations for `FleetIQ`.
 //!
 //! The crate owns process configuration, PostgreSQL startup, migrations,
-//! transport binding, and graceful shutdown. Browser sessions or configured
-//! workload credentials authenticate protected operations against current identity
-//! mappings and tenant policy.
+//! transport binding, and graceful shutdown. Protected requests use browser
+//! sessions, configured workload credentials or Kubernetes `TokenReview` against
+//! current actor mappings and tenant policy.
 
 mod actor_administration;
 mod bearer_authentication;
@@ -22,6 +22,8 @@ mod definition_administration;
 mod external_identity_administration;
 mod health;
 mod http_api;
+mod http_trust;
+mod kubernetes_token_review;
 mod migration;
 mod runtime;
 mod schema_mode;
@@ -92,6 +94,12 @@ async fn application_router(pool: PgPool, config: &ServerConfig) -> Result<Route
                 browser.clone(),
                 provider,
             ));
+    } else if let Some(review) = config.token_review() {
+        let authentication = fleetiq_access::CallerAuthenticationService::new(
+            kubernetes_token_review::KubernetesTokenReviewer::new(review.clone())?,
+            fleetiq_postgres::PostgresActorIdentityResolver::new(pool.clone()),
+        );
+        router = router.merge(current_state::router(pool, authentication));
     } else if let Some(bearer) = config.bearer_identity() {
         let authentication = fleetiq_access::CallerAuthenticationService::new(
             bearer_authentication::ConfiguredBearerAuthenticator::new(bearer.clone()),

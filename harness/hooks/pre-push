@@ -1,0 +1,33 @@
+#!/bin/sh
+# A tag or deletion alone does not need the Cargo verifier.
+updates=$(LC_ALL=C awk '
+    function oid(value) {
+        return (length(value) == 40 || length(value) == 64) && value !~ /[^0-9a-f]/
+    }
+    NF < 4 || !oid($NF) || !oid($(NF-2)) || $(NF-1) !~ /^refs\// ||
+        ($(NF-1) ~ /^refs\/heads\// && $(NF-2) ~ /[^0]/)
+') || exit 1
+[ -n "$updates" ] || exit 0
+# Bootstrap from committed harness files without loading Cargo config in the push checkout.
+set -eu
+root=$(pwd -P)
+head=$(git --no-replace-objects rev-parse --verify HEAD)
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/fleetiq-pre-push-bootstrap.XXXXXXXX")
+trap 'rm -rf -- "$scratch"' EXIT
+trap 'exit 1' HUP INT TERM
+scratch=$(cd "$scratch" && pwd -P)
+(
+    unset $(git rev-parse --local-env-vars)
+    unset GIT_ATTR_SOURCE
+    export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_ATTR_NOSYSTEM=1
+    git clone --shared --no-checkout --quiet --template= -- "$root" "$scratch/source"
+    mkdir -p "$scratch/source/.git/info"
+    printf '%s\n' '* -text -eol -ident -filter -working-tree-encoding' > "$scratch/source/.git/info/attributes"
+    cd "$scratch/source"
+    git --no-replace-objects -c core.symlinks=false checkout "$head" -- \
+        harness/Cargo.toml harness/Cargo.lock harness/xtask/Cargo.toml harness/xtask/src rust-toolchain.toml
+    FLEETIQ_PRE_PUSH_ROOT="$root" CARGO_TARGET_DIR="$scratch/target" \
+        cargo run --locked --manifest-path harness/Cargo.toml -- verify --pre-push <<EOF_GIT_REFS
+$updates
+EOF_GIT_REFS
+)

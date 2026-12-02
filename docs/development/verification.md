@@ -126,10 +126,11 @@ The commit stage is opt-in. CI continues to run Architecture with its real
 scanner fixtures and runs the application and isolation suites in its existing
 parallel jobs.
 
-### Enable the Git pre-commit hook
+### Enable the local Git hooks
 
 From the repository root, first check whether Git already has a hooks path.
-Keep any existing hook setup and run the commit stage manually if needed.
+Keep any existing hook setup and run the required verification groups manually
+if needed.
 
 ```bash
 git config --show-origin --get core.hooksPath
@@ -142,7 +143,7 @@ hooks directory, opt in for this local repository:
 git config --local core.hooksPath harness/hooks
 ```
 
-The [hook](../../harness/hooks/pre-commit) runs the same commit stage against
+The [pre-commit hook](../../harness/hooks/pre-commit) runs the same commit stage against
 `origin/main`. Fetch trusted `main` before committing. Stage the intended changes
 with `git add` or `git add -p`, then run `git commit`. Git's auto-staging and
 path-limited commit modes use a separate index, which the stage rejects before
@@ -151,6 +152,32 @@ still reads the working tree and incoming history where the checks require them.
 
 The local setting is shared by linked worktrees. If this opt-in added the
 setting, undo it with `git config --local --unset core.hooksPath`.
+
+## Pre-push supply-chain check
+
+The same [local Git hooks setup](#enable-the-local-git-hooks) enables the
+[pre-push hook](../../harness/hooks/pre-push). Git supplies each outgoing
+destination ref and source commit ID. For branch updates the hook loads its
+launcher from a private snapshot of the harness sources and Rust toolchain file
+at the originating checkout's committed HEAD. It runs
+`cargo xtask verify --group supply-chain` in a detached local checkout of each
+distinct outgoing commit. The checkout uses committed file bytes for both
+lockfiles and the dependency policy and rejects symlinks and submodules.
+This also applies to documentation-only commits. Branch deletions and tag
+updates do not need a supply-chain run.
+
+The hook leaves the current branch, working tree, index and Git configuration
+in place and retains each validated `supply-chain-*.json` receipt under the
+originating checkout's ignored `target/verification/`. The receipt must name
+the outgoing commit, describe the supply-chain checks, and agree with the
+verifier's exit status. The hook retains valid failed or not-run results and
+rejects the push if a check fails, cannot run, or produces missing or invalid
+evidence. Follow
+the tool diagnostics for an advisory ID, affected package and version, an
+advisory-fetch failure, or a missing prerequisite. The hook uses the existing
+[pinned tools and live advisory data](#prepare-prerequisites). CI runs the
+same group independently. Review and opt in only from a trusted checkout
+because the hook runs the verifier committed at each outgoing tip.
 
 ## Select an explicit group
 

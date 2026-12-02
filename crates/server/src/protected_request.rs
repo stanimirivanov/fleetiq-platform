@@ -59,16 +59,31 @@ pub(crate) trait RequestAuthenticator: Send + Sync {
     ) -> impl Future<Output = Result<AuthenticatedActor, ProtectedRequestError>> + Send + 'a;
 }
 
+/// The HTTP shape each bearer mode accepts before consulting its authenticator.
+pub(crate) trait HttpBearerCredential: Sized + Send {
+    fn from_token(token: &str) -> Option<Self>;
+}
+
+impl HttpBearerCredential for String {
+    fn from_token(token: &str) -> Option<Self> {
+        (token.len() == 64 && token.bytes().all(|byte| byte.is_ascii_hexdigit()))
+            .then(|| token.to_owned())
+    }
+}
+
 impl<A, R> RequestAuthenticator for CallerAuthenticationService<A, R>
 where
-    A: ExternalIdentityAuthenticator<Credential = String>,
+    A: ExternalIdentityAuthenticator,
+    A::Credential: HttpBearerCredential,
     R: ActorIdentityResolver,
 {
     async fn authenticate(
         &self,
         headers: &HeaderMap,
     ) -> Result<AuthenticatedActor, ProtectedRequestError> {
-        let credential = bearer_credential(headers).ok_or(ProtectedRequestError::Unauthorized)?;
+        let credential = bearer_token(headers)
+            .and_then(A::Credential::from_token)
+            .ok_or(ProtectedRequestError::Unauthorized)?;
         self.authenticate(&credential)
             .await
             .map_err(|error| match error {
@@ -105,20 +120,14 @@ where
     }
 }
 
-fn bearer_credential(headers: &HeaderMap) -> Option<String> {
+fn bearer_token(headers: &HeaderMap) -> Option<&str> {
     let mut values = headers.get_all(header::AUTHORIZATION).iter();
     let value = values.next()?.to_str().ok()?;
     if values.next().is_some() {
         return None;
     }
     let (scheme, token) = value.split_once(' ')?;
-    if !scheme.eq_ignore_ascii_case("Bearer")
-        || token.len() != 64
-        || !token.bytes().all(|byte| byte.is_ascii_hexdigit())
-    {
-        return None;
-    }
-    Some(token.to_owned())
+    scheme.eq_ignore_ascii_case("Bearer").then_some(token)
 }
 
 fn challenge() -> Response {

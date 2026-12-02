@@ -12,6 +12,7 @@ pub(super) enum Command {
     SecretFixtures,
     AppIsolation,
     VerifyList,
+    VerifyPrePush,
     VerifyCi { write: bool },
     Verify { group: Group, base: Option<String> },
     Help,
@@ -37,6 +38,7 @@ pub(super) fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Comma
         ["secrets", "--fixtures"] => Ok(Command::SecretFixtures),
         ["app-isolation"] => Ok(Command::AppIsolation),
         ["verify", "--list"] => Ok(Command::VerifyList),
+        ["verify", "--pre-push"] => Ok(Command::VerifyPrePush),
         ["verify", "--check-ci"] => Ok(Command::VerifyCi { write: false }),
         ["verify", "--write-ci"] => Ok(Command::VerifyCi { write: true }),
         ["verify", "--stage", stage, "--base", base] if valid_base(base) => {

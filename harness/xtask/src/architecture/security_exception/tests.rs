@@ -30,14 +30,14 @@ fn accepts_only_the_reviewed_graph_with_cargo_reference_qualifiers() {
         "rsa 0.9.10",
         "rsa 0.9.10 (registry+https://github.com/rust-lang/crates.io-index)",
     ] {
-        validate_lockfile(&reviewed_lockfile("4.0.1", "0.9.10", reference))
+        validate_lockfile(&reviewed_lockfile("4.1.0", "0.9.10", reference))
             .expect("the reviewed verification-only edge should pass");
     }
 }
 
 #[test]
 fn rejects_changed_oidc_versions_including_prereleases_and_build_metadata() {
-    for version in ["4.0.0", "4.0.2", "4.0.1-beta.1", "4.0.1+unreviewed"] {
+    for version in ["4.0.1", "4.1.1", "4.1.0-beta.1", "4.1.0+unreviewed"] {
         let error = validate_lockfile(&reviewed_lockfile(version, "0.9.10", "rsa"))
             .expect_err("any OIDC version change requires a new security review");
         assert!(error.contains("unreviewed `openidconnect` version"));
@@ -48,7 +48,7 @@ fn rejects_changed_oidc_versions_including_prereleases_and_build_metadata() {
 #[test]
 fn rejects_changed_rsa_versions_including_prereleases() {
     for version in ["0.9.9", "0.9.11", "0.9.10-beta.1"] {
-        let error = validate_lockfile(&reviewed_lockfile("4.0.1", version, "rsa"))
+        let error = validate_lockfile(&reviewed_lockfile("4.1.0", version, "rsa"))
             .expect_err("the exception does not approve another RSA release");
         assert!(error.contains("unreviewed `rsa` version"));
     }
@@ -63,7 +63,7 @@ fn rejects_an_additional_rsa_consumer_even_when_oidc_is_also_present() {
     ] {
         let lockfile = format!(
             "{}\n[[package]]\nname = \"unreviewed-consumer\"\nversion = \"1.0.0\"\ndependencies = [\"{reference}\"]\n",
-            reviewed_lockfile("4.0.1", "0.9.10", "rsa"),
+            reviewed_lockfile("4.1.0", "0.9.10", "rsa"),
         );
         let error = validate_lockfile(&lockfile).expect_err("every direct RSA consumer is checked");
         assert!(error.contains("unreviewed RSA consumer `unreviewed-consumer`"));
@@ -72,10 +72,10 @@ fn rejects_an_additional_rsa_consumer_even_when_oidc_is_also_present() {
 
 #[test]
 fn rejects_multiple_reviewed_package_records() {
-    for (name, version) in [("openidconnect", "4.0.1"), ("rsa", "0.9.10")] {
+    for (name, version) in [("openidconnect", "4.1.0"), ("rsa", "0.9.10")] {
         let lockfile = format!(
             "{}\n[[package]]\nname = \"{name}\"\nversion = \"{version}\"\nsource = \"{REGISTRY}\"\n",
-            reviewed_lockfile("4.0.1", "0.9.10", "rsa"),
+            reviewed_lockfile("4.1.0", "0.9.10", "rsa"),
         );
         let error = validate_lockfile(&lockfile).expect_err("additional versions are not approved");
         assert!(error.contains(&format!("multiple `{name}` packages")));
@@ -84,7 +84,7 @@ fn rejects_multiple_reviewed_package_records() {
 
 #[test]
 fn rejects_an_unreviewed_source_despite_matching_name_and_version() {
-    let lockfile = reviewed_lockfile("4.0.1", "0.9.10", "rsa")
+    let lockfile = reviewed_lockfile("4.1.0", "0.9.10", "rsa")
         .replace(REGISTRY, "git+https://example.invalid/unreviewed");
     let error = validate_lockfile(&lockfile).expect_err("source changes require review");
     assert!(error.contains("must come from crates.io"));
@@ -97,7 +97,7 @@ fn rejects_a_stale_exception_or_wrong_dependency_qualifier() {
         "rsa 0.9.11",
         "rsa 0.9.10 (git+https://example.invalid)",
     ] {
-        validate_lockfile(&reviewed_lockfile("4.0.1", "0.9.10", reference))
+        validate_lockfile(&reviewed_lockfile("4.1.0", "0.9.10", reference))
             .expect_err("missing or changed edges cannot inherit the exception");
     }
 }
