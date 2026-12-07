@@ -45,8 +45,10 @@ convenient rule.
 
 ## Verification
 
-Before creating a PR, run `cargo xtask verify --group supply-chain` on the final
-candidate. Failed checks or missing prerequisites leave dependency review incomplete.
+Before pushing a PR candidate, run `cargo xtask verify --group supply-chain`.
+The [local pre-push hook](docs/development/verification.md#pre-push-supply-chain-check)
+runs the same check on each outgoing branch tip. Failed checks or missing
+prerequisites leave dependency review incomplete.
 
 Run the fast, database-independent structural checks during editing:
 
