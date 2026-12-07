@@ -1,0 +1,187 @@
+---
+deadlock_detection: false
+options:
+    max_actions: 6
+    max_concurrent_actions: 1
+    crash_on_yield: false
+---
+
+# Each tenant selects the same rule and rule revision. The bounded evidence
+# sequence has phase versions 1 (pending), 2 (firing), and 3 (resolved).
+TENANTS = ["tenant-a", "tenant-b"]
+ACTORS = ["operator-a", "operator-b"]
+OPEN_VERSIONS = [1, 2]
+
+def receipt_key(tenant, version):
+    return tenant + ":" + str(version)
+
+def grant_key(tenant, actor):
+    return tenant + ":" + actor
+
+role AlertService:
+    action Init:
+        self.versions = {tenant: 0 for tenant in TENANTS}
+        self.grants = {
+            grant_key("tenant-a", "operator-a"): True,
+            grant_key("tenant-a", "operator-b"): True,
+            grant_key("tenant-b", "operator-b"): True,
+        }
+        self.receipts = {}
+        self.intents = {tenant: [] for tenant in TENANTS}
+        self.observation = ("init",)
+
+    atomic action Publish:
+        tenant = oneof TENANTS
+        version = self.versions[tenant] + 1
+        require version <= 3
+        self.versions[tenant] = version
+        if version in [2, 3]:
+            self.intents[tenant].append(version)
+        self.observation = ("publish", tenant)
+        return version
+
+    atomic action Acknowledge:
+        tenant = oneof TENANTS
+        actor = oneof ACTORS
+        version = oneof [1, 2, 3]
+        key = receipt_key(tenant, version)
+        receipt = self.receipts.get(key)
+        status = 409
+        if not self.grants.get(grant_key(tenant, actor), False):
+            status = 403
+        elif receipt == None and version == self.versions[tenant] and version in OPEN_VERSIONS:
+            # Symbolic recording time, allocated once on the successful write.
+            prior_receipts = len([k for k in self.receipts if k.startswith(tenant + ":")])
+            receipt = (actor, prior_receipts + 1)
+            self.receipts[key] = receipt
+            status = 200
+        elif receipt != None and receipt[0] == actor:
+            status = 200
+        result = receipt if status == 200 else None
+        self.observation = ("ack", tenant, actor, version, status, result)
+        return (status, result)
+
+    atomic action Read:
+        tenant = oneof TENANTS
+        version = self.versions[tenant]
+        history = [self.receipts.get(receipt_key(tenant, v)) for v in range(1, version + 1)]
+        current = self.receipts.get(receipt_key(tenant, version))
+        self.observation = ("read", tenant, version, current, history)
+        return (version, current, history)
+
+    atomic action Revoke:
+        tenant = oneof TENANTS
+        actor = oneof ACTORS
+        key = grant_key(tenant, actor)
+        require self.grants.get(key, False)
+        self.grants[key] = False
+        self.observation = ("revoke", tenant, actor)
+        return 200
+
+action Init:
+    service = AlertService()
+
+always assertion ReceiptsIdentifyAnObservedOpenVersion:
+    keys = [receipt_key(tenant, v) for tenant in TENANTS
+            for v in OPEN_VERSIONS if v <= service.versions[tenant]]
+    for key in service.receipts:
+        if key not in keys or service.receipts[key][0] not in ACTORS:
+            return False
+    return True
+
+transition assertion ReceiptsAreImmutable(before, after):
+    for key in before.service.receipts:
+        if after.service.receipts.get(key) != before.service.receipts[key]:
+            return False
+    return True
+
+transition assertion ExactAcknowledgementOutcome(before, after):
+    observation = after.service.observation
+    if observation[0] != "ack":
+        return after.service.receipts == before.service.receipts
+    tenant, actor, version, status, result = observation[1:]
+    key = receipt_key(tenant, version)
+    original = before.service.receipts.get(key)
+    authorized = before.service.grants.get(grant_key(tenant, actor), False)
+    first = original == None and version == before.service.versions[tenant] and version in OPEN_VERSIONS
+    expected = dict(before.service.receipts)
+    if authorized and first:
+        if result == None or result[0] != actor:
+            return False
+        expected[key] = result
+    return (after.service.versions == before.service.versions
+            and after.service.intents == before.service.intents
+            and after.service.grants == before.service.grants
+            and after.service.receipts == expected
+            and (status, result) == (
+                (403, None) if not authorized else
+                (200, original) if original != None and original[0] == actor else
+                (200, result) if first else (409, None)))
+
+always assertion ReadsReferenceTheirExactVersions:
+    observation = service.observation
+    if observation[0] != "read":
+        return True
+    tenant, version, current, history = observation[1:]
+    if version != service.versions[tenant] or len(history) != version:
+        return False
+    for index in range(len(history)):
+        if history[index] != service.receipts.get(receipt_key(tenant, index + 1)):
+            return False
+    return current == (history[-1] if history else None)
+
+exists assertion PendingReceiptVisibleOnlyInHistoryWhenFiring:
+    observation = service.observation
+    return (observation[0] == "read" and observation[2] == 2 and
+            observation[3] == None and observation[4][0] != None)
+
+exists assertion OriginalAuthorRetriesPendingWhileFiring:
+    observation = service.observation
+    return (observation[0] == "ack" and observation[3] == 1 and
+            observation[4] == 200 and service.versions[observation[1]] == 2)
+
+exists assertion LaterVersionHasItsOwnReceipt:
+    for tenant in TENANTS:
+        pending = service.receipts.get(receipt_key(tenant, 1))
+        firing = service.receipts.get(receipt_key(tenant, 2))
+        if pending != None and firing != None and pending[1] != firing[1]:
+            return True
+    return False
+
+exists assertion OriginalAuthorRetriesAfterResolution:
+    observation = service.observation
+    return (observation[0] == "ack" and observation[3] == 2 and
+            observation[4] == 200 and service.versions[observation[1]] == 3)
+
+exists assertion OriginalAuthorDeniedAfterRevocation:
+    observation = service.observation
+    if observation[0] != "ack" or observation[4] != 403:
+        return False
+    receipt = service.receipts.get(receipt_key(observation[1], observation[3]))
+    return receipt != None and receipt[0] == observation[2]
+
+exists assertion CompetingAuthorConflicts:
+    observation = service.observation
+    if observation[0] != "ack" or observation[4] != 409:
+        return False
+    receipt = service.receipts.get(receipt_key(observation[1], observation[3]))
+    return receipt != None and receipt[0] != observation[2]
+
+exists assertion TenantReceiptsAreIndependent:
+    left = service.receipts.get(receipt_key("tenant-a", 1))
+    right = service.receipts.get(receipt_key("tenant-b", 1))
+    return left != None and right != None and left[0] != right[0]
+
+exists assertion CrossTenantWithoutGrantDenied:
+    observation = service.observation
+    return (observation[0] == "ack" and observation[1:5] == ("tenant-b", "operator-a", 1, 403)
+            and service.versions["tenant-b"] == 1 and service.grants[grant_key("tenant-a", "operator-a")])
+
+exists assertion UnobservedConflicts:
+    observation = service.observation
+    return observation[0] == "ack" and observation[4] == 409 and service.versions[observation[1]] == 0
+
+exists assertion ResolvedVersionConflicts:
+    observation = service.observation
+    return (observation[0] == "ack" and observation[3:5] == (3, 409)
+            and service.versions[observation[1]] == 3)

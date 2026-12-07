@@ -39,13 +39,24 @@ fn definition(threshold: &str, hold: u32) -> Value {
     json!({"kind":"numeric-threshold-v1","calculator":"mean","version":"1","scope":"asset-a","target":"result","output_property":"mean.voltage","output_version":1,"output_index":0,"comparison":"gt","threshold":threshold,"threshold_unit":"volt","hold_ms":hold,"resolution":"resolve_on_false","resolve_after_ms":0})
 }
 pub(crate) async fn rule(pool: &PgPool, id: &str, threshold: &str, hold: u32) {
-    sqlx::query("SELECT analytics.create_alert_rule_revision('tenant-a',$1,1,'operator-a',$2)")
+    rule_for_tenant(pool, "tenant-a", id, threshold, hold).await;
+}
+pub(crate) async fn rule_for_tenant(
+    pool: &PgPool,
+    tenant: &str,
+    id: &str,
+    threshold: &str,
+    hold: u32,
+) {
+    sqlx::query("SELECT analytics.create_alert_rule_revision($1,$2,1,'operator-a',$3)")
+        .bind(tenant)
         .bind(id)
         .bind(definition(threshold, hold))
         .execute(pool)
         .await
         .unwrap();
-    sqlx::query("SELECT analytics.change_alert_rule_activation('tenant-a',$1,0,1,'operator-a')")
+    sqlx::query("SELECT analytics.change_alert_rule_activation($1,$2,0,1,'operator-a')")
+        .bind(tenant)
         .bind(id)
         .execute(pool)
         .await
@@ -84,8 +95,11 @@ async fn response(app: &Router, request: Request<Body>) -> (StatusCode, Value) {
     (status, body)
 }
 pub(crate) async fn get(app: &Router, suffix: &str) -> (StatusCode, Value) {
+    get_at(app, ROOT, suffix).await
+}
+pub(crate) async fn get_at(app: &Router, root: &str, suffix: &str) -> (StatusCode, Value) {
     let request = Request::builder()
-        .uri(format!("{ROOT}{suffix}"))
+        .uri(format!("{root}{suffix}"))
         .header("authorization", format!("Bearer {TOKEN}"))
         .body(Body::empty())
         .unwrap();

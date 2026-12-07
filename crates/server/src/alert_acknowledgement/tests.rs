@@ -1,3 +1,5 @@
+mod conformance;
+
 use super::*;
 use crate::alerts::tests::{boundary, get, publish, rule, setup};
 use axum::{
