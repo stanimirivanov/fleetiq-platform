@@ -45,13 +45,13 @@ getrandom = "0.4.3"
 openidconnect = { version = "4.1.0", default-features = false, features = ["reqwest", "rustls-tls"] }
 url = { version = "2.5.9", default-features = false }
 serde = { version = "1.0.228", default-features = false, features = ["derive"] }
-serde_json = { version = "1.0.151", default-features = false, features = ["std"] }
+serde_json = { version = "1.0.157", default-features = false, features = ["std"] }
 sqlx = { version = "0.9.0", default-features = false, features = ["bigdecimal", "macros", "migrate", "postgres", "runtime-tokio", "tls-rustls-ring-webpki"] }
 sha2 = { version = "0.11.0", default-features = false }
 subtle = { version = "2.6.1", default-features = false }
 tokio = { version = "~1.54.1", default-features = false, features = ["macros", "net", "rt-multi-thread", "signal", "time"] }
 tower = { version = "0.5.2", default-features = false, features = ["util"] }
-wasmtime = { version = "51.0.0", default-features = false, features = ["anyhow", "component-model", "cranelift", "runtime", "std"] }
+wasmtime = { version = "51.0.1", default-features = false, features = ["anyhow", "component-model", "cranelift", "runtime", "std"] }
 
 [workspace.lints.rust]
 missing_docs = "deny"
