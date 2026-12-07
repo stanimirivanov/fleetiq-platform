@@ -13,12 +13,9 @@ pub(crate) async fn setup(pool: &PgPool) -> Router {
     .execute(pool)
     .await
     .unwrap();
-    sqlx::raw_sql("INSERT INTO identity.tenant_action_grants VALUES ('tenant-a','operator-a','alerts.read'),('tenant-a','operator-a','alerts.manage'),('tenant-a','operator-a','metadata.read'),('tenant-b','operator-a','alerts.read');
-      INSERT INTO metadata.property_definitions (tenant_id,property_id,version,display_name,value_kind,canonical_unit) VALUES ('tenant-a','mean.voltage',1,'Mean','decimal','volt');
-      INSERT INTO metadata.asset_type_definitions (tenant_id,type_id,version,display_name,property_count) VALUES ('tenant-a','calculated',1,'Calculated',1);
-      INSERT INTO metadata.asset_type_properties (tenant_id,type_id,type_version,property_id,property_version,property_ordinal) VALUES ('tenant-a','calculated',1,'mean.voltage',1,1);
-      INSERT INTO metadata.assets (tenant_id,asset_id,type_id,type_version,display_name) VALUES ('tenant-a','result','calculated',1,'Result');
-      INSERT INTO analytics.calculator_definitions VALUES ('tenant-a','mean','1','window-mean-v1','electrical.voltage',1,'mean.voltage',1);").execute(pool).await.unwrap();
+    sqlx::raw_sql("INSERT INTO identity.tenant_action_grants VALUES ('tenant-a','operator-a','alerts.read'),('tenant-a','operator-a','alerts.manage'),('tenant-a','operator-a','metadata.read'),('tenant-b','operator-a','alerts.read');")
+        .execute(pool).await.unwrap();
+    seed_calculator_topology(pool, "tenant-a").await;
     let config = crate::ServerConfig::from_values("postgres://localhost/test", "127.0.0.1:0")
         .unwrap()
         .with_bearer_identity(TOKEN, "workload", "operator")
@@ -35,6 +32,33 @@ pub(crate) async fn setup(pool: &PgPool) -> Router {
         crate::mutation_guard::MutationGuard::Workload,
     )
 }
+pub(crate) async fn seed_calculator_topology(pool: &PgPool, tenant: &str) {
+    // The asset type membership constraint is checked at commit.
+    let mut transaction = pool.begin().await.unwrap();
+    for statement in [
+        "INSERT INTO metadata.property_definitions
+            (tenant_id,property_id,version,display_name,value_kind,canonical_unit)
+         VALUES ($1,'mean.voltage',1,'Mean','decimal','volt')",
+        "INSERT INTO metadata.asset_type_definitions
+            (tenant_id,type_id,version,display_name,property_count)
+         VALUES ($1,'calculated',1,'Calculated',1)",
+        "INSERT INTO metadata.asset_type_properties
+            (tenant_id,type_id,type_version,property_id,property_version,property_ordinal)
+         VALUES ($1,'calculated',1,'mean.voltage',1,1)",
+        "INSERT INTO metadata.assets (tenant_id,asset_id,type_id,type_version,display_name)
+         VALUES ($1,'result','calculated',1,'Result')",
+        "INSERT INTO analytics.calculator_definitions
+         VALUES ($1,'mean','1','window-mean-v1','electrical.voltage',1,'mean.voltage',1)",
+    ] {
+        sqlx::query(statement)
+            .bind(tenant)
+            .execute(&mut *transaction)
+            .await
+            .unwrap();
+    }
+    transaction.commit().await.unwrap();
+}
+
 fn definition(threshold: &str, hold: u32) -> Value {
     json!({"kind":"numeric-threshold-v1","calculator":"mean","version":"1","scope":"asset-a","target":"result","output_property":"mean.voltage","output_version":1,"output_index":0,"comparison":"gt","threshold":threshold,"threshold_unit":"volt","hold_ms":hold,"resolution":"resolve_on_false","resolve_after_ms":0})
 }

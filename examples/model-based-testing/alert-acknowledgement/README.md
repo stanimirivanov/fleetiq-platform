@@ -29,8 +29,9 @@ and no injected crashes. It checks that only observed open versions get
 receipts, that each existing receipt remains immutable, that granted
 same-author retries return that receipt, and that newer phases leave older
 receipts in history. Receipt time is an allocation symbol per tenant.
-The Rust model verifies the actual database-issued decimal string through
-retry and read equality. FizzBee checks the following reachable states
+The Rust model reads the stored timestamp by tenant, rule, revision and
+version. It checks the first HTTP receipt against that timestamp, then requires
+exact equality on retries and read projections. FizzBee checks the following reachable states
 alongside the safety assertions.
 
 | Witness | Observation |
@@ -84,9 +85,9 @@ cargo nextest run --locked --profile ci -p fleetiq-server -p fleetiq-postgres \
 ```
 
 The restored code passed all 28 selected tests on PostgreSQL 18.6 with
-Rust 1.100.0 and Nextest 0.9.145. The final focused run took 25.39 s excluding
-build, including 3.39 s and 3.58 s for the two native traces under the CI
-profile. PostgreSQL applied the complete 59-migration chain. Formatting and
+Rust 1.100.0 and Nextest 0.9.145. The run took 25.84 s excluding build,
+including 2.97 s for the pending-to-firing trace and 3.27 s for tenant
+isolation. PostgreSQL applied the complete 59-migration chain. Formatting and
 scoped strict Clippy also passed.
 
 ```bash
@@ -94,13 +95,14 @@ cargo fmt --all --check
 cargo clippy --locked -p fleetiq-server --lib --tests -- -D warnings
 ```
 
-The mandatory trace can cover each assertion in the existing
+The `pending_receipt_stays_in_history_as_firing_gets_its_own_receipt` trace
+can cover each assertion in the existing
 `pending_acknowledgement_does_not_carry_to_a_new_firing_version` example.
 Both tests stay in place during the pilot.
 
 | Existing assertion | Mandatory trace coverage |
 | --- | --- |
-| Pending version 1 acknowledges successfully | Step 2 requires HTTP 200 and verifies the author, version and recorded time. |
+| Pending version 1 acknowledges successfully | Step 2 requires HTTP 200 and checks the author, version and stored PostgreSQL timestamp. |
 | Firing has an empty current annotation | Step 3 requires firing version 2, empty version 2 annotation in detail and queue, and the original version 1 receipt in history. The read at step 4 repeats this check. |
 | Authorized retry of version 1 returns the original receipt | Step 5 compares the entire 200 response body with the stored observation. |
 | Firing version 2 acknowledges successfully | Step 7 requires HTTP 200 and its own version 2 receipt. |
@@ -108,8 +110,8 @@ Both tests stay in place during the pilot.
 
 The trace additionally observes an authorized retry after resolution, a
 competing author, a closed version and a revoked original author. The
-second trace interleaves tenant A and B evidence and verifies distinct
-first authors for equal keys, denial without a tenant grant, and authority
+`equal_rule_keys_are_isolated_across_tenants` trace interleaves tenant A and
+B evidence and verifies distinct first authors for equal keys, denial without a tenant grant, and authority
 in tenant B after revocation in tenant A.
 
 ### Representative defect replay
@@ -121,7 +123,7 @@ replacement trace by its full name.
 
 ```bash
 cargo nextest run --locked -p fleetiq-server --lib --profile ci \
-  -E 'test(=alert_acknowledgement::tests::conformance::pending_to_firing_mandatory_trace)'
+  -E 'test(=alert_acknowledgement::tests::conformance::pending_receipt_stays_in_history_as_firing_gets_its_own_receipt)'
 ```
 
 Nextest exited 100 at step 3. It observed
@@ -138,82 +140,190 @@ build `5548168990633d9fffc4b7d836466aaff03c9591`, archive SHA-256
 Use the [Rust binding from the checker tag](https://github.com/fizzbee-io/fizzbee/tree/d3269888e1f5f62a0f51e27cdd7fb69d486d0efc/mbt/lib/rust)
 for freshly generated code. The registry release named `0.1.1` predates the
 tagged source's generated fuzz interfaces and per-process socket.
-The scaffolder invokes `python`. Use a Python 3 executable with that name
-on the tool's PATH.
+Use Bash, Python 3, Rust 1.100.0 and Nextest 0.9.145. Set `FIZZ` to the
+absolute path of the extracted checker entry point and `MBT` to the absolute
+path of the extracted server and runner directory. Use the `model_dir` from
+the checker run above. Download the pinned Rust binding and counter example
+into scratch space.
 
 ```bash
-"$FIZZ" mbt-scaffold --lang rust --gen-adapter --out-dir "$model_dir/scaffold" \
-  "$model_dir/alert_acknowledgement.fizz"
-```
+set -euo pipefail
+scratch=$(mktemp -d)
+binding_rev=d3269888e1f5f62a0f51e27cdd7fb69d486d0efc
+counter_rev=71a0511a49008fc5d4f23419c43197751a6c2b4d
+mkdir -p "$scratch"/{checker-source,examples,python-path}
+curl -fsSL "https://codeload.github.com/fizzbee-io/fizzbee/tar.gz/$binding_rev" |
+  tar -xz --strip-components=1 -C "$scratch/checker-source"
+curl -fsSL "https://codeload.github.com/fizzbee-io/fizzbee-mbt-examples/tar.gz/$counter_rev" |
+  tar -xz --strip-components=1 -C "$scratch/examples"
+counter="$scratch/examples/examples/fizzbee-mbt-quickstart"
+ln -s "$(command -v python3)" "$scratch/python-path/python"
 
-The alert scaffold generated Rust traits, a dispatcher and adapter templates
-for all four operations. Place the four files under
-`alert-standalone/src/fizztests/alert_acknowledgement/`, declaring each
-parent module in the usual way. The standalone Cargo manifest uses edition
-2024, `async-trait` and a path to the tagged binding. The smoke compiled
-with a scratch copy of the counter lockfile whose root package name was
-changed to the alert scaffold's. A fresh offline resolution without that
-lock rejected the cached, yanked `pin-project-lite 0.2.16`.
+make_manifest() {
+  local project=$1 package=$2
+  cat > "$project/Cargo.toml" <<EOF
+[package]
+name = "$package"
+version = "0.1.0"
+edition = "2024"
 
-```bash
+[dependencies]
+async-trait = "0.1"
+fizzbee-mbt = { path = "../checker-source/mbt/lib/rust" }
+EOF
+  python3 - "$counter/rust/Cargo.lock" "$project/Cargo.lock" "$package" <<'PYLOCK'
+from pathlib import Path
+import sys
+
+source, dest, package = sys.argv[1:]
+lock = Path(source).read_text()
+registry_binding = (
+    'name = "fizzbee-mbt"\n'
+    'version = "0.1.1"\n'
+    'source = "registry+https://github.com/rust-lang/crates.io-index"\n'
+    'checksum = "1e445958a2e4ebf9725e4fb05a2a91705cdaddfaa430eb9ea1726628226d7d37"\n'
+)
+assert lock.count(registry_binding) == 1
+lock = lock.replace(registry_binding, 'name = "fizzbee-mbt"\nversion = "0.1.1"\n')
+assert lock.count('name = "fizzbee-mbt-quickstart-rust"') == 1
+lock = lock.replace('name = "fizzbee-mbt-quickstart-rust"', f'name = "{package}"')
+Path(dest).write_text(lock)
+PYLOCK
+}
+
+mbt_cargo() (
+  cd "$scratch"
+  CARGO_HOME="$scratch/cargo-home" CARGO_TARGET_DIR="$scratch/target" cargo +1.100.0 "$@"
+)
+
+run_mbt() (
+  local states=$1 server_log=$2 server_pid attempt
+  shift 2
+  "$MBT/fizzbee-mbt-server" --states_file "$states" > "$server_log" 2>&1 &
+  server_pid=$!
+  trap 'kill "$server_pid" 2>/dev/null || true; wait "$server_pid" 2>/dev/null || true' EXIT
+  for ((attempt = 0; attempt < 50; attempt++)); do
+    if rg -q 'listening' "$server_log" || ! kill -0 "$server_pid" 2>/dev/null; then
+      break
+    fi
+    sleep 0.1
+  done
+  if ! rg -q 'listening' "$server_log"; then
+    cat "$server_log" >&2
+    return 1
+  fi
+  "$@"
+)
 export FIZZBEE_MBT_BIN="$MBT/fizzbee-mbt-runner"
-cargo +1.100.0 test --manifest-path alert-standalone/Cargo.toml --offline --locked --no-run
-"$MBT/fizzbee-mbt-server" --states_file "$model_dir/states"
+unset MAX_FUZZ_SEQ_RUNS FUZZ_SEQ_SEED SEQ_SEED PARALLEL_SEED
 ```
 
-In the client shell with the exported runner path, run this while the
-server listens on port 50051.
+The counter's pinned lock works with all three scratch manifests after
+switching its binding to the tagged path and adjusting the package name.
+Fresh offline dependency resolution rejected the cached, yanked release of
+`pin-project-lite 0.2.16`. The initial `cargo fetch --locked` below warms
+the scratch Cargo cache. The smoke tests subsequently run offline. The
+runner and server use port 50051, so run each server invocation on its own.
 
 ```bash
-SEQ_SEED=42 MAX_ACTIONS=6 MAX_SEQ_RUNS=1 MAX_PARALLEL_RUNS=0 cargo +1.100.0 test \
-  --manifest-path alert-standalone/Cargo.toml --offline --locked \
-  test_alert_acknowledgement_model -- --nocapture
+alert="$scratch/alert-standalone"
+alert_modules="$alert/src/fizztests/alert_acknowledgement"
+mkdir -p "$alert_modules"
+printf '%s\n' 'mod fizztests;' > "$alert/src/lib.rs"
+printf '%s\n' 'mod alert_acknowledgement;' > "$alert/src/fizztests/mod.rs"
+PATH="$scratch/python-path:$PATH" "$FIZZ" mbt-scaffold --lang rust --gen-adapter \
+  --out-dir "$alert_modules" "$model_dir/alert_acknowledgement.fizz"
+make_manifest "$alert" fleetiq-alert-scaffold
+mbt_cargo fetch --locked --target x86_64-unknown-linux-gnu --manifest-path "$alert/Cargo.toml"
+mbt_cargo test --locked --offline --manifest-path "$alert/Cargo.toml" --no-run
+
+run_alert() {
+  SEQ_SEED="$1" MAX_ACTIONS=6 MAX_SEQ_RUNS=1 MAX_PARALLEL_RUNS=0 \
+    run_mbt "$model_dir/states" "$2" mbt_cargo test --locked --offline \
+    --manifest-path "$alert/Cargo.toml" test_alert_acknowledgement_model -- --nocapture
+}
+
+if run_alert 42 "$scratch/alert-flag-server.log" 2>&1 | tee "$scratch/alert-flag.log"; then
+  echo 'Expected runner to reject the generated fuzz flag' >&2
+  exit 1
+fi
+rg -q 'flag provided but not defined: -max-fuzz-seq-runs' "$scratch/alert-flag.log"
+sed -i 's/max_fuzz_seq_runs: Some(0)/max_fuzz_seq_runs: None/' "$alert_modules/adapters.rs"
+run_alert 42 "$scratch/alert-stubs-server.log"
+
+test "$(rg -c 'MbtError::NotImplemented' "$alert_modules/adapters.rs")" -eq 4
+sed -i 's/MbtError::NotImplemented/MbtError::Other/g' "$alert_modules/adapters.rs"
+for seed in 42 11; do
+  run_alert "$seed" "$scratch/alert-hard-errors-$seed-server.log" 2>&1 |
+    tee "$scratch/alert-hard-errors-$seed.log"
+  failed_actions=$(rg -c 'STATUS_EXECUTION_FAILED.*Role AlertService Action' \
+    "$scratch/alert-hard-errors-$seed-server.log")
+  test "$failed_actions" -eq 5
+  rg 'No matching Source Link found for Action Link: end' \
+    "$scratch/alert-hard-errors-$seed-server.log"
+done
 ```
 
-The generated options initially set `max_fuzz_seq_runs: Some(0)`. The runner
-rejected `--max-fuzz-seq-runs=0` and exited 2. Changing the scratch option
-to `None` lets the runner connect. Leave `MAX_FUZZ_SEQ_RUNS` and
-`FUZZ_SEQ_SEED` unset for this release pair.
-
-The corrected options led to a successful runner exit with the generated
-stubs. Seeds 42 and 11 also reported success when the stubs returned hard
-errors. The server log showed five alert action invocations returning
-`STATUS_EXECUTION_FAILED` per seed, then `No matching Source Link found for
-Action Link: end` when it validated the trace. Neither run made a FleetIQ
-service call. Count actual service calls and outcomes before treating a
-runner success as service conformance.
+The alert scaffold compiled and the unmodified options caused runner exit 2
+because v0.2.0 rejects `--max-fuzz-seq-runs=0`. After removing that option,
+the runner reported success with the four generated stubs for Publish,
+Acknowledge, Read and Revoke. Both seed 42 and seed 11 also reported success
+after replacing those four stubs' `MbtError::NotImplemented` with
+`MbtError::Other`. Each server log showed five alert action invocations
+returning `STATUS_EXECUTION_FAILED` and the missing end-link message while
+validating the trace. Both these runs made zero FleetIQ calls. Check
+actual service calls and outcomes before treating runner success as service
+conformance.
 
 The [pinned upstream counter](https://github.com/fizzbee-io/fizzbee-mbt-examples/tree/71a0511a49008fc5d4f23419c43197751a6c2b4d/examples/fizzbee-mbt-quickstart)
-was run with its working adapter, the generated dispatcher and the same
-tagged binding. The scratch `generated-fixture` copies the counter's Rust
-example and replaces its dispatcher, traits and module with the fresh
-scaffold. Its manifest points to the tagged binding and the existing adapter
-adds `..TestOptions::default()` for the extra option fields.
+uses its working Rust adapter with the generated dispatcher and the same
+tagged binding. The counter checker passed with eight states. In the
+defective scratch copy, `Counter.Get` adds one to the observed value.
 
 ```bash
-"$FIZZ" --output-dir counter-states "$counter_model"
-"$FIZZ" mbt-scaffold --lang rust --gen-adapter --out-dir counter-generated "$counter_model"
-"$MBT/fizzbee-mbt-server" --states_file counter-states
+counter_model="$counter/specs/simple-counter/counter.fizz"
+"$FIZZ" --output-dir "$scratch/counter-states" "$counter_model" 2>&1 |
+  tee "$scratch/counter-check.log"
+rg -q '^PASSED: Model checker completed successfully$' "$scratch/counter-check.log"
+PATH="$scratch/python-path:$PATH" "$FIZZ" mbt-scaffold --lang rust --gen-adapter \
+  --out-dir "$scratch/counter-generated" "$counter_model"
+generated="$scratch/generated-fixture"
+mutated="$scratch/mutated-fixture"
+cp -R "$counter/rust" "$generated"
+cp "$scratch/counter-generated"/{mod,test,traits}.rs "$generated/src/fizztests/counter/"
+sed -i '/max_actions: Some(10),/a\        ..TestOptions::default()' \
+  "$generated/src/fizztests/counter/adapters.rs"
+make_manifest "$generated" fizzbee-mbt-quickstart-rust
+cp -R "$generated" "$mutated"
+make_manifest "$mutated" fizzbee-mbt-mutated-counter
+sed -i 's/Ok(Value::Int(result.into()))/Ok(Value::Int(i64::from(result) + 1))/' \
+  "$mutated/src/fizztests/counter/adapters.rs"
+
+MAX_ACTIONS=8 MAX_SEQ_RUNS=12 MAX_PARALLEL_RUNS=8 \
+  run_mbt "$scratch/counter-states" "$scratch/counter-sampled-server.log" \
+  mbt_cargo nextest run --manifest-path "$generated/Cargo.toml" --offline --locked \
+  --no-capture -E 'test(test_counter_model)'
+SEQ_SEED=42 MAX_ACTIONS=8 MAX_SEQ_RUNS=12 MAX_PARALLEL_RUNS=0 \
+  run_mbt "$scratch/counter-states" "$scratch/counter-replay-server.log" \
+  mbt_cargo test --manifest-path "$generated/Cargo.toml" --offline --locked \
+  test_counter_model -- --nocapture
+for repetition in 1 2; do
+  if SEQ_SEED=42 MAX_ACTIONS=8 MAX_PARALLEL_RUNS=0 \
+    run_mbt "$scratch/counter-states" "$scratch/counter-mutant-$repetition-server.log" \
+    mbt_cargo test --manifest-path "$mutated/Cargo.toml" --offline --locked \
+    test_counter_model -- --nocapture 2>&1 | tee "$scratch/counter-mutant-$repetition.log"; then
+    echo 'Expected the counter mismatch to fail the seeded test' >&2
+    exit 1
+  fi
+  rg -Fq 'Counter#0.Get, expected: [int_value:2], actual: [int_value:3]' \
+    "$scratch/counter-mutant-$repetition.log"
+done
 ```
 
-The checker passed with eight states. Start the server with the alert graph
-server stopped. The commands below target standalone counter manifests and
-use the same exported client path and scratch target.
-
-```bash
-MAX_ACTIONS=8 MAX_SEQ_RUNS=12 MAX_PARALLEL_RUNS=8 cargo nextest run \
-  --manifest-path generated-fixture/Cargo.toml --offline --locked --no-capture \
-  -E 'test(test_counter_model)'
-SEQ_SEED=42 MAX_ACTIONS=8 MAX_SEQ_RUNS=12 MAX_PARALLEL_RUNS=0 cargo test \
-  --manifest-path generated-fixture/Cargo.toml --offline --locked test_counter_model -- --nocapture
-SEQ_SEED=42 MAX_ACTIONS=8 MAX_PARALLEL_RUNS=0 cargo test \
-  --manifest-path mutated-fixture/Cargo.toml --offline --locked test_counter_model -- --nocapture
-```
-
-The Nextest run passed 12 sequential and eight parallel traces in 0.13 s.
-Seed 42 passed a single sequential run. A separate counter adapter with an
-off-by-one read failed twice at the same third action, returning 3 after two
-increments when the model expected 2.
+The Nextest run passed 12 sequential and eight parallel traces in 0.33 s.
+Seed 42 passed a single sequential run. The defective adapter failed twice
+on the third action, returning 3 after two increments when the model
+expected 2.
 
 ### Service boundary and recommendation
 
@@ -224,16 +334,39 @@ and failed with E0432 and E0603. Test fixtures are compiled only in the
 server's test target and the authenticated router is private.
 
 ```bash
-# Point profile_dir at the platform build's debug directory.
-printf '%s\n' 'use fleetiq_server::{alerts::tests::setup, protected_application_router};' \
-  'fn main() {}' > "$model_dir/bridge-probe.rs"
-server_lib=$(rg --files --hidden "$profile_dir/build" -g 'libfleetiq_server*.rlib' | head -n 1)
-search_paths=()
-while IFS= read -r -d '' dir; do
-  search_paths+=("-L" "dependency=$dir")
-done < <(find "$profile_dir/build" -mindepth 3 -maxdepth 3 -type d -name out -print0)
-rustc +1.100.0 --edition=2024 "${search_paths[@]}" --extern "fleetiq_server=$server_lib" \
-  "$model_dir/bridge-probe.rs" -o "$model_dir/bridge-probe"
+cargo build --locked -p fleetiq-server --lib --message-format=json > "$model_dir/bridge-artifacts.jsonl"
+cat > "$model_dir/bridge-probe.rs" <<'RUST'
+use fleetiq_server::{alerts::tests::setup, protected_application_router};
+fn main() {}
+RUST
+python3 - "$model_dir" <<'PYPROBE'
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+directory = Path(sys.argv[1])
+libraries = set()
+for line in (directory / "bridge-artifacts.jsonl").read_text().splitlines():
+    artifact = json.loads(line)
+    if artifact["reason"] == "compiler-artifact":
+        libraries.update(
+            Path(name) for name in artifact["filenames"]
+            if Path(name).suffix in {".rlib", ".rmeta", ".so"}
+        )
+[server_lib] = [
+    lib for lib in libraries
+    if lib.name.startswith("libfleetiq_server") and lib.suffix == ".rlib"
+]
+command = ["rustc", "+1.100.0", "--edition=2024"]
+for path in sorted({lib.parent for lib in libraries}):
+    command += ["-L", f"dependency={path}"]
+command += [
+    "--extern", f"fleetiq_server={server_lib}",
+    str(directory / "bridge-probe.rs"), "-o", str(directory / "bridge-probe"),
+]
+sys.exit(subprocess.run(command, check=False).returncode)
+PYPROBE
 ```
 
 Direct in-crate binding integration would change the locked replay

@@ -1,7 +1,7 @@
 //! A bounded contract model replayed against the composed API and PostgreSQL workers.
 use super::{TOKEN, authenticated, command, send, setup};
 use crate::{
-    alerts::tests::{boundary, get_at, rule_for_tenant},
+    alerts::tests::{boundary, get_at, rule_for_tenant, seed_calculator_topology},
     mutation_guard::MutationGuard,
 };
 use axum::{
@@ -33,6 +33,13 @@ enum Tenant {
 impl Tenant {
     const ALL: [Self; 2] = [Self::A, Self::B];
 
+    fn index(self) -> usize {
+        match self {
+            Self::A => 0,
+            Self::B => 1,
+        }
+    }
+
     fn id(self) -> &'static str {
         match self {
             Self::A => "tenant-a",
@@ -52,6 +59,13 @@ enum Actor {
 }
 
 impl Actor {
+    fn index(self) -> usize {
+        match self {
+            Self::A => 0,
+            Self::B => 1,
+        }
+    }
+
     fn id(self) -> &'static str {
         match self {
             Self::A => "operator-a",
@@ -66,14 +80,27 @@ enum Evidence {
     Below,
 }
 
-#[derive(Clone, Copy)]
-enum Phase {
+// Each version in the pilot has a fixed phase.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum PhaseVersion {
     Pending,
     Firing,
     Resolved,
 }
 
-impl Phase {
+impl PhaseVersion {
+    fn index(self) -> usize {
+        match self {
+            Self::Pending => 0,
+            Self::Firing => 1,
+            Self::Resolved => 2,
+        }
+    }
+
+    fn number(self) -> usize {
+        self.index() + 1
+    }
+
     fn name(self) -> &'static str {
         match self {
             Self::Pending => "pending",
@@ -86,13 +113,13 @@ impl Phase {
 #[derive(Clone, Copy, Debug)]
 enum Action {
     Submit(Tenant, Evidence),
-    Ack(Tenant, Actor, usize),
+    Ack(Tenant, Actor, PhaseVersion),
     Read(Tenant),
     Revoke(Tenant, Actor),
 }
 
 struct Transition {
-    phase: Phase,
+    version: PhaseVersion,
     receipt: Option<(Actor, Value)>,
 }
 
@@ -111,31 +138,31 @@ enum Decision<'a> {
 impl RuleModel {
     fn evidence(&mut self, evidence: Evidence) {
         // The fixed windows in the pilot each produce one of these three transitions.
-        let phase = match (self.history.last().map(|t| t.phase), evidence) {
-            (None, Evidence::Above) => Phase::Pending,
-            (Some(Phase::Pending), Evidence::Above) => Phase::Firing,
-            (Some(Phase::Firing), Evidence::Below) => Phase::Resolved,
+        let version = match (self.history.last().map(|t| t.version), evidence) {
+            (None, Evidence::Above) => PhaseVersion::Pending,
+            (Some(PhaseVersion::Pending), Evidence::Above) => PhaseVersion::Firing,
+            (Some(PhaseVersion::Firing), Evidence::Below) => PhaseVersion::Resolved,
             _ => panic!("evidence is outside the pilot's lifecycle"),
         };
         self.history.push(Transition {
-            phase,
+            version,
             receipt: None,
         });
     }
 
-    fn acknowledge(&self, actor: Actor, version: usize) -> Decision<'_> {
-        if !self.grants[actor as usize] {
+    fn acknowledge(&self, actor: Actor, version: PhaseVersion) -> Decision<'_> {
+        if !self.grants[actor.index()] {
             return Decision::Forbidden;
         }
-        match self.history.get(version - 1) {
+        match self.history.get(version.index()) {
             Some(Transition {
                 receipt: Some((author, receipt)),
                 ..
             }) if *author == actor => Decision::Retry(receipt),
             Some(Transition {
-                phase: Phase::Pending | Phase::Firing,
+                version: PhaseVersion::Pending | PhaseVersion::Firing,
                 receipt: None,
-            }) if version == self.history.len() => Decision::FirstReceipt,
+            }) if version.number() == self.history.len() => Decision::FirstReceipt,
             _ => Decision::Conflict,
         }
     }
@@ -144,24 +171,26 @@ impl RuleModel {
 const DETAIL: &str = "/high/revisions/1";
 
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
-async fn pending_to_firing_mandatory_trace(pool: PgPool) {
-    use {Action::*, Actor::A as First, Actor::B as Second, Evidence::*, Tenant::A};
+async fn pending_receipt_stays_in_history_as_firing_gets_its_own_receipt(pool: PgPool) {
+    use {
+        Action::*, Actor::A as First, Actor::B as Second, Evidence::*, PhaseVersion::*, Tenant::A,
+    };
     replay(
         &pool,
         &[
             Submit(A, Above),
-            Ack(A, First, 1),
+            Ack(A, First, Pending),
             Submit(A, Above),
             Read(A),
-            Ack(A, First, 1),
-            Ack(A, Second, 1),
-            Ack(A, First, 2),
+            Ack(A, First, Pending),
+            Ack(A, Second, Pending),
+            Ack(A, First, Firing),
             Read(A),
             Submit(A, Below),
-            Ack(A, First, 2),
-            Ack(A, Second, 3),
+            Ack(A, First, Firing),
+            Ack(A, Second, Resolved),
             Revoke(A, First),
-            Ack(A, First, 1),
+            Ack(A, First, Pending),
         ],
     )
     .await;
@@ -169,23 +198,26 @@ async fn pending_to_firing_mandatory_trace(pool: PgPool) {
 
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
 async fn equal_rule_keys_are_isolated_across_tenants(pool: PgPool) {
-    use {Action::*, Actor::A as First, Actor::B as Second, Evidence::Above, Tenant::*};
+    use {
+        Action::*, Actor::A as First, Actor::B as Second, Evidence::Above, PhaseVersion::*,
+        Tenant::*,
+    };
     replay(
         &pool,
         &[
-            Ack(A, Second, 1),
+            Ack(A, Second, Pending),
             Submit(A, Above),
             Submit(B, Above),
-            Ack(A, First, 1),
+            Ack(A, First, Pending),
             Read(B),
-            Ack(B, First, 1),
-            Ack(B, Second, 1),
-            Ack(A, Second, 1),
+            Ack(B, First, Pending),
+            Ack(B, Second, Pending),
+            Ack(A, Second, Pending),
             Revoke(A, Second),
-            Ack(A, Second, 1),
-            Ack(B, Second, 1),
+            Ack(A, Second, Pending),
+            Ack(B, Second, Pending),
             Submit(B, Above),
-            Ack(B, Second, 2),
+            Ack(B, Second, Firing),
         ],
     )
     .await;
@@ -193,6 +225,7 @@ async fn equal_rule_keys_are_isolated_across_tenants(pool: PgPool) {
 
 async fn replay(pool: &PgPool, trace: &[Action]) {
     let apps = fixture(pool).await;
+    let reader = &apps[Actor::A.index()];
     let base = boundary(pool).await;
     let mut models = [
         RuleModel {
@@ -212,17 +245,17 @@ async fn replay(pool: &PgPool, trace: &[Action]) {
         let step = format!("step {}: {action:?}", index + 1);
         match action {
             Action::Submit(tenant, evidence) => {
-                let model = &mut models[tenant as usize];
+                let model = &mut models[tenant.index()];
                 let start = base + 1000 * i64::try_from(model.history.len()).unwrap();
                 let id = format!("window-{}", model.history.len() + 1);
                 publish(pool, tenant, &id, start, evidence).await;
                 model.evidence(evidence);
             }
             Action::Ack(tenant, actor, version) => {
-                let model = &mut models[tenant as usize];
-                let version_text = version.to_string();
+                let model = &mut models[tenant.index()];
+                let version_text = version.number().to_string();
                 let (status, body) = send(
-                    &apps[actor as usize],
+                    &apps[actor.index()],
                     &format!("{}{DETAIL}/acknowledgement", tenant.alerts()),
                     command(&version_text),
                 )
@@ -230,15 +263,14 @@ async fn replay(pool: &PgPool, trace: &[Action]) {
                 match model.acknowledge(actor, version) {
                     Decision::FirstReceipt => {
                         assert_eq!(status, StatusCode::OK, "{step}: {body}");
-                        let time = body["recorded_at_ms"].as_str().unwrap();
-                        assert_eq!(time.parse::<i64>().unwrap().to_string(), time, "{step}");
+                        let time = stored_receipt_time(pool, tenant, version).await;
                         let receipt = json!({
                             "version": version_text,
                             "actor_id": actor.id(),
-                            "recorded_at_ms": time,
+                            "recorded_at_ms": time.to_string(),
                         });
                         assert_eq!(body, receipt, "{step}: first receipt");
-                        model.history[version - 1].receipt = Some((actor, receipt));
+                        model.history[version.index()].receipt = Some((actor, receipt));
                     }
                     Decision::Retry(receipt) => {
                         assert_eq!(status, StatusCode::OK, "{step}: {body}");
@@ -253,15 +285,15 @@ async fn replay(pool: &PgPool, trace: &[Action]) {
                 }
             }
             Action::Read(tenant) => {
-                observe(&apps[0], tenant, &models[tenant as usize], &step).await;
+                observe(reader, tenant, &models[tenant.index()], &step).await;
             }
             Action::Revoke(tenant, actor) => {
-                revoke(&apps[0], tenant, actor, &step).await;
-                models[tenant as usize].grants[actor as usize] = false;
+                revoke(reader, tenant, actor, &step).await;
+                models[tenant.index()].grants[actor.index()] = false;
             }
         }
         for tenant in Tenant::ALL {
-            let slot = tenant as usize;
+            let slot = tenant.index();
             let after = conditions(pool, tenant).await;
             if !matches!(action, Action::Submit(target, _) if target == tenant) {
                 assert_eq!(
@@ -276,14 +308,14 @@ async fn replay(pool: &PgPool, trace: &[Action]) {
             let intent_versions: Vec<usize> = model
                 .history
                 .iter()
-                .enumerate()
-                .filter_map(|(i, t)| {
-                    matches!(t.phase, Phase::Firing | Phase::Resolved).then_some(i + 1)
+                .filter_map(|t| {
+                    matches!(t.version, PhaseVersion::Firing | PhaseVersion::Resolved)
+                        .then_some(t.version.number())
                 })
                 .collect();
             assert_eq!(after["intents"], json!(intent_versions), "{step}");
             if !matches!(action, Action::Read(target) if target == tenant) {
-                observe(&apps[0], tenant, model, &step).await;
+                observe(reader, tenant, model, &step).await;
             }
             prior[slot] = after;
         }
@@ -297,7 +329,7 @@ async fn observe(app: &Router, tenant: Tenant, model: &RuleModel, step: &str) {
     let filter = model
         .history
         .last()
-        .map_or_else(String::new, |t| format!("?phase={}", t.phase.name()));
+        .map_or_else(String::new, |t| format!("?phase={}", t.version.name()));
     let (queue_status, queue) = get_at(app, &root, &filter).await;
     let context = format!("{step}: {}", tenant.id());
     assert_eq!(queue_status, StatusCode::OK, "{context}: {queue}");
@@ -315,30 +347,43 @@ async fn observe(app: &Router, tenant: Tenant, model: &RuleModel, step: &str) {
     assert_eq!(history_status, StatusCode::OK, "{context}: {history}");
     assert_eq!(queue["alerts"].as_array().unwrap().len(), 1, "{context}");
     let transitions = history["transitions"].as_array().unwrap();
-    let version = model.history.len().to_string();
+    let version = current.version.number().to_string();
     assert_eq!(transitions.len(), model.history.len(), "{context}");
     for summary in [&detail["alert"], &queue["alerts"][0]] {
         assert_eq!(summary["version"], version, "{context}");
-        assert_eq!(summary["phase"], current.phase.name(), "{context}");
+        assert_eq!(summary["phase"], current.version.name(), "{context}");
         assert_eq!(
             summary["latest_transition"],
             transitions[transitions.len() - 1],
             "{context}: current transition"
         );
     }
-    for (index, (actual, expected)) in transitions.iter().zip(&model.history).enumerate() {
-        let version = (index + 1).to_string();
+    for (actual, expected) in transitions.iter().zip(&model.history) {
+        let version = expected.version.number().to_string();
         let receipt = expected
             .receipt
             .as_ref()
             .map_or(&Value::Null, |(_, value)| value);
         assert_eq!(actual["version"], version, "{context}");
-        assert_eq!(actual["phase"], expected.phase.name(), "{context}");
+        assert_eq!(actual["phase"], expected.version.name(), "{context}");
         assert_eq!(
             &actual["acknowledgement"], receipt,
             "{context}: receipt for version {version}"
         );
     }
+}
+
+async fn stored_receipt_time(pool: &PgPool, tenant: Tenant, version: PhaseVersion) -> i64 {
+    sqlx::query_scalar(
+        "SELECT floor(extract(epoch FROM recorded_at) * 1000)::bigint
+         FROM analytics.alert_acknowledgements
+         WHERE tenant_id=$1 AND rule_id='high' AND revision=1 AND version=$2",
+    )
+    .bind(tenant.id())
+    .bind(i64::try_from(version.number()).unwrap())
+    .fetch_one(pool)
+    .await
+    .unwrap()
 }
 
 async fn conditions(pool: &PgPool, tenant: Tenant) -> Value {
@@ -371,23 +416,20 @@ async fn fixture(pool: &PgPool) -> [Router; 2] {
             ('tenant-b','operator-a','alerts.manage');
          INSERT INTO metadata.property_definitions
             (tenant_id,property_id,version,display_name,value_kind,canonical_unit)
-         VALUES ('tenant-b','electrical.voltage',1,'Voltage','integer','volt'),
-                ('tenant-b','mean.voltage',1,'Mean','decimal','volt');
+         VALUES ('tenant-b','electrical.voltage',1,'Voltage','integer','volt');
          INSERT INTO metadata.asset_type_definitions
             (tenant_id,type_id,version,display_name,property_count)
-         VALUES ('tenant-b','equipment',1,'Equipment',1),('tenant-b','calculated',1,'Calculated',1);
+         VALUES ('tenant-b','equipment',1,'Equipment',1);
          INSERT INTO metadata.asset_type_properties
             (tenant_id,type_id,type_version,property_id,property_version,property_ordinal)
-         VALUES ('tenant-b','equipment',1,'electrical.voltage',1,1),
-                ('tenant-b','calculated',1,'mean.voltage',1,1);
+         VALUES ('tenant-b','equipment',1,'electrical.voltage',1,1);
          INSERT INTO metadata.assets (tenant_id,asset_id,type_id,type_version,display_name)
-         VALUES ('tenant-b','asset-a','equipment',1,'Asset A'),('tenant-b','result','calculated',1,'Result');
-         INSERT INTO analytics.calculator_definitions
-         VALUES ('tenant-b','mean','1','window-mean-v1','electrical.voltage',1,'mean.voltage',1);",
+         VALUES ('tenant-b','asset-a','equipment',1,'Asset A');",
     )
     .execute(pool)
     .await
     .unwrap();
+    seed_calculator_topology(pool, Tenant::B.id()).await;
     for tenant in Tenant::ALL {
         rule_for_tenant(pool, tenant.id(), "high", "0", 1000).await;
     }
