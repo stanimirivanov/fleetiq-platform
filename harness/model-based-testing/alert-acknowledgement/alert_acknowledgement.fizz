@@ -30,8 +30,8 @@ role AlertService:
         }
         self.receipts = {}
         self.intents = {tenant: [] for tenant in TENANTS}
-        # Keep the latest action and its response in state so assertions
-        # can inspect outcomes after the action's local variables are gone.
+        # Keep the latest action and selected details in state so assertions
+        # can inspect them after the action's local variables are gone.
         self.observation = ("init",)
 
     atomic action Publish:
