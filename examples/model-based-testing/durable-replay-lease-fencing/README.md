@@ -75,19 +75,21 @@ Nextest 0.9.145. Formatting and strict scoped Clippy passed.
 
 Run in a disposable checkout against the same disposable PostgreSQL setup.
 The command temporarily copies the trace into a distinct `#[sqlx::test]`
-fixture and restores the source on exit. Before taking the control snapshot,
-it seeds an empty result marker to satisfy the observation's foreign key.
+fixture. The subshell restores the source when the block finishes, including
+on failure. Before taking the control snapshot, it seeds an empty result
+marker to satisfy the observation's foreign key.
 It then inserts an uncounted observation for the accepted message and supplies
 `Ok(false)`. The existing equality assertion should fail before B's completion
 with the extra row as the only snapshot difference.
 
 ```bash
-set -euo pipefail
-control_dir=$(mktemp -d)
-replay_test=crates/postgres/tests/replay.rs
-cp "$replay_test" "$control_dir/replay.rs"
-trap 'cp "$control_dir/replay.rs" "$replay_test"' EXIT
-python3 - "$replay_test" <<'PY'
+(
+  set -euo pipefail
+  control_dir=$(mktemp -d)
+  replay_test=crates/postgres/tests/replay.rs
+  cp "$replay_test" "$control_dir/replay.rs"
+  trap 'cp "$control_dir/replay.rs" "$replay_test"' EXIT
+  python3 - "$replay_test" <<'PY'
 from pathlib import Path
 import sys
 
@@ -121,15 +123,16 @@ trace = trace.replace(call, '''    sqlx::query(
 path.write_text(source + '\n' + trace)
 PY
 
-status=0
-cargo nextest run --locked --profile ci -p fleetiq-postgres --test replay \
-  -E 'test(=stale_replay_observation_negative_control)' > "$control_dir/nextest.log" 2>&1 || status=$?
-cat "$control_dir/nextest.log"
-test "$status" -eq 100
-rg -Fq 'stale completion changed the durable replay snapshot' "$control_dir/nextest.log"
-rg -Fq 'observations: Array []' "$control_dir/nextest.log"
-rg -Fq '"signal_id": String("stray")' "$control_dir/nextest.log"
-rg -Fq '"value_integer": Number(99)' "$control_dir/nextest.log"
+  status=0
+  cargo nextest run --locked --profile ci -p fleetiq-postgres --test replay \
+    -E 'test(=stale_replay_observation_negative_control)' > "$control_dir/nextest.log" 2>&1 || status=$?
+  cat "$control_dir/nextest.log"
+  test "$status" -eq 100
+  rg -Fq 'stale completion changed the durable replay snapshot' "$control_dir/nextest.log"
+  rg -Fq 'observations: Array []' "$control_dir/nextest.log"
+  rg -Fq '"signal_id": String("stray")' "$control_dir/nextest.log"
+  rg -Fq '"value_integer": Number(99)' "$control_dir/nextest.log"
+)
 ```
 
 Nextest exited `100` after the snapshot assertion reported
