@@ -1,5 +1,7 @@
 //! Durable replay tests use real locks/transactions and explicit expiry, not sleeps.
-use fleetiq_domain::{ActorId, AssetId, TenantId, UnixTimeMillis};
+use fleetiq_domain::{
+    ActorId, AssetId, DeviceEndpointId, SourceSignalId, TenantId, UnixTimeMillis,
+};
 use fleetiq_ingestion::{
     PROTOCOL_ADMISSION_POLICY, ProtocolAdmission, ProtocolAdmissionWorld, ProtocolArtifact,
     ProtocolArtifactStore, ProtocolPackageCatalog, ProtocolPackageRelease, ReplayEffects,
@@ -8,10 +10,12 @@ use fleetiq_ingestion::{
 use fleetiq_postgres::{
     PostgresProtocolArtifactStore, PostgresProtocolPackageCatalog, PostgresReplayRepository,
 };
+use fleetiq_protocol_sdk::DecodedOutput;
 use fleetiq_telemetry::{
-    AcceptedMessage, AcceptedMessageId, AcceptedPayload, ProtocolPackageId, ProtocolPackageRef,
-    ProtocolPackageVersion,
+    AcceptedMessage, AcceptedMessageId, AcceptedPayload, DecodedMeasurement, DecodedValue,
+    ObservationQuality, ProtocolPackageId, ProtocolPackageRef, ProtocolPackageVersion,
 };
+use serde_json::{Value, json};
 use sqlx::PgPool;
 async fn seed(pool: &PgPool) -> ReplayWork {
     sqlx::raw_sql("INSERT INTO metadata.tenants(tenant_id) VALUES('tenant-a'),('tenant-b'); INSERT INTO identity.actors(actor_id) VALUES('operator-a'); INSERT INTO metadata.asset_type_definitions(tenant_id,type_id,version,display_name,property_count) VALUES('tenant-a','equipment',1,'Equipment',0),('tenant-b','equipment',1,'Equipment',0); INSERT INTO metadata.assets(tenant_id,asset_id,type_id,type_version,display_name) VALUES('tenant-a','device-a','equipment',1,'Device'),('tenant-b','device-a','equipment',1,'Device'); INSERT INTO metadata.communication_devices(tenant_id,device_asset_id) VALUES('tenant-a','device-a'),('tenant-b','device-a');").execute(pool).await.unwrap();
@@ -137,6 +141,148 @@ async fn durable_input_retry_and_restart_preserve_exact_context(pool: PgPool) {
     assert!(repo.complete(&recovered, &batch, &[1]).await.unwrap());
     assert!(!repo.complete(&recovered, &batch, &[3]).await.unwrap());
 }
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn stale_replay_completion_preserves_durable_result_before_reclaimed_worker_commits(
+    pool: PgPool,
+) {
+    let work = seed(&pool).await;
+    let repo = PostgresReplayRepository::new(pool.clone());
+    assert!(repo.enqueue(&work).await.unwrap());
+    let worker_a = repo.claim().await.unwrap().unwrap();
+    assert_eq!(worker_a.work, work);
+    expire(&pool, &worker_a).await;
+    let worker_b = repo.claim().await.unwrap().unwrap();
+    assert_eq!(worker_b.work, work);
+    assert!(worker_b.generation > worker_a.generation);
+
+    let before = replay_snapshot(&pool, &work).await;
+    assert_eq!(
+        before,
+        ReplaySnapshot {
+            checkpoint_sequence: 0,
+            checkpoint_state: vec![],
+            decoded_marker: None,
+            observations: json!([]),
+            completion_status: "pending".to_owned(),
+            completion_generation: worker_b.generation,
+            completion_receipt: None,
+        }
+    );
+
+    let (batch, state) = ReplayEffects {
+        outputs: [42, 7]
+            .into_iter()
+            .map(|value| {
+                DecodedOutput::new(
+                    DeviceEndpointId::new("main").unwrap(),
+                    SourceSignalId::new("sample").unwrap(),
+                    DecodedMeasurement::new(
+                        DecodedValue::Integer(value),
+                        None,
+                        ObservationQuality::Good,
+                    )
+                    .unwrap(),
+                    None,
+                )
+            })
+            .collect(),
+        state: vec![1],
+    }
+    .batch(&work)
+    .unwrap();
+
+    let stale_result = repo.complete(&worker_a, &batch, &state).await;
+    assert!(!stale_result.unwrap());
+    assert_eq!(
+        replay_snapshot(&pool, &work).await,
+        before,
+        "stale completion changed the durable replay snapshot"
+    );
+
+    assert!(repo.complete(&worker_b, &batch, &state).await.unwrap());
+    let message = &work.message;
+    let package = message.protocol_package();
+    let expected_observation = |index: i64, value: i64| {
+        json!({
+            "tenant_id": message.tenant_id().as_str(),
+            "message_id": message.id().as_str(),
+            "protocol_package_id": package.id().as_str(),
+            "protocol_package_version": package.version().as_str(),
+            "output_index": index,
+            "endpoint_id": "main",
+            "signal_id": "sample",
+            "device_recorded_at_ms": null,
+            "value_kind": "integer",
+            "value_boolean": null,
+            "value_integer": value,
+            "value_decimal": null,
+            "value_text": null,
+            "source_unit": null,
+            "quality": "good",
+        })
+    };
+    assert_eq!(
+        replay_snapshot(&pool, &work).await,
+        ReplaySnapshot {
+            checkpoint_sequence: 1,
+            checkpoint_state: vec![1],
+            decoded_marker: Some(json!({
+                "tenant_id": message.tenant_id().as_str(),
+                "message_id": message.id().as_str(),
+                "protocol_package_id": package.id().as_str(),
+                "protocol_package_version": package.version().as_str(),
+                "observation_count": 2,
+            })),
+            observations: json!([expected_observation(0, 42), expected_observation(1, 7)]),
+            completion_status: "completed".to_owned(),
+            completion_generation: worker_b.generation,
+            completion_receipt: Some(vec![1]),
+        }
+    );
+}
+
+#[derive(Debug, PartialEq, sqlx::FromRow)]
+struct ReplaySnapshot {
+    checkpoint_sequence: i64,
+    checkpoint_state: Vec<u8>,
+    decoded_marker: Option<Value>,
+    observations: Value,
+    completion_status: String,
+    completion_generation: i64,
+    completion_receipt: Option<Vec<u8>>,
+}
+
+async fn replay_snapshot(pool: &PgPool, work: &ReplayWork) -> ReplaySnapshot {
+    // Read all effects in one statement. Check observation rows independently
+    // of the marker's count so a stray row is visible even if it is uncounted.
+    sqlx::query_as(
+        r"
+        SELECT s.current_sequence AS checkpoint_sequence, s.state AS checkpoint_state,
+               to_jsonb(d) AS decoded_marker,
+               COALESCE((
+                   SELECT jsonb_agg(to_jsonb(o) ORDER BY o.output_index)
+                   FROM ingestion.decoded_observations o
+                   WHERE o.tenant_id = w.tenant_id AND o.message_id = w.message_id
+               ), '[]'::jsonb) AS observations,
+               w.status AS completion_status, w.generation AS completion_generation,
+               w.next_state AS completion_receipt
+        FROM ingestion.replay_work w
+        JOIN ingestion.replay_sessions s
+          ON s.tenant_id = w.tenant_id AND s.session_id = w.session_id
+        LEFT JOIN ingestion.decoded_message_results d
+          ON d.tenant_id = w.tenant_id AND d.message_id = w.message_id
+        WHERE w.tenant_id = $1 AND w.message_id = $2 AND w.session_id = $3
+        ",
+    )
+    .bind(work.message.tenant_id().as_str())
+    .bind(work.message.id().as_str())
+    .bind(&work.session)
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
 async fn competing_claims_have_one_winner_and_poison_blocks_successors(pool: PgPool) {
     let work = seed(&pool).await;
