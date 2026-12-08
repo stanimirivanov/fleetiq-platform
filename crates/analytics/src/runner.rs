@@ -26,7 +26,14 @@ pub struct CalculatorRunRequest {
     /// Tenant-owned asset receiving the exact registered output property.
     pub target: AssetId,
 }
-/// Durable preparation returned only after committing the exact selection.
+/// A calculator request, its paired evidence and values, and the pinned ABI
+/// and output definition.
+///
+/// The [`CalculatorPreparation`] adapter verifies the exact fact content,
+/// tenant ownership, visibility at the cutoff, and completeness. It pins the
+/// exact ABI and output definition and commits the selection before returning
+/// it. [`Self::new`] validates only the in-memory manifest and keeps the values
+/// paired with their evidence.
 #[derive(Clone, Debug)]
 pub struct PreparedCalculatorEvaluation {
     request: CalculatorRunRequest,
@@ -36,16 +43,28 @@ pub struct PreparedCalculatorEvaluation {
     output: PropertyDefinition,
 }
 impl PreparedCalculatorEvaluation {
-    /// Validates and orders the selection by event time and evidence ID.
+    /// Validates the in-memory manifest and orders pairs by event time and
+    /// evidence ID, keeping each value aligned with its reference.
     ///
-    /// Each value travels with its exact evidence reference. Use `None` for
-    /// unusable values to retain their evidence. Empty selections are valid.
-    /// The host verifies content, ownership, visibility and completeness of
-    /// the selected snapshot.
+    /// Supply integer or decimal samples, using `None` to retain evidence for
+    /// an unusable value. Empty selections are valid. When calculation reaches
+    /// a nonnumeric sample, mean returns [`CalculatorRunError::Context`] and
+    /// MAD produces a terminal [`CalculatorExecutionFailure::IncompatibleInput`].
+    ///
+    /// Calculation validates the decimal output kind when producing a value.
+    /// MAD also requires a dimensionless output, even for insufficient
+    /// evidence. For mean, the host enforces matching canonical units on the
+    /// exact registered input and output definitions.
+    ///
+    /// Terminal record validation requires the request's event time to equal
+    /// the window end, its processing time to be at or after the cutoff, and
+    /// its minimum sample count to be in `1..=1024`. The runner reports failed
+    /// terminal record or output validation as [`CalculatorRunError::Context`].
     ///
     /// # Errors
-    /// Rejects premature cutoffs, more than 1024 pairs, duplicate evidence
-    /// identities, and evidence outside the request window.
+    /// Rejects cutoffs before window finalization, more than 1024 pairs,
+    /// duplicate evidence identities, and evidence outside the half-open
+    /// request window.
     ///
     /// # Examples
     ///
