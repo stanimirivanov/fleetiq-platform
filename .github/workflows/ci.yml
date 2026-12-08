@@ -119,6 +119,27 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  fizzbee:
+    if: github.event_name == 'pull_request'
+    name: FizzBee model checks
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: Check bounded FizzBee models
+        run: node scripts/check-fizzbee.mjs
+
   supply-chain:
     if: github.event_name == 'pull_request'
     name: Supply-chain policy

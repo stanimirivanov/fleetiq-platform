@@ -311,8 +311,9 @@ CI invokes the same architecture, supply-chain, Rust, and OpenAPI groups after
 explicit prerequisite setup. Unix symlink fixtures exercise actual filesystem
 redirects. Compose qualification retains its own job and producer negative
 fixtures, scanned OCI artifact and redacted image evidence.
-The five jobs start independently so a scanner installer or action failure in
-architecture cannot skip Rust, supply-chain, OpenAPI, or Compose evidence.
+The PR also runs `node scripts/check-fizzbee.mjs` for the two bounded FizzBee
+models. Verification jobs start independently, and the Rust quality gate
+combines the results of its three Rust jobs.
 Branch protection must require each applicable job; job independence does not
 make an unsuccessful architecture result acceptable.
 
@@ -364,6 +365,7 @@ or rolling a Dependabot proposal back. Ordinary checks never repair policy.
 |:--|:--|
 | Architecture policy | Rust and Git run CI, repository, and architecture policy checks before Node 24 installs checksum-verified Gitleaks |
 | OpenAPI contract | Rust, Git, pinned pnpm, Node 24, and locked local Redocly installation |
+| FizzBee model checks | Node 24 and `tar` download and run the checksum-verified FizzBee v0.5.4 Linux x86-64 release in temporary storage |
 | Supply-chain policy | Rust and the inventoried cargo-deny/cargo-machete versions; no Node or npm setup |
 | Rust static checks | `cargo xtask verify --group rust-static` runs format, SQLx metadata, Clippy and rustdoc across their existing scopes |
 | Rust application tests | `cargo xtask verify --group rust-tests` runs full Nextest and application doctests and retains the existing measurement artifacts |

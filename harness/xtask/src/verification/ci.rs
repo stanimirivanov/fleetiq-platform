@@ -88,8 +88,8 @@ fn render(template: &str, workflow: &str) -> Result<String, String> {
         let count = 1;
         replace_token(&mut result, &token, &invocation, count)?;
     }
-    // Linux structural steps use the existing inventory commands.
-    for id in ["repository", "architecture"] {
+    // Standalone steps use exact commands from the catalogue.
+    for id in ["repository", "architecture", "fizzbee"] {
         let check = CHECKS
             .iter()
             .find(|check| check.id == id)
@@ -102,7 +102,7 @@ fn render(template: &str, workflow: &str) -> Result<String, String> {
         ("machete", Tool::Machete, 1),
         ("sqlx", Tool::Sqlx, 1),
         ("pnpm", Tool::Pnpm, 1),
-        ("node", Tool::Node, 3),
+        ("node", Tool::Node, 4),
         ("nextest", Tool::Nextest, 1),
         ("llvm-cov", Tool::LlvmCov, 1),
         ("mutants", Tool::Mutants, 1),

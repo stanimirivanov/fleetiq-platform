@@ -21,6 +21,7 @@ pub(crate) enum Group {
     MutationIdentifier,
     RustIsolation,
     Openapi,
+    Fizzbee,
     Acceptance,
 }
 
@@ -37,6 +38,7 @@ impl Group {
             "mutation-identifier" => Some(Self::MutationIdentifier),
             "rust-isolation" => Some(Self::RustIsolation),
             "openapi" => Some(Self::Openapi),
+            "fizzbee" => Some(Self::Fizzbee),
             "acceptance" => Some(Self::Acceptance),
             _ => None,
         }
@@ -64,6 +66,7 @@ impl Group {
             Self::MutationIdentifier => "mutation-identifier",
             Self::RustIsolation => "rust-isolation",
             Self::Openapi => "openapi",
+            Self::Fizzbee => "fizzbee",
             Self::Acceptance => "acceptance",
         }
     }
@@ -594,6 +597,17 @@ pub(crate) static CHECKS: &[Check] = &[
         tools: &[Tool::Node, Tool::Pnpm, Tool::Git],
         acceptance: false,
     },
+    Check {
+        id: "fizzbee",
+        group: Group::Fizzbee,
+        program: "node",
+        args: &["scripts/check-fizzbee.mjs"],
+        command: "node scripts/check-fizzbee.mjs",
+        outcome: "Bounded FizzBee safety assertions and every required reachability witness",
+        prerequisites: &[],
+        tools: &[Tool::Node],
+        acceptance: false,
+    },
 ];
 
 #[cfg(test)]
@@ -636,7 +650,7 @@ mod tests {
 
     #[test]
     fn inventory_ids_are_unique_and_every_explicit_group_has_checks() {
-        assert_eq!(CHECKS.len(), 25);
+        assert_eq!(CHECKS.len(), 26);
         let ids: BTreeSet<_> = CHECKS.iter().map(|check| check.id).collect();
         assert_eq!(ids.len(), CHECKS.len());
         for group in [
@@ -650,6 +664,7 @@ mod tests {
             Group::MutationIdentifier,
             Group::RustIsolation,
             Group::Openapi,
+            Group::Fizzbee,
         ] {
             assert!(group.checks().next().is_some());
             assert_eq!(Group::parse(group.name()), Some(group));
