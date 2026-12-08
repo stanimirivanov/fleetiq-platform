@@ -6,11 +6,17 @@
 //! current grants, never reusable authority. Evidence has no public constructor;
 //! adapters supply trusted identity and current policy decisions.
 
+// The shared authentication fixture imports the same public API in both test targets.
+#[cfg(test)]
+extern crate self as fleetiq_access;
+
 mod actor_identity_resolver;
 mod authorization;
 mod caller_authentication;
 mod platform_authorization;
 mod tenant_discovery;
+#[cfg(test)]
+mod test_support;
 pub use tenant_discovery::{
     DiscoveredTenant, TenantDiscovery, TenantDiscoveryCandidate, TenantDiscoveryError,
     TenantDiscoveryPage, TenantDiscoveryQuery, TenantDiscoveryQueryError,

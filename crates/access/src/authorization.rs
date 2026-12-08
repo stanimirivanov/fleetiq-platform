@@ -284,6 +284,96 @@ where
     /// Call this for every protected operation. Both explicit policy denial and
     /// policy evaluation failure prevent creation of authorization evidence.
     ///
+    /// # Examples
+    ///
+    /// Authenticate a caller before requesting permission to read tenant
+    /// metadata. Supply credential, identity, and policy adapters for the host.
+    ///
+    /// ```
+    /// use fleetiq_access::{
+    ///     AuthorizedTenant, CallerAuthenticationService, ReadMetadata, TenantAction,
+    ///     TenantAuthorizationService,
+    /// };
+    /// use fleetiq_domain::TenantId;
+    /// # use fleetiq_access::{
+    /// #     AccessDecision, ActorIdentityResolver, ExternalIdentityAuthenticator,
+    /// #     TenantAccessPolicy, TenantAccessRequest,
+    /// # };
+    /// # use fleetiq_domain::{ActorId, ExternalIdentity, ExternalIdentitySubject, IdentityAuthorityId};
+    /// # use std::{convert::Infallible, future::{Future, ready}};
+    /// #
+    /// # fn external_identity() -> ExternalIdentity {
+    /// #     ExternalIdentity::new(
+    /// #         IdentityAuthorityId::new("workforce").unwrap(),
+    /// #         ExternalIdentitySubject::new("operator").unwrap(),
+    /// #     )
+    /// # }
+    /// #
+    /// # struct CredentialValidator;
+    /// # impl ExternalIdentityAuthenticator for CredentialValidator {
+    /// #     type Credential = &'static str;
+    /// #     type Error = Infallible;
+    /// #
+    /// #     fn authenticate<'a>(
+    /// #         &'a self,
+    /// #         credential: &'a Self::Credential,
+    /// #     ) -> impl Future<Output = Result<Option<ExternalIdentity>, Self::Error>> + Send + 'a {
+    /// #         ready(Ok((*credential == "example-credential").then(external_identity)))
+    /// #     }
+    /// # }
+    /// #
+    /// # struct ActorDirectory;
+    /// # impl ActorIdentityResolver for ActorDirectory {
+    /// #     type Error = Infallible;
+    /// #
+    /// #     fn resolve<'a>(
+    /// #         &'a self,
+    /// #         identity: &'a ExternalIdentity,
+    /// #     ) -> impl Future<Output = Result<Option<ActorId>, Self::Error>> + Send + 'a {
+    /// #         ready(Ok((identity == &external_identity()).then(|| ActorId::new("actor-a").unwrap())))
+    /// #     }
+    /// # }
+    /// #
+    /// # struct MetadataPolicy;
+    /// # impl TenantAccessPolicy for MetadataPolicy {
+    /// #     type Error = Infallible;
+    /// #
+    /// #     fn evaluate<'a>(
+    /// #         &'a self,
+    /// #         request: &'a TenantAccessRequest,
+    /// #     ) -> impl Future<Output = Result<AccessDecision, Self::Error>> + Send + 'a {
+    /// #         ready(Ok(if request.actor_id().as_str() == "actor-a"
+    /// #             && request.tenant_id().as_str() == "tenant-a"
+    /// #             && request.action() == TenantAction::ReadMetadata
+    /// #         {
+    /// #             AccessDecision::Allow
+    /// #         } else {
+    /// #             AccessDecision::Deny
+    /// #         }))
+    /// #     }
+    /// # }
+    /// #
+    /// # #[tokio::main(flavor = "current_thread")]
+    /// # async fn main() {
+    /// let authentication = CallerAuthenticationService::new(CredentialValidator, ActorDirectory);
+    /// let actor = authentication
+    ///     .authenticate(&"example-credential")
+    ///     .await
+    ///     .expect("registered credential");
+    ///
+    /// let authorization = TenantAuthorizationService::new(MetadataPolicy);
+    /// let tenant = TenantId::new("tenant-a").expect("valid tenant ID");
+    /// let grant: AuthorizedTenant<ReadMetadata> = authorization
+    ///     .authorize::<ReadMetadata>(actor, tenant)
+    ///     .await
+    ///     .expect("metadata read grant");
+    ///
+    /// assert_eq!(grant.actor_id().as_str(), "actor-a");
+    /// assert_eq!(grant.tenant_id().as_str(), "tenant-a");
+    /// assert_eq!(grant.action(), TenantAction::ReadMetadata);
+    /// # }
+    /// ```
+    ///
     /// # Errors
     ///
     /// Returns [`TenantAuthorizationError::Denied`] if policy does not grant
@@ -337,155 +427,4 @@ where
 }
 
 #[cfg(test)]
-mod tests {
-    use std::{convert::Infallible, future::ready};
-
-    use super::*;
-
-    struct ExactGrantPolicy {
-        granted: TenantAccessRequest,
-    }
-
-    impl TenantAccessPolicy for ExactGrantPolicy {
-        type Error = Infallible;
-
-        fn evaluate<'a>(
-            &'a self,
-            request: &'a TenantAccessRequest,
-        ) -> impl Future<Output = Result<AccessDecision, Self::Error>> + Send + 'a {
-            ready(Ok(if request == &self.granted {
-                AccessDecision::Allow
-            } else {
-                AccessDecision::Deny
-            }))
-        }
-    }
-
-    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-    struct PolicyUnavailable;
-
-    impl fmt::Display for PolicyUnavailable {
-        fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-            formatter.write_str("policy unavailable")
-        }
-    }
-
-    impl Error for PolicyUnavailable {}
-
-    struct FailingPolicy;
-
-    impl TenantAccessPolicy for FailingPolicy {
-        type Error = PolicyUnavailable;
-
-        fn evaluate<'a>(
-            &'a self,
-            _request: &'a TenantAccessRequest,
-        ) -> impl Future<Output = Result<AccessDecision, Self::Error>> + Send + 'a {
-            ready(Err(PolicyUnavailable))
-        }
-    }
-
-    #[tokio::test]
-    async fn exact_policy_grant_produces_matching_authorization_evidence() {
-        let granted = request("actor-a", "tenant-a", TenantAction::ManageMetadata);
-        let service = TenantAuthorizationService::new(ExactGrantPolicy {
-            granted: granted.clone(),
-        });
-
-        let authorization = service
-            .authorize::<ManageMetadata>(
-                authenticated_actor("actor-a"),
-                TenantId::new("tenant-a").expect("tenant ID should be valid"),
-            )
-            .await
-            .expect("exact request should be authorized");
-
-        assert_eq!(authorization.actor_id().as_str(), "actor-a");
-        assert_eq!(authorization.tenant_id().as_str(), "tenant-a");
-        assert_eq!(authorization.action(), TenantAction::ManageMetadata);
-    }
-
-    #[tokio::test]
-    async fn grant_for_one_tenant_does_not_authorize_another_tenant() {
-        let service = TenantAuthorizationService::new(ExactGrantPolicy {
-            granted: request("actor-a", "tenant-a", TenantAction::ReadMetadata),
-        });
-
-        let error = service
-            .authorize::<ReadMetadata>(
-                authenticated_actor("actor-a"),
-                TenantId::new("tenant-b").expect("tenant ID should be valid"),
-            )
-            .await
-            .expect_err("tenant selection must not imply authorization");
-
-        assert!(matches!(error, TenantAuthorizationError::Denied));
-    }
-
-    #[tokio::test]
-    async fn grant_for_one_actor_does_not_authorize_another_actor() {
-        let service = TenantAuthorizationService::new(ExactGrantPolicy {
-            granted: request("actor-a", "tenant-a", TenantAction::ReadMetadata),
-        });
-
-        let error = service
-            .authorize::<ReadMetadata>(
-                authenticated_actor("actor-b"),
-                TenantId::new("tenant-a").expect("tenant ID should be valid"),
-            )
-            .await
-            .expect_err("one actor's grant must not authorize another actor");
-
-        assert!(matches!(error, TenantAuthorizationError::Denied));
-    }
-
-    #[tokio::test]
-    async fn grant_for_one_action_does_not_authorize_another_action() {
-        let service = TenantAuthorizationService::new(ExactGrantPolicy {
-            granted: request("actor-a", "tenant-a", TenantAction::ReadMetadata),
-        });
-
-        let error = service
-            .authorize::<ManageMetadata>(
-                authenticated_actor("actor-a"),
-                TenantId::new("tenant-a").expect("tenant ID should be valid"),
-            )
-            .await
-            .expect_err("one action grant must not imply another");
-
-        assert!(matches!(error, TenantAuthorizationError::Denied));
-    }
-
-    #[tokio::test]
-    async fn policy_failure_fails_closed_without_becoming_a_denial() {
-        let service = TenantAuthorizationService::new(FailingPolicy);
-
-        let error = service
-            .authorize::<ReadMetadata>(
-                authenticated_actor("actor-a"),
-                TenantId::new("tenant-a").expect("tenant ID should be valid"),
-            )
-            .await
-            .expect_err("policy failure must not authorize access");
-
-        assert!(matches!(
-            error,
-            TenantAuthorizationError::Policy(PolicyUnavailable)
-        ));
-        assert!(error.source().is_some());
-    }
-
-    fn request(actor: &str, tenant: &str, action: TenantAction) -> TenantAccessRequest {
-        TenantAccessRequest::new(
-            ActorId::new(actor).expect("actor ID should be valid"),
-            TenantId::new(tenant).expect("tenant ID should be valid"),
-            action,
-        )
-    }
-
-    fn authenticated_actor(actor: &str) -> AuthenticatedActor {
-        AuthenticatedActor::from_trusted_actor_id(
-            ActorId::new(actor).expect("actor ID should be valid"),
-        )
-    }
-}
+mod tests;
