@@ -1,6 +1,4 @@
-use fleetiq_access::{
-    DiscoveredTenant, TenantDiscoveryPage, TenantDiscoveryQuery, TenantDiscoveryRepository,
-};
+use fleetiq_access::{TenantDiscoveryCandidate, TenantDiscoveryQuery, TenantDiscoveryRepository};
 use fleetiq_domain::{ActorId, TenantId};
 use sqlx::PgPool;
 
@@ -27,11 +25,11 @@ impl TenantDiscoveryRepository for PostgresTenantDiscoveryRepository {
     /// slot, and its actions are never truncated at a page boundary. The extra
     /// tenant is only lookahead. Existing actor/grant and tenant indexes support
     /// the joins; no per-tenant query or grant cache is introduced.
-    async fn find_page(
+    async fn find_candidates(
         &self,
         actor: &ActorId,
         query: &TenantDiscoveryQuery,
-    ) -> Result<TenantDiscoveryPage, Self::Error> {
+    ) -> Result<Vec<TenantDiscoveryCandidate>, Self::Error> {
         let after = query.after().map(TenantId::as_str);
         let fetch_limit = i64::from(query.limit()) + 1;
         let rows = sqlx::query!(
@@ -54,10 +52,9 @@ impl TenantDiscoveryRepository for PostgresTenantDiscoveryRepository {
         .fetch_all(&self.pool)
         .await
         .map_err(PostgresRepositoryError::Database)?;
-        let mut entries = rows
-            .into_iter()
+        rows.into_iter()
             .map(|row| {
-                let tenant = TenantId::new(row.tenant_id)
+                let tenant_id = TenantId::new(row.tenant_id)
                     .map_err(|error| corrupt("identity.tenant_action_grants.tenant_id", error))?;
                 let actions = row
                     .actions
@@ -66,16 +63,8 @@ impl TenantDiscoveryRepository for PostgresTenantDiscoveryRepository {
                         parse_tenant_action(action, "identity.tenant_action_grants.action")
                     })
                     .collect::<Result<Vec<_>, _>>()?;
-                Ok(DiscoveredTenant::new(tenant, actions))
+                Ok(TenantDiscoveryCandidate { tenant_id, actions })
             })
-            .collect::<Result<Vec<_>, PostgresRepositoryError>>()?;
-        let has_more = entries.len() > usize::from(query.limit());
-        entries.truncate(usize::from(query.limit()));
-        let next_after = if has_more {
-            entries.last().map(|entry| entry.tenant_id().clone())
-        } else {
-            None
-        };
-        Ok(TenantDiscoveryPage::new(entries, next_after))
+            .collect()
     }
 }
