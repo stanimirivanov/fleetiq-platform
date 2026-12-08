@@ -68,7 +68,7 @@ async fn recovery_reclaims_an_expired_replay_turn_after_completion_rolls_back(po
         phase(
             "waiting for the replay work row lock to be released",
             PHASE_TIMEOUT,
-            unlocked_generation(&mut observer, &lease),
+            wait_for_unlocked_generation(&mut observer, &lease),
         )
         .await
         .unwrap(),
@@ -226,7 +226,7 @@ async fn install_checkpoint_fault(pool: &PgPool) -> sqlx::Result<()> {
     Ok(())
 }
 
-async fn unlocked_generation(
+async fn wait_for_unlocked_generation(
     observer: &mut PgConnection,
     lease: &ReplayLease,
 ) -> sqlx::Result<i64> {
@@ -237,14 +237,12 @@ async fn unlocked_generation(
         if let Some(generation) = sqlx::query_scalar(
             r"
             SELECT generation FROM ingestion.replay_work
-            WHERE tenant_id = $1 AND message_id = $2 AND session_id = $3 AND sequence = $4
+            WHERE tenant_id = $1 AND message_id = $2
             FOR UPDATE SKIP LOCKED
             ",
         )
         .bind(lease.work.message.tenant_id().as_str())
         .bind(lease.work.message.id().as_str())
-        .bind(&lease.work.session)
-        .bind(i64::from(lease.work.sequence))
         .fetch_optional(&mut *observer)
         .await?
         {
