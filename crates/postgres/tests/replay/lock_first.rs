@@ -1,11 +1,11 @@
-//! Completion owns replay through commit once it validates the lease under lock.
+//! Completion owns replay until its transaction ends once it validates the lease under lock.
 
 use super::{
     ReplaySnapshot, committed_snapshot, completion_effects, pending_snapshot, replay_snapshot,
     seed_replay,
 };
 use fleetiq_ingestion::{ReplayLease, ReplayRepository};
-use fleetiq_postgres::PostgresReplayRepository;
+use fleetiq_postgres::{PostgresReplayError, PostgresReplayRepository, PostgresRepositoryError};
 use sqlx::{PgConnection, PgPool};
 use std::{fmt::Display, future::Future, time::Duration};
 use tokio::time::{interval, timeout};
@@ -16,11 +16,119 @@ const POLL_INTERVAL: Duration = Duration::from_millis(50);
 
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
 async fn recovery_skips_an_expired_replay_lease_while_completion_holds_the_lock(pool: PgPool) {
-    let work = timeout(PHASE_TIMEOUT, seed_replay(&pool, &["tenant-a"]))
+    let repo = PostgresReplayRepository::new(pool.clone());
+    let lease = claim_fixture(&pool, &repo).await;
+    let mut observer = phase("acquiring the observer", PHASE_TIMEOUT, pool.acquire())
+        .await
+        .unwrap();
+    let (_, completed) = complete_through_expiry(&pool, &repo, &lease, &mut observer).await;
+    assert!(
+        completed.unwrap(),
+        "worker A did not complete under its original lease"
+    );
+    assert_eq!(
+        phase(
+            "reading the committed snapshot",
+            PHASE_TIMEOUT,
+            replay_snapshot(&mut *observer, &lease.work)
+        )
+        .await
+        .unwrap(),
+        committed_snapshot(&lease.work, lease.generation),
+    );
+}
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn recovery_reclaims_an_expired_replay_turn_after_completion_rolls_back(pool: PgPool) {
+    let repo = PostgresReplayRepository::new(pool.clone());
+    phase(
+        "installing the checkpoint fault",
+        PHASE_TIMEOUT,
+        install_checkpoint_fault(&pool),
+    )
+    .await
+    .unwrap();
+    let lease = claim_fixture(&pool, &repo).await;
+
+    let mut observer = phase("acquiring the observer", PHASE_TIMEOUT, pool.acquire())
+        .await
+        .unwrap();
+    let (before, completed) = complete_through_expiry(&pool, &repo, &lease, &mut observer).await;
+    let error = completed.expect_err("worker A should fail at the injected checkpoint trigger");
+    let PostgresReplayError::Repository(PostgresRepositoryError::Database(sqlx::Error::Database(
+        error,
+    ))) = error
+    else {
+        panic!("worker A returned an unexpected completion error: {error:?}");
+    };
+    assert_eq!(error.code().as_deref(), Some("Z0499"));
+    assert_eq!(error.message(), "fixture replay checkpoint rollback");
+
+    assert_eq!(
+        phase(
+            "waiting for the replay work row lock to be released",
+            PHASE_TIMEOUT,
+            wait_for_unlocked_generation(&mut observer, &lease),
+        )
+        .await
+        .unwrap(),
+        lease.generation,
+    );
+    assert_eq!(
+        phase(
+            "reading the rolled-back snapshot before reclaim",
+            PHASE_TIMEOUT,
+            replay_snapshot(&mut *observer, &lease.work),
+        )
+        .await
+        .unwrap(),
+        before,
+        "worker A's rollback changed the pending replay snapshot"
+    );
+
+    phase(
+        "removing the checkpoint fault",
+        PHASE_TIMEOUT,
+        sqlx::raw_sql(
+            "DROP TRIGGER fixture_replay_checkpoint_rollback ON ingestion.replay_sessions;
+             DROP FUNCTION ingestion.fixture_replay_checkpoint_rollback();",
+        )
+        .execute(&pool),
+    )
+    .await
+    .unwrap();
+    let recovered = phase("worker B's reclaim", PHASE_TIMEOUT, repo.claim())
+        .await
+        .unwrap()
+        .expect("worker B should reclaim the rolled-back turn");
+    assert_eq!(recovered.work, lease.work);
+    assert!(recovered.generation > lease.generation);
+    let (batch, state) = completion_effects().batch(&recovered.work).unwrap();
+    assert!(
+        phase(
+            "worker B's completion",
+            PHASE_TIMEOUT,
+            repo.complete(&recovered, &batch, &state),
+        )
+        .await
+        .unwrap()
+    );
+    assert_eq!(
+        phase(
+            "reading worker B's committed snapshot",
+            PHASE_TIMEOUT,
+            replay_snapshot(&mut *observer, &recovered.work),
+        )
+        .await
+        .unwrap(),
+        committed_snapshot(&recovered.work, recovered.generation),
+    );
+}
+
+async fn claim_fixture(pool: &PgPool, repo: &PostgresReplayRepository) -> ReplayLease {
+    let work = timeout(PHASE_TIMEOUT, seed_replay(pool, &["tenant-a"]))
         .await
         .expect("seeding the replay fixture timed out");
-    let (batch, state) = completion_effects().batch(&work).unwrap();
-    let repo = PostgresReplayRepository::new(pool.clone());
     assert!(
         phase("enqueuing the turn", PHASE_TIMEOUT, repo.enqueue(&work))
             .await
@@ -31,10 +139,16 @@ async fn recovery_skips_an_expired_replay_lease_while_completion_holds_the_lock(
         .unwrap()
         .unwrap();
     assert_eq!(lease.work, work);
+    lease
+}
 
-    let mut observer = phase("acquiring the observer", PHASE_TIMEOUT, pool.acquire())
-        .await
-        .unwrap();
+async fn complete_through_expiry(
+    pool: &PgPool,
+    repo: &PostgresReplayRepository,
+    lease: &ReplayLease,
+    observer: &mut PgConnection,
+) -> (ReplaySnapshot, Result<bool, PostgresReplayError>) {
+    let (batch, state) = completion_effects().batch(&lease.work).unwrap();
     let (barrier, controller_pid) = phase(
         "acquiring the result-marker barrier",
         PHASE_TIMEOUT,
@@ -56,7 +170,7 @@ async fn recovery_skips_an_expired_replay_lease_while_completion_holds_the_lock(
     let original_lease = lease.clone();
     let mut completion =
         tokio::spawn(async move { worker_a.complete(&original_lease, &batch, &state).await });
-    let observed = observe_recovery(&mut observer, controller_pid, &lease, &repo).await;
+    let while_parked = observe_recovery(observer, controller_pid, lease, repo).await;
 
     // Collect phase failures while parked. Release and join A before reporting any of them.
     let released = phase(
@@ -75,7 +189,7 @@ async fn recovery_skips_an_expired_replay_lease_while_completion_holds_the_lock(
         ))
     };
 
-    let (before, claim, after) = observed.unwrap_or_else(|error| {
+    let (before, claim, after) = while_parked.unwrap_or_else(|error| {
         panic!("{error}; barrier release: {released:?}; worker A after release: {completed:?}")
     });
     released.unwrap();
@@ -88,20 +202,53 @@ async fn recovery_skips_an_expired_replay_lease_while_completion_holds_the_lock(
         after, before,
         "recovery changed the durable snapshot while A was parked"
     );
-    assert!(
-        completed.unwrap().unwrap(),
-        "worker A did not complete under its original lease"
-    );
-    assert_eq!(
-        phase(
-            "reading the committed snapshot",
-            PHASE_TIMEOUT,
-            replay_snapshot(&mut *observer, &work)
+    (before, completed.unwrap())
+}
+
+async fn install_checkpoint_fault(pool: &PgPool) -> sqlx::Result<()> {
+    // Defer this AFTER UPDATE trigger until commit so every completion write runs first.
+    sqlx::raw_sql(
+        r"
+        CREATE FUNCTION ingestion.fixture_replay_checkpoint_rollback()
+        RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+            RAISE EXCEPTION 'fixture replay checkpoint rollback' USING ERRCODE = 'Z0499';
+        END;
+        $$;
+
+        CREATE CONSTRAINT TRIGGER fixture_replay_checkpoint_rollback
+        AFTER UPDATE ON ingestion.replay_sessions DEFERRABLE INITIALLY DEFERRED
+        FOR EACH ROW EXECUTE FUNCTION ingestion.fixture_replay_checkpoint_rollback();
+        ",
+    )
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+async fn wait_for_unlocked_generation(
+    observer: &mut PgConnection,
+    lease: &ReplayLease,
+) -> sqlx::Result<i64> {
+    // Each probe takes and releases the work-row lock in its own statement, independently of claim.
+    let mut ticks = interval(POLL_INTERVAL);
+    loop {
+        ticks.tick().await;
+        if let Some(generation) = sqlx::query_scalar(
+            r"
+            SELECT generation FROM ingestion.replay_work
+            WHERE tenant_id = $1 AND message_id = $2
+            FOR UPDATE SKIP LOCKED
+            ",
         )
-        .await
-        .unwrap(),
-        committed_snapshot(&work, lease.generation),
-    );
+        .bind(lease.work.message.tenant_id().as_str())
+        .bind(lease.work.message.id().as_str())
+        .fetch_optional(&mut *observer)
+        .await?
+        {
+            return Ok(generation);
+        }
+    }
 }
 
 async fn observe_recovery(
