@@ -1,8 +1,8 @@
 //! Completion owns replay through commit once it validates the lease under lock.
 
 use super::{
-    ReplaySnapshot, committed_snapshot, completion_effects, pending_snapshot, read_replay_snapshot,
-    seed_single_tenant,
+    ReplaySnapshot, committed_snapshot, completion_effects, pending_snapshot, replay_snapshot,
+    seed_replay,
 };
 use fleetiq_ingestion::{ReplayLease, ReplayRepository};
 use fleetiq_postgres::PostgresReplayRepository;
@@ -16,7 +16,9 @@ const POLL_INTERVAL: Duration = Duration::from_millis(50);
 
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
 async fn recovery_skips_an_expired_replay_lease_while_completion_holds_the_lock(pool: PgPool) {
-    let work = seed_single_tenant(&pool).await;
+    let work = timeout(PHASE_TIMEOUT, seed_replay(&pool, &["tenant-a"]))
+        .await
+        .expect("seeding the replay fixture timed out");
     let (batch, state) = completion_effects().batch(&work).unwrap();
     let repo = PostgresReplayRepository::new(pool.clone());
     assert!(
@@ -94,7 +96,7 @@ async fn recovery_skips_an_expired_replay_lease_while_completion_holds_the_lock(
         phase(
             "reading the committed snapshot",
             PHASE_TIMEOUT,
-            read_replay_snapshot(&mut *observer, &work)
+            replay_snapshot(&mut *observer, &work)
         )
         .await
         .unwrap(),
@@ -149,14 +151,14 @@ async fn observe_recovery(
     let before = phase(
         "reading the pre-claim snapshot",
         PHASE_TIMEOUT,
-        read_replay_snapshot(&mut *observer, &lease.work),
+        replay_snapshot(&mut *observer, &lease.work),
     )
     .await?;
     let claim = phase("worker B's recovery claim", PHASE_TIMEOUT, repo.claim()).await?;
     let after = phase(
         "reading the post-claim snapshot",
         PHASE_TIMEOUT,
-        read_replay_snapshot(&mut *observer, &lease.work),
+        replay_snapshot(&mut *observer, &lease.work),
     )
     .await?;
     if phase(
@@ -182,7 +184,6 @@ async fn parked_completion(
         FROM pg_stat_activity AS activity
         JOIN pg_locks AS lock ON lock.pid = activity.pid
         WHERE activity.datname = current_database()
-          AND starts_with(ltrim(activity.query, E' \n\r\t'), 'INSERT INTO ingestion.decoded_message_results')
           AND lock.locktype = 'relation'
           AND lock.relation = 'ingestion.decoded_message_results'::regclass
           AND lock.mode = 'RowExclusiveLock' AND NOT lock.granted

@@ -18,28 +18,27 @@ use fleetiq_telemetry::{
 use serde_json::{Value, json};
 use sqlx::{PgExecutor, PgPool};
 
-async fn seed_tenant_device(pool: &PgPool, tenant: &str) {
+async fn seed(pool: &PgPool) -> ReplayWork {
+    seed_replay(pool, &["tenant-a", "tenant-b"]).await
+}
+
+async fn seed_replay(pool: &PgPool, tenants: &[&str]) -> ReplayWork {
     for statement in [
-        "INSERT INTO metadata.tenants(tenant_id) VALUES ($1)",
-        "INSERT INTO metadata.asset_type_definitions(tenant_id,type_id,version,display_name,property_count) VALUES ($1,'equipment',1,'Equipment',0)",
-        "INSERT INTO metadata.assets(tenant_id,asset_id,type_id,type_version,display_name) VALUES ($1,'device-a','equipment',1,'Device')",
-        "INSERT INTO metadata.communication_devices(tenant_id,device_asset_id) VALUES ($1,'device-a')",
+        "INSERT INTO metadata.tenants(tenant_id)
+         SELECT tenant_id FROM unnest($1::text[]) AS tenant(tenant_id)",
+        "INSERT INTO metadata.asset_type_definitions(tenant_id,type_id,version,display_name,property_count)
+         SELECT tenant_id,'equipment',1,'Equipment',0 FROM unnest($1::text[]) AS tenant(tenant_id)",
+        "INSERT INTO metadata.assets(tenant_id,asset_id,type_id,type_version,display_name)
+         SELECT tenant_id,'device-a','equipment',1,'Device' FROM unnest($1::text[]) AS tenant(tenant_id)",
+        "INSERT INTO metadata.communication_devices(tenant_id,device_asset_id)
+         SELECT tenant_id,'device-a' FROM unnest($1::text[]) AS tenant(tenant_id)",
     ] {
         sqlx::query(statement)
-            .bind(tenant)
+            .bind(tenants)
             .execute(pool)
             .await
             .unwrap();
     }
-}
-
-async fn seed(pool: &PgPool) -> ReplayWork {
-    seed_tenant_device(pool, "tenant-b").await;
-    seed_single_tenant(pool).await
-}
-
-async fn seed_single_tenant(pool: &PgPool) -> ReplayWork {
-    seed_tenant_device(pool, "tenant-a").await;
     sqlx::query("INSERT INTO identity.actors(actor_id) VALUES ('operator-a')")
         .execute(pool)
         .await
@@ -181,21 +180,21 @@ async fn stale_replay_completion_preserves_durable_result_before_reclaimed_worke
     assert_eq!(worker_b.work, work);
     assert!(worker_b.generation > worker_a.generation);
 
-    let before = replay_snapshot(&pool, &work).await;
+    let before = replay_snapshot(&pool, &work).await.unwrap();
     assert_eq!(before, pending_snapshot(worker_b.generation));
 
     let (batch, state) = completion_effects().batch(&work).unwrap();
     let stale_result = repo.complete(&worker_a, &batch, &state).await;
     assert!(!stale_result.unwrap());
     assert_eq!(
-        replay_snapshot(&pool, &work).await,
+        replay_snapshot(&pool, &work).await.unwrap(),
         before,
         "stale completion changed the durable replay snapshot"
     );
 
     assert!(repo.complete(&worker_b, &batch, &state).await.unwrap());
     assert_eq!(
-        replay_snapshot(&pool, &work).await,
+        replay_snapshot(&pool, &work).await.unwrap(),
         committed_snapshot(&work, worker_b.generation)
     );
 }
@@ -284,11 +283,7 @@ fn committed_snapshot(work: &ReplayWork, generation: i64) -> ReplaySnapshot {
     }
 }
 
-async fn replay_snapshot(pool: &PgPool, work: &ReplayWork) -> ReplaySnapshot {
-    read_replay_snapshot(pool, work).await.unwrap()
-}
-
-async fn read_replay_snapshot<'e>(
+async fn replay_snapshot<'e>(
     db: impl PgExecutor<'e>,
     work: &ReplayWork,
 ) -> sqlx::Result<ReplaySnapshot> {
