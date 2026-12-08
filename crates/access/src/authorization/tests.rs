@@ -1,5 +1,4 @@
 use std::{
-    convert::Infallible,
     error::Error,
     fmt,
     future::{Future, ready},
@@ -9,33 +8,9 @@ use fleetiq_domain::{ActorId, TenantId};
 
 use crate::{
     AccessDecision, ManageMetadata, ReadMetadata, TenantAccessPolicy, TenantAccessRequest,
-    TenantAction, TenantAuthorizationError, TenantAuthorizationService, test_support::authenticate,
+    TenantAction, TenantAuthorizationError, TenantAuthorizationService,
+    test_support::{ExactGrantPolicy, authenticate},
 };
-
-struct ExactGrantPolicy {
-    actor_id: ActorId,
-    tenant_id: TenantId,
-    action: TenantAction,
-}
-
-impl TenantAccessPolicy for ExactGrantPolicy {
-    type Error = Infallible;
-
-    fn evaluate<'a>(
-        &'a self,
-        request: &'a TenantAccessRequest,
-    ) -> impl Future<Output = Result<AccessDecision, Self::Error>> + Send + 'a {
-        let decision = if request.actor_id() == &self.actor_id
-            && request.tenant_id() == &self.tenant_id
-            && request.action() == self.action
-        {
-            AccessDecision::Allow
-        } else {
-            AccessDecision::Deny
-        };
-        ready(Ok(decision))
-    }
-}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct PolicyUnavailable;
@@ -174,9 +149,9 @@ async fn policy_failure_fails_closed_without_becoming_a_denial() {
 }
 
 fn exact_grant(actor: &str, tenant: &str, action: TenantAction) -> ExactGrantPolicy {
-    ExactGrantPolicy {
-        actor_id: ActorId::new(actor).expect("actor ID should be valid"),
-        tenant_id: TenantId::new(tenant).expect("tenant ID should be valid"),
+    ExactGrantPolicy::new(
+        ActorId::new(actor).expect("actor ID should be valid"),
+        TenantId::new(tenant).expect("tenant ID should be valid"),
         action,
-    }
+    )
 }

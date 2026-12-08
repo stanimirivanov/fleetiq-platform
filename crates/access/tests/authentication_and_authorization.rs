@@ -2,7 +2,7 @@
 
 use std::{
     convert::Infallible,
-    future::{Future, ready},
+    future::Future,
     sync::atomic::{AtomicUsize, Ordering},
 };
 
@@ -10,18 +10,19 @@ use fleetiq_access::{
     AccessDecision, AuthorizedTenant, CallerAuthenticationError, ReadMetadata, TenantAccessPolicy,
     TenantAccessRequest, TenantAction, TenantAuthorizationService,
 };
-use fleetiq_domain::TenantId;
+use fleetiq_domain::{ActorId, TenantId};
 
 #[path = "../src/test_support.rs"]
 mod test_support;
 
-use test_support::authenticate;
+use test_support::{ExactGrantPolicy, authenticate};
 
-struct MetadataReadPolicy<'a> {
+struct CountingPolicy<'a> {
+    grant: ExactGrantPolicy,
     evaluations: &'a AtomicUsize,
 }
 
-impl TenantAccessPolicy for MetadataReadPolicy<'_> {
+impl TenantAccessPolicy for CountingPolicy<'_> {
     type Error = Infallible;
 
     fn evaluate<'a>(
@@ -29,25 +30,19 @@ impl TenantAccessPolicy for MetadataReadPolicy<'_> {
         request: &'a TenantAccessRequest,
     ) -> impl Future<Output = Result<AccessDecision, Self::Error>> + Send + 'a {
         self.evaluations.fetch_add(1, Ordering::Relaxed);
-        let decision = if request.actor_id().as_str() == "actor-a"
-            && request.tenant_id().as_str() == "tenant-a"
-            && request.action() == TenantAction::ReadMetadata
-        {
-            AccessDecision::Allow
-        } else {
-            AccessDecision::Deny
-        };
-        ready(Ok(decision))
+        self.grant.evaluate(request)
     }
 }
 
 #[tokio::test]
 async fn authenticated_credentials_yield_an_exact_grant_and_failures_leave_policy_untouched() {
+    let actor_id = ActorId::new("actor-a").expect("valid actor ID");
+    let tenant = TenantId::new("tenant-a").expect("valid tenant ID");
     let evaluations = AtomicUsize::new(0);
-    let authorization = TenantAuthorizationService::new(MetadataReadPolicy {
+    let authorization = TenantAuthorizationService::new(CountingPolicy {
+        grant: ExactGrantPolicy::new(actor_id, tenant.clone(), TenantAction::ReadMetadata),
         evaluations: &evaluations,
     });
-    let tenant = TenantId::new("tenant-a").expect("valid tenant ID");
     let authorize = async |credential| {
         let actor = authenticate(credential).await?;
         Ok(authorization

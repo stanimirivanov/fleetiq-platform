@@ -6,7 +6,7 @@
 //! current grants, never reusable authority. Evidence has no public constructor;
 //! adapters supply trusted identity and current policy decisions.
 
-// The shared authentication fixture imports the same public API in both test targets.
+// The shared fixtures import the same public API in both test targets.
 #[cfg(test)]
 extern crate self as fleetiq_access;
 

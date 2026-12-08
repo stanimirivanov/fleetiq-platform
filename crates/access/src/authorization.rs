@@ -342,8 +342,10 @@ where
     /// #         &'a self,
     /// #         request: &'a TenantAccessRequest,
     /// #     ) -> impl Future<Output = Result<AccessDecision, Self::Error>> + Send + 'a {
-    /// #         ready(Ok(if request.actor_id().as_str() == "actor-a"
-    /// #             && request.tenant_id().as_str() == "tenant-a"
+    /// #         let actor_id = ActorId::new("actor-a").expect("valid actor ID");
+    /// #         let tenant_id = TenantId::new("tenant-a").expect("valid tenant ID");
+    /// #         ready(Ok(if request.actor_id() == &actor_id
+    /// #             && request.tenant_id() == &tenant_id
     /// #             && request.action() == TenantAction::ReadMetadata
     /// #         {
     /// #             AccessDecision::Allow

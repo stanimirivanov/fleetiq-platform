@@ -4,10 +4,13 @@ use std::{
 };
 
 use fleetiq_access::{
-    ActorIdentityResolver, AuthenticatedActor, CallerAuthenticationError,
-    CallerAuthenticationService, ExternalIdentityAuthenticator,
+    AccessDecision, ActorIdentityResolver, AuthenticatedActor, CallerAuthenticationError,
+    CallerAuthenticationService, ExternalIdentityAuthenticator, TenantAccessPolicy,
+    TenantAccessRequest, TenantAction,
 };
-use fleetiq_domain::{ActorId, ExternalIdentity, ExternalIdentitySubject, IdentityAuthorityId};
+use fleetiq_domain::{
+    ActorId, ExternalIdentity, ExternalIdentitySubject, IdentityAuthorityId, TenantId,
+};
 
 struct InMemoryAuthenticator;
 
@@ -61,4 +64,39 @@ pub(crate) async fn authenticate(
     CallerAuthenticationService::new(InMemoryAuthenticator, InMemoryActorDirectory)
         .authenticate(&credential)
         .await
+}
+
+pub(crate) struct ExactGrantPolicy {
+    actor_id: ActorId,
+    tenant_id: TenantId,
+    action: TenantAction,
+}
+
+impl ExactGrantPolicy {
+    pub(crate) fn new(actor_id: ActorId, tenant_id: TenantId, action: TenantAction) -> Self {
+        Self {
+            actor_id,
+            tenant_id,
+            action,
+        }
+    }
+}
+
+impl TenantAccessPolicy for ExactGrantPolicy {
+    type Error = Infallible;
+
+    fn evaluate<'a>(
+        &'a self,
+        request: &'a TenantAccessRequest,
+    ) -> impl Future<Output = Result<AccessDecision, Self::Error>> + Send + 'a {
+        let decision = if request.actor_id() == &self.actor_id
+            && request.tenant_id() == &self.tenant_id
+            && request.action() == self.action
+        {
+            AccessDecision::Allow
+        } else {
+            AccessDecision::Deny
+        };
+        ready(Ok(decision))
+    }
 }
