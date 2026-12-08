@@ -68,7 +68,7 @@ fn candidate(tenant_id: &str, actions: &[TenantAction]) -> TenantDiscoveryCandid
 async fn empty_page_has_no_continuation() {
     let page = discover(2, Vec::new()).await.unwrap();
 
-    assert!(page.tenants().is_empty());
+    assert_eq!(page.tenants(), []);
     assert!(page.next_after().is_none());
 }
 
