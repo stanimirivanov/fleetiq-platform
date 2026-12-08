@@ -138,12 +138,21 @@ impl<R> TenantDiscovery<R> {
 impl<R: TenantDiscoveryRepository> TenantDiscovery<R> {
     /// Consumes fresh authentication evidence and discovers only its actor.
     ///
+    /// The [repository](TenantDiscoveryRepository::find_candidates) reads one
+    /// current-policy snapshot and selects active tenants with exact grants for
+    /// the authenticated actor, provided the actor is active. It applies the
+    /// exclusive cursor and returns tenants in ascending tenant identity order
+    /// with all of the actor's exact grants for each tenant, in persisted
+    /// action-name order.
+    ///
     /// Every subsequent protected operation must independently reauthorize.
     ///
     /// # Errors
     ///
-    /// Returns an error when the repository fails or returns invalid candidates.
-    /// Repository failures retain their underlying cause.
+    /// Repository failures retain their underlying cause. This method rejects a
+    /// candidate count above the query limit plus one, repeated tenant
+    /// identities, and candidates with empty or repeated actions. These checks
+    /// include the lookahead candidate.
     pub async fn find_page(
         &self,
         actor: AuthenticatedActor,
