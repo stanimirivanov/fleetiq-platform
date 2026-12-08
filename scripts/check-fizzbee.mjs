@@ -63,7 +63,7 @@ async function checkModel(checker, scratch, model, expected) {
   const directory = join(scratch, name);
   const file = basename(model);
   await mkdir(directory);
-  const source = fileURLToPath(new URL(`../examples/model-based-testing/${model}`, import.meta.url));
+  const source = fileURLToPath(new URL(`../harness/model-based-testing/${model}`, import.meta.url));
   await copyFile(source, join(directory, file));
   console.log(`Checking ${name}`);
   const child = spawn(checker, ['--output-dir', 'states', file], {

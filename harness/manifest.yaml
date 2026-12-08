@@ -40,6 +40,6 @@
     {"id": "sensor-tests", "paired_guide": "sensor-development", "remediation": "docs/development/harness.md#extending-the-harness", "blocking": true},
     {"id": "openapi", "paired_guide": "http-contract", "remediation": "contracts/http/README.md#sensor-regression-tests", "blocking": true},
     {"id": "fizzbee-evidence-fixtures", "paired_guide": "fizzbee-models", "remediation": "docs/development/verification.md#fizzbee-prerequisites-and-offline-setup", "blocking": true},
-    {"id": "fizzbee", "paired_guide": "fizzbee-models", "remediation": "examples/model-based-testing/alert-acknowledgement/README.md#exact-version-alert-acknowledgement", "blocking": true}
+    {"id": "fizzbee", "paired_guide": "fizzbee-models", "remediation": "harness/model-based-testing/alert-acknowledgement/README.md#exact-version-alert-acknowledgement", "blocking": true}
   ]
 }
