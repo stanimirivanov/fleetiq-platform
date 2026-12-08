@@ -12,6 +12,8 @@ TENANTS = ["tenant-a", "tenant-b"]
 ACTORS = ["operator-a", "operator-b"]
 OPEN_VERSIONS = [1, 2]
 
+# The model holds one rule revision fixed in each tenant, so the
+# tenant and phase version identify the receipt in this state space.
 def receipt_key(tenant, version):
     return tenant + ":" + str(version)
 
@@ -28,6 +30,8 @@ role AlertService:
         }
         self.receipts = {}
         self.intents = {tenant: [] for tenant in TENANTS}
+        # Keep the latest action and its response in state so assertions
+        # can inspect outcomes after the action's local variables are gone.
         self.observation = ("init",)
 
     atomic action Publish:
@@ -47,10 +51,13 @@ role AlertService:
         key = receipt_key(tenant, version)
         receipt = self.receipts.get(key)
         status = 409
+        # Existing receipts remain historical evidence after revocation.
+        # Returning one to a caller still requires a current grant.
         if not self.grants.get(grant_key(tenant, actor), False):
             status = 403
         elif receipt == None and version == self.versions[tenant] and version in OPEN_VERSIONS:
             # Symbolic recording time, allocated once on the successful write.
+            # Tenant-local order makes reuse of the first receipt observable.
             prior_receipts = len([k for k in self.receipts if k.startswith(tenant + ":")])
             receipt = (actor, prior_receipts + 1)
             self.receipts[key] = receipt
