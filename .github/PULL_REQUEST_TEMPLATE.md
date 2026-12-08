@@ -23,7 +23,7 @@ Run the applicable acceptance gate and additional contract/image checks in CONTR
 | `cargo machete --with-metadata --skip-target-dir` | | |
 | `cargo fmt --all --check` | | |
 | `cargo sqlx prepare --check --workspace -- --all-targets --all-features` | | |
-| `cargo clippy --workspace --all-targets --all-features -- -D warnings` | | |
+| `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` | | |
 | `cargo nextest run --workspace --all-features --locked --profile ci` | | |
 | `cargo test --workspace --all-features --locked --doc` | | |
 | `cargo doc --workspace --no-deps --locked` | | |
