@@ -125,14 +125,14 @@ cargo xtask architecture
 
 Then run the complete database-backed Rust gate from
 [CONTRIBUTING.md](../../CONTRIBUTING.md#verification). The
-[verification runner](verification.md) coordinates that unchanged acceptance
+[verification runner](verification.md) coordinates that acceptance
 gate and writes fresh metadata-only reports. Focused groups do not replace the
 full gate. Its Rust commands include:
 
 ```bash
 cargo fmt --all --check
 cargo sqlx prepare --check --workspace -- --all-targets --all-features
-cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 cargo test --workspace --all-features --locked
 cargo doc --workspace --no-deps --locked
 ```
