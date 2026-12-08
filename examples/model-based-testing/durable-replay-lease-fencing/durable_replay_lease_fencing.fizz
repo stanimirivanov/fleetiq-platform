@@ -1,0 +1,83 @@
+---
+deadlock_detection: false
+options:
+    max_actions: 5
+    max_concurrent_actions: 1
+    crash_on_yield: false
+---
+
+# One tenant, session, accepted message, and pending turn. Both workers submit
+# the same two ordered output positions and the same successor checkpoint bytes.
+A_GENERATION = 1
+B_GENERATION = 2
+TURN_SEQUENCE = 1
+OUTPUTS = ((0, 42), (1, 7))
+SUCCESSOR_STATE = (1,)
+
+def durable_snapshot(turn):
+    return (turn.checkpoint, turn.decoded_marker, turn.observations, turn.completion_receipt)
+
+role ReplayTurn:
+    action Init:
+        self.generation = 0
+        self.a_expired = False
+        self.checkpoint = (0, ())
+        self.decoded_marker = None
+        self.observations = ()
+        self.completion_receipt = None
+        self.results = {}
+        self.a_attempted_after_b_commit = None
+
+    atomic action ClaimA:
+        require self.generation == 0
+        self.generation = A_GENERATION
+
+    atomic action ExpireA:
+        require self.generation == A_GENERATION and not self.a_expired
+        self.a_expired = True
+
+    atomic action ReclaimB:
+        require self.generation == A_GENERATION and self.a_expired
+        self.generation = B_GENERATION
+
+    atomic action Complete:
+        require self.generation == B_GENERATION
+        generation = oneof [A_GENERATION, B_GENERATION]
+        require generation not in self.results
+        observations = OUTPUTS
+        successor_state = SUCCESSOR_STATE
+        if generation == A_GENERATION:
+            self.a_attempted_after_b_commit = self.completion_receipt != None
+        accepted = generation == self.generation
+        if accepted:
+            self.checkpoint = (TURN_SEQUENCE, successor_state)
+            self.decoded_marker = len(observations)
+            self.observations = observations
+            self.completion_receipt = (generation, successor_state)
+        self.results[generation] = accepted
+        return accepted
+
+action Init:
+    turn = ReplayTurn()
+
+transition assertion StaleCompletionPreservesDurableSnapshot(before, after):
+    if A_GENERATION in before.turn.results or A_GENERATION not in after.turn.results:
+        return True
+    return (after.turn.results[A_GENERATION] == False
+            and durable_snapshot(after.turn) == durable_snapshot(before.turn))
+
+always assertion BCommitsTheExactDurableResult:
+    if B_GENERATION not in turn.results:
+        return durable_snapshot(turn) == ((0, ()), None, (), None)
+    return (turn.results[B_GENERATION] == True
+            and durable_snapshot(turn) == ((1, (1,)), 2, ((0, 42), (1, 7)), (2, (1,))))
+
+exists assertion StaleARejectedBeforeBCommits:
+    return (turn.results.get(A_GENERATION) == False
+            and turn.results.get(B_GENERATION) == True
+            and turn.a_attempted_after_b_commit == False)
+
+exists assertion StaleARejectedAfterBCommits:
+    return (turn.results.get(A_GENERATION) == False
+            and turn.results.get(B_GENERATION) == True
+            and turn.a_attempted_after_b_commit == True)
