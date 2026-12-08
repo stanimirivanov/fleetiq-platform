@@ -29,25 +29,23 @@ pub(super) fn probe(root: &Path, tool: Tool) -> Result<String, String> {
         Tool::Mutants => ("cargo", &["mutants", "--version"]),
         Tool::Node => ("node", &["--version"]),
         Tool::Pnpm => ("pnpm", &["--version"]),
+        Tool::Tar => ("tar", &["--version"]),
+        Tool::Python => ("python3", &["--version"]),
     };
     probe_command(Command::new(program).current_dir(root).args(args), tool)
 }
 
 fn probe_command(command: &mut Command, tool: Tool) -> Result<String, String> {
     isolate_cargo_context(command);
-    let output = command.output().map_err(|_| {
-        format!(
-            "{} unavailable; install pinned {}",
-            tool.name(),
-            tool.expected()
-        )
-    })?;
+    let output = command
+        .output()
+        .map_err(|_| format!("{} unavailable; requires {}", tool.name(), tool.expected()))?;
     let version = std::str::from_utf8(&output.stdout)
         .ok()
-        .and_then(parse_version);
+        .and_then(|stdout| parse_version(tool, stdout));
     let version = version.filter(|_| output.status.success()).ok_or_else(|| {
         format!(
-            "{} version probe failed; install pinned {}",
+            "{} version probe failed; requires {}",
             tool.name(),
             tool.expected()
         )
@@ -64,14 +62,19 @@ fn probe_command(command: &mut Command, tool: Tool) -> Result<String, String> {
 
 /// Only numeric version tokens may enter the metadata report. Arbitrary
 /// subprocess diagnostics, credentials, and environment values stay out.
-fn parse_version(value: &str) -> Option<&str> {
+fn parse_version(tool: Tool, value: &str) -> Option<&str> {
+    let value = match tool {
+        Tool::Tar => value.lines().next()?.strip_prefix("tar (GNU tar) ")?,
+        Tool::Python => value.lines().next()?.strip_prefix("Python ")?,
+        _ => value,
+    };
     value
         .split_whitespace()
         .map(|part| part.strip_prefix('v').unwrap_or(part))
         .find(|part| {
             let part = *part;
             let fields: Vec<_> = part.split('.').collect();
-            fields.len() == 3
+            (fields.len() == 3 || (tool == Tool::Tar && fields.len() == 2))
                 && fields.iter().all(|field| {
                     !field.is_empty() && field.bytes().all(|byte| byte.is_ascii_digit())
                 })
@@ -80,10 +83,8 @@ fn parse_version(value: &str) -> Option<&str> {
 
 fn version_matches(tool: Tool, version: &str) -> bool {
     match tool {
-        Tool::Git => true,
-        Tool::Node => {
-            version.split('.').count() == 3 && version.split('.').next() == Some(tool.expected())
-        }
+        Tool::Git | Tool::Tar => true,
+        Tool::Node | Tool::Python => version.split('.').next() == Some(tool.expected()),
         _ => version == tool.expected(),
     }
 }
@@ -100,10 +101,38 @@ mod tests {
         assert!(!version_matches(Tool::Rust, "1.99.1"));
         assert!(version_matches(Tool::Node, "24.18.0"));
         assert!(!version_matches(Tool::Node, "25.0.0"));
-        assert_eq!(parse_version("token=secret not-a-version"), None);
-        assert_eq!(parse_version("rustc 1.100.0 (hash date)"), Some("1.100.0"));
-        assert_eq!(parse_version("v24.18.0"), Some("24.18.0"));
-        assert_eq!(parse_version("git version 2.55.0.windows.3"), None);
+        assert_eq!(
+            parse_version(Tool::Rust, "token=secret not-a-version"),
+            None
+        );
+        assert_eq!(
+            parse_version(Tool::Rust, "rustc 1.100.0 (hash date)"),
+            Some("1.100.0")
+        );
+        assert_eq!(parse_version(Tool::Node, "v24.18.0"), Some("24.18.0"));
+        assert_eq!(
+            parse_version(Tool::Git, "git version 2.55.0.windows.3"),
+            None
+        );
         assert!(!version_matches(Tool::Rust, "1.100.0.windows.3"));
+    }
+
+    #[test]
+    fn fizzbee_tool_probes_expect_gnu_tar_and_python_three() {
+        assert_eq!(
+            parse_version(Tool::Tar, "tar (GNU tar) 1.35\nCopyright 2023"),
+            Some("1.35")
+        );
+        assert_eq!(
+            parse_version(Tool::Tar, "tar (GNU tar) 1.35.1"),
+            Some("1.35.1")
+        );
+        assert_eq!(
+            parse_version(Tool::Tar, "bsdtar 3.8.4 - libarchive 3.8.4"),
+            None
+        );
+        assert_eq!(parse_version(Tool::Python, "Python 3.14.4"), Some("3.14.4"));
+        assert!(version_matches(Tool::Python, "3.14.4"));
+        assert!(!version_matches(Tool::Python, "2.7.18"));
     }
 }

@@ -88,6 +88,47 @@ fn advisory_dispatch_choices_are_separate_from_pull_request_verification() {
 }
 
 #[test]
+fn fizzbee_checks_run_independently_on_pull_requests() {
+    let actual = workflow();
+    let yaml = yaml_rust2::YamlLoader::load_from_str(&actual).unwrap();
+    let workflow = &yaml[0];
+    assert_eq!(workflow["permissions"]["contents"].as_str(), Some("read"));
+    let job = &workflow["jobs"]["fizzbee"];
+    assert_eq!(
+        job["if"].as_str(),
+        Some("github.event_name == 'pull_request'")
+    );
+    assert_eq!(job["runs-on"].as_str(), Some("ubuntu-26.04"));
+    assert!(job["needs"].is_badvalue());
+    assert!(job["services"].is_badvalue());
+    assert!(job["permissions"].is_badvalue());
+    let steps = job["steps"].as_vec().unwrap();
+    let command = steps
+        .iter()
+        .find(|step| step["run"].as_str() == Some("cargo xtask verify --group fizzbee"))
+        .expect("CI must run the same FizzBee command as developers");
+    assert_eq!(command["id"].as_str(), Some("verify"));
+    assert!(command["if"].is_badvalue());
+    assert!(command["continue-on-error"].is_badvalue());
+    let artifact = steps
+        .iter()
+        .find(|step| step["with"]["name"].as_str() == Some("harness-fizzbee"))
+        .expect("CI must publish the FizzBee verification evidence");
+    assert_eq!(
+        artifact["if"].as_str(),
+        Some("always() && steps.verify.outcome != 'skipped'")
+    );
+    assert_eq!(
+        artifact["with"]["path"].as_str(),
+        Some("target/verification/*.json")
+    );
+    assert_eq!(
+        artifact["with"]["if-no-files-found"].as_str(),
+        Some("error")
+    );
+}
+
+#[test]
 fn trigger_and_trusted_base_drift_are_rejected() {
     let fixture = Fixture::new();
     let original = generated();

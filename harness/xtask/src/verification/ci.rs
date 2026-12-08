@@ -79,6 +79,7 @@ fn render(template: &str, workflow: &str) -> Result<String, String> {
         Group::MutationIdentifier,
         Group::RustIsolation,
         Group::Openapi,
+        Group::Fizzbee,
     ] {
         let token = format!("@verify:{}@", group.name());
         let mut invocation = format!("cargo xtask verify --group {}", group.name());
@@ -88,7 +89,7 @@ fn render(template: &str, workflow: &str) -> Result<String, String> {
         let count = 1;
         replace_token(&mut result, &token, &invocation, count)?;
     }
-    // Linux structural steps use the existing inventory commands.
+    // Standalone steps use exact commands from the catalogue.
     for id in ["repository", "architecture"] {
         let check = CHECKS
             .iter()
@@ -102,7 +103,7 @@ fn render(template: &str, workflow: &str) -> Result<String, String> {
         ("machete", Tool::Machete, 1),
         ("sqlx", Tool::Sqlx, 1),
         ("pnpm", Tool::Pnpm, 1),
-        ("node", Tool::Node, 3),
+        ("node", Tool::Node, 4),
         ("nextest", Tool::Nextest, 1),
         ("llvm-cov", Tool::LlvmCov, 1),
         ("mutants", Tool::Mutants, 1),

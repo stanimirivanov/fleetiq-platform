@@ -159,6 +159,11 @@ impl Executor for System<'_> {
                         return Err("archive qualification requires GNU timeout and the selected local Linux Docker engine".into());
                     }
                 }
+                Prerequisite::FizzbeeHost => {
+                    if !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+                        return Err("FizzBee verification requires Linux x86-64".into());
+                    }
+                }
                 Prerequisite::TrustedBase => {
                     if self.base.as_ref().map_err(Clone::clone)?.is_none() {
                         return Err("explicit trusted base required; use --base with the current published/event base".into());

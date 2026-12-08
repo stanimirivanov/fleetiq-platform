@@ -21,6 +21,7 @@ pub(crate) enum Group {
     MutationIdentifier,
     RustIsolation,
     Openapi,
+    Fizzbee,
     Acceptance,
 }
 
@@ -37,6 +38,7 @@ impl Group {
             "mutation-identifier" => Some(Self::MutationIdentifier),
             "rust-isolation" => Some(Self::RustIsolation),
             "openapi" => Some(Self::Openapi),
+            "fizzbee" => Some(Self::Fizzbee),
             "acceptance" => Some(Self::Acceptance),
             _ => None,
         }
@@ -64,6 +66,7 @@ impl Group {
             Self::MutationIdentifier => "mutation-identifier",
             Self::RustIsolation => "rust-isolation",
             Self::Openapi => "openapi",
+            Self::Fizzbee => "fizzbee",
             Self::Acceptance => "acceptance",
         }
     }
@@ -110,12 +113,14 @@ pub(crate) enum Prerequisite {
     OpenapiDependencies,
     NextestConfiguration,
     ObjectStoreFixture,
+    FizzbeeHost,
 }
 
 impl Prerequisite {
     pub(crate) const fn name(self) -> &'static str {
         match self {
             Self::ObjectStoreFixture => "object-store-fixture",
+            Self::FizzbeeHost => "fizzbee-host",
             Self::TrustedBase => "trusted-base",
             Self::Database => "database",
             Self::OpenapiDependencies => "openapi-dependencies",
@@ -128,6 +133,7 @@ impl Prerequisite {
             Self::ObjectStoreFixture => {
                 "Local Linux Docker, GNU timeout and the pinned RustFS archive fixture; tests enforce ownership and cleanup"
             }
+            Self::FizzbeeHost => "Linux x86-64 for the pinned FizzBee release",
             Self::TrustedBase => "An explicit trusted base resolving to an ancestor commit",
             Self::Database => {
                 "DATABASE_URL for fully migrated PostgreSQL 18.6; the real gates prove schema compatibility"
@@ -156,6 +162,8 @@ pub(crate) enum Tool {
     Mutants,
     Node,
     Pnpm,
+    Tar,
+    Python,
 }
 
 impl Tool {
@@ -172,10 +180,12 @@ impl Tool {
             Self::Mutants => "cargo-mutants",
             Self::Node => "node",
             Self::Pnpm => "pnpm",
+            Self::Tar => "tar",
+            Self::Python => "python3",
         }
     }
 
-    /// Exact pins except Node's reviewed major and Git's installed-tool policy.
+    /// Reviewed version or implementation requirement for each tool.
     pub(crate) const fn expected(self) -> &'static str {
         match self {
             Self::Rust => "1.100.0",
@@ -188,6 +198,8 @@ impl Tool {
             Self::Nextest => "0.9.145",
             Self::Node => "24",
             Self::Pnpm => "12.5.1",
+            Self::Tar => "GNU tar",
+            Self::Python => "3",
         }
     }
 }
@@ -594,6 +606,32 @@ pub(crate) static CHECKS: &[Check] = &[
         tools: &[Tool::Node, Tool::Pnpm, Tool::Git],
         acceptance: false,
     },
+    Check {
+        id: "fizzbee-evidence-fixtures",
+        group: Group::Fizzbee,
+        program: "node",
+        args: &[
+            "--test",
+            "--test-isolation=none",
+            "scripts/tests/fizzbee-evidence.test.mjs",
+        ],
+        command: "node --test --test-isolation=none scripts/tests/fizzbee-evidence.test.mjs",
+        outcome: "Deterministic fixtures for checker completion and required witness evidence",
+        prerequisites: &[],
+        tools: &[Tool::Node],
+        acceptance: false,
+    },
+    Check {
+        id: "fizzbee",
+        group: Group::Fizzbee,
+        program: "node",
+        args: &["scripts/check-fizzbee.mjs"],
+        command: "node scripts/check-fizzbee.mjs",
+        outcome: "Bounded FizzBee safety assertions and every required reachability witness",
+        prerequisites: &[Prerequisite::FizzbeeHost],
+        tools: &[Tool::Node, Tool::Tar, Tool::Python],
+        acceptance: false,
+    },
 ];
 
 #[cfg(test)]
@@ -636,7 +674,7 @@ mod tests {
 
     #[test]
     fn inventory_ids_are_unique_and_every_explicit_group_has_checks() {
-        assert_eq!(CHECKS.len(), 25);
+        assert_eq!(CHECKS.len(), 27);
         let ids: BTreeSet<_> = CHECKS.iter().map(|check| check.id).collect();
         assert_eq!(ids.len(), CHECKS.len());
         for group in [
@@ -650,6 +688,7 @@ mod tests {
             Group::MutationIdentifier,
             Group::RustIsolation,
             Group::Openapi,
+            Group::Fizzbee,
         ] {
             assert!(group.checks().next().is_some());
             assert_eq!(Group::parse(group.name()), Some(group));

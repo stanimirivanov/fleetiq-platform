@@ -37,7 +37,7 @@ This guide inventories the harness. Workflow authority belongs to installed `mat
 | Tier | Intended timing | Current FleetIQ feedback |
 |:--|:--|:--|
 | T0 — route | Before editing | Read-only task routing through [the documentation map](../README.md), then relevant architecture and ADR sources. |
-| T1 — structure | During editing | `cargo xtask repository` and `cargo xtask architecture`; plus trusted-base migration and secret checks; no PostgreSQL, with Git history and the pinned scanner required for protection checks. |
+| T1 — structure | During editing | `cargo xtask repository` and `cargo xtask architecture`; plus trusted-base migration and secret checks; no PostgreSQL, with Git history and the pinned scanner required for protection checks. Run the FizzBee group when changing a bounded model or its runner. |
 | T2 — Rust and supply-chain acceptance | Before handoff or pull request | Pinned supply-chain checks, formatting, SQLx metadata, Clippy, workspace tests, and rustdoc; database checks require fully migrated supported PostgreSQL. |
 | T3 — specialized | When an affected boundary requires it | Local Compose build, health, isolation, and shutdown checks; additional explicitly requested fuzz, performance, security, or platform-specific checks. |
 
@@ -109,6 +109,7 @@ metadata-only evidence.
 | `cargo xtask secrets --fixtures` | Real pinned detector rejects tested suppression bypasses and detects staged and removed incoming secrets | T1; Git and pinned Gitleaks, runs in early CI |
 | `cargo test --manifest-path harness/Cargo.toml --locked` | Repository sensors reject tested bypasses and malformed inputs as well as accepting valid policy | T1 when changing sensors; Linux architecture job; no database |
 | `pnpm check:openapi` | Parsed modular OpenAPI policy, positive and bypass fixtures, and committed bundle freshness | T1 for HTTP contract changes; locked tools; Linux OpenAPI job, no database |
+| `cargo xtask verify --group fizzbee` | Checker-output fixtures, bounded model safety assertions and every required reachability witness | T1 for model or runner changes; FizzBee model checks PR job and [local prerequisites](verification.md#fizzbee-prerequisites-and-offline-setup) |
 | `cargo deny check` | Locked dependencies satisfy RustSec advisory, license, source, and ban policy | T2; pinned CLI and network access to the advisory database |
 | `cargo machete --with-metadata --skip-target-dir` | No unused direct dependency remains in a workspace manifest | T2; pinned CLI and Cargo metadata; reported findings require review |
 | `cargo fmt --all --check` | Rust formatting is stable without changing files | T2; Rust toolchain |

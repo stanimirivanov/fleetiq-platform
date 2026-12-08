@@ -10,7 +10,8 @@
     {"id": "dependency-policy", "documentation": "docs/development/dependency-management.md#policy-and-exceptions"},
     {"id": "rust-acceptance", "documentation": "CONTRIBUTING.md#verification"},
     {"id": "sensor-development", "documentation": "docs/development/harness.md#extending-the-harness"},
-    {"id": "http-contract", "documentation": "contracts/http/README.md#maintaining-modular-ownership"}
+    {"id": "http-contract", "documentation": "contracts/http/README.md#maintaining-modular-ownership"},
+    {"id": "fizzbee-models", "documentation": "docs/development/verification.md#fizzbee-prerequisites-and-offline-setup"}
   ],
   "sensors": [
     {"id": "harness-deny", "paired_guide": "dependency-policy", "remediation": "docs/development/dependency-management.md#run-the-checks", "blocking": true},
@@ -37,6 +38,8 @@
     {"id": "doctests", "paired_guide": "rust-acceptance", "remediation": "docs/development/verification.md#parallel-test-execution-and-coverage", "blocking": true},
     {"id": "docs", "paired_guide": "rust-acceptance", "remediation": "docs/development/engineering-standards.md#documentation-and-modules", "blocking": true},
     {"id": "sensor-tests", "paired_guide": "sensor-development", "remediation": "docs/development/harness.md#extending-the-harness", "blocking": true},
-    {"id": "openapi", "paired_guide": "http-contract", "remediation": "contracts/http/README.md#sensor-regression-tests", "blocking": true}
+    {"id": "openapi", "paired_guide": "http-contract", "remediation": "contracts/http/README.md#sensor-regression-tests", "blocking": true},
+    {"id": "fizzbee-evidence-fixtures", "paired_guide": "fizzbee-models", "remediation": "docs/development/verification.md#fizzbee-prerequisites-and-offline-setup", "blocking": true},
+    {"id": "fizzbee", "paired_guide": "fizzbee-models", "remediation": "harness/model-based-testing/alert-acknowledgement/README.md#exact-version-alert-acknowledgement", "blocking": true}
   ]
 }
