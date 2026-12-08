@@ -8,12 +8,15 @@ options:
 
 # One tenant, session, accepted message, and pending turn. Both workers submit
 # the same two ordered output positions and the same successor checkpoint bytes.
+# Matching payloads make the lease generation the deciding factor.
 A_GENERATION = 1
 B_GENERATION = 2
 TURN_SEQUENCE = 1
 OUTPUTS = ((0, 42), (1, 7))
 SUCCESSOR_STATE = (1,)
 
+# Compare all persisted effects together to catch partial writes, even
+# when an attempt reports rejection or the checkpoint looks correct.
 def durable_snapshot(turn):
     return (turn.checkpoint, turn.decoded_marker, turn.observations, turn.completion_receipt)
 
@@ -48,6 +51,8 @@ role ReplayTurn:
         successor_state = SUCCESSOR_STATE
         if generation == A_GENERATION:
             self.a_attempted_after_b_commit = self.completion_receipt != None
+        # A reclaim advances the fence. The generation on the attempt
+        # must still match before it can change any durable field.
         accepted = generation == self.generation
         if accepted:
             self.checkpoint = (TURN_SEQUENCE, successor_state)
