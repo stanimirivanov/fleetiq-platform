@@ -1,5 +1,16 @@
-use super::*;
-use std::{future::ready, io};
+use std::{
+    error::Error,
+    future::{Future, ready},
+    io,
+};
+
+use fleetiq_domain::{ActorId, TenantId};
+
+use crate::{
+    TenantAction, TenantDiscovery, TenantDiscoveryCandidate, TenantDiscoveryError,
+    TenantDiscoveryPage, TenantDiscoveryQuery, TenantDiscoveryRepository,
+    test_support::authenticate,
+};
 
 #[test]
 fn query_bounds_include_both_endpoints() {
@@ -31,7 +42,7 @@ impl TenantDiscoveryRepository for Repository {
 
 #[tokio::test]
 async fn service_uses_authenticated_actor_and_preserves_repository_failure() {
-    let actor = AuthenticatedActor::from_trusted_actor_id(ActorId::new("actor-a").unwrap());
+    let actor = authenticate("credential-a").await.unwrap();
     let query = TenantDiscoveryQuery::new(1, Some(TenantId::new("tenant-a").unwrap())).unwrap();
     let error = TenantDiscovery::new(Repository)
         .find_page(actor, &query)
@@ -193,7 +204,7 @@ async fn discover(
     limit: u16,
     candidates: Vec<TenantDiscoveryCandidate>,
 ) -> Result<TenantDiscoveryPage, TenantDiscoveryError<io::Error>> {
-    let actor = AuthenticatedActor::from_trusted_actor_id(ActorId::new("actor-a").unwrap());
+    let actor = authenticate("credential-a").await.unwrap();
     let query = TenantDiscoveryQuery::new(limit, None).unwrap();
     TenantDiscovery::new(InMemoryRepository(candidates))
         .find_page(actor, &query)
