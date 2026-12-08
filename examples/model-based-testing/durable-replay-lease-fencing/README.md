@@ -109,7 +109,7 @@ trace = trace.replace(call, '''    sqlx::query(
     .execute(&pool)
     .await
     .unwrap();
-    let before = replay_snapshot(&pool, &work).await;
+    let before = replay_snapshot(&pool, &work).await.unwrap();
     sqlx::query(
         "INSERT INTO ingestion.decoded_observations
          (tenant_id, message_id, protocol_package_id, protocol_package_version,
