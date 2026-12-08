@@ -363,27 +363,6 @@ async fn browser_origin_csrf_and_expired_session_protect_commands_and_retries(po
     );
 }
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
-async fn pending_acknowledgement_does_not_carry_to_a_new_firing_version(pool: PgPool) {
-    let app = setup(&pool).await;
-    grant(&pool).await;
-    rule(&pool, "high", "0", 1000).await;
-    let base = boundary(&pool).await;
-    publish(&pool, "pending", base, Some("1")).await;
-    let first = send(&app, ROOT, command("1")).await;
-    assert_eq!(first.0, StatusCode::OK);
-    publish(&pool, "fire", base + 1000, Some("1")).await;
-    let detail = get(&app, "/high/revisions/1").await.1;
-    assert_eq!(detail["alert"]["phase"], "firing");
-    assert!(detail["alert"]["latest_transition"]["acknowledgement"].is_null());
-    assert_eq!(send(&app, ROOT, command("1")).await, first);
-    assert_eq!(send(&app, ROOT, command("2")).await.0, StatusCode::OK);
-    let result = get(&app, "/high/revisions/1/transitions").await;
-    assert_eq!(result.0, StatusCode::OK, "{}", result.1);
-    let history = result.1;
-    assert_eq!(history["transitions"][0]["acknowledgement"]["version"], "1");
-    assert_eq!(history["transitions"][1]["acknowledgement"]["version"], "2");
-}
-#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
 async fn failed_audit_insert_rolls_back_and_retry_preserves_open_state(pool: PgPool) {
     let app = setup(&pool).await;
     grant(&pool).await;

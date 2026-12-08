@@ -84,11 +84,12 @@ cargo nextest run --locked --profile ci -p fleetiq-server -p fleetiq-postgres \
   -E 'test(alert_acknowledgement::tests) | binary(alert_acknowledgement_contract) | (package(fleetiq-postgres) & binary(alert_lifecycle))'
 ```
 
-The restored code passed all 28 selected tests on PostgreSQL 18.6 with
-Rust 1.100.0 and Nextest 0.9.145. The run took 25.84 s excluding build,
-including 2.97 s for the pending-to-firing trace and 3.27 s for tenant
-isolation. PostgreSQL applied the complete 59-migration chain. Formatting and
-scoped strict Clippy also passed.
+With the standalone test removed, all 27 selected tests passed on PostgreSQL
+18.6 with Rust 1.100.0 and Nextest 0.9.145. The run took 22.57 s excluding
+build. It included the pending-to-firing and tenant isolation traces and both
+PostgreSQL race tests, covering competing authors and acknowledgement versus
+resolution at the checkpoint. PostgreSQL applied the complete 59-migration
+chain. Formatting and scoped strict Clippy also passed.
 
 ```bash
 cargo fmt --all --check
@@ -96,17 +97,21 @@ cargo clippy --locked -p fleetiq-server --lib --tests -- -D warnings
 ```
 
 The `pending_receipt_stays_in_history_as_firing_gets_its_own_receipt` trace
-can cover each assertion in the existing
-`pending_acknowledgement_does_not_carry_to_a_new_firing_version` example.
-Both tests stay in place during the pilot.
+covers every assertion from the removed standalone test
+`pending_acknowledgement_does_not_carry_to_a_new_firing_version`.
+The acceptance gate runs the trace as part of its unfiltered test suite.
+
+```bash
+cargo nextest run --workspace --all-features --locked --profile ci
+```
 
 | Existing assertion | Mandatory trace coverage |
 | --- | --- |
-| Pending version 1 acknowledges successfully | Step 2 requires HTTP 200 and checks the author, version and stored PostgreSQL timestamp. |
-| Firing has an empty current annotation | Step 3 requires firing version 2, empty version 2 annotation in detail and queue, and the original version 1 receipt in history. The read at step 4 repeats this check. |
-| Authorized retry of version 1 returns the original receipt | Step 5 compares the entire 200 response body with the stored observation. |
+| Pending version 1 acknowledges successfully | Step 2 requires HTTP 200 and checks the full receipt against the expected author, version and timestamp recorded in PostgreSQL. |
+| Firing has a null current acknowledgement | Step 3 requires HTTP 200 and firing version 2 in detail, with a null acknowledgement on the latest transition in detail, queue and history. History retains the original version 1 receipt. Step 4 repeats these reads. |
+| Authorized retry of version 1 returns the original status and receipt | Step 5 requires HTTP 200, matching the first response's status, and compares the entire response body with the receipt verified at step 2. |
 | Firing version 2 acknowledges successfully | Step 7 requires HTTP 200 and its own version 2 receipt. |
-| History contains exact version 1 and 2 receipt annotations | Steps 7 and 8 require HTTP 200 and compare both full receipts under their respective transition versions. |
+| History returns HTTP 200 with versions 1 and 2 acknowledged on their respective transitions in order | Steps 7 and 8 require HTTP 200 from the history endpoint and compare transitions in order, checking each transition's version and full receipt. |
 
 The trace additionally observes an authorized retry after resolution, a
 competing author, a closed version and a revoked original author. The
@@ -116,21 +121,21 @@ in tenant B after revocation in tenant A.
 
 ### Representative defect replay
 
-In the disposable checkout, a temporary `#[cfg(test)]` read-projection change
-in `crates/server/src/alerts/dto.rs` filled an empty firing version 2
+With the standalone test removed, a temporary `#[cfg(test)]` read-projection
+change in `crates/server/src/alerts/dto.rs` filled an empty firing version 2
 annotation with a synthetic version 1 receipt. The filter selects the
-replacement trace by its full name.
+retained trace by its full name.
 
 ```bash
 cargo nextest run --locked -p fleetiq-server --lib --profile ci \
   -E 'test(=alert_acknowledgement::tests::conformance::pending_receipt_stays_in_history_as_firing_gets_its_own_receipt)'
 ```
 
-Nextest exited 100 at step 3. It observed
+The exact trace passed before removing the standalone test. With the injected
+carryover, Nextest exited 100 at step 3. It observed
 `{"actor_id":"operator-a","recorded_at_ms":"1","version":"1"}` where the
-version 2 annotation had to be `null`. The test-only projection change
-was then reverted. The existing PostgreSQL checkpoint and competing-author
-race tests remain the concurrency coverage.
+version 2 annotation had to be `null`. After restoring the projection, the same
+filtered command passed with one test run and 309 skipped.
 
 ## Separate FizzBee Rust runner
 
