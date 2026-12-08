@@ -12,8 +12,9 @@ mod caller_authentication;
 mod platform_authorization;
 mod tenant_discovery;
 pub use tenant_discovery::{
-    DiscoveredTenant, TenantDiscovery, TenantDiscoveryPage, TenantDiscoveryQuery,
-    TenantDiscoveryQueryError, TenantDiscoveryRepository,
+    DiscoveredTenant, TenantDiscovery, TenantDiscoveryCandidate, TenantDiscoveryError,
+    TenantDiscoveryPage, TenantDiscoveryQuery, TenantDiscoveryQueryError,
+    TenantDiscoveryRepository,
 };
 
 pub use actor_identity_resolver::ActorIdentityResolver;

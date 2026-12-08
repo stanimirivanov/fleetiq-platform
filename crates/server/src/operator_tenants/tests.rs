@@ -4,7 +4,7 @@ use axum::{
     http::{Request, header},
 };
 use fleetiq_access::{
-    ActorIdentityResolver, CallerAuthenticationService, DiscoveredTenant, TenantDiscoveryPage,
+    ActorIdentityResolver, CallerAuthenticationService, TenantDiscoveryCandidate,
 };
 use fleetiq_domain::{ActorId, ExternalIdentity};
 use std::{
@@ -30,30 +30,24 @@ impl ActorIdentityResolver for Resolver {
 }
 struct Repository {
     calls: Arc<AtomicUsize>,
-    fail: bool,
+    result: Result<Vec<TenantDiscoveryCandidate>, &'static str>,
 }
 impl TenantDiscoveryRepository for Repository {
     type Error = io::Error;
-    fn find_page<'a>(
+    fn find_candidates<'a>(
         &'a self,
         actor: &'a ActorId,
         _: &'a TenantDiscoveryQuery,
-    ) -> impl Future<Output = Result<TenantDiscoveryPage, Self::Error>> + Send + 'a {
+    ) -> impl Future<Output = Result<Vec<TenantDiscoveryCandidate>, Self::Error>> + Send + 'a {
         assert_eq!(actor.as_str(), "actor-a");
         self.calls.fetch_add(1, Ordering::SeqCst);
-        if self.fail {
-            return ready(Err(io::Error::other("private database detail")));
-        }
-        ready(Ok(TenantDiscoveryPage::new(
-            vec![DiscoveredTenant::new(
-                TenantId::new("tenant-a").unwrap(),
-                vec![TenantAction::ReadMetadata],
-            )],
-            None,
-        )))
+        ready(self.result.clone().map_err(io::Error::other))
     }
 }
-fn router(calls: Arc<AtomicUsize>, fail: bool) -> Router {
+fn router(
+    calls: Arc<AtomicUsize>,
+    result: Result<Vec<TenantDiscoveryCandidate>, &'static str>,
+) -> Router {
     let config = crate::ServerConfig::from_values("postgres://localhost/test", "127.0.0.1:0")
         .unwrap()
         .with_bearer_identity(TOKEN, "workload", "reader")
@@ -64,7 +58,13 @@ fn router(calls: Arc<AtomicUsize>, fail: bool) -> Router {
         ),
         Resolver,
     );
-    discovery_router(authentication, Repository { calls, fail })
+    discovery_router(authentication, Repository { calls, result })
+}
+fn tenant_with_actions(actions: Vec<TenantAction>) -> TenantDiscoveryCandidate {
+    TenantDiscoveryCandidate {
+        tenant_id: TenantId::new("tenant-a").unwrap(),
+        actions,
+    }
 }
 fn request(path: &str, authenticated: bool) -> Request<Body> {
     let mut request = Request::get(path);
@@ -76,10 +76,13 @@ fn request(path: &str, authenticated: bool) -> Request<Body> {
 #[tokio::test]
 async fn discovery_matches_published_example_and_is_not_cached() {
     let calls = Arc::new(AtomicUsize::new(0));
-    let response = router(calls.clone(), false)
-        .oneshot(request(PATH, true))
-        .await
-        .unwrap();
+    let response = router(
+        calls.clone(),
+        Ok(vec![tenant_with_actions(vec![TenantAction::ReadMetadata])]),
+    )
+    .oneshot(request(PATH, true))
+    .await
+    .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
     let body = to_bytes(response.into_body(), 8192).await.unwrap();
@@ -89,7 +92,10 @@ async fn discovery_matches_published_example_and_is_not_cached() {
 #[tokio::test]
 async fn authentication_precedes_validation_and_bad_queries_do_not_read_policy() {
     let calls = Arc::new(AtomicUsize::new(0));
-    let app = router(calls.clone(), false);
+    let app = router(
+        calls.clone(),
+        Ok(vec![tenant_with_actions(vec![TenantAction::ReadMetadata])]),
+    );
     for suffix in [
         "?limit=0",
         "?limit=101",
@@ -112,7 +118,7 @@ async fn authentication_precedes_validation_and_bad_queries_do_not_read_policy()
 #[tokio::test]
 async fn errors_are_redacted_and_unsupported_methods_do_not_read_policy() {
     let calls = Arc::new(AtomicUsize::new(0));
-    let app = router(calls.clone(), true);
+    let app = router(calls.clone(), Err("private database detail"));
     let response = app.clone().oneshot(request(PATH, true)).await.unwrap();
     assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
     assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
@@ -125,4 +131,29 @@ async fn errors_are_redacted_and_unsupported_methods_do_not_read_policy() {
     assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);
     assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
     assert_eq!(calls.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn invalid_discovery_candidates_return_a_redacted_internal_error() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let response = router(calls, Ok(vec![tenant_with_actions(Vec::new())]))
+        .oneshot(request(PATH, true))
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    assert_eq!(
+        response.headers()[header::CONTENT_TYPE],
+        "application/problem+json"
+    );
+    let body = to_bytes(response.into_body(), 8192).await.unwrap();
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&body).unwrap(),
+        serde_json::json!({
+            "type": "urn:fleetiq:problem:internal-error",
+            "title": "Internal server error",
+            "status": 500,
+        })
+    );
 }
