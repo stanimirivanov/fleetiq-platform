@@ -137,8 +137,18 @@ jobs:
           node-version: '@tool:node@'
           package-manager-cache: false
 
-      - name: Check bounded FizzBee models
-        run: @check:fizzbee@
+      - name: Run authoritative FizzBee verification
+        id: verify
+        run: @verify:fizzbee@
+
+      - name: Publish FizzBee verification evidence
+        if: always() && steps.verify.outcome != 'skipped'
+        uses: actions/upload-artifact@@action:upload-artifact@
+        with:
+          name: harness-fizzbee
+          path: target/verification/*.json
+          if-no-files-found: error
+          retention-days: 14
 
   supply-chain:
     if: github.event_name == 'pull_request'

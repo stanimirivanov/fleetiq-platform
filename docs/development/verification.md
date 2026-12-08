@@ -190,13 +190,15 @@ inspection; it is not a result report. Run a group from the repository root:
 | Supply chain | `cargo xtask verify --group supply-chain` | cargo-deny and cargo-machete for both locked workspaces |
 | Rust | `cargo xtask verify --group rust` | Formatting, SQLx metadata, workspace Clippy, bounded workspace tests, separate doctests, rustdoc, and [application-only isolation](../../harness/README.md#application-isolation) |
 | OpenAPI | `cargo xtask verify --group openapi` | Modular contract linting, reference and extraction rules, and committed bundle freshness |
+| FizzBee | `cargo xtask verify --group fizzbee` | Checker-output fixtures, bounded safety assertions and all required witnesses for the alert acknowledgement and durable replay lease fencing models |
 | Acceptance | `cargo xtask verify --group acceptance --base origin/main` | Exactly the nineteen canonical application and harness acceptance checks in contributor-policy order |
 
 Scope is explicit; the runner does not guess from changed files. Acceptance
 includes scanner fixtures and the independently built harness sensor tests.
-Application isolation and OpenAPI remain separate inventory entries. The CI architecture group runs the sensor tests,
-and the full workspace Nextest command also includes them. The OpenAPI job runs
-the contract group independently. Neither replaces PostgreSQL-backed or Compose gates.
+Application isolation, OpenAPI and FizzBee have their own inventory entries.
+The CI architecture group and complete workspace Nextest command run the
+harness sensor tests. The OpenAPI and FizzBee jobs run their focused groups
+independently.
 
 A selected group's success says only that all selected checks passed. When the
 published HTTP contract changes, the OpenAPI group is also required. Deployment,
@@ -245,6 +247,20 @@ inside a started tool. A nonzero started command is **failed**, including an
 advisory-fetch failure; explain the operational blocker when reporting it and
 rerun when available. This status never implies that a security review ran to
 completion or found a vulnerability.
+
+### FizzBee prerequisites and offline setup
+
+The T1 FizzBee group uses the pinned Rust toolchain and Git for the verification
+runner. The bounded models run on Linux x86-64 with Node.js 24, GNU tar and
+Python 3 on `PATH`. The pinned parser launches `python3` through
+`/usr/bin/env`. The runner checks the host and tools before starting the model
+check. The deterministic checker-output fixtures need only Node.js 24.
+
+The model check downloads `fizzbee-v0.5.4-linux_x86.tar.gz` from the official
+release into temporary storage. For offline checker use, set
+`FIZZBEE_ARCHIVE` to a local copy of that asset before running the group. In
+both cases the runner verifies the same pinned SHA-256 before extraction and
+prints the checksum and version, followed by the result for each model.
 
 ## Execution and result semantics
 
@@ -307,13 +323,13 @@ pushes to main are not validated by this workflow; passing PR checks remain the
 merge-validation boundary. Other workflows and repository branch rules are
 configured separately.
 
-CI invokes the same architecture, supply-chain, Rust, and OpenAPI groups after
-explicit prerequisite setup. Unix symlink fixtures exercise actual filesystem
-redirects. Compose qualification retains its own job and producer negative
-fixtures, scanned OCI artifact and redacted image evidence.
-The PR also runs `node scripts/check-fizzbee.mjs` for the two bounded FizzBee
-models. Verification jobs start independently, and the Rust quality gate
-combines the results of its three Rust jobs.
+CI invokes the same architecture, supply-chain, Rust, OpenAPI and FizzBee
+groups after prerequisite setup. The **FizzBee model checks** PR job owns the
+T1 FizzBee group and publishes its metadata on executed success and failure.
+Unix symlink fixtures exercise actual filesystem redirects. Compose
+qualification retains its own job and producer negative fixtures, scanned OCI
+artifact and redacted image evidence. Verification jobs start independently,
+and the Rust quality gate combines the results of its three Rust jobs.
 Branch protection must require each applicable job; job independence does not
 make an unsuccessful architecture result acceptable.
 
@@ -365,7 +381,7 @@ or rolling a Dependabot proposal back. Ordinary checks never repair policy.
 |:--|:--|
 | Architecture policy | Rust and Git run CI, repository, and architecture policy checks before Node 24 installs checksum-verified Gitleaks |
 | OpenAPI contract | Rust, Git, pinned pnpm, Node 24, and locked local Redocly installation |
-| FizzBee model checks | Node 24 and `tar` download and run the checksum-verified FizzBee v0.5.4 Linux x86-64 release in temporary storage |
+| FizzBee model checks | Pinned Rust, Git and Node 24 with Ubuntu GNU tar and Python 3 checked before running the checksum-verified FizzBee v0.5.4 release |
 | Supply-chain policy | Rust and the inventoried cargo-deny/cargo-machete versions; no Node or npm setup |
 | Rust static checks | `cargo xtask verify --group rust-static` runs format, SQLx metadata, Clippy and rustdoc across their existing scopes |
 | Rust application tests | `cargo xtask verify --group rust-tests` runs full Nextest and application doctests and retains the existing measurement artifacts |

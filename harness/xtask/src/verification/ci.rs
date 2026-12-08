@@ -79,6 +79,7 @@ fn render(template: &str, workflow: &str) -> Result<String, String> {
         Group::MutationIdentifier,
         Group::RustIsolation,
         Group::Openapi,
+        Group::Fizzbee,
     ] {
         let token = format!("@verify:{}@", group.name());
         let mut invocation = format!("cargo xtask verify --group {}", group.name());
@@ -89,7 +90,7 @@ fn render(template: &str, workflow: &str) -> Result<String, String> {
         replace_token(&mut result, &token, &invocation, count)?;
     }
     // Standalone steps use exact commands from the catalogue.
-    for id in ["repository", "architecture", "fizzbee"] {
+    for id in ["repository", "architecture"] {
         let check = CHECKS
             .iter()
             .find(|check| check.id == id)
