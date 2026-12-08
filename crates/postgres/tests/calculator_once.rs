@@ -73,7 +73,7 @@ async fn retry_reuses_prepared_inputs_after_late_arrival_and_lost_commit(
         preparation.prepare(&original),
         preparation.prepare(&original)
     );
-    assert_eq!(first?.manifest, second?.manifest);
+    assert_eq!(first?.manifest(), second?.manifest());
     assert_eq!(
         run_calculator_once(&preparation, &store, &original).await,
         Err(CalculatorRunError::Storage)
@@ -86,9 +86,9 @@ async fn retry_reuses_prepared_inputs_after_late_arrival_and_lost_commit(
         run_calculator_once(&preparation, &store, &original).await?,
         EvaluationAppendOutcome::AlreadyPresent
     );
-    assert_eq!(preparation.prepare(&original).await?.samples.len(), 2);
+    assert_eq!(preparation.prepare(&original).await?.samples().len(), 2);
     let fresh = request("fresh");
-    assert_eq!(preparation.prepare(&fresh).await?.samples.len(), 3);
+    assert_eq!(preparation.prepare(&fresh).await?.samples().len(), 3);
     assert_eq!(
         run_calculator_once(&preparation, &store, &fresh).await?,
         EvaluationAppendOutcome::Appended
@@ -209,11 +209,11 @@ async fn mad_registration_execution_and_scheduled_replay_preserve_evidence(
     let preparation = PostgresCalculatorPreparation::new(pool.clone());
     let prepared = preparation.prepare(&original).await?;
     assert_eq!(
-        prepared.implementation,
+        prepared.implementation(),
         CalculatorImplementation::WindowMadV1
     );
-    assert_eq!(prepared.samples.len(), 4);
-    let explanation = detect_mad(&prepared.samples, 1).unwrap().unwrap();
+    assert_eq!(prepared.samples().len(), 4);
+    let explanation = detect_mad(prepared.samples(), 1).unwrap().unwrap();
     assert!(explanation.anomalous);
     assert_eq!(explanation.mad, bigdecimal::BigDecimal::from(0));
     let store = PostgresCalculatorEvaluationStore::new(pool.clone());
@@ -265,10 +265,10 @@ async fn legacy_mean_preparation_without_abi_remains_replayable(
     legacy.configuration = original.configuration;
     let replayed = preparation.prepare(&legacy).await?;
     assert_eq!(
-        replayed.implementation,
+        replayed.implementation(),
         CalculatorImplementation::WindowMeanV1
     );
-    assert_eq!(replayed.manifest, expected.manifest);
+    assert_eq!(replayed.manifest(), expected.manifest());
     assert_eq!(
         calculate_prepared(replayed)?.outputs()[0]
             .property()

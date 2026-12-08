@@ -113,14 +113,13 @@ fn decode(
             PropertyValueKind::Decimal,
             output["unit"].as_str().map(UnitId::new).transpose()?,
         )?;
-        let mut inputs = Vec::new();
-        let mut samples = Vec::new();
+        let mut pairs = Vec::new();
         for sample in selection["samples"].as_array().ok_or(PreparationError)? {
-            inputs.push(CalculatorInput::new(
+            let input = CalculatorInput::new(
                 CalculatorEvidenceId::new(sample[0].as_str().ok_or(PreparationError)?)?,
                 UnixTimeMillis::new(sample[1].as_i64().ok_or(PreparationError)?),
-            ));
-            samples.push(match sample[2][0].as_str() {
+            );
+            let value = match sample[2][0].as_str() {
                 Some("integer") => Some(PropertyValue::Integer(
                     sample[2][1].as_str().ok_or(PreparationError)?.parse()?,
                 )),
@@ -128,21 +127,21 @@ fn decode(
                     sample[2][1].as_str().ok_or(PreparationError)?.parse()?,
                 )),
                 _ => None,
-            });
+            };
+            pairs.push((input, value));
         }
-        Ok(PreparedCalculatorEvaluation {
-            request: request.clone(),
-            // All preparations written before MAD admission were window-mean-v1.
-            implementation: CalculatorImplementation::parse(
-                match selection.get("implementation") {
-                    None => "window-mean-v1",
-                    Some(value) => value.as_str().ok_or(PreparationError)?,
-                },
-            )?,
-            manifest: CalculatorInputManifest::new(request.window, request.known_at, inputs)?,
-            samples,
-            output: property,
-        })
+        // All preparations written before MAD admission were window-mean-v1.
+        let implementation =
+            CalculatorImplementation::parse(match selection.get("implementation") {
+                None => "window-mean-v1",
+                Some(value) => value.as_str().ok_or(PreparationError)?,
+            })?;
+        Ok(PreparedCalculatorEvaluation::new(
+            request.clone(),
+            implementation,
+            property,
+            pairs,
+        )?)
     };
     parse().map_err(|_| PreparationError)
 }

@@ -2,8 +2,9 @@
 use crate::{
     CalculatedProperty, CalculatorConfigurationId, CalculatorEvaluation,
     CalculatorEvaluationRecord, CalculatorEvaluationStore, CalculatorExecutionFailure,
-    CalculatorExecutionKey, CalculatorExecutionOutcome, CalculatorImplementation,
-    CalculatorInputManifest, CalculatorWindow, EvaluationAppendOutcome, assemble_outputs,
+    CalculatorExecutionKey, CalculatorExecutionOutcome, CalculatorImplementation, CalculatorInput,
+    CalculatorInputManifest, CalculatorWindow, EvaluationAppendOutcome, ExecutionContractError,
+    assemble_outputs,
 };
 use bigdecimal::BigDecimal;
 use fleetiq_domain::{AssetId, PropertyDefinition, PropertyValue, UnixTimeMillis};
@@ -28,16 +29,120 @@ pub struct CalculatorRunRequest {
 /// Durable preparation returned only after committing the exact selection.
 #[derive(Clone, Debug)]
 pub struct PreparedCalculatorEvaluation {
-    /// Original request, compared on every retry.
-    pub request: CalculatorRunRequest,
-    /// Reviewed ABI pinned by the immutable registered release.
-    pub implementation: CalculatorImplementation,
-    /// Canonical exact semantic references.
-    pub manifest: CalculatorInputManifest,
-    /// Values in the same canonical order; None is unusable quality/type/size.
-    pub samples: Vec<Option<PropertyValue>>,
-    /// Exact registered decimal output definition, including canonical unit.
-    pub output: PropertyDefinition,
+    request: CalculatorRunRequest,
+    implementation: CalculatorImplementation,
+    manifest: CalculatorInputManifest,
+    samples: Vec<Option<PropertyValue>>,
+    output: PropertyDefinition,
+}
+impl PreparedCalculatorEvaluation {
+    /// Validates and orders the selection by event time and evidence ID.
+    ///
+    /// Each value travels with its exact evidence reference. Use `None` for
+    /// unusable values to retain their evidence. Empty selections are valid.
+    /// The host verifies content, ownership, visibility and completeness of
+    /// the selected snapshot.
+    ///
+    /// # Errors
+    /// Rejects premature cutoffs, more than 1024 pairs, duplicate evidence
+    /// identities, and evidence outside the request window.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use fleetiq_analytics::{
+    ///     CalculatorConfigurationId, CalculatorEvaluation, CalculatorEvaluationId,
+    ///     CalculatorEvidenceId, CalculatorId, CalculatorImplementation, CalculatorInput,
+    ///     CalculatorRef, CalculatorRunRequest, CalculatorVersion, CalculatorWindow,
+    ///     PreparedCalculatorEvaluation, calculate_prepared,
+    /// };
+    /// use fleetiq_domain::{
+    ///     AssetId, DefinitionName, DefinitionVersion, PropertyDefinition, PropertyDefinitionId,
+    ///     PropertyDefinitionRef, PropertyValue, PropertyValueKind, TenantId, UnixTimeMillis,
+    /// };
+    ///
+    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+    /// let time = UnixTimeMillis::new;
+    /// let asset = AssetId::new("asset-a")?;
+    /// let request = CalculatorRunRequest {
+    ///     evaluation: CalculatorEvaluation::new(
+    ///         CalculatorEvaluationId::new("evaluation-a")?,
+    ///         TenantId::new("tenant-a")?,
+    ///         asset.clone(),
+    ///         CalculatorRef::new(CalculatorId::new("mean")?, CalculatorVersion::new("1")?),
+    ///         time(10),
+    ///         time(11),
+    ///     ),
+    ///     configuration: CalculatorConfigurationId::new("config-a")?,
+    ///     window: CalculatorWindow::new(time(0), time(10), time(10))?,
+    ///     known_at: time(10),
+    ///     minimum_samples: 1,
+    ///     target: asset,
+    /// };
+    /// let evidence = CalculatorInput::new(CalculatorEvidenceId::new("fact-a")?, time(2));
+    /// let output = PropertyDefinition::new(
+    ///     PropertyDefinitionRef::new(PropertyDefinitionId::new("mean")?, DefinitionVersion::new(1)?),
+    ///     DefinitionName::new("Mean")?,
+    ///     PropertyValueKind::Decimal,
+    ///     None,
+    /// )?;
+    /// let prepared = PreparedCalculatorEvaluation::new(
+    ///     request,
+    ///     CalculatorImplementation::WindowMeanV1,
+    ///     output,
+    ///     vec![(evidence, Some(PropertyValue::Integer(19)))],
+    /// )?;
+    /// let record = calculate_prepared(prepared)?;
+    /// assert_eq!(record.outputs()[0].property().value(), &PropertyValue::Decimal(19.into()));
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn new(
+        request: CalculatorRunRequest,
+        implementation: CalculatorImplementation,
+        output: PropertyDefinition,
+        pairs: Vec<(CalculatorInput, Option<PropertyValue>)>,
+    ) -> Result<Self, ExecutionContractError> {
+        let (manifest, samples) =
+            CalculatorInputManifest::from_pairs(request.window, request.known_at, pairs)?;
+        Ok(Self {
+            request,
+            implementation,
+            manifest,
+            samples,
+            output,
+        })
+    }
+
+    /// Returns the original request retained on retry.
+    pub const fn request(&self) -> &CalculatorRunRequest {
+        &self.request
+    }
+
+    /// Returns the ABI pinned by the registered release.
+    pub const fn implementation(&self) -> CalculatorImplementation {
+        self.implementation
+    }
+
+    /// Returns the canonical references for this preparation.
+    pub const fn manifest(&self) -> &CalculatorInputManifest {
+        &self.manifest
+    }
+
+    /// Returns values in manifest order, including unusable entries as `None`.
+    ///
+    /// The value collection is read-only so it stays aligned with its evidence.
+    ///
+    /// ```compile_fail
+    /// use fleetiq_analytics::PreparedCalculatorEvaluation;
+    ///
+    /// fn remove_values(prepared: &mut PreparedCalculatorEvaluation) {
+    ///     prepared.samples.clear();
+    /// }
+    /// ```
+    pub fn samples(&self) -> &[Option<PropertyValue>] {
+        &self.samples
+    }
 }
 /// Consistent bounded selection and durable preparation; never reselect a retry.
 pub trait CalculatorPreparation: Send + Sync {
@@ -63,12 +168,6 @@ pub fn calculate_mean(
         return Err(CalculatorRunError::Context);
     }
     let request = prepared.request;
-    if prepared.samples.len() != prepared.manifest.inputs().len()
-        || request.window != prepared.manifest.window()
-        || request.known_at != prepared.manifest.known_at()
-    {
-        return Err(CalculatorRunError::Context);
-    }
     let mut outcome = CalculatorExecutionOutcome::InsufficientEvidence;
     let mut properties = Vec::new();
     if !prepared.samples.is_empty()
@@ -145,11 +244,7 @@ pub fn calculate_prepared(
         CalculatorImplementation::WindowMeanV1 => return calculate_mean(prepared),
         CalculatorImplementation::WindowMadV1 => {}
     }
-    if prepared.samples.len() != prepared.manifest.inputs().len()
-        || prepared.request.window != prepared.manifest.window()
-        || prepared.request.known_at != prepared.manifest.known_at()
-        || prepared.output.canonical_unit().is_some()
-    {
+    if prepared.output.canonical_unit().is_some() {
         return Err(CalculatorRunError::Context);
     }
     let mut properties = Vec::new();
@@ -173,7 +268,8 @@ pub fn calculate_prepared(
 }
 /// Executes one prepared evaluation and atomically appends its terminal record.
 /// # Errors
-/// Storage ambiguity is returned; retry the identical request to reuse preparation.
+/// Rejects a preparation that substitutes a different request. Storage ambiguity
+/// is returned; retry the identical request to reuse preparation.
 pub async fn run_calculator_once<P: CalculatorPreparation, S: CalculatorEvaluationStore>(
     preparation: &P,
     store: &S,
@@ -183,6 +279,9 @@ pub async fn run_calculator_once<P: CalculatorPreparation, S: CalculatorEvaluati
         .prepare(request)
         .await
         .map_err(|_| CalculatorRunError::Preparation)?;
+    if prepared.request() != request {
+        return Err(CalculatorRunError::Preparation);
+    }
     let record = calculate_prepared(prepared)?;
     store
         .append(&record)

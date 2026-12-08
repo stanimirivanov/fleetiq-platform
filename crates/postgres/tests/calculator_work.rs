@@ -102,7 +102,7 @@ async fn stale_and_expired_claims_cannot_publish_and_retries_reuse_preparation(
     let first = work.claim().await?.unwrap();
     let preparation = PostgresCalculatorPreparation::new(pool.clone());
     let prepared = preparation.prepare(&first.request).await?;
-    assert_eq!(prepared.samples.len(), 2);
+    assert_eq!(prepared.samples().len(), 2);
     let record = calculate_mean(prepared.clone())?;
     sqlx::query("UPDATE analytics.calculator_work SET lease_until_ms=0 WHERE evaluation_id=$1")
         .bind(first.request.evaluation.id().as_str())
@@ -113,8 +113,8 @@ async fn stale_and_expired_claims_cannot_publish_and_retries_reuse_preparation(
     assert_eq!(first.request, second.request);
     assert_eq!(second.generation, 2);
     assert_eq!(
-        preparation.prepare(&second.request).await?.manifest,
-        prepared.manifest
+        preparation.prepare(&second.request).await?.manifest(),
+        prepared.manifest()
     );
     assert!(work.complete(&first, &record).await.is_err());
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM analytics.evaluations")

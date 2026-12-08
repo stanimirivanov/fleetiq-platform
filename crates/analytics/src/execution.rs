@@ -101,6 +101,37 @@ impl CalculatorInputManifest {
         known_at: UnixTimeMillis,
         mut inputs: Vec<CalculatorInput>,
     ) -> Result<Self, ExecutionContractError> {
+        Self::validate_and_order(window, known_at, &mut inputs, |input| input)?;
+        Ok(Self {
+            window,
+            known_at,
+            inputs,
+        })
+    }
+
+    pub(crate) fn from_pairs<V>(
+        window: CalculatorWindow,
+        known_at: UnixTimeMillis,
+        mut pairs: Vec<(CalculatorInput, V)>,
+    ) -> Result<(Self, Vec<V>), ExecutionContractError> {
+        Self::validate_and_order(window, known_at, &mut pairs, |(input, _)| input)?;
+        let (inputs, values) = pairs.into_iter().unzip();
+        Ok((
+            Self {
+                window,
+                known_at,
+                inputs,
+            },
+            values,
+        ))
+    }
+
+    fn validate_and_order<T>(
+        window: CalculatorWindow,
+        known_at: UnixTimeMillis,
+        inputs: &mut [T],
+        reference: impl Fn(&T) -> &CalculatorInput,
+    ) -> Result<(), ExecutionContractError> {
         if known_at < window.finalize_at {
             return Err(ExecutionContractError::PrematureSnapshot);
         }
@@ -108,7 +139,7 @@ impl CalculatorInputManifest {
             return Err(ExecutionContractError::TooManyInputs);
         }
         let mut ids = BTreeSet::new();
-        for input in &inputs {
+        for input in inputs.iter().map(&reference) {
             if input.event_at < window.start || input.event_at >= window.end {
                 return Err(ExecutionContractError::OutsideWindow);
             }
@@ -116,12 +147,12 @@ impl CalculatorInputManifest {
                 return Err(ExecutionContractError::DuplicateEvidence);
             }
         }
-        inputs.sort_by(|a, b| (a.event_at, &a.id).cmp(&(b.event_at, &b.id)));
-        Ok(Self {
-            window,
-            known_at,
-            inputs,
-        })
+        inputs.sort_by(|a, b| {
+            let a = reference(a);
+            let b = reference(b);
+            (a.event_at, &a.id).cmp(&(b.event_at, &b.id))
+        });
+        Ok(())
     }
     /// Returns the finalized logical interval.
     pub const fn window(&self) -> CalculatorWindow {
