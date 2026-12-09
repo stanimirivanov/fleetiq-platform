@@ -4,6 +4,7 @@ use fleetiq_history::exports::{
     ExportClaim, ExportLease, ExportRepository, ExportTick, ExportTicket, export_once,
 };
 use std::{
+    future::{Future, ready},
     io::{self, Write},
     sync::Mutex,
 };
@@ -39,29 +40,33 @@ impl FrozenSelection {
 }
 
 impl ExportRepository for FrozenSelection {
-    async fn claim(
+    fn claim(
         &self,
         tenant: &TenantId,
         ticket: ExportTicket,
-    ) -> Result<ExportClaim, ExportFailure> {
+    ) -> impl Future<Output = Result<ExportClaim, ExportFailure>> + Send {
         self.calls.lock().unwrap().push("claim");
-        Ok(ExportClaim::Claimed(ExportLease {
+        ready(Ok(ExportClaim::Claimed(ExportLease {
             tenant: tenant.clone(),
             ticket,
             attempt: 1,
             payload: self.payload.clone(),
-        }))
+        })))
     }
 
-    async fn complete(&self, _: &ExportLease, bytes: &[u8]) -> Result<bool, ExportFailure> {
+    fn complete(
+        &self,
+        _: &ExportLease,
+        bytes: &[u8],
+    ) -> impl Future<Output = Result<bool, ExportFailure>> + Send {
         assert_eq!(bytes, self.payload);
         self.calls.lock().unwrap().push("complete");
-        self.completion
+        ready(self.completion)
     }
 
-    async fn abandon(&self, _: &ExportLease) -> Result<(), ExportFailure> {
+    fn abandon(&self, _: &ExportLease) -> impl Future<Output = Result<(), ExportFailure>> + Send {
         self.calls.lock().unwrap().push("abandon");
-        self.acknowledgement
+        ready(self.acknowledgement)
     }
 }
 
@@ -151,7 +156,7 @@ async fn worker_reports_invalid_coverage_and_abandons_attempt() {
 }
 
 #[tokio::test]
-async fn worker_rejects_truncated_file_and_digest_mismatch_and_acknowledges_stop() {
+async fn worker_rejects_empty_or_truncated_files_and_digest_mismatches() {
     let tenant = TenantId::new("tenant-a").unwrap();
     let ticket = ExportTicket::new(1).unwrap();
     let mut changed = SELECTION.to_vec();
@@ -161,13 +166,46 @@ async fn worker_rejects_truncated_file_and_digest_mismatch_and_acknowledges_stop
         .position(|window| window == decimal)
         .unwrap();
     changed[offset] = b'2';
-    for payload in [SELECTION[..SELECTION.len() - 1].to_vec(), changed] {
+    for payload in [vec![], SELECTION[..SELECTION.len() - 1].to_vec(), changed] {
         let repo = FrozenSelection::new(payload);
         assert_eq!(
             export_once(&repo, &ExactExportCodec, &tenant, ticket).await,
             Err(ExportFailure::Coverage)
         );
         repo.assert_calls(&["claim", "abandon"]);
+    }
+}
+
+#[tokio::test]
+async fn worker_rejects_inconsistent_footer_metadata_and_acknowledges_stop() {
+    let tenant = TenantId::new("tenant-a").unwrap();
+    let ticket = ExportTicket::new(1).unwrap();
+    let mutations: [(&str, &[u8], usize, u8); 3] = [
+        ("column path", b"\x19\x18\x06tenant", 3, b'x'),
+        // Change the first column's BYTE_ARRAY type to BOOLEAN.
+        ("column type", b"\x26\x00\x1c\x15\x0c\x19", 4, 0),
+        // Change the first of the two group sizes, the uncompressed total.
+        ("row group size", b"\x16\xa4\x19\x16\x08\x26", 1, 0xa2),
+    ];
+    for selection in [LEGACY_SELECTION, SELECTION] {
+        let footer_end = selection.len() - 8;
+        let footer_len = u32::from_le_bytes(selection[footer_end..][..4].try_into().unwrap());
+        let footer_start = footer_end - usize::try_from(footer_len).unwrap();
+        for (field, pattern, index, replacement) in mutations {
+            let mut payload = selection.to_vec();
+            let offset = selection[footer_start..footer_end]
+                .windows(pattern.len())
+                .position(|window| window == pattern)
+                .unwrap();
+            payload[footer_start + offset + index] = replacement;
+            let repo = FrozenSelection::new(payload);
+            assert_eq!(
+                export_once(&repo, &ExactExportCodec, &tenant, ticket).await,
+                Err(ExportFailure::Coverage),
+                "mutated {field} was accepted"
+            );
+            repo.assert_calls(&["claim", "abandon"]);
+        }
     }
 }
 

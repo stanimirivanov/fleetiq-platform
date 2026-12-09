@@ -2,7 +2,7 @@
 use crate::{CodecError, MAX_FIELD_BYTES};
 
 mod footer;
-pub(crate) use footer::{SCHEMA_NAME, check_footer_schema};
+pub(crate) use footer::{SCHEMA_NAME, check_footer};
 
 fn varint(mut value: u32, out: &mut Vec<u8>) {
     loop {

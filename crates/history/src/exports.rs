@@ -2,6 +2,7 @@
 use crate::{PropertyHistoryQuery, StoredPropertyChange, restore::RestoreTicket};
 use fleetiq_domain::{SignalTarget, TenantId, UnixTimeMillis};
 use std::future::Future;
+const MAX_EXPORT_FILE_BYTES: usize = 2_097_152;
 /// Conservative slot charge covers a bounded source file and output/work bytes.
 pub const EXPORT_BYTES: i64 = 4_194_304;
 /// Redacted request, coverage, quota and infrastructure failures.
@@ -133,7 +134,7 @@ impl ExportArtifact {
         expires_at_ms: i64,
         restore: Option<RestoreTicket>,
     ) -> Result<Self, ExportFailure> {
-        if bytes.is_empty() || bytes.len() > 2_097_152 {
+        if bytes.is_empty() || bytes.len() > MAX_EXPORT_FILE_BYTES {
             return Err(ExportFailure::Limit);
         }
         Ok(Self {
@@ -285,7 +286,10 @@ pub async fn export_once<R: ExportRepository, C: ExportCodec>(
         ExportClaim::Claimed(lease) => lease,
     };
     let validation = (|| {
-        if lease.payload.is_empty() || lease.payload.len() > 2_097_152 {
+        if lease.payload.is_empty() {
+            return Err(ExportFailure::Coverage);
+        }
+        if lease.payload.len() > MAX_EXPORT_FILE_BYTES {
             return Err(ExportFailure::Limit);
         }
         let rows = codec.decode(tenant, &lease.payload)?;
