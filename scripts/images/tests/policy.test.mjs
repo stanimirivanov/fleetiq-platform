@@ -200,3 +200,15 @@ test("minimal runtime retains only the reviewed GCC library and package evidence
     candidate.replace("base-nossl-debian13:nonroot", "base-debian13:nonroot"),
   ]) assert.throws(() => validateDockerfile(changed, rust));
 });
+
+test("the glibc security overlay requires its pinned package and exact destination", () => {
+  const candidate = read("Dockerfile");
+  validateDockerfile(candidate, rust);
+  const packageChecksum = /--checksum=sha256:[a-f0-9]{64} /;
+  assert.match(candidate, packageChecksum);
+  for (const changed of [
+    candidate.replace(packageChecksum, ""),
+    candidate.replace("https://snapshot.debian.org/", "https://example.invalid/"),
+    candidate.replace("/tmp/libc6-security-root/ /", "/tmp/libc6-security-root/ /opt/glibc"),
+  ]) assert.throws(() => validateDockerfile(changed, rust), /glibc security overlay/);
+});

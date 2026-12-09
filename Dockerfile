@@ -27,9 +27,20 @@ RUN --mount=type=cache,id=fleetiq-cargo-registry,target=/usr/local/cargo/registr
 # Generate the inventory before entering the shell-free runtime stage.
 RUN /tmp/fleetiq-server migration-inventory > /tmp/migrations.json
 
+# Debian DSA-6693-1. Retire this overlay when the Distroless base ships a
+# fixed libc6. The SHA-256 comes from Debian's signed security package index.
+ADD --checksum=sha256:e9bb3497fa0def62266ef6300d07ce830ef52d52922352723417d3719ef87f0e https://snapshot.debian.org/archive/debian-security/20261208T173612Z/pool/updates/main/g/glibc/libc6_2.41-12+deb13u6_amd64.deb /tmp/libc6-security.deb
+RUN dpkg-deb --extract /tmp/libc6-security.deb /tmp/libc6-security-root && \
+    dpkg-deb --control /tmp/libc6-security.deb /tmp/libc6-security-control && \
+    mkdir -p /tmp/libc6-security-root/var/lib/dpkg/status.d && \
+    cp /tmp/libc6-security-control/control /tmp/libc6-security-root/var/lib/dpkg/status.d/libc6 && \
+    cp /tmp/libc6-security-control/md5sums /tmp/libc6-security-root/var/lib/dpkg/status.d/libc6.md5sums
+
 # The Rust executable needs glibc and libgcc, not a package manager, shell or curl.
 FROM gcr.io/distroless/cc-debian13:nonroot@sha256:08476c244888bfb425bae1ae4dd7c17f093e972aab8426883d97f3c6f280f7c1 AS runtime-libraries
 FROM gcr.io/distroless/base-nossl-debian13:nonroot@sha256:4006ac92504be607b70de01d1f64f38288c69fcd8faa820f6d3aed266ea32ac5 AS runtime
+
+COPY --from=builder /tmp/libc6-security-root/ /
 
 # Rust uses rustls and needs glibc/libgcc, so keep unused OpenSSL/compression out.
 # Carry the complete libgcc package evidence and license alongside its library.
