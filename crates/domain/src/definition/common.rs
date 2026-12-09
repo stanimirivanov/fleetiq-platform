@@ -1,6 +1,9 @@
 use std::{error::Error, fmt, num::NonZeroU32};
 
-use crate::{AssetTypeId, PropertyDefinitionId, RelationshipTypeId};
+use crate::{
+    AssetTypeId, PropertyDefinitionId, RelationshipTypeId,
+    strict_text::{self, StrictTextError},
+};
 
 const MAX_DEFINITION_NAME_LENGTH: usize = 200;
 
@@ -200,23 +203,12 @@ impl fmt::Display for DefinitionNameError {
 impl Error for DefinitionNameError {}
 
 fn validate_name(value: &str) -> Result<(), DefinitionNameError> {
-    if value.trim().is_empty() {
-        return Err(DefinitionNameError::Empty);
-    }
-    if value.trim() != value {
-        return Err(DefinitionNameError::SurroundingWhitespace);
-    }
-    if value.chars().any(char::is_control) {
-        return Err(DefinitionNameError::ControlCharacter);
-    }
-
-    let actual = value.chars().count();
-    if actual > MAX_DEFINITION_NAME_LENGTH {
-        return Err(DefinitionNameError::TooLong {
-            maximum: MAX_DEFINITION_NAME_LENGTH,
-            actual,
-        });
-    }
-
-    Ok(())
+    strict_text::validate(value, MAX_DEFINITION_NAME_LENGTH).map_err(|error| match error {
+        StrictTextError::Empty => DefinitionNameError::Empty,
+        StrictTextError::SurroundingWhitespace => DefinitionNameError::SurroundingWhitespace,
+        StrictTextError::ControlCharacter => DefinitionNameError::ControlCharacter,
+        StrictTextError::TooLong { maximum, actual } => {
+            DefinitionNameError::TooLong { maximum, actual }
+        }
+    })
 }

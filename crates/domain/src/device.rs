@@ -1,6 +1,9 @@
 use std::{collections::HashSet, error::Error, fmt};
 
-use crate::{AssetId, DeviceEndpointId, DeviceEndpointKindId, TenantId};
+use crate::{
+    AssetId, DeviceEndpointId, DeviceEndpointKindId, TenantId,
+    strict_text::{self, StrictTextError},
+};
 
 const MAX_ENDPOINT_NAME_LENGTH: usize = 200;
 
@@ -219,25 +222,14 @@ impl fmt::Display for CommunicationDeviceError {
 impl Error for CommunicationDeviceError {}
 
 fn validate_name(value: &str) -> Result<(), DeviceEndpointNameError> {
-    if value.trim().is_empty() {
-        return Err(DeviceEndpointNameError::Empty);
-    }
-    if value.trim() != value {
-        return Err(DeviceEndpointNameError::SurroundingWhitespace);
-    }
-    if value.chars().any(char::is_control) {
-        return Err(DeviceEndpointNameError::ControlCharacter);
-    }
-
-    let actual = value.chars().count();
-    if actual > MAX_ENDPOINT_NAME_LENGTH {
-        return Err(DeviceEndpointNameError::TooLong {
-            maximum: MAX_ENDPOINT_NAME_LENGTH,
-            actual,
-        });
-    }
-
-    Ok(())
+    strict_text::validate(value, MAX_ENDPOINT_NAME_LENGTH).map_err(|error| match error {
+        StrictTextError::Empty => DeviceEndpointNameError::Empty,
+        StrictTextError::SurroundingWhitespace => DeviceEndpointNameError::SurroundingWhitespace,
+        StrictTextError::ControlCharacter => DeviceEndpointNameError::ControlCharacter,
+        StrictTextError::TooLong { maximum, actual } => {
+            DeviceEndpointNameError::TooLong { maximum, actual }
+        }
+    })
 }
 
 #[cfg(test)]
