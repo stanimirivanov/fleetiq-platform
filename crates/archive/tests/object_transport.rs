@@ -91,29 +91,43 @@ async fn object_create_rejects_an_oversized_chunked_response() {
     let reference = reference(&tenant, &bytes);
     let (listener, store) = loopback().await;
 
-    let send_oversized_response = async {
+    let send_oversized_prefix = async {
         let (mut socket, uploaded) = receive_create(&listener, reference.key(), bytes.len()).await;
         assert_eq!(uploaded, bytes);
         let headers = format!("Transfer-Encoding: chunked\r\nETag: {ETAG}\r\n");
         let mut body = format!("{MAX_FILE_BYTES:x}\r\n").into_bytes();
         body.resize(body.len() + MAX_FILE_BYTES, 0);
-        body.extend_from_slice(b"\r\n1\r\nx\r\n0\r\n\r\n");
+        body.extend_from_slice(b"\r\n1\r\nx");
         reply(&mut socket, "200 OK", &headers, &body).await;
-        drop(socket);
-        uploaded
+        (socket, uploaded)
     };
 
     let result = timeout(FIXTURE_DEADLINE, async {
         let put = store.put(&tenant, &bytes);
         tokio::pin!(put);
-        let uploaded = tokio::select! {
-            uploaded = send_oversized_response => uploaded,
-            result = &mut put => panic!("create finished before the oversized response was sent: {result:?}"),
+        let (mut socket, uploaded) = tokio::select! {
+            exchange = send_oversized_prefix => exchange,
+            result = &mut put => panic!("create finished before the first excess byte was sent: {result:?}"),
         };
-        // Let a client that accepts the oversized response complete exact read-back.
+        // A bounded client can close after receiving the excess byte. Finish framing
+        // and serve exact read-back if the client keeps the connection open.
+        let finish_response = async {
+            if let Err(error) = socket.write_all(b"\r\n0\r\n\r\n").await {
+                assert!(
+                    matches!(
+                        error.kind(),
+                        std::io::ErrorKind::BrokenPipe | std::io::ErrorKind::ConnectionReset
+                    ),
+                    "failed to finish the chunked response: {error}"
+                );
+                return;
+            }
+            drop(socket);
+            serve_exact_read(&listener, reference.key(), &uploaded).await;
+        };
         tokio::select! {
             result = &mut put => result,
-            () = serve_exact_read(&listener, reference.key(), &uploaded) => put.await,
+            () = finish_response => put.await,
         }
     })
     .await
