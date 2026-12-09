@@ -17,10 +17,11 @@ impl ArchiveRestoreSource for ImmutableArchiveObjects {
             u64::try_from(object.bytes()).map_err(|_| RestoreFailure)?,
         )
         .map_err(|_| RestoreFailure)?;
-        let verified = self
+        let (bytes, changes) = self
             .get_verified(tenant, &reference)
             .await
-            .map_err(|_| RestoreFailure)?;
-        RestoredSegment::new(verified.bytes, verified.changes)
+            .map_err(|_| RestoreFailure)?
+            .into_parts();
+        RestoredSegment::new(bytes, changes)
     }
 }

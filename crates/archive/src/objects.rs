@@ -149,8 +149,14 @@ fn classify(e: &object_store::Error) -> ArchiveObjectError {
 }
 
 pub(crate) struct VerifiedArchiveObject {
-    pub(crate) bytes: Vec<u8>,
-    pub(crate) changes: Vec<StoredPropertyChange>,
+    bytes: Vec<u8>,
+    changes: Vec<StoredPropertyChange>,
+}
+
+impl VerifiedArchiveObject {
+    pub(crate) fn into_parts(self) -> (Vec<u8>, Vec<StoredPropertyChange>) {
+        (self.bytes, self.changes)
+    }
 }
 
 /// Create-only immutable segment operations. No delete, overwrite, list or multipart API.

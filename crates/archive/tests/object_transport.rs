@@ -1,4 +1,5 @@
 //! Loopback HTTP fault scenarios through the public immutable object adapter.
+#![cfg(test)]
 
 #[path = "support/evidence.rs"]
 mod evidence;
@@ -10,12 +11,15 @@ use fleetiq_archive::{
 use fleetiq_domain::{PropertyValue, TenantId};
 use fleetiq_history::{archive_work::ArchiveSegmentStore, restore::ArchiveRestoreSource};
 use sha2::{Digest, Sha256};
+use std::time::Duration;
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     net::{TcpListener, TcpStream},
+    time::timeout,
 };
 
 const ETAG: &str = "\"test-segment\"";
+const FIXTURE_DEADLINE: Duration = Duration::from_secs(10);
 
 #[tokio::test]
 async fn exact_retry_converges_after_create_commits_and_response_is_lost() {
@@ -23,15 +27,14 @@ async fn exact_retry_converges_after_create_commits_and_response_is_lost() {
     let bytes = fixture_segment(&tenant);
     let reference = reference(&tenant, &bytes);
     let (listener, store) = loopback().await;
-    let key = reference.key().to_owned();
-    let expected = bytes.clone();
-    let server = tokio::spawn(async move {
-        let (socket, committed) = receive_create(&listener, &key, expected.len()).await;
-        assert_eq!(committed, expected);
+    let key = reference.key();
+    let serve = async {
+        let (socket, committed) = receive_create(&listener, key, bytes.len()).await;
+        assert_eq!(committed, bytes);
         // The entire object is committed in the fixture before the connection closes without a response.
         drop(socket);
 
-        let (mut socket, retry) = receive_create(&listener, &key, expected.len()).await;
+        let (mut socket, retry) = receive_create(&listener, key, bytes.len()).await;
         assert_eq!(retry, committed);
         reply(
             &mut socket,
@@ -41,15 +44,17 @@ async fn exact_retry_converges_after_create_commits_and_response_is_lost() {
         )
         .await;
         drop(socket);
-        serve_exact_read(&listener, &key, &committed).await;
-    });
+        serve_exact_read(&listener, key, &committed).await;
+    };
+    let retry = async {
+        assert_eq!(
+            store.put(&tenant, &bytes).await,
+            Err(ArchiveObjectError::Unavailable)
+        );
+        store.put(&tenant, &bytes).await
+    };
 
-    assert_eq!(
-        store.put(&tenant, &bytes).await,
-        Err(ArchiveObjectError::Unavailable)
-    );
-    assert_eq!(store.put(&tenant, &bytes).await.unwrap(), reference);
-    server.await.unwrap();
+    assert_eq!(exchange(serve, retry).await.unwrap(), reference);
 }
 
 #[tokio::test]
@@ -61,19 +66,18 @@ async fn object_read_rejects_redirect_without_contacting_target() {
     let target = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     target.set_nonblocking(true).unwrap();
     let location = format!("http://{}/", target.local_addr().unwrap());
-    let key = reference.key().to_owned();
-    let server = tokio::spawn(async move {
-        serve_head(&listener, &key, bytes.len()).await;
-        let (mut socket, _) = request(&listener, "GET", &key).await;
+    let key = reference.key();
+    let serve = async {
+        serve_head(&listener, key, bytes.len()).await;
+        let (mut socket, _) = request(&listener, "GET", key).await;
         let headers = format!("Location: {location}\r\nContent-Length: 0\r\n");
         reply(socket.get_mut(), "307 Temporary Redirect", &headers, &[]).await;
-    });
+    };
 
     assert_eq!(
-        store.get(&tenant, &reference).await,
+        exchange(serve, store.get(&tenant, &reference)).await,
         Err(ArchiveObjectError::Unavailable)
     );
-    server.await.unwrap();
     assert_eq!(
         target.accept().unwrap_err().kind(),
         std::io::ErrorKind::WouldBlock
@@ -87,7 +91,7 @@ async fn object_create_rejects_an_oversized_chunked_response() {
     let reference = reference(&tenant, &bytes);
     let (listener, store) = loopback().await;
 
-    let serve = async {
+    let send_oversized_response = async {
         let (mut socket, uploaded) = receive_create(&listener, reference.key(), bytes.len()).await;
         assert_eq!(uploaded, bytes);
         let headers = format!("Transfer-Encoding: chunked\r\nETag: {ETAG}\r\n");
@@ -96,16 +100,24 @@ async fn object_create_rejects_an_oversized_chunked_response() {
         body.extend_from_slice(b"\r\n1\r\nx\r\n0\r\n\r\n");
         reply(&mut socket, "200 OK", &headers, &body).await;
         drop(socket);
-
-        // An unbounded client could otherwise verify this successfully committed object.
-        serve_exact_read(&listener, reference.key(), &uploaded).await;
-        std::future::pending::<()>().await;
+        uploaded
     };
 
-    let result = tokio::select! {
-        result = store.put(&tenant, &bytes) => result,
-        () = serve => unreachable!(),
-    };
+    let result = timeout(FIXTURE_DEADLINE, async {
+        let put = store.put(&tenant, &bytes);
+        tokio::pin!(put);
+        let uploaded = tokio::select! {
+            uploaded = send_oversized_response => uploaded,
+            result = &mut put => panic!("create finished before the oversized response was sent: {result:?}"),
+        };
+        // Let a client that accepts the oversized response complete exact read-back.
+        tokio::select! {
+            result = &mut put => result,
+            () = serve_exact_read(&listener, reference.key(), &uploaded) => put.await,
+        }
+    })
+    .await
+    .expect("oversized create exchange did not finish before the fixture deadline");
     assert_eq!(result, Err(ArchiveObjectError::Unavailable));
 }
 
@@ -120,22 +132,23 @@ async fn verified_restore_preserves_complete_object_and_original_rows() {
     let bytes = encode(&tenant, &rows).unwrap();
     let key = reference(&tenant, &bytes).key().to_owned();
     let (listener, store) = loopback().await;
-    let expected = bytes.clone();
-    let server = tokio::spawn(async move {
-        let (mut socket, uploaded) = receive_create(&listener, &key, expected.len()).await;
-        assert_eq!(uploaded, expected);
+    let serve = async {
+        let (mut socket, uploaded) = receive_create(&listener, &key, bytes.len()).await;
+        assert_eq!(uploaded, bytes);
         let headers = format!("ETag: {ETAG}\r\nContent-Length: 0\r\n");
         reply(&mut socket, "200 OK", &headers, &[]).await;
         drop(socket);
         serve_exact_read(&listener, &key, &uploaded).await;
         serve_exact_read(&listener, &key, &uploaded).await;
-    });
+    };
+    let restore = async {
+        let object = store.store(&tenant, &rows).await.unwrap();
+        store.load(&tenant, object).await
+    };
 
-    let object = store.store(&tenant, &rows).await.unwrap();
-    let restored = store.load(&tenant, object).await.unwrap();
+    let restored = exchange(serve, restore).await.unwrap();
     assert_eq!(restored.bytes(), bytes);
     assert_eq!(restored.changes(), rows);
-    server.await.unwrap();
 }
 
 #[tokio::test]
@@ -144,14 +157,19 @@ async fn object_read_rejects_an_exact_file_encoded_for_another_tenant() {
     let bytes = fixture_segment(&TenantId::new("tenant-a").unwrap());
     let reference = reference(&tenant, &bytes);
     let (listener, store) = loopback().await;
-    let key = reference.key().to_owned();
-    let server = tokio::spawn(async move { serve_exact_read(&listener, &key, &bytes).await });
+    let serve = serve_exact_read(&listener, reference.key(), &bytes);
 
     assert_eq!(
-        store.get(&tenant, &reference).await,
+        exchange(serve, store.get(&tenant, &reference)).await,
         Err(ArchiveObjectError::Integrity)
     );
-    server.await.unwrap();
+}
+
+async fn exchange<T>(serve: impl Future<Output = ()>, operation: impl Future<Output = T>) -> T {
+    let ((), result) = timeout(FIXTURE_DEADLINE, async { tokio::join!(serve, operation) })
+        .await
+        .expect("loopback archive exchange did not finish before the fixture deadline");
+    result
 }
 
 fn fixture_segment(tenant: &TenantId) -> Vec<u8> {
