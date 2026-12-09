@@ -179,6 +179,15 @@ advisory-fetch failure, or a missing prerequisite. The hook uses the existing
 same group independently. Review and opt in only from a trusted checkout
 because the hook runs the verifier committed at each outgoing tip.
 
+The runner gives each deny check a fresh temporary Cargo home. Cargo can keep
+using cached registry metadata when the locked crates are already present,
+which can hide a newly yanked release. The isolated check fetches the registry
+index and RustSec data, uses the committed resolution with `--locked`, and fails
+if registry metadata cannot be loaded. Budget for downloads on each run. Keep
+the pinned tools on `PATH` and configure any required network settings through
+the environment or repository Cargo configuration. The runner removes its
+temporary audit home after each check.
+
 ## Select an explicit group
 
 List all check metadata with `cargo xtask verify --list`. The output is JSON for

@@ -4,12 +4,12 @@
 
 - `cargo xtask architecture` checks direct dependency ownership and inherited
   workspace lints before supply-chain review; it rejects nonmember paths.
-- The locked Cargo workspace must pass `cargo deny check` and
-  `cargo machete --with-metadata --skip-target-dir` before handoff.
+- Both locked Cargo workspaces must pass the canonical supply-chain group
+  before handoff. It runs `cargo-deny` and `cargo-machete`.
 - `deny.toml` rejects known vulnerabilities, unapproved licenses and sources,
   yanked packages, and unused or inconsistent workspace dependency declarations.
-- The tools are pinned to `cargo-deny` 0.20.2 and `cargo-machete` 0.9.2. The
-  advisory check needs a current RustSec database and network access.
+- The tools are pinned to `cargo-deny` 0.20.2 and `cargo-machete` 0.9.2.
+  The deny checks need network access to crates.io and RustSec.
 - OpenAPI verification requires the inventoried Node.js 24 major and pins pnpm and Redocly CLI in `package.json`
   and `pnpm-lock.yaml`; its separate CI job checks the contract bundle.
 - Secret protection uses checksum-verified Gitleaks 8.30.1; its exact version
@@ -29,14 +29,14 @@ cargo install cargo-machete --version 0.9.2 --locked
 From the workspace root, run:
 
 ```bash
-cargo deny check
-cargo machete --with-metadata --skip-target-dir
+cargo xtask verify --group supply-chain
 ```
 
 `cargo-deny` checks the complete locked dependency graph against `deny.toml`.
-It fetches the current RustSec advisory database. If a prerequisite prevents the
-command from starting, record **not run**. If the started command fails to fetch
-the database, record **failed** with the operational blocker and incomplete
+The runner uses fresh Cargo homes to load the registry index and current RustSec
+advisory database. If a prerequisite prevents the command from starting, record
+**not run**. If the started command cannot load registry or advisory data, record
+**failed** with the operational blocker and incomplete
 review; that status is neither a passing review nor proof of a vulnerability.
 Rerun when advisory data is available. The
 [verification runner](verification.md) preserves these statuses. CI runs the

@@ -13,8 +13,8 @@ use std::{
 use serde_json::{Map, Value, json};
 
 use super::{
-    catalogue::{Check, Group, Prerequisite},
-    ci, evidence,
+    catalogue::{Check, Group, Prerequisite, Tool},
+    ci, evidence, isolation,
     runner::{Executor, Outcome, ResultEntry},
 };
 
@@ -287,7 +287,12 @@ impl Executor for System<'_> {
             crate::migrations::git::isolate_repository(&mut command);
             execute_command(&mut command)
         } else {
-            run_program(self.root, check.program, &args)
+            run_external(
+                check,
+                Command::new(check.program)
+                    .current_dir(self.root)
+                    .args(&args),
+            )
         }
     }
 }
@@ -379,8 +384,19 @@ fn valid_hash(value: &str) -> bool {
 
 /// Standard tool output stays on the console; it is not copied into artifacts.
 /// Dynamic Git references are resolved before execution and passed directly to cargo.
-fn run_program(root: &Path, program: &str, args: &[String]) -> Outcome {
-    execute_command(Command::new(program).current_dir(root).args(args))
+fn run_external(check: &Check, command: &mut Command) -> Outcome {
+    if !check.tools.contains(&Tool::Deny) {
+        return execute_command(command);
+    }
+
+    // Cargo can reuse a cached index when the locked crates are already
+    // downloaded. cargo-deny reads yank status from that index, so start
+    // with an empty Cargo home even when the caller's cache is warm.
+    let audit_home = match isolation::Scratch::create("deny-cargo-home") {
+        Ok(home) => home,
+        Err(reason) => return Outcome::NotRun { reason },
+    };
+    execute_command(command.env("CARGO_HOME", &audit_home.0))
 }
 
 fn execute_command(command: &mut Command) -> Outcome {
@@ -544,16 +560,61 @@ mod tests {
     fn real_process_success_failure_and_missing_executable_are_distinct() {
         let root = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
         assert_eq!(
-            run_program(root, "rustc", &["--version".into()]),
+            execute_command(Command::new("rustc").current_dir(root).arg("--version")),
             Outcome::Passed
         );
         assert!(matches!(
-            run_program(root, "rustc", &["--nonexistent-harness-fixture".into()]),
+            execute_command(
+                Command::new("rustc")
+                    .current_dir(root)
+                    .arg("--nonexistent-harness-fixture")
+            ),
             Outcome::Failed { .. }
         ));
         assert!(matches!(
-            run_program(root, "fleetiq-no-such-fixture-executable", &[]),
+            execute_command(Command::new("fleetiq-no-such-fixture-executable").current_dir(root)),
             Outcome::NotRun { .. }
         ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn deny_checks_reject_yanks_even_with_a_stale_caller_index() {
+        use super::super::{catalogue::CHECKS, isolation::Scratch};
+
+        let caller = Scratch::create("stale-deny-fixture").unwrap();
+        let stale_index = caller.0.join("stale-index");
+        std::fs::write(&stale_index, "formerly unyanked").unwrap();
+        let used_home = caller.0.join("used-home");
+        for id in ["deny", "harness-deny"] {
+            let check = CHECKS.iter().find(|check| check.id == id).unwrap();
+            // Model cargo-deny's success with stale metadata and rejection after
+            // populating an empty Cargo home. Run it at the real process boundary.
+            let mut child = Command::new("sh");
+            child
+                .args([
+                    "-ec",
+                    r#"if [ -f "$CARGO_HOME/stale-index" ]; then exit 0; fi
+test -d "$CARGO_HOME"
+test -z "$(ls -A "$CARGO_HOME")"
+printf '%s' "$CARGO_HOME" > "$1"
+exit 13"#,
+                    "deny-fixture",
+                ])
+                .arg(&used_home)
+                .env("CARGO_HOME", &caller.0);
+            assert_eq!(
+                run_external(check, &mut child),
+                Outcome::Failed {
+                    exit_code: Some(13)
+                }
+            );
+            let audit_home = std::fs::read_to_string(&used_home).unwrap();
+            assert!(!Path::new(&audit_home).exists());
+            assert_eq!(
+                std::fs::read_to_string(&stale_index).unwrap(),
+                "formerly unyanked"
+            );
+        }
     }
 }
