@@ -1,5 +1,7 @@
 //! Integration tests for authorized, audited platform grant administration.
 
+#![cfg(test)]
+
 use std::error::Error;
 
 use fleetiq_access::{

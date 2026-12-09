@@ -1,5 +1,7 @@
 //! PostgreSQL behavioral tests for single-use browser login and session evidence.
 
+#![cfg(test)]
+
 use std::error::Error;
 
 use fleetiq_domain::{

@@ -1,5 +1,7 @@
 //! Integration tests for persisted actors and exact tenant action grants.
 
+#![cfg(test)]
+
 use std::error::Error;
 
 use fleetiq_access::{

@@ -15,14 +15,16 @@ fn error() -> PackageError {
     PackageError { code: 1 }
 }
 fn serial(frame: &[u8]) -> Result<String, PackageError> {
-    if !(3..=34).contains(&frame.len())
-        || usize::from(frame[0]) + 1 != frame.len()
-        || frame[1] != 1
-        || !frame[2..].iter().all(u8::is_ascii_alphanumeric)
+    let [length, 1, bytes @ ..] = frame else {
+        return Err(error());
+    };
+    if !(1..=32).contains(&bytes.len())
+        || usize::from(*length) + 1 != frame.len()
+        || !bytes.iter().all(u8::is_ascii_alphanumeric)
     {
         return Err(error());
     }
-    String::from_utf8(frame[2..].to_vec()).map_err(|_| error())
+    String::from_utf8(bytes.to_vec()).map_err(|_| error())
 }
 impl Guest for Package {
     fn locate_frame(input: InvocationInput) -> Result<FrameBoundary, PackageError> {
@@ -43,11 +45,14 @@ impl Guest for Package {
     }
     fn process_frame(input: InvocationInput) -> Result<FrameProcessingOutput, PackageError> {
         let frame = &input.payload;
-        if frame.len() < 3 || usize::from(frame[0]) + 1 != frame.len() {
+        let [length, kind, payload @ ..] = frame.as_slice() else {
+            return Err(error());
+        };
+        if payload.is_empty() || usize::from(*length) + 1 != frame.len() {
             return Err(error());
         }
-        match frame[1] {
-            1 => {
+        match (kind, payload) {
+            (1, _) => {
                 let serial = serial(frame)?;
                 Ok(FrameProcessingOutput {
                     decoded_outputs: vec![],
@@ -58,8 +63,8 @@ impl Guest for Package {
                     }],
                 })
             }
-            2 if frame.len() == 4 && !input.session_state.is_empty() => {
-                let value = i16::from_be_bytes([frame[2], frame[3]]);
+            (2, [high, low]) if !input.session_state.is_empty() => {
+                let value = i16::from_be_bytes([*high, *low]);
                 Ok(FrameProcessingOutput {
                     decoded_outputs: vec![DecodedOutput {
                         endpoint_id: "main".into(),

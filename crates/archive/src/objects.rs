@@ -90,20 +90,9 @@ impl ArchiveObjectRef {
         if bytes == 0 || bytes > MAX_FILE_BYTES as u64 {
             return Err(ArchiveObjectError::Limit);
         }
-        let hex = digest.iter().fold(String::with_capacity(64), |mut s, b| {
-            use std::fmt::Write as _;
-            write!(s, "{b:02x}").expect("String formatting");
-            s
-        });
-        let tenant_key = tenant
-            .as_str()
-            .as_bytes()
-            .iter()
-            .fold(String::new(), |mut s, b| {
-                use std::fmt::Write as _;
-                write!(s, "{b:02x}").expect("String formatting");
-                s
-            });
+        let hex = crate::hex_lower(&digest).map_err(|_| ArchiveObjectError::Integrity)?;
+        let tenant_key = crate::hex_lower(tenant.as_str().as_bytes())
+            .map_err(|_| ArchiveObjectError::Integrity)?;
         let key = format!("fleetiq/archive/v1/{tenant_key}/{hex}.parquet");
         Ok(Self {
             tenant,

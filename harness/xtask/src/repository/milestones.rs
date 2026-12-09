@@ -236,8 +236,8 @@ fn validate_index_and_boundaries(index: &[Milestone], boundaries: &[Milestone]) 
                 ));
             }
             Some([_]) => {}
-            Some(duplicates) => violations.push(milestone_violation(
-                duplicates[1].line,
+            Some([_, duplicate, ..]) => violations.push(milestone_violation(
+                duplicate.line,
                 "milestone.boundaries",
                 format!("M{:02} has more than one boundary section", milestone.number),
                 "keep exactly one boundary section for each indexed milestone",
@@ -286,8 +286,9 @@ fn section_lines(
         .filter(|(_, heading)| heading.level == 2 && heading.text.trim() == name);
     let (index, heading) = matching.next()?;
     let duplicate = matching.next().map(|(_, heading)| heading.line);
-    let end = headings[index + 1..]
+    let end = headings
         .iter()
+        .skip(index + 1)
         .find(|candidate| candidate.level <= 2)
         .map_or_else(
             || document.body().lines().count() + 1,

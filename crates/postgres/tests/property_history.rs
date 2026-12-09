@@ -1,4 +1,6 @@
 //! Real PostgreSQL evidence for bounded history; no fixtures disable lineage.
+#![cfg(test)]
+
 use fleetiq_domain::{
     AssetId, DefinitionVersion, PropertyDefinitionId, PropertyDefinitionRef, SignalTarget,
     TenantId, UnixTimeMillis,

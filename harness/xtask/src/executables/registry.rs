@@ -17,14 +17,14 @@ impl Inventory {
     pub(super) fn parse(bytes: &[u8]) -> Result<Self, String> {
         let document: Value =
             serde_json::from_slice(bytes).map_err(|_| invalid("expected JSON"))?;
-        if document["schema_version"].as_u64() != Some(1)
+        if document.get("schema_version").and_then(Value::as_u64) != Some(1)
             || document.as_object().map(serde_json::Map::len) != Some(3)
         {
             return Err(invalid("expected version 1, baseline, and registrations"));
         }
         let mut sensors = BTreeSet::new();
-        let baseline = records(&document["baseline"], true, &mut sensors)?;
-        let registrations = records(&document["registrations"], false, &mut sensors)?;
+        let baseline = records(document.get("baseline"), true, &mut sensors)?;
+        let registrations = records(document.get("registrations"), false, &mut sensors)?;
         if !baseline.is_disjoint(&registrations) {
             return Err(invalid("a surface appears in both lists"));
         }
@@ -37,12 +37,12 @@ impl Inventory {
 }
 
 fn records(
-    value: &Value,
+    value: Option<&Value>,
     legacy: bool,
     sensors: &mut BTreeSet<String>,
 ) -> Result<BTreeSet<Surface>, String> {
     let entries = value
-        .as_array()
+        .and_then(Value::as_array)
         .ok_or_else(|| invalid("expected an entry array"))?;
     let mut surfaces = BTreeSet::new();
     for (index, entry) in entries.iter().enumerate() {
@@ -126,8 +126,9 @@ fn invalid(reason: &str) -> String {
 pub(super) fn validate_sensors(sensors: &BTreeSet<String>, manifest: &[u8]) -> Result<(), String> {
     let value: Value = serde_json::from_slice(manifest)
         .map_err(|_| invalid("expected a harness manifest for sensor links"))?;
-    let entries = value["sensors"]
-        .as_array()
+    let entries = value
+        .get("sensors")
+        .and_then(Value::as_array)
         .ok_or_else(|| invalid("expected sensors in harness/manifest.yaml"))?;
     for sensor in sensors {
         if !crate::verification::catalogue::CHECKS

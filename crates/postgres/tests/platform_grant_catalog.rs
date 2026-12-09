@@ -1,5 +1,7 @@
 //! Integration tests for authorized current platform-grant discovery.
 
+#![cfg(test)]
+
 use std::error::Error;
 
 use fleetiq_access::{ManagePlatformAccess, PlatformAction, PlatformAuthorizationService};

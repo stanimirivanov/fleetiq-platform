@@ -2,9 +2,9 @@
 use crate::{ArchiveError, MAX_FIELD_BYTES};
 fn varint(mut value: u32, out: &mut Vec<u8>) {
     loop {
-        let byte = u8::try_from(value & 127).expect("masked byte");
+        let [low, ..] = (value & 127).to_le_bytes();
         value >>= 7;
-        out.push(byte | if value == 0 { 0 } else { 128 });
+        out.push(low | if value == 0 { 0 } else { 128 });
         if value == 0 {
             break;
         }
@@ -53,32 +53,27 @@ pub(crate) fn column(chunk: &[u8], rows: usize) -> Result<Vec<String>, ArchiveEr
         rows,
         usize::try_from(encoded / 2).map_err(|_| ArchiveError)?,
     )?;
-    if !chunk.starts_with(&expected)
-        || chunk.len() - expected.len() != usize::try_from(encoded / 2).map_err(|_| ArchiveError)?
-    {
+    let mut data = chunk
+        .strip_prefix(expected.as_slice())
+        .ok_or(ArchiveError)?;
+    if data.len() != usize::try_from(encoded / 2).map_err(|_| ArchiveError)? {
         return Err(ArchiveError);
     }
-    let mut data = &chunk[expected.len()..];
     let mut result = Vec::with_capacity(rows);
     for _ in 0..rows {
-        let n = u32::from_le_bytes(
-            data.get(..4)
-                .ok_or(ArchiveError)?
-                .try_into()
-                .map_err(|_| ArchiveError)?,
-        );
+        let (length, rest) = data.split_first_chunk().ok_or(ArchiveError)?;
+        let n = u32::from_le_bytes(*length);
         let n = usize::try_from(n).map_err(|_| ArchiveError)?;
         if n > MAX_FIELD_BYTES {
             return Err(ArchiveError);
         }
-        data = &data[4..];
-        let value = data.get(..n).ok_or(ArchiveError)?;
+        let (value, remaining) = rest.split_at_checked(n).ok_or(ArchiveError)?;
         result.push(
             std::str::from_utf8(value)
                 .map_err(|_| ArchiveError)?
                 .to_owned(),
         );
-        data = &data[n..];
+        data = remaining;
     }
     if !data.is_empty() {
         return Err(ArchiveError);

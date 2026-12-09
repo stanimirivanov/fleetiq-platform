@@ -1,4 +1,6 @@
 //! Published identity mutation and paging contracts retain security and exact subjects.
+#![cfg(test)]
+
 use jsonschema::validator_for;
 use serde_json::{Value, json};
 const SPEC: &str = include_str!("../../../contracts/http/dist/openapi.json");

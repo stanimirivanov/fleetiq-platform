@@ -1,4 +1,6 @@
 //! Consistent bounded pages, aggregates and source-group ambiguity on real PostgreSQL.
+#![cfg(test)]
+
 use fleetiq_domain::{
     AssetId, DefinitionVersion, PropertyDefinitionId, PropertyDefinitionRef, TenantId,
     UnixTimeMillis,

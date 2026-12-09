@@ -1,4 +1,6 @@
 //! Synthetic fixtures exercise wire invariants independently of the component.
+#![cfg(test)]
+
 use fleetiq_teltonika::{WireError, decode, identify, locate_frame};
 fn hex(text: &str) -> Vec<u8> {
     text.trim()

@@ -1,4 +1,6 @@
 //! Durable replay tests use real locks/transactions and explicit expiry, not sleeps.
+#![cfg(test)]
+
 use fleetiq_domain::{
     ActorId, AssetId, DeviceEndpointId, SourceSignalId, TenantId, UnixTimeMillis,
 };

@@ -1,4 +1,6 @@
 //! Preparation is durable across late arrivals and ambiguous terminal commits.
+#![cfg(test)]
+
 use fleetiq_analytics::*;
 use fleetiq_domain::{AssetId, TenantId, UnixTimeMillis};
 use fleetiq_postgres::{

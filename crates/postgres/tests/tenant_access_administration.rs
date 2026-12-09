@@ -1,5 +1,7 @@
 //! Integration tests for authorized, audited tenant grant administration.
 
+#![cfg(test)]
+
 use std::error::Error;
 
 use fleetiq_access::{ManageAccess, TenantAction, TenantAuthorizationService};

@@ -1,5 +1,7 @@
 //! Published HTTP contract checks that do not require PostgreSQL.
 
+#![cfg(test)]
+
 use std::{collections::HashSet, error::Error};
 
 use axum::{

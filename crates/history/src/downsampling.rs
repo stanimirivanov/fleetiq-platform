@@ -163,7 +163,7 @@ pub fn summarize(
         }
         let index = usize::try_from((row.event_at_ms - spec.start) / spec.width)
             .map_err(|_| SummaryFailure::Bounds)?;
-        let bucket = &mut buckets[index];
+        let bucket = buckets.get_mut(index).ok_or(SummaryFailure::Bounds)?;
         bucket.total += 1;
         if row.quality != ObservationQuality::Good {
             bucket.excluded += 1;

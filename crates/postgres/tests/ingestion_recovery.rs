@@ -4,6 +4,8 @@
 //! response after commit. This deterministically models ambiguous durability;
 //! it does not simulate socket failure, process termination, or power loss.
 
+#![cfg(test)]
+
 use std::error::Error;
 
 use fleetiq_ingestion::{FrameAcceptanceError, ObservationPersistenceError};

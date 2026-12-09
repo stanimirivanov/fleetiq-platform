@@ -1,4 +1,6 @@
 //! Real PostgreSQL current-policy discovery, without authorization caching.
+#![cfg(test)]
+
 use fleetiq_access::{TenantAction, TenantDiscovery, TenantDiscoveryQuery};
 use fleetiq_domain::TenantId;
 use fleetiq_postgres::PostgresTenantDiscoveryRepository;

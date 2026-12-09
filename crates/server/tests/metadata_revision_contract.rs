@@ -1,4 +1,6 @@
 //! Exact revision commands and their previously implemented reads are additive.
+#![cfg(test)]
+
 use serde_json::{Value, json};
 const SPEC: &str = include_str!("../../../contracts/http/dist/openapi.json");
 fn resolve<'a>(spec: &'a Value, value: &'a Value) -> &'a Value {

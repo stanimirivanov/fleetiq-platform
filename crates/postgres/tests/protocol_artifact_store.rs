@@ -1,4 +1,6 @@
 //! Real PostgreSQL atomicity, concurrency and immutable evidence boundaries.
+#![cfg(test)]
+
 use fleetiq_domain::{ActorId, TenantId, UnixTimeMillis};
 use fleetiq_ingestion::{
     PROTOCOL_ADMISSION_POLICY, ProtocolAdmission, ProtocolAdmissionWorld, ProtocolArtifact,

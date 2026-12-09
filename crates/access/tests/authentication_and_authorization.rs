@@ -1,5 +1,7 @@
 //! Public authentication and tenant authorization composition.
 
+#![cfg(test)]
+
 use std::{
     convert::Infallible,
     future::Future,

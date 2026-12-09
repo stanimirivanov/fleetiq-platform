@@ -13,15 +13,15 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     error::Error,
     fmt,
-    path::PathBuf,
+    path::Path,
 };
 
 use cargo_metadata::{DependencyKind, Metadata, MetadataCommand};
 use model::{AppliedException, DependencyClass, DependencyEdge, PackagePolicy, WorkspaceGraph};
 use policy::{PACKAGE_POLICIES, TEMPORARY_EXCEPTIONS};
 
-const HARNESS_MANIFEST: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../Cargo.toml");
-const WORKSPACE_MANIFEST: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../Cargo.toml");
+const HARNESS_ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/..");
+const WORKSPACE_ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 
 #[derive(Debug)]
 pub(crate) struct ArchitectureReport {
@@ -93,24 +93,19 @@ pub(crate) fn check() -> Result<ArchitectureReport, ArchitectureCheckError> {
         return Err(ArchitectureCheckError::Policy(policy_violations));
     }
 
-    let workspace_manifest = PathBuf::from(WORKSPACE_MANIFEST);
-    unsafe_boundary::check(workspace_manifest.parent().expect("workspace root"))
-        .map_err(ArchitectureCheckError::Policy)?;
-    source_overrides::check(
-        workspace_manifest
-            .parent()
-            .expect("the workspace manifest has a parent directory"),
-    )
-    .map_err(ArchitectureCheckError::Policy)?;
-    let harness_manifest = PathBuf::from(HARNESS_MANIFEST);
-    source_overrides::check(harness_manifest.parent().expect("harness workspace root"))
-        .map_err(ArchitectureCheckError::Policy)?;
+    let workspace_root = Path::new(WORKSPACE_ROOT);
+    let harness_root = Path::new(HARNESS_ROOT);
+    let workspace_manifest = workspace_root.join("Cargo.toml");
+    let harness_manifest = harness_root.join("Cargo.toml");
+    unsafe_boundary::check(workspace_root).map_err(ArchitectureCheckError::Policy)?;
+    source_overrides::check(workspace_root).map_err(ArchitectureCheckError::Policy)?;
+    source_overrides::check(harness_root).map_err(ArchitectureCheckError::Policy)?;
     lint_inheritance::check_shared(&workspace_manifest, &harness_manifest)
         .map_err(|violation| ArchitectureCheckError::Policy(vec![violation]))?;
     security_exception::check(&workspace_manifest.with_file_name("Cargo.lock"))
         .map_err(|violation| ArchitectureCheckError::Policy(vec![violation]))?;
 
-    let tooling = workspace_metadata(HARNESS_MANIFEST).map_err(ArchitectureCheckError::Metadata)?;
+    let tooling = workspace_metadata(HARNESS_ROOT).map_err(ArchitectureCheckError::Metadata)?;
     if !matches!(tooling.workspace_packages().as_slice(), [package] if package.name.as_str() == "fleetiq-xtask")
     {
         return Err(ArchitectureCheckError::Policy(vec![
@@ -184,19 +179,18 @@ fn is_exact_patch_version(requirement: &str) -> bool {
 }
 
 fn load_metadata() -> Result<Metadata, cargo_metadata::Error> {
-    let mut metadata = workspace_metadata(WORKSPACE_MANIFEST)?;
-    let harness = workspace_metadata(HARNESS_MANIFEST)?;
+    let mut metadata = workspace_metadata(WORKSPACE_ROOT)?;
+    let harness = workspace_metadata(HARNESS_ROOT)?;
     metadata.packages.extend(harness.packages);
     metadata.workspace_members.extend(harness.workspace_members);
     Ok(metadata)
 }
 
-fn workspace_metadata(manifest: &str) -> Result<Metadata, cargo_metadata::Error> {
-    let path = PathBuf::from(manifest);
+fn workspace_metadata(root: &str) -> Result<Metadata, cargo_metadata::Error> {
     let mut command = MetadataCommand::new();
     command
-        .manifest_path(&path)
-        .current_dir(path.parent().expect("workspace manifest has a parent"))
+        .manifest_path(Path::new(root).join("Cargo.toml"))
+        .current_dir(root)
         .no_deps()
         .other_options(vec!["--locked".to_owned()]);
     command.exec()
@@ -400,10 +394,11 @@ fn has_dependency_cycle(packages: &BTreeSet<&str>, edges: &BTreeSet<DependencyEd
     let mut outgoing: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
 
     for (package, dependency) in pairs {
-        outgoing.entry(package).or_default().insert(dependency);
-        *incoming
-            .get_mut(dependency)
-            .expect("policy validation establishes every dependency target") += 1;
+        // Unknown package targets already have a dedicated policy diagnostic.
+        if let Some(count) = incoming.get_mut(dependency) {
+            outgoing.entry(package).or_default().insert(dependency);
+            *count += 1;
+        }
     }
 
     let mut ready: BTreeSet<_> = incoming
@@ -414,12 +409,11 @@ fn has_dependency_cycle(packages: &BTreeSet<&str>, edges: &BTreeSet<DependencyEd
     while let Some(package) = ready.pop_first() {
         visited += 1;
         for dependency in outgoing.get(package).into_iter().flatten() {
-            let count = incoming
-                .get_mut(dependency)
-                .expect("policy validation establishes every dependency target");
-            *count -= 1;
-            if *count == 0 {
-                ready.insert(dependency);
+            if let Some(count) = incoming.get_mut(dependency) {
+                *count -= 1;
+                if *count == 0 {
+                    ready.insert(dependency);
+                }
             }
         }
     }

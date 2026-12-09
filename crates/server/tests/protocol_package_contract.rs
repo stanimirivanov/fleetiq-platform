@@ -1,4 +1,6 @@
 //! Protocol package authority and wire contracts, independent of PostgreSQL.
+#![cfg(test)]
+
 use serde_json::{Value, json};
 
 const SPEC: &str = include_str!("../../../contracts/http/dist/openapi.json");

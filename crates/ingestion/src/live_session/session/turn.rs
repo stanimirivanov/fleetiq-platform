@@ -144,7 +144,12 @@ impl<R: LiveRoutingRepository, Q: LiveReplayRepository, E: LiveExecutor> LiveSes
                 pinned.snapshot().route.device_asset_id.clone(),
                 release.package().clone(),
                 received_at,
-                AcceptedPayload::new(self.input[..consumed].to_vec()),
+                AcceptedPayload::new(
+                    self.input
+                        .get(..consumed)
+                        .ok_or(LiveSessionError::Rejected)?
+                        .to_vec(),
+                ),
             ),
             session: self.session.clone(),
             sequence: self.sequence + 1,
@@ -171,13 +176,12 @@ fn stage(
     ),
     LiveSessionError,
 > {
-    let nz = |n| NonZeroUsize::new(n).expect("fixed nonzero policy");
-    let mut successor = SessionState::new(nz(REPLAY_STATE_LIMIT));
+    let mut successor = SessionState::new(const { NonZeroUsize::new(REPLAY_STATE_LIMIT).unwrap() });
     let validated = FrameProcessingGate::new(FrameProcessingLimits::new(
-        nz(1200),
-        nz(16),
-        nz(4096),
-        nz(16384),
+        const { NonZeroUsize::new(1200).unwrap() },
+        const { NonZeroUsize::new(16).unwrap() },
+        const { NonZeroUsize::new(4096).unwrap() },
+        const { NonZeroUsize::new(16384).unwrap() },
     ))
     .apply(
         &mut successor,

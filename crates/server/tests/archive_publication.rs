@@ -1,4 +1,6 @@
 //! Real PostgreSQL plus pinned S3: upload/commit uncertainty and verification failure.
+#![cfg(test)]
+
 #[path = "../../archive/tests/support/provider.rs"]
 mod provider;
 use fleetiq_archive::objects::ImmutableArchiveObjects;

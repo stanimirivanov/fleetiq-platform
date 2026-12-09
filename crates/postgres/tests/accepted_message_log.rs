@@ -1,5 +1,7 @@
 //! Integration tests for the PostgreSQL accepted-message log.
 
+#![cfg(test)]
+
 use std::error::Error;
 
 use fleetiq_domain::{AssetId, TenantId, UnixTimeMillis};

@@ -27,11 +27,11 @@ pub(super) fn validate(
     let mut coverage: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
     let maximum_record = records.keys().next_back().copied().unwrap_or_default();
 
-    for pair in ranges.windows(2) {
-        if pair[1].first <= pair[0].first {
+    for [previous, current] in ranges.array_windows() {
+        if current.first <= previous.first {
             violations.push(adr_violation(
                 ADR_INDEX,
-                pair[1].line,
+                current.line,
                 "adr.index",
                 "ADR index ranges are not in ascending number order",
                 "order singleton and grouped ranges by their first ADR number",
@@ -91,10 +91,10 @@ fn validate_coverage(
     mut violations: Vec<Violation>,
 ) -> Vec<Violation> {
     for (number, lines) in &coverage {
-        if lines.len() > 1 {
+        if let [_, duplicate, ..] = lines.as_slice() {
             violations.push(adr_violation(
                 ADR_INDEX,
-                lines[1],
+                *duplicate,
                 "adr.index",
                 format!("ADR {number:04} is covered by more than one index row"),
                 "make the grouped ranges disjoint",
@@ -114,10 +114,12 @@ fn validate_coverage(
         }
     }
     for (number, lines) in coverage {
-        if !records.contains_key(&number) {
+        if let Some(&first) = lines.first()
+            && !records.contains_key(&number)
+        {
             violations.push(adr_violation(
                 ADR_INDEX,
-                lines[0],
+                first,
                 "adr.index",
                 format!("index covers ADR {number:04}, but no such record exists"),
                 "restore the historical record or narrow an unpublished range",
@@ -136,7 +138,7 @@ pub(super) fn index_ranges(
         .enumerate()
         .filter(|(_, heading)| heading.level == 2 && heading.text.trim() == "Index")
         .collect();
-    if index_headings.len() != 1 {
+    let [(heading_index, heading)] = index_headings.as_slice() else {
         return (
             Vec::new(),
             vec![adr_violation(
@@ -149,10 +151,11 @@ pub(super) fn index_ranges(
                 "restore one `## Index` heading around the canonical decision table",
             )],
         );
-    }
-    let (heading_index, heading) = index_headings[0];
-    let end = document.headings()[heading_index + 1..]
+    };
+    let end = document
+        .headings()
         .iter()
+        .skip(heading_index + 1)
         .find(|candidate| candidate.level <= 2)
         .map_or_else(
             || document.body().lines().count() + 1,

@@ -1,5 +1,7 @@
 //! Integration tests for authorized, cursor-paginated tenant lifecycle audit queries.
 
+#![cfg(test)]
+
 use std::error::Error;
 
 use fleetiq_access::{ManageTenantLifecycle, PlatformAuthorizationService};

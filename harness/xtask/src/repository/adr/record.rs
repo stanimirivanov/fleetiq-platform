@@ -86,8 +86,10 @@ fn validate_record(document: &Document, lines: &[&str], record: &mut Record) -> 
     }
 
     let sections = second_level_sections(document);
-    let has_status_section = sections.iter().any(|(name, _)| name == "Status");
-    let required = if has_status_section {
+    let status_line = sections
+        .iter()
+        .find_map(|(name, line)| (name == "Status").then_some(*line));
+    let required = if status_line.is_some() {
         REQUIRED_SECTIONS.as_slice()
     } else {
         LEGACY_SECTIONS.as_slice()
@@ -99,11 +101,7 @@ fn validate_record(document: &Document, lines: &[&str], record: &mut Record) -> 
     ));
     violations.extend(validate_section_order(&record.path, &sections, required));
 
-    if has_status_section {
-        let status_line = sections
-            .iter()
-            .find_map(|(name, line)| (name == "Status").then_some(*line))
-            .expect("status section was found");
+    if let Some(status_line) = status_line {
         if let Some((body, line)) = first_section_body(document, lines, status_line) {
             record.status = status_lifecycle(body).map(ToOwned::to_owned);
             if !valid_status_line(body) {
@@ -195,7 +193,7 @@ pub(super) fn validate_section_order(
             .iter()
             .filter(|(name, _)| name == required_name)
             .collect();
-        if matches.len() != 1 {
+        let [(_, line)] = matches.as_slice() else {
             violations.push(adr_violation(
                 path,
                 matches.first().map_or(1, |(_, line)| *line),
@@ -204,8 +202,8 @@ pub(super) fn validate_section_order(
                 "restore the canonical ADR sections while retaining any additional record-specific sections",
             ));
             continue;
-        }
-        let line = matches[0].1;
+        };
+        let line = *line;
         if line < previous {
             violations.push(adr_violation(
                 path,
@@ -225,12 +223,12 @@ fn validate_legacy_metadata(
     lines: &[&str],
     record: &mut Record,
 ) -> Vec<Violation> {
-    let first_section = lines
-        .iter()
-        .position(|line| line.starts_with("## "))
-        .unwrap_or(lines.len());
-    let status = metadata_value(document, &lines[..first_section], "Status");
-    let date = metadata_value(document, &lines[..first_section], "Date");
+    let metadata = lines
+        .split(|line| line.starts_with("## "))
+        .next()
+        .unwrap_or_default();
+    let status = metadata_value(document, metadata, "Status");
+    let date = metadata_value(document, metadata, "Date");
     record.status = status
         .and_then(|(value, _)| legacy_status(value))
         .map(ToOwned::to_owned);

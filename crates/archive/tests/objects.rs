@@ -1,4 +1,6 @@
 //! Archive object scope/configuration and real provider qualification.
+#![cfg(test)]
+
 use fleetiq_archive::objects::{ArchiveObjectRef, S3ArchiveConfig};
 use fleetiq_domain::TenantId;
 #[test]

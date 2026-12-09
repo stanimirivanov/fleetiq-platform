@@ -37,14 +37,10 @@ impl<R: SemanticGraphRepository> SemanticGraphService<R> {
             .assets(std::slice::from_ref(query.root()))
             .await
             .map_err(GraphExplorationError::Repository)?;
-        if root.is_empty() {
-            return Ok(None);
-        }
-        if root.len() != 1
-            || root[0].id() != query.root()
-            || root[0].tenant_id() != grant.tenant_id()
-        {
-            return Err(GraphExplorationError::InvalidSnapshot);
+        match root.as_slice() {
+            [] => return Ok(None),
+            [asset] if asset.id() == query.root() && asset.tenant_id() == grant.tenant_id() => {}
+            _ => return Err(GraphExplorationError::InvalidSnapshot),
         }
         let mut state = Traversal::new(query.root().clone());
         let mut frontier = vec![query.root().clone()];

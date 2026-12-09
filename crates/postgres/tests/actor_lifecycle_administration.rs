@@ -1,5 +1,7 @@
 //! Integration tests for authorized, audited actor lifecycle administration.
 
+#![cfg(test)]
+
 use std::error::Error;
 
 use fleetiq_access::{

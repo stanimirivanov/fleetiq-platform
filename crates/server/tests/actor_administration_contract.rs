@@ -1,4 +1,6 @@
 //! Review the full administration contract, including mutation schemas and failures.
+#![cfg(test)]
+
 use jsonschema::validator_for;
 use serde_json::{Value, json};
 use std::collections::HashSet;

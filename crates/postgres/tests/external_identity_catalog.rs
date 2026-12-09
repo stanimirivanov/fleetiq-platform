@@ -1,5 +1,7 @@
 //! Integration tests for authorized current external-identity discovery.
 
+#![cfg(test)]
+
 use std::error::Error;
 
 use fleetiq_access::{ManageIdentity, PlatformAuthorizationService};

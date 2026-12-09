@@ -1,4 +1,6 @@
 //! Conformance of the real source-built Teltonika component through host gates.
+#![cfg(test)]
+
 use fleetiq_domain::{AssetId, TenantId, UnixTimeMillis};
 use fleetiq_protocol_host::{
     FrameProcessingGate, FrameProcessingLimits, SessionInputBuffer, SessionState, StagedReply,

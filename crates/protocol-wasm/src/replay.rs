@@ -15,9 +15,6 @@ use std::{
     num::{NonZeroU64, NonZeroUsize},
     time::Duration,
 };
-fn nz(v: usize) -> NonZeroUsize {
-    NonZeroUsize::new(v).expect("fixed policy limits are nonzero")
-}
 /// Executes one exact frame using bounded pre-state and import-free admission.
 /// # Errors
 /// Returns [`ReplayExecutionError::Rejected`] for unsupported input, framing,
@@ -42,7 +39,8 @@ pub fn replay_frame(request: ReplayRequest) -> Result<ReplayResponse, ReplayExec
             .map_err(|_| ReplayExecutionError::Rejected)?,
     );
     let sandbox = WasmSandbox::for_replay().map_err(|_| ReplayExecutionError::Unavailable)?;
-    let policy = ComponentAdmissionPolicy::new(nz(8 * 1024 * 1024));
+    let policy =
+        ComponentAdmissionPolicy::new(const { NonZeroUsize::new(8 * 1024 * 1024).unwrap() });
     let component = match request.world.as_str() {
         "runtime-v1" => sandbox
             .admit_protocol_component(package, &request.artifact, policy)
@@ -58,12 +56,12 @@ pub fn replay_frame(request: ReplayRequest) -> Result<ReplayResponse, ReplayExec
         InvocationBudget::new(
             NonZeroU64::new(50_000_000).ok_or(ReplayExecutionError::Rejected)?,
             Duration::from_secs(5),
-            nz(16 * 1024 * 1024),
-            nz(1000),
+            const { NonZeroUsize::new(16 * 1024 * 1024).unwrap() },
+            const { NonZeroUsize::new(1000).unwrap() },
         )
         .map_err(|_| ReplayExecutionError::Rejected)
     };
-    let mut state = SessionState::new(nz(16384));
+    let mut state = SessionState::new(const { NonZeroUsize::new(16384).unwrap() });
     state
         .update::<()>(|_| {
             Ok(SessionStateAction::Replace(
@@ -71,15 +69,15 @@ pub fn replay_frame(request: ReplayRequest) -> Result<ReplayResponse, ReplayExec
             ))
         })
         .map_err(|_| ReplayExecutionError::Rejected)?;
-    let mut input = SessionInputBuffer::new(nz(65536));
+    let mut input = SessionInputBuffer::new(const { NonZeroUsize::new(65536).unwrap() });
     input
         .push(&request.frame)
         .map_err(|_| ReplayExecutionError::Rejected)?;
     let gate = FrameProcessingGate::new(FrameProcessingLimits::new(
-        nz(1200),
-        nz(16),
-        nz(4096),
-        nz(16384),
+        const { NonZeroUsize::new(1200).unwrap() },
+        const { NonZeroUsize::new(16).unwrap() },
+        const { NonZeroUsize::new(4096).unwrap() },
+        const { NonZeroUsize::new(16384).unwrap() },
     ));
     let ProtocolSessionTurn::Processed(turn) = sandbox
         .run_component_session_turn(

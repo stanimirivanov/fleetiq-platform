@@ -1,5 +1,7 @@
 //! Integration tests for PostgreSQL signal-binding persistence and resolution.
 
+#![cfg(test)]
+
 use std::error::Error;
 
 use fleetiq_domain::{

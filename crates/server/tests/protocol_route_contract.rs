@@ -1,4 +1,6 @@
 //! Protocol commissioning schemas and reviewed operations need no database.
+#![cfg(test)]
+
 use serde_json::{Value, json};
 const SPEC: &str = include_str!("../../../contracts/http/dist/openapi.json");
 const PATH: &str = "/api/v1/tenants/{tenant_id}/assets/{asset_id}/protocol-routes/{channel_id}";

@@ -1,5 +1,7 @@
 //! Integration tests for the PostgreSQL asset-relationship repository.
 
+#![cfg(test)]
+
 use std::error::Error;
 
 use fleetiq_domain::{

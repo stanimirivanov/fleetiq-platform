@@ -24,14 +24,15 @@ pub(super) fn valid_status_line(value: &str) -> bool {
 
 pub(super) fn valid_iso_date(value: &str) -> bool {
     let parts: Vec<_> = value.split('-').collect();
-    if parts.len() != 3 || parts[0].len() != 4 || parts[1].len() != 2 || parts[2].len() != 2 {
+    let [year, month, day] = parts.as_slice() else {
+        return false;
+    };
+    if year.len() != 4 || month.len() != 2 || day.len() != 2 {
         return false;
     }
-    let (Ok(year), Ok(month), Ok(day)) = (
-        parts[0].parse::<u16>(),
-        parts[1].parse::<u8>(),
-        parts[2].parse::<u8>(),
-    ) else {
+    let (Ok(year), Ok(month), Ok(day)) =
+        (year.parse::<u16>(), month.parse::<u8>(), day.parse::<u8>())
+    else {
         return false;
     };
     valid_date(year, month, day)
@@ -51,13 +52,10 @@ fn supported_status(value: &str) -> bool {
 
 fn valid_long_date(value: &str) -> bool {
     let parts: Vec<_> = value.split_whitespace().collect();
-    if parts.len() != 3 {
-        return false;
-    }
-    let Ok(day) = parts[0].parse::<u8>() else {
+    let [day, month, year] = parts.as_slice() else {
         return false;
     };
-    let Ok(year) = parts[2].parse::<u16>() else {
+    let (Ok(day), Ok(year)) = (day.parse::<u8>(), year.parse::<u16>()) else {
         return false;
     };
     let month = [
@@ -75,7 +73,7 @@ fn valid_long_date(value: &str) -> bool {
         "December",
     ]
     .iter()
-    .position(|candidate| *candidate == parts[1])
+    .position(|candidate| candidate == month)
     .and_then(|index| u8::try_from(index + 1).ok());
     month.is_some_and(|month| valid_date(year, month, day))
 }

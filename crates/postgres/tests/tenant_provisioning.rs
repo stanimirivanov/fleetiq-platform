@@ -1,5 +1,7 @@
 //! Integration tests for atomic, idempotent tenant provisioning.
 
+#![cfg(test)]
+
 use std::error::Error;
 
 use fleetiq_access::{PlatformAuthorizationService, ProvisionTenant};

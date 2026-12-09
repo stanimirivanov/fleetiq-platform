@@ -1,4 +1,6 @@
 //! Real atomic append/retry/provenance tests; existing history fixture stays intact.
+#![cfg(test)]
+
 use fleetiq_analytics::*;
 use fleetiq_domain::*;
 use fleetiq_postgres::{EvaluationStoreError, PostgresCalculatorEvaluationStore};

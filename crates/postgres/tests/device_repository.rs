@@ -1,5 +1,7 @@
 //! Integration tests for the PostgreSQL communication-device repository.
 
+#![cfg(test)]
+
 use std::error::Error;
 
 use fleetiq_domain::{

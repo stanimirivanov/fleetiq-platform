@@ -53,7 +53,7 @@ impl WasmSandbox {
     pub(crate) fn for_replay() -> Result<Self, SandboxCreationError> {
         Self::configured(
             Duration::from_millis(10),
-            NonZeroUsize::new(64 * 1024).expect("nonzero stack"),
+            const { NonZeroUsize::new(64 * 1024).unwrap() },
             true,
         )
     }
@@ -253,7 +253,7 @@ impl ResourceLimiter for InvocationLimiter {
     }
 
     fn tables(&self) -> usize {
-        usize::try_from(MAX_TABLES_PER_MODULE).expect("the table count limit fits usize")
+        MAX_TABLES_PER_MODULE as usize
     }
 
     fn memories(&self) -> usize {

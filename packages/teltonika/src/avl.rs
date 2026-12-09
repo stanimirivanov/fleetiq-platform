@@ -16,9 +16,9 @@ pub fn decode(frame: &[u8]) -> Result<Packet, WireError> {
     if locate_frame(frame, &[1])? != Some(frame.len()) {
         return Err(WireError::Malformed);
     }
-    let end = frame.len().checked_sub(4).ok_or(WireError::Malformed)?;
-    let data = frame.get(8..end).ok_or(WireError::Malformed)?;
-    let crc = u32::from_be_bytes(frame[end..].try_into().map_err(|_| WireError::Malformed)?);
+    let (body, checksum) = frame.split_last_chunk().ok_or(WireError::Malformed)?;
+    let data = body.get(8..).ok_or(WireError::Malformed)?;
+    let crc = u32::from_be_bytes(*checksum);
     if crc != u32::from(crc16(data)) {
         return Err(WireError::Checksum);
     }

@@ -32,7 +32,6 @@ pub const MAX_LOGICAL_BYTES: usize = 1_048_576;
 pub const MAX_FILE_BYTES: usize = 2_097_152;
 const MAX_FOOTER: usize = 32_768;
 const FORMAT: &str = "property-history-v1";
-const HEX: &[u8; 16] = b"0123456789abcdef";
 /// Invalid, unsupported or oversized segment; diagnostics contain no evidence.
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub struct ArchiveError;
@@ -66,7 +65,7 @@ fn validate(
     let mut fields = Vec::with_capacity(rows.len());
     let mut total = 0;
     for (index, row) in rows.iter().enumerate() {
-        if row.tenant_id() != tenant || rows[..index].iter().any(|r| r.id() == row.id()) {
+        if row.tenant_id() != tenant || rows.iter().take(index).any(|r| r.id() == row.id()) {
             return Err(ArchiveError);
         }
         let f = wire::fields(row)?;
@@ -83,25 +82,28 @@ fn validate(
     }
     Ok(fields)
 }
-fn digest(fields: &[wire::Fields]) -> String {
+fn digest(fields: &[wire::Fields]) -> Result<String, ArchiveError> {
     let mut hash = Sha256::new();
     hash.update(FORMAT.as_bytes());
     for row in fields {
         for field in row {
             hash.update(
                 u64::try_from(field.len())
-                    .expect("bounded field length")
+                    .map_err(|_| ArchiveError)?
                     .to_be_bytes(),
             );
             hash.update(field.as_bytes());
         }
     }
-    let mut result = String::with_capacity(64);
-    for byte in hash.finalize() {
-        result.push(char::from(HEX[usize::from(byte >> 4)]));
-        result.push(char::from(HEX[usize::from(byte & 15)]));
+    hex_lower(&hash.finalize()).map_err(|_| ArchiveError)
+}
+
+fn hex_lower(bytes: &[u8]) -> Result<String, std::fmt::Error> {
+    let mut result = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        write!(result, "{byte:02x}")?;
     }
-    result
+    Ok(result)
 }
 /// Encodes exact evidence into one uncompressed, flat Parquet row group.
 /// # Errors
@@ -120,7 +122,7 @@ pub fn encode(tenant: &TenantId, rows: &[StoredPropertyChange]) -> Result<Vec<u8
         .set_data_page_size_limit(MAX_FILE_BYTES)
         .set_key_value_metadata(Some(vec![
             KeyValue::new("fleetiq.archive.format".into(), Some(FORMAT.into())),
-            KeyValue::new("fleetiq.archive.sha256".into(), Some(digest(&fields))),
+            KeyValue::new("fleetiq.archive.sha256".into(), Some(digest(&fields)?)),
         ]))
         .build();
     let mut writer = SerializedFileWriter::new(Vec::new(), schema()?, Arc::new(props))?;
@@ -128,8 +130,12 @@ pub fn encode(tenant: &TenantId, rows: &[StoredPropertyChange]) -> Result<Vec<u8
     for i in 0..wire::NAMES.len() {
         let values = fields
             .iter()
-            .map(|f| ByteArray::from(f[i].as_str()))
-            .collect::<Vec<_>>();
+            .map(|f| {
+                f.get(i)
+                    .map(|field| ByteArray::from(field.as_str()))
+                    .ok_or(ArchiveError)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
         let mut column = group.next_column()?.ok_or(ArchiveError)?;
         column
             .typed::<ByteArrayType>()
@@ -147,23 +153,21 @@ pub fn encode(tenant: &TenantId, rows: &[StoredPropertyChange]) -> Result<Vec<u8
 /// # Errors
 /// Rejects malformed metadata/pages, unsupported profiles, scope mismatch or limits.
 pub fn decode(tenant: &TenantId, bytes: &[u8]) -> Result<Vec<StoredPropertyChange>, ArchiveError> {
-    if bytes.len() < 12
-        || bytes.len() > MAX_FILE_BYTES
-        || bytes.get(..4) != Some(b"PAR1")
-        || bytes.get(bytes.len() - 4..) != Some(b"PAR1")
-    {
+    let Some((body, trailer)) = bytes
+        .strip_suffix(b"PAR1")
+        .and_then(<[u8]>::split_last_chunk)
+    else {
+        return Err(ArchiveError);
+    };
+    if bytes.len() > MAX_FILE_BYTES || !body.starts_with(b"PAR1") {
         return Err(ArchiveError);
     }
-    let footer = u32::from_le_bytes(
-        bytes[bytes.len() - 8..bytes.len() - 4]
-            .try_into()
-            .map_err(|_| ArchiveError)?,
-    );
+    let footer = u32::from_le_bytes(*trailer);
     let footer = usize::try_from(footer).map_err(|_| ArchiveError)?;
-    if footer > MAX_FOOTER || footer > bytes.len() - 12 {
+    if footer > MAX_FOOTER || footer > body.len() - 4 {
         return Err(ArchiveError);
     }
-    let footer_start = bytes.len() - 8 - footer;
+    let footer_start = body.len() - footer;
     // Supplying the fixed flat schema avoids reconstructing attacker-controlled schema trees.
     let options = ReadOptionsBuilder::new()
         .with_parquet_schema(Arc::new(SchemaDescriptor::new(schema()?)))
@@ -171,18 +175,19 @@ pub fn decode(tenant: &TenantId, bytes: &[u8]) -> Result<Vec<StoredPropertyChang
     let reader = SerializedFileReader::new_with_options(Bytes::copy_from_slice(bytes), options)?;
     let metadata = reader.metadata();
     let file = metadata.file_metadata();
-    if metadata.num_row_groups() != 1
-        || file.key_value_metadata().is_none_or(|m| {
-            m.len() != 2
-                || m[0].key != "fleetiq.archive.format"
-                || m[0].value.as_deref() != Some(FORMAT)
-                || m[1].key != "fleetiq.archive.sha256"
-        })
+    let [group] = metadata.row_groups() else {
+        return Err(ArchiveError);
+    };
+    let Some([format, checksum]) = file.key_value_metadata().map(Vec::as_slice) else {
+        return Err(ArchiveError);
+    };
+    if format.key != "fleetiq.archive.format"
+        || format.value.as_deref() != Some(FORMAT)
+        || checksum.key != "fleetiq.archive.sha256"
     {
         return Err(ArchiveError);
     }
     let rows = usize::try_from(file.num_rows()).map_err(|_| ArchiveError)?;
-    let group = metadata.row_group(0);
     if rows == 0
         || rows > MAX_ROWS
         || group.num_rows() != file.num_rows()
@@ -210,7 +215,7 @@ pub fn decode(tenant: &TenantId, bytes: &[u8]) -> Result<Vec<StoredPropertyChang
         {
             return Err(ArchiveError);
         }
-        let values = profile::column(&bytes[start..end], rows)?;
+        let values = profile::column(bytes.get(start..end).ok_or(ArchiveError)?, rows)?;
         logical += values.iter().map(String::len).sum::<usize>();
         if logical > MAX_LOGICAL_BYTES {
             return Err(ArchiveError);
@@ -222,16 +227,15 @@ pub fn decode(tenant: &TenantId, bytes: &[u8]) -> Result<Vec<StoredPropertyChang
         return Err(ArchiveError);
     }
     let mut result = Vec::with_capacity(rows);
-    for (row, _) in columns[0].iter().enumerate() {
-        let fields = std::array::from_fn(|i| columns[i][row].clone());
+    for row in 0..rows {
+        let mut fields = wire::Fields::default();
+        for (field, column) in fields.iter_mut().zip(&columns) {
+            field.clone_from(column.get(row).ok_or(ArchiveError)?);
+        }
         result.push(wire::reconstruct(&fields)?);
     }
     let checked = validate(tenant, &result)?;
-    if file
-        .key_value_metadata()
-        .and_then(|m| m[1].value.as_deref())
-        != Some(digest(&checked).as_str())
-    {
+    if checksum.value.as_deref() != Some(digest(&checked)?.as_str()) {
         return Err(ArchiveError);
     }
     Ok(result)
