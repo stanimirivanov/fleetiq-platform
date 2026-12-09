@@ -1,5 +1,9 @@
-//! Canonical V1/PLAIN page fence before any native page decoder is used.
+//! Bounded checks for the owned v1 Parquet footer schema and PLAIN pages.
 use crate::{ArchiveError, MAX_FIELD_BYTES};
+
+mod footer;
+pub(crate) use footer::{SCHEMA_NAME, check_footer_schema};
+
 fn varint(mut value: u32, out: &mut Vec<u8>) {
     loop {
         let [low, ..] = (value & 127).to_le_bytes();

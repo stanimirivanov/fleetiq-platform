@@ -1,4 +1,5 @@
 //! Existing exact Parquet profile reused for frozen export selections and artifacts.
+use crate::EncodeError;
 use fleetiq_domain::TenantId;
 use fleetiq_history::{
     StoredPropertyChange,
@@ -12,7 +13,7 @@ impl ExportCodec for ExactExportCodec {
         tenant: &TenantId,
         rows: &[StoredPropertyChange],
     ) -> Result<Vec<u8>, ExportFailure> {
-        crate::encode(tenant, rows).map_err(|_| ExportFailure::Limit)
+        crate::encode_checked(tenant, rows).map_err(export_failure)
     }
     fn decode(
         &self,
@@ -22,3 +23,14 @@ impl ExportCodec for ExactExportCodec {
         crate::decode(tenant, bytes).map_err(|_| ExportFailure::Coverage)
     }
 }
+
+fn export_failure(error: EncodeError) -> ExportFailure {
+    match error {
+        EncodeError::Limit => ExportFailure::Limit,
+        EncodeError::Evidence => ExportFailure::Coverage,
+        EncodeError::Writer => ExportFailure::Storage,
+    }
+}
+
+#[cfg(test)]
+mod tests;

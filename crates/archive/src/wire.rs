@@ -1,5 +1,5 @@
 //! Version-one flat string columns; never narrow exact numeric evidence.
-use crate::{ArchiveError, MAX_FIELD_BYTES};
+use crate::{ArchiveError, EncodeError, MAX_FIELD_BYTES};
 use fleetiq_domain::{
     AssetId, DefinitionVersion, DeviceEndpointId, PropertyDefinitionId, PropertyDefinitionRef,
     PropertyValue, RecordRevision, SignalBindingId, SignalSource, SignalTarget, SourceSignalId,
@@ -41,7 +41,7 @@ pub(crate) type Fields = [String; 23];
 fn invalid<T, E>(r: Result<T, E>) -> Result<T, ArchiveError> {
     r.map_err(|_| ArchiveError)
 }
-pub(crate) fn fields(c: &StoredPropertyChange) -> Result<Fields, ArchiveError> {
+pub(crate) fn fields(c: &StoredPropertyChange) -> Result<Fields, EncodeError> {
     let s = c.observation();
     let id = c.id();
     let source = s.source();
@@ -52,13 +52,13 @@ pub(crate) fn fields(c: &StoredPropertyChange) -> Result<Fields, ArchiveError> {
             if v.digits() > MAX_FIELD_BYTES as u64
                 || v.fractional_digit_count().unsigned_abs() > MAX_FIELD_BYTES as u64
             {
-                return Err(ArchiveError);
+                return Err(EncodeError::Limit);
             }
             ("decimal", v.to_string())
         }
         PropertyValue::Text(v) => {
             if v.len() > MAX_FIELD_BYTES {
-                return Err(ArchiveError);
+                return Err(EncodeError::Limit);
             }
             ("text", v.clone())
         }
