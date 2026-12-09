@@ -1,4 +1,4 @@
-use std::{error::Error, fmt};
+use std::{collections::HashSet, error::Error, fmt};
 
 use crate::{AssetId, DeviceEndpointId, DeviceEndpointKindId, TenantId};
 
@@ -142,6 +142,29 @@ impl CommunicationDevice {
         }
     }
 
+    /// Creates a communication device with endpoints in declaration order.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CommunicationDeviceError::DuplicateEndpoint`] when an endpoint
+    /// ID occurs more than once.
+    pub fn with_endpoints(
+        tenant_id: TenantId,
+        asset_id: AssetId,
+        endpoints: Vec<DeviceEndpoint>,
+    ) -> Result<Self, CommunicationDeviceError> {
+        let mut seen = HashSet::with_capacity(endpoints.len());
+        if !endpoints.iter().all(|endpoint| seen.insert(endpoint.id())) {
+            return Err(CommunicationDeviceError::DuplicateEndpoint);
+        }
+
+        Ok(Self {
+            tenant_id,
+            asset_id,
+            endpoints,
+        })
+    }
+
     /// Returns the tenant that owns the device asset.
     pub fn tenant_id(&self) -> &TenantId {
         &self.tenant_id
@@ -227,6 +250,38 @@ mod tests {
             DeviceEndpointKindId::new("bus.can").expect("valid endpoint kind"),
             DeviceEndpointName::new("CAN interface").expect("valid endpoint name"),
         )
+    }
+
+    #[test]
+    fn bulk_device_endpoints_keep_declaration_order_and_require_unique_ids() {
+        let primary = endpoint("z-primary");
+        let backup = endpoint("a-backup");
+        let empty = device();
+        let build = |endpoints| {
+            CommunicationDevice::with_endpoints(
+                empty.tenant_id().clone(),
+                empty.asset_id().clone(),
+                endpoints,
+            )
+        };
+        let declared = vec![primary.clone(), backup.clone()];
+        assert_eq!(build(declared.clone()).unwrap().endpoints(), declared);
+        assert_ne!(
+            build(declared.clone()).unwrap(),
+            build(vec![backup, primary.clone()]).unwrap()
+        );
+
+        let duplicate_id = DeviceEndpoint::new(
+            primary.id().clone(),
+            DeviceEndpointKindId::new("bus.serial").unwrap(),
+            DeviceEndpointName::new("Other interface").unwrap(),
+        );
+        let mut with_duplicate = declared;
+        with_duplicate.push(duplicate_id);
+        assert_eq!(
+            build(with_duplicate),
+            Err(CommunicationDeviceError::DuplicateEndpoint)
+        );
     }
 
     fn device() -> CommunicationDevice {

@@ -89,8 +89,10 @@ async fn counts(pool: &PgPool) -> Result<(i64, i64, i64, i64, i64)> {
 async fn aggregate_round_trips_and_exact_retries_keep_first_attribution(pool: PgPool) -> Result {
     seed(&pool).await?;
     let mut expected = asset("tenant-a", "asset-a");
-    expected.add_external_identifier(identifier("imei", None, "350000000000001"))?;
-    expected.add_external_identifier(identifier("serial", Some("maker"), "SN-1"))?;
+    let imei = identifier("imei", None, "350000000000001");
+    let serial = identifier("serial", Some("maker"), "SN-1");
+    expected.add_external_identifier(imei.clone())?;
+    expected.add_external_identifier(serial.clone())?;
     let request = MetadataRegistration::Asset(expected.clone());
     assert_eq!(
         register(&pool, &request).await?,
@@ -102,14 +104,24 @@ async fn aggregate_round_trips_and_exact_retries_keep_first_attribution(pool: Pg
             .await?,
         Some(expected)
     );
+    let mut reversed = asset("tenant-a", "asset-a");
+    reversed.add_external_identifier(serial.clone())?;
+    reversed.add_external_identifier(imei)?;
     let later = PostgresRegistrationRepository::new(pool.clone())
         .register(
-            &request,
+            &MetadataRegistration::Asset(reversed),
             &ActorId::new("operator-b")?,
             UnixTimeMillis::new(999),
         )
         .await?;
     assert_eq!(later, RegistrationOutcome::AlreadyRegistered(receipt()));
+    let mut changed = asset("tenant-a", "asset-a");
+    changed.add_external_identifier(identifier("imei", None, "350000000000002"))?;
+    changed.add_external_identifier(serial)?;
+    assert_eq!(
+        register(&pool, &MetadataRegistration::Asset(changed)).await?,
+        RegistrationOutcome::Conflict
+    );
     let expected_device = device("tenant-a", "asset-a", &["can-one", "can-two"]);
     let request = MetadataRegistration::Device(expected_device.clone());
     assert_eq!(

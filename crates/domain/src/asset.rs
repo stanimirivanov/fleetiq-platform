@@ -1,4 +1,4 @@
-use std::{error::Error, fmt};
+use std::{collections::HashSet, error::Error, fmt};
 
 use crate::{
     AssetId, AssetTypeRef, ExternalIdentifierAuthority, ExternalIdentifierKind,
@@ -99,13 +99,48 @@ impl ExternalIdentifier {
 /// Asset meaning comes from its configurable asset type. This aggregate does not
 /// assume that an asset is a vehicle: machines, infrastructure, subsystems,
 /// sensors, and communication devices use the same model.
-#[derive(Clone, Debug, Eq, PartialEq)]
+///
+/// Equality treats external identifiers as a set of kind, authority and value
+/// tuples. The identifiers remain available in the order they were supplied.
+#[derive(Clone, Debug, Eq)]
 pub struct Asset {
     tenant_id: TenantId,
     id: AssetId,
     type_reference: AssetTypeRef,
     name: AssetName,
     external_identifiers: Vec<ExternalIdentifier>,
+}
+
+impl PartialEq for Asset {
+    fn eq(&self, other: &Self) -> bool {
+        // Registration compares complete asset contents, so new fields must be considered here.
+        let Self {
+            tenant_id,
+            id,
+            type_reference,
+            name,
+            external_identifiers,
+        } = self;
+
+        if tenant_id != &other.tenant_id
+            || id != &other.id
+            || type_reference != &other.type_reference
+            || name != &other.name
+            || external_identifiers.len() != other.external_identifiers.len()
+        {
+            return false;
+        }
+
+        if external_identifiers == &other.external_identifiers {
+            return true;
+        }
+
+        let identifiers: HashSet<_> = external_identifiers.iter().collect();
+        other
+            .external_identifiers
+            .iter()
+            .all(|identifier| identifiers.contains(identifier))
+    }
 }
 
 impl Asset {
@@ -123,6 +158,36 @@ impl Asset {
             name,
             external_identifiers: Vec::new(),
         }
+    }
+
+    /// Creates an asset with unique external identifiers in the supplied order.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AssetError::DuplicateExternalIdentifier`] when the same kind,
+    /// authority and value occur more than once.
+    pub fn with_external_identifiers(
+        tenant_id: TenantId,
+        id: AssetId,
+        type_reference: AssetTypeRef,
+        name: AssetName,
+        external_identifiers: Vec<ExternalIdentifier>,
+    ) -> Result<Self, AssetError> {
+        let mut seen = HashSet::with_capacity(external_identifiers.len());
+        if !external_identifiers
+            .iter()
+            .all(|identifier| seen.insert(identifier))
+        {
+            return Err(AssetError::DuplicateExternalIdentifier);
+        }
+
+        Ok(Self {
+            tenant_id,
+            id,
+            type_reference,
+            name,
+            external_identifiers,
+        })
     }
 
     /// Returns the tenant that owns the asset.
@@ -368,5 +433,70 @@ mod tests {
             .expect("manufacturer serial should be a distinct identifier");
 
         assert_eq!(asset.external_identifiers().len(), 2);
+    }
+
+    #[test]
+    fn asset_equality_uses_the_set_of_complete_external_identifiers() {
+        let first = external_identifier("operator.number", "100");
+        let second = external_identifier("manufacturer.serial-number", "100");
+        let mut forward = asset();
+        let mut reverse = asset();
+        let mut different = asset();
+        for identifier in [first.clone(), second.clone()] {
+            forward.add_external_identifier(identifier).unwrap();
+        }
+        for identifier in [second.clone(), first.clone()] {
+            reverse.add_external_identifier(identifier).unwrap();
+        }
+        different.add_external_identifier(first.clone()).unwrap();
+        different
+            .add_external_identifier(ExternalIdentifier::new(
+                second.kind().clone(),
+                Some(ExternalIdentifierAuthority::new("manufacturer-a").unwrap()),
+                second.value().clone(),
+            ))
+            .unwrap();
+
+        assert_eq!(forward, reverse);
+        assert_ne!(forward, different);
+        assert_eq!(
+            forward.external_identifiers(),
+            &[first.clone(), second.clone()]
+        );
+        assert_eq!(reverse.external_identifiers(), &[second, first]);
+    }
+
+    #[test]
+    fn bulk_asset_identifiers_keep_order_and_reject_only_exact_duplicates() {
+        let unqualified = external_identifier("serial", "SN-100");
+        let qualified = ExternalIdentifier::new(
+            unqualified.kind().clone(),
+            Some(ExternalIdentifierAuthority::new("manufacturer-a").unwrap()),
+            unqualified.value().clone(),
+        );
+        let other_value = external_identifier("serial", "SN-200");
+        let other_kind = external_identifier("inventory", "SN-100");
+        let identifiers = vec![other_value, qualified, unqualified.clone(), other_kind];
+        let empty = asset();
+        let build = |identifiers| {
+            Asset::with_external_identifiers(
+                empty.tenant_id().clone(),
+                empty.id().clone(),
+                empty.asset_type().clone(),
+                empty.name().clone(),
+                identifiers,
+            )
+        };
+
+        assert_eq!(
+            build(identifiers.clone()).unwrap().external_identifiers(),
+            identifiers
+        );
+        let mut with_duplicate = identifiers;
+        with_duplicate.push(unqualified);
+        assert_eq!(
+            build(with_duplicate),
+            Err(AssetError::DuplicateExternalIdentifier)
+        );
     }
 }

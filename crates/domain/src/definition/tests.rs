@@ -89,6 +89,31 @@ fn asset_type_declares_supported_properties_without_duplicates() {
 }
 
 #[test]
+fn bulk_asset_type_properties_keep_declaration_order_and_require_unique_ids() {
+    let voltage = property_reference("electrical.voltage", 1);
+    let temperature = property_reference("thermal.temperature", 2);
+    let build = |properties| {
+        AssetTypeDefinition::with_supported_properties(
+            type_reference(1),
+            DefinitionName::new("Power system").unwrap(),
+            properties,
+        )
+    };
+    let declared = vec![temperature, voltage];
+    assert_eq!(
+        build(declared.clone()).unwrap().supported_properties(),
+        declared
+    );
+
+    let mut with_duplicate = declared;
+    with_duplicate.push(property_reference("electrical.voltage", 2));
+    assert_eq!(
+        build(with_duplicate),
+        Err(AssetTypeDefinitionError::DuplicateProperty)
+    );
+}
+
+#[test]
 fn asset_type_versions_can_support_different_properties() {
     let mut first = AssetTypeDefinition::new(
         type_reference(1),

@@ -76,19 +76,32 @@ async fn seed_tenant_and_asset_type(pool: &PgPool, tenant: &str) -> sqlx::Result
 }
 
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
-async fn asset_round_trip_preserves_domain_values(pool: PgPool) -> Result<(), Box<dyn Error>> {
+async fn asset_round_trip_preserves_values_and_identifier_read_order(
+    pool: PgPool,
+) -> Result<(), Box<dyn Error>> {
     seed_tenant_and_asset_type(&pool, "tenant-a").await?;
     let repository = PostgresAssetRepository::new(pool);
     let mut expected = asset("tenant-a", "asset-1", "Primary machine");
-    expected.add_external_identifier(imei("123456789012345"))?;
-    expected.add_external_identifier(serial_number("SN-100"))?;
+    let qualified = serial_number("SN-100");
+    let unqualified =
+        ExternalIdentifier::new(qualified.kind().clone(), None, qualified.value().clone());
+    let imei_first = imei("123456789012345");
+    let imei_second = imei("123456789012346");
+    for identifier in [&qualified, &imei_second, &unqualified, &imei_first] {
+        expected.add_external_identifier(identifier.clone())?;
+    }
 
     repository.insert(&expected).await?;
     let actual = repository
         .find_by_id(expected.tenant_id(), expected.id())
-        .await?;
+        .await?
+        .expect("inserted asset must be found");
 
-    assert_eq!(actual, Some(expected));
+    assert_eq!(actual, expected);
+    assert_eq!(
+        actual.external_identifiers(),
+        &[imei_first, imei_second, unqualified, qualified]
+    );
     Ok(())
 }
 

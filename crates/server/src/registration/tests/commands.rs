@@ -179,7 +179,9 @@ async fn accepts_collection_maxima_and_enforces_body_limit_on_otherwise_valid_js
     assert_eq!(response.status(), StatusCode::CREATED);
     body(response).await;
     // Omitted issuer and explicit null denote the same external namespace.
-    for identifier in payload["external_identifiers"].as_array_mut().unwrap() {
+    let identifiers = payload["external_identifiers"].as_array_mut().unwrap();
+    identifiers.reverse();
+    for identifier in identifiers {
         identifier["authority"] = Value::Null;
     }
     send(&app, "POST", ROOT, &payload, StatusCode::OK).await;

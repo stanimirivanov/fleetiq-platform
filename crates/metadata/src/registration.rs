@@ -31,21 +31,7 @@ impl MetadataRegistration {
     /// Endpoint order remains significant. Registration never edits an existing
     /// object: a later change to its creation content is a collision on retry.
     pub fn same_content(&self, other: &Self) -> bool {
-        match (self, other) {
-            (Self::Asset(left), Self::Asset(right)) => {
-                let mut left_ids: Vec<_> = left.external_identifiers().iter().collect();
-                let mut right_ids: Vec<_> = right.external_identifiers().iter().collect();
-                left_ids.sort_unstable();
-                right_ids.sort_unstable();
-                left.tenant_id() == right.tenant_id()
-                    && left.id() == right.id()
-                    && left.asset_type() == right.asset_type()
-                    && left.name() == right.name()
-                    && left_ids == right_ids
-            }
-            (Self::Device(left), Self::Device(right)) => left == right,
-            _ => false,
-        }
+        self == other
     }
 }
 

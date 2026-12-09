@@ -157,19 +157,15 @@ impl CommunicationDeviceRow {
         tenant_id: TenantId,
         endpoints: Vec<DeviceEndpointRow>,
     ) -> Result<CommunicationDevice, PostgresRepositoryError> {
-        let mut device = CommunicationDevice::new(
-            tenant_id,
-            AssetId::new(self.device_asset_id)
-                .map_err(|error| corrupt("communication_devices.device_asset_id", error))?,
-        );
+        let asset_id = AssetId::new(self.device_asset_id)
+            .map_err(|error| corrupt("communication_devices.device_asset_id", error))?;
+        let endpoints = endpoints
+            .into_iter()
+            .map(DeviceEndpointRow::into_domain)
+            .collect::<Result<Vec<_>, _>>()?;
 
-        for endpoint in endpoints {
-            device
-                .add_endpoint(endpoint.into_domain()?)
-                .map_err(|error| corrupt("device_endpoints", error))?;
-        }
-
-        Ok(device)
+        CommunicationDevice::with_endpoints(tenant_id, asset_id, endpoints)
+            .map_err(|error| corrupt("device_endpoints", error))
     }
 }
 
