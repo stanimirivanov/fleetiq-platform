@@ -6,7 +6,7 @@ use fleetiq_history::{
     StoredPropertyChange,
     downsampling::{
         NumericRequest, NumericSample, SummaryArchiveDecoder, SummaryFailure, SummaryReceipt,
-        summarize,
+        summarize, validate_numeric_value,
     },
 };
 use serde_json::{Value, json};
@@ -133,7 +133,9 @@ impl PostgresNumericSummaries {
     /// Reduces the captured snapshot with the trusted decoder's complete selected-file evidence.
     /// New arrivals are deliberately captured by a later run, never by rereading this snapshot.
     /// # Errors
-    /// Rejects conflicting/missing lineage, quota changes, persistence faults or oversized output.
+    /// Returns [`SummaryFailure::InputLimit`] when original hot or restored numeric evidence
+    /// exceeds the [numeric envelope](validate_numeric_value) or the serialized output is too large.
+    /// Rejects conflicting or missing lineage, quota changes, and persistence faults.
     pub async fn publish<D: SummaryArchiveDecoder>(
         &self,
         mut snapshot: NumericSnapshot,
@@ -249,11 +251,16 @@ fn summary_body<D: SummaryArchiveDecoder>(
     {
         return Err(SummaryFailure::CoverageUnavailable);
     }
+    // Both sides must fit before full evidence equality can compare decimal values.
+    for row in &snapshot.rows {
+        validate_numeric_value(row.observation().value())?;
+    }
     for row in restored.iter().filter(|c| {
         c.target() == req.target()
             && c.event_at().get() >= req.spec().start()
             && c.event_at().get() < req.spec().end()
     }) {
+        validate_numeric_value(row.observation().value())?;
         if let Some(old) = snapshot.rows.iter().find(|r| r.id() == row.id()) {
             if old != row {
                 return Err(SummaryFailure::InvalidEvidence);

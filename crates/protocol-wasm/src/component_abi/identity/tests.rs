@@ -6,7 +6,9 @@ use std::{
     num::{NonZeroU64, NonZeroUsize},
     time::Duration,
 };
-use wit_component::{ComponentEncoder, StringEncoding, dummy_module, embed_component_metadata};
+use wit_component::{
+    ComponentEncoder, IndexType, StringEncoding, dummy_module, embed_component_metadata,
+};
 use wit_parser::{ManglingAndAbi, Resolve};
 fn component(source: &str, world: &str, empty_claim: bool) -> Vec<u8> {
     let mut resolve = Resolve::default();
@@ -26,7 +28,7 @@ fn component(source: &str, world: &str, empty_claim: bool) -> Vec<u8> {
         wat.push_str("(func (export \"cm32p2_realloc\") (param i32 i32 i32 i32) (result i32) (local i32) global.get $heap local.tee 4 local.get 3 i32.add global.set $heap local.get 4) (func (export \"cm32p2_initialize\")))");
         wat::parse_str(wat).unwrap()
     } else {
-        dummy_module(&resolve, world, ManglingAndAbi::Standard32)
+        dummy_module(&resolve, world, ManglingAndAbi::Standard32, IndexType::I32)
     };
     embed_component_metadata(&mut module, &resolve, world, StringEncoding::UTF8, false).unwrap();
     ComponentEncoder::default()

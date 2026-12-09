@@ -1,7 +1,9 @@
 use std::{num::NonZeroUsize, time::Duration};
 
 use fleetiq_telemetry::{ProtocolPackageId, ProtocolPackageRef, ProtocolPackageVersion};
-use wit_component::{ComponentEncoder, StringEncoding, dummy_module, embed_component_metadata};
+use wit_component::{
+    ComponentEncoder, IndexType, StringEncoding, dummy_module, embed_component_metadata,
+};
 use wit_parser::{ManglingAndAbi, Resolve};
 
 use super::{ComponentAdmissionError, ComponentAdmissionPolicy, artifact_digest_of};
@@ -167,7 +169,7 @@ fn component_from_wit(source: &str, world_name: &str) -> Vec<u8> {
     let world = resolve
         .select_world(&[package], Some(world_name))
         .expect("test world exists");
-    let mut module = dummy_module(&resolve, world, ManglingAndAbi::Standard32);
+    let mut module = dummy_module(&resolve, world, ManglingAndAbi::Standard32, IndexType::I32);
     // Preserve the fixtures' existing WIT names; canonical naming is opt-in.
     embed_component_metadata(&mut module, &resolve, world, StringEncoding::UTF8, false)
         .expect("component metadata can be embedded");
