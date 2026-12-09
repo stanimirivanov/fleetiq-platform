@@ -221,3 +221,4 @@ introducing a new record.
 | [0158](0158-expose-bounded-history-expiry-command.md) | Expose bounded history expiry cleanup | Proposed |
 | [0159](0159-expose-selected-restore-history-membership.md) | Expose selected restore history membership | Proposed |
 | [0160](0160-qualify-hardware-with-scoped-evidence.md) | Qualify hardware with scoped evidence | Proposed |
+| [0161](0161-publish-original-frozen-export-bytes.md) | Publish original frozen export bytes | Proposed |

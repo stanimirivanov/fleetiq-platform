@@ -221,8 +221,8 @@ fn decode_checked(
     }
     let footer_start = body.len() - footer;
     let stored_footer = body.get(footer_start..).ok_or(CodecError::Evidence)?;
-    // Validate the on-disk schema before passing the fixed schema to Parquet.
-    profile::check_footer_schema(stored_footer)?;
+    // Validate the on-disk schema and column identities before supplying our schema to Parquet.
+    profile::check_footer(stored_footer)?;
     let options =
         ParquetMetaDataOptions::new().with_schema(Arc::new(SchemaDescriptor::new(schema()?)));
     let metadata =
@@ -241,7 +241,12 @@ fn decode_checked(
     {
         return Err(CodecError::Evidence);
     }
-    if group.num_rows() != file.num_rows() || group.num_columns() != wire::NAMES.len() {
+    // The single uncompressed row group occupies the file between the leading magic and footer.
+    if group.num_rows() != file.num_rows()
+        || group.num_columns() != wire::NAMES.len()
+        || usize::try_from(group.total_byte_size()).map_err(|_| CodecError::Evidence)?
+            != footer_start - 4
+    {
         return Err(CodecError::Evidence);
     }
     let rows = u64::try_from(file.num_rows()).map_err(|_| CodecError::Evidence)?;

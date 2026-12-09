@@ -85,6 +85,74 @@ async fn restart_and_exact_retry_preserve_selection_and_original_values(pool: Pg
     );
 }
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn pending_export_from_parquet_60_1_publishes_original_bytes_after_upgrade(pool: PgPool) {
+    use fleetiq_archive::ExactExportCodec;
+    use fleetiq_history::{StoredPropertyChange, exports::ExportCodec};
+
+    // The encoder at 2c42ff59 (Parquet 60.1.0) wrote the two synthetic voltage
+    // rows in topology.sql, ordered by event time (1000 and 2000 ms).
+    const FROZEN: &[u8] = include_bytes!("fixtures/historical-export-parquet-60.1.parquet");
+    struct LegacyWriter;
+    impl ExportCodec for LegacyWriter {
+        fn encode(
+            &self,
+            tenant: &TenantId,
+            rows: &[StoredPropertyChange],
+        ) -> Result<Vec<u8>, ExportFailure> {
+            assert_eq!(ExactExportCodec.decode(tenant, FROZEN)?, rows);
+            Ok(FROZEN.to_vec())
+        }
+
+        fn decode(
+            &self,
+            tenant: &TenantId,
+            bytes: &[u8],
+        ) -> Result<Vec<StoredPropertyChange>, ExportFailure> {
+            ExactExportCodec.decode(tenant, bytes)
+        }
+    }
+
+    setup(&pool).await;
+    let request = request();
+    let tenant = request.tenant();
+    let key = ExportKey::new("legacy-writer").unwrap();
+    let repo = PostgresExports::new(pool.clone());
+    let ticket = repo.request(&key, &request, &LegacyWriter).await.unwrap();
+    let pending = repo.describe(tenant, ticket).await.unwrap().unwrap();
+    assert_eq!(pending.status, ExportStatus::Pending);
+    assert_eq!(pending.rows, 2);
+    assert_eq!(usize::try_from(pending.file_bytes).unwrap(), FROZEN.len());
+    assert!(repo.artifact(tenant, ticket).await.unwrap().is_none());
+
+    sqlx::query("INSERT INTO history.asset_property_changes VALUES('tenant-a','message-1','vendor.protocol','1',1,'binding-1',1,'device_recorded',500,500,150)")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        fleetiq_server::request_export(pool.clone(), &key, &request).await,
+        Ok(ticket)
+    );
+    assert_eq!(
+        fleetiq_server::export_once(pool.clone(), tenant, ticket).await,
+        Ok(ExportTick::Ready)
+    );
+    assert_eq!(
+        fleetiq_server::request_export(pool.clone(), &key, &request).await,
+        Ok(ticket)
+    );
+    assert_eq!(
+        fleetiq_server::export_once(pool, tenant, ticket).await,
+        Ok(ExportTick::Idle)
+    );
+    let artifact = repo.artifact(tenant, ticket).await.unwrap().unwrap();
+    assert_eq!(artifact.bytes(), FROZEN);
+    assert_eq!(artifact.expires_at_ms(), pending.expires_at_ms);
+    assert_eq!(artifact.format_version(), 1);
+    assert_eq!(artifact.selection_generation(), 1);
+    assert_eq!(artifact.restore(), pending.restore);
+}
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
 async fn concurrent_jobs_cancellation_and_expiry_keep_capacity_conservative(pool: PgPool) {
     setup(&pool).await;
     sqlx::query("INSERT INTO history.lifecycle_policies(tenant_id,revision,actor_id,hot_days,archive_days,max_jobs,max_bytes) VALUES('tenant-a',2,'operator-a',7,30,1,4194304)").execute(&pool).await.unwrap();
