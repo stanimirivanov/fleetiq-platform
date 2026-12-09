@@ -12,6 +12,7 @@ mod identity;
 mod property_value;
 mod relationship;
 mod signal_binding;
+mod strict_text;
 
 pub use asset::{Asset, AssetError, AssetName, ExternalIdentifier};
 pub use definition::{

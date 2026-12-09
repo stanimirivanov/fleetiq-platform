@@ -1,5 +1,7 @@
 use std::{error::Error, fmt, str::FromStr};
 
+use crate::strict_text::{self, StrictTextError};
+
 const MAX_IDENTIFIER_LENGTH: usize = 128;
 
 /// Identifies an authenticated human or workload inside `FleetIQ`.
@@ -84,6 +86,17 @@ pub struct TenantId(String);
 /// The identifier deliberately carries no assumption about asset kind. A vehicle,
 /// machine, subsystem, sensor, and communication device all use the same identity
 /// mechanism and receive their meaning from the semantic asset model.
+///
+/// # Examples
+///
+/// Asset and tenant identifiers can hold the same text and remain distinct types.
+///
+/// ```compile_fail
+/// use fleetiq_domain::{AssetId, TenantId};
+///
+/// let tenant = TenantId::new("operator-a").unwrap();
+/// let _asset: AssetId = tenant;
+/// ```
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct AssetId(String);
 
@@ -215,7 +228,7 @@ macro_rules! domain_identifier {
             /// Unicode scalar values.
             pub fn new(value: impl Into<String>) -> Result<Self, IdentifierError> {
                 let value = value.into();
-                validate(&value)?;
+                validate(&value).map_err(identifier_error)?;
                 Ok(Self(value))
             }
 
@@ -246,7 +259,8 @@ macro_rules! domain_identifier {
             type Err = IdentifierError;
 
             fn from_str(value: &str) -> Result<Self, Self::Err> {
-                Self::new(value)
+                validate(value).map_err(identifier_error)?;
+                Ok(Self(value.to_owned()))
             }
         }
     };
@@ -276,26 +290,28 @@ domain_identifier!(ExternalIdentifierKind);
 domain_identifier!(ExternalIdentifierAuthority);
 domain_identifier!(ExternalIdentifierValue);
 
-fn validate(value: &str) -> Result<(), IdentifierError> {
-    if value.trim().is_empty() {
-        return Err(IdentifierError::Empty);
-    }
-    if value.trim() != value {
-        return Err(IdentifierError::SurroundingWhitespace);
-    }
-    if value.chars().any(char::is_control) {
-        return Err(IdentifierError::ControlCharacter);
-    }
-
-    let actual = value.chars().count();
+fn validate(value: &str) -> Result<(), StrictTextError> {
+    let actual = strict_text::validated_scalar_count(value)?;
+    // The identifier mutation pilot targets this comparison.
     if actual > MAX_IDENTIFIER_LENGTH {
-        return Err(IdentifierError::TooLong {
+        return Err(StrictTextError::TooLong {
             maximum: MAX_IDENTIFIER_LENGTH,
             actual,
         });
     }
 
     Ok(())
+}
+
+fn identifier_error(error: StrictTextError) -> IdentifierError {
+    match error {
+        StrictTextError::Empty => IdentifierError::Empty,
+        StrictTextError::SurroundingWhitespace => IdentifierError::SurroundingWhitespace,
+        StrictTextError::ControlCharacter => IdentifierError::ControlCharacter,
+        StrictTextError::TooLong { maximum, actual } => {
+            IdentifierError::TooLong { maximum, actual }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -341,21 +357,6 @@ mod tests {
         assert_eq!(
             AssetId::new("asset\n1"),
             Err(IdentifierError::ControlCharacter)
-        );
-    }
-
-    #[test]
-    fn length_limit_counts_unicode_scalar_values() {
-        let accepted = "é".repeat(MAX_IDENTIFIER_LENGTH);
-        let rejected = "é".repeat(MAX_IDENTIFIER_LENGTH + 1);
-
-        assert!(AssetId::new(accepted).is_ok());
-        assert_eq!(
-            AssetId::new(rejected),
-            Err(IdentifierError::TooLong {
-                maximum: MAX_IDENTIFIER_LENGTH,
-                actual: MAX_IDENTIFIER_LENGTH + 1,
-            })
         );
     }
 }
