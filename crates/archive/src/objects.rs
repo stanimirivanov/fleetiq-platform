@@ -3,6 +3,7 @@ mod transport;
 use crate::{MAX_FILE_BYTES, decode};
 use bytes::Bytes;
 use fleetiq_domain::TenantId;
+use fleetiq_history::StoredPropertyChange;
 use object_store::{
     GetOptions, ObjectStore, ObjectStoreExt, PutMode, RetryConfig,
     aws::{AmazonS3, AmazonS3Builder, S3ConditionalPut},
@@ -146,6 +147,12 @@ fn classify(e: &object_store::Error) -> ArchiveObjectError {
         _ => ArchiveObjectError::Unavailable,
     }
 }
+
+pub(crate) struct VerifiedArchiveObject {
+    pub(crate) bytes: Vec<u8>,
+    pub(crate) changes: Vec<StoredPropertyChange>,
+}
+
 /// Create-only immutable segment operations. No delete, overwrite, list or multipart API.
 pub struct ImmutableArchiveObjects {
     store: AmazonS3,
@@ -214,7 +221,8 @@ impl ImmutableArchiveObjects {
                 ) => true,
                 Err(e) => return Err(classify(&e)),
             };
-            self.read(tenant, &reference).await.map_err(|e| {
+            // Exact length and digest tie the persisted bytes to the segment validated above.
+            self.read_exact(tenant, &reference).await.map_err(|e| {
                 if existed
                     && matches!(
                         e,
@@ -239,15 +247,29 @@ impl ImmutableArchiveObjects {
         tenant: &TenantId,
         reference: &ArchiveObjectRef,
     ) -> Result<Vec<u8>, ArchiveObjectError> {
-        tokio::time::timeout(Duration::from_secs(5), self.read(tenant, reference))
-            .await
-            .map_err(|_| ArchiveObjectError::Unavailable)?
+        Ok(self.get_verified(tenant, reference).await?.bytes)
     }
-    async fn read(
+    pub(crate) async fn get_verified(
         &self,
         tenant: &TenantId,
         reference: &ArchiveObjectRef,
-    ) -> Result<Vec<u8>, ArchiveObjectError> {
+    ) -> Result<VerifiedArchiveObject, ArchiveObjectError> {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            let bytes = self.read_exact(tenant, reference).await?;
+            let changes = decode(tenant, &bytes).map_err(|_| ArchiveObjectError::Integrity)?;
+            Ok(VerifiedArchiveObject {
+                bytes: bytes.to_vec(),
+                changes,
+            })
+        })
+        .await
+        .map_err(|_| ArchiveObjectError::Unavailable)?
+    }
+    async fn read_exact(
+        &self,
+        tenant: &TenantId,
+        reference: &ArchiveObjectRef,
+    ) -> Result<Bytes, ArchiveObjectError> {
         if &reference.tenant != tenant {
             return Err(ArchiveObjectError::Scope);
         }
@@ -276,7 +298,6 @@ impl ImmutableArchiveObjects {
         {
             return Err(ArchiveObjectError::Integrity);
         }
-        decode(tenant, &bytes).map_err(|_| ArchiveObjectError::Integrity)?;
-        Ok(bytes.to_vec())
+        Ok(bytes)
     }
 }
