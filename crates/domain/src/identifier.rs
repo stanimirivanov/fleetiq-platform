@@ -228,7 +228,7 @@ macro_rules! domain_identifier {
             /// Unicode scalar values.
             pub fn new(value: impl Into<String>) -> Result<Self, IdentifierError> {
                 let value = value.into();
-                validate(&value)?;
+                validate(&value).map_err(identifier_error)?;
                 Ok(Self(value))
             }
 
@@ -259,7 +259,7 @@ macro_rules! domain_identifier {
             type Err = IdentifierError;
 
             fn from_str(value: &str) -> Result<Self, Self::Err> {
-                validate(value)?;
+                validate(value).map_err(identifier_error)?;
                 Ok(Self(value.to_owned()))
             }
         }
@@ -290,24 +290,28 @@ domain_identifier!(ExternalIdentifierKind);
 domain_identifier!(ExternalIdentifierAuthority);
 domain_identifier!(ExternalIdentifierValue);
 
-fn validate(value: &str) -> Result<(), IdentifierError> {
-    let actual = strict_text::validated_scalar_count(value).map_err(|error| match error {
-        StrictTextError::Empty => IdentifierError::Empty,
-        StrictTextError::SurroundingWhitespace => IdentifierError::SurroundingWhitespace,
-        StrictTextError::ControlCharacter => IdentifierError::ControlCharacter,
-        StrictTextError::TooLong { maximum, actual } => {
-            IdentifierError::TooLong { maximum, actual }
-        }
-    })?;
+fn validate(value: &str) -> Result<(), StrictTextError> {
+    let actual = strict_text::validated_scalar_count(value)?;
     // The identifier mutation pilot targets this comparison.
     if actual > MAX_IDENTIFIER_LENGTH {
-        return Err(IdentifierError::TooLong {
+        return Err(StrictTextError::TooLong {
             maximum: MAX_IDENTIFIER_LENGTH,
             actual,
         });
     }
 
     Ok(())
+}
+
+fn identifier_error(error: StrictTextError) -> IdentifierError {
+    match error {
+        StrictTextError::Empty => IdentifierError::Empty,
+        StrictTextError::SurroundingWhitespace => IdentifierError::SurroundingWhitespace,
+        StrictTextError::ControlCharacter => IdentifierError::ControlCharacter,
+        StrictTextError::TooLong { maximum, actual } => {
+            IdentifierError::TooLong { maximum, actual }
+        }
+    }
 }
 
 #[cfg(test)]

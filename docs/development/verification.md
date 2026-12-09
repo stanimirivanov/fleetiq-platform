@@ -545,9 +545,10 @@ and counts for caught, missed, unviable and timed-out mutants.
 The relationship control changes the exclusive interval end comparison to
 inclusive. The identifier control rejects identifiers exactly at the
 128-Unicode-scalar limit. Each receipt records whether the existing tests caught
-the selected target's control. The identifier target measures mutations in
-shared validation and error display. The tool does not enumerate cases in
-macro-generated identifier methods.
+the selected target's control. The identifier pilot targets the retained length
+comparison, error conversion, and error display in `identifier.rs`. The shared
+text predicates in `strict_text.rs` are outside the selected file. The tool does
+not enumerate mutations in macro-generated identifier methods.
 
 Missed mutants and individual timeouts are advisory findings. If the clean
 baseline fails, the run exceeds its overall deadline, or the evidence is
