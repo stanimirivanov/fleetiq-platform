@@ -133,7 +133,9 @@ impl PostgresNumericSummaries {
     /// Reduces the captured snapshot with the trusted decoder's complete selected-file evidence.
     /// New arrivals are deliberately captured by a later run, never by rereading this snapshot.
     /// # Errors
-    /// Rejects conflicting/missing lineage, quota changes, persistence faults or oversized output.
+    /// Returns [`SummaryFailure::InputLimit`] when original hot or restored numeric evidence
+    /// exceeds the [numeric envelope](validate_numeric_value) or the serialized output is too large.
+    /// Rejects conflicting or missing lineage, quota changes, and persistence faults.
     pub async fn publish<D: SummaryArchiveDecoder>(
         &self,
         mut snapshot: NumericSnapshot,
