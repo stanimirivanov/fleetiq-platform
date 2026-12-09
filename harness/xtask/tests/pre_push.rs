@@ -1,5 +1,6 @@
 //! Exercise the installed hook through Git's real local push interface.
 
+#![cfg(test)]
 #![cfg(unix)]
 
 use std::{

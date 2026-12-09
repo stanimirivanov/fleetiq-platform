@@ -66,7 +66,7 @@ cargo xtask architecture
 cargo xtask migrations --base origin/main
 cargo xtask secrets --base origin/main
 cargo xtask secrets --fixtures
-cargo deny check
+cargo deny --locked check --deny index-failure --deny index-cache-load-failure
 cargo machete --with-metadata --skip-target-dir
 cargo fmt --all --check
 cargo sqlx prepare --check --workspace -- --all-targets --all-features
@@ -74,7 +74,7 @@ cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 cargo nextest run --workspace --all-features --locked --profile ci
 cargo test --workspace --all-features --locked --doc
 cargo doc --workspace --no-deps --locked
-cargo deny --manifest-path harness/Cargo.toml --config deny.toml check
+cargo deny --manifest-path harness/Cargo.toml --config deny.toml --locked check --deny index-failure --deny index-cache-load-failure
 cargo machete --with-metadata --skip-target-dir harness
 cargo fmt --manifest-path harness/Cargo.toml --all --check
 cargo clippy --manifest-path harness/Cargo.toml --workspace --all-targets --all-features --locked -- -D warnings
@@ -112,10 +112,11 @@ them before database-backed checks.
 
 The supply-chain checks require the pinned `cargo-deny` and `cargo-machete`
 versions from the [dependency management guide](docs/development/dependency-management.md).
-`cargo deny check` fetches the current RustSec advisory database. Run both
-checks on the locked workspace before the database-backed gate; CI runs them in
-a separate job. A prerequisite that blocks execution is **not run**. A started
-command that fails, including an advisory-database fetch failure, is **failed**;
+Use the supply-chain group to check both locked workspaces before the
+database-backed gate. Each deny check uses a fresh temporary Cargo home to
+fetch the RustSec advisory database and registry index. CI uses the same group.
+A prerequisite that blocks execution is **not run**. A started command that
+fails to obtain current registry or advisory data is **failed**;
 report the operational blocker and incomplete review rather than assuming a
 policy finding. Neither result is a passing dependency review. See the
 [verification guide](docs/development/verification.md#execution-and-result-semantics).

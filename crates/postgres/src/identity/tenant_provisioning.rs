@@ -70,18 +70,16 @@ impl TenantProvisioningRepository for PostgresTenantProvisioning {
             .await
             .map_err(repository_error)?;
 
-            if existing.len() == 1 {
-                let existing = &existing[0];
-                if existing.provisioning_id == command.provisioning_id().as_str()
-                    && existing.tenant_id == command.tenant_id().as_str()
-                    && existing.provisioner_actor_id == command.provisioner_actor_id().as_str()
-                    && existing.initial_administrator_actor_id
-                        == command.initial_administrator_actor_id().as_str()
-                    && command.accepts_recorded_at(UnixTimeMillis::new(existing.recorded_at_ms))
-                {
-                    transaction.commit().await.map_err(repository_error)?;
-                    return Ok(TenantProvisioningOutcome::AlreadyProvisioned);
-                }
+            if let [existing] = existing.as_slice()
+                && existing.provisioning_id == command.provisioning_id().as_str()
+                && existing.tenant_id == command.tenant_id().as_str()
+                && existing.provisioner_actor_id == command.provisioner_actor_id().as_str()
+                && existing.initial_administrator_actor_id
+                    == command.initial_administrator_actor_id().as_str()
+                && command.accepts_recorded_at(UnixTimeMillis::new(existing.recorded_at_ms))
+            {
+                transaction.commit().await.map_err(repository_error)?;
+                return Ok(TenantProvisioningOutcome::AlreadyProvisioned);
             }
 
             return Err(PostgresTenantProvisioningError::IdentityCollision {

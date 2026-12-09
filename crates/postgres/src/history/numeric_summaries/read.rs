@@ -26,25 +26,22 @@ impl NumericSummaryView for PostgresNumericSummaries {
    .fetch_optional(&mut *tx).await.map_err(|_|SummaryFailure::Storage)?;
         tx.commit().await.map_err(|_| SummaryFailure::Storage)?;
         row.map(|r| {
-            let kind = match r.body["kind"].as_str() {
+            let kind = match r.body.get("kind").and_then(Value::as_str) {
                 Some("integer") => PropertyValueKind::Integer,
                 Some("decimal") => PropertyValueKind::Decimal,
                 _ => return Err(SummaryFailure::InvalidEvidence),
             };
-            let unit = if r.body["unit"].is_null() {
-                None
-            } else {
-                Some(
-                    UnitId::new(
-                        r.body["unit"]
-                            .as_str()
-                            .ok_or(SummaryFailure::InvalidEvidence)?,
-                    )
-                    .map_err(|_| SummaryFailure::InvalidEvidence)?,
-                )
+            let unit = match r.body.get("unit") {
+                None | Some(Value::Null) => None,
+                Some(value) => Some(
+                    UnitId::new(value.as_str().ok_or(SummaryFailure::InvalidEvidence)?)
+                        .map_err(|_| SummaryFailure::InvalidEvidence)?,
+                ),
             };
-            let buckets = r.body["buckets"]
-                .as_array()
+            let buckets = r
+                .body
+                .get("buckets")
+                .and_then(Value::as_array)
                 .ok_or(SummaryFailure::InvalidEvidence)?
                 .iter()
                 .map(bucket)

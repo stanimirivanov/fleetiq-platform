@@ -21,6 +21,7 @@ mod contract_test_support;
 mod definition_administration;
 mod external_identity_administration;
 mod health;
+mod hex;
 mod http_api;
 mod http_trust;
 mod kubernetes_token_review;

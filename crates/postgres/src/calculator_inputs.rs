@@ -119,13 +119,19 @@ fn decode(
                 CalculatorEvidenceId::new(sample[0].as_str().ok_or(PreparationError)?)?,
                 UnixTimeMillis::new(sample[1].as_i64().ok_or(PreparationError)?),
             );
-            let value = match sample[2][0].as_str() {
-                Some("integer") => Some(PropertyValue::Integer(
-                    sample[2][1].as_str().ok_or(PreparationError)?.parse()?,
-                )),
-                Some("decimal") => Some(PropertyValue::Decimal(
-                    sample[2][1].as_str().ok_or(PreparationError)?.parse()?,
-                )),
+            let evidence = sample.get(2);
+            let kind = evidence
+                .and_then(|parts| parts.get(0))
+                .and_then(Value::as_str);
+            let number = || {
+                evidence
+                    .and_then(|parts| parts.get(1))
+                    .and_then(Value::as_str)
+                    .ok_or(PreparationError)
+            };
+            let value = match kind {
+                Some("integer") => Some(PropertyValue::Integer(number()?.parse()?)),
+                Some("decimal") => Some(PropertyValue::Decimal(number()?.parse()?)),
                 _ => None,
             };
             pairs.push((input, value));

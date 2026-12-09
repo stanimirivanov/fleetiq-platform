@@ -1,4 +1,6 @@
 //! Trusted producer remains opt-in and publishes exact bounded derived evidence.
+#![cfg(test)]
+
 use fleetiq_domain::{
     AssetId, DefinitionVersion, PropertyDefinitionId, PropertyDefinitionRef, SignalTarget, TenantId,
 };

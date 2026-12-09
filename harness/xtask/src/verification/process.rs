@@ -10,11 +10,11 @@ use std::{
     process::{Command, Stdio},
 };
 
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use super::{
-    catalogue::{Check, Group, Prerequisite},
-    ci, evidence,
+    catalogue::{Check, Group, Prerequisite, Tool},
+    ci, evidence, isolation,
     runner::{Executor, Outcome, ResultEntry},
 };
 
@@ -72,39 +72,68 @@ impl<'a> System<'a> {
         ci::check(self.root)
     }
 
-    pub(super) fn report(&self, group: Group, entries: &[ResultEntry], passed: bool) -> Value {
+    pub(super) fn report(
+        &self,
+        group: Group,
+        entries: &[ResultEntry],
+        passed: bool,
+        run_blocker: Option<&str>,
+    ) -> Value {
         let end = context(self.root);
-        let mut report = json!({
-            "schema_version": evidence::SCHEMA_VERSION,
-            "group": group.name(),
-            "complete_pass": passed,
-            "source": self.context.as_ref().ok().map(|context| json!({ "commit": context.head, "dirty": context.dirty })),
-            "source_at_end": end.as_ref().ok().map(|context| json!({ "commit": context.head, "dirty": context.dirty })),
-            "trusted_base": self.base.as_ref().ok().and_then(Option::as_ref),
-            "tool_observations": self.tools.iter().map(|(name, observation)| json!({
-                "tool": name,
-                "version": observation.as_ref().ok(),
-                "blocker": observation.as_ref().err(),
-            })).collect::<Vec<_>>(),
-            "checks": entries.iter().map(|entry| {
+        let source = |context: &Context| json!({ "commit": context.head, "dirty": context.dirty });
+        let trusted_base = self.base.as_ref().ok().and_then(Option::as_deref);
+        let tool_observations = self
+            .tools
+            .iter()
+            .map(|(name, observation)| {
+                json!({
+                    "tool": name,
+                    "version": observation.as_ref().ok(),
+                    "blocker": observation.as_ref().err(),
+                })
+            })
+            .collect();
+        let checks = entries
+            .iter()
+            .map(|entry| {
                 let mut value = evidence::inventory_entry(entry.check);
-                value["result"] = evidence::outcome(&entry.outcome);
-                value["elapsed_ms"] = json!(entry.elapsed_ms);
-                value["execution_adapter"] = json!(if is_xtask(entry.check) { "current-xtask" } else { "external-tool" });
-                value["executed_args"] = match entry.outcome {
-                    Outcome::NotRun { .. } => Value::Null,
-                    _ => json!(execution_arguments(entry.check, self.base.as_ref().ok().and_then(Option::as_deref))),
+                let adapter = if is_xtask(entry.check) {
+                    "current-xtask"
+                } else {
+                    "external-tool"
                 };
-                value
-            }).collect::<Vec<_>>(),
-        });
+                let executed_args = match entry.outcome {
+                    Outcome::NotRun { .. } => Value::Null,
+                    _ => json!(execution_arguments(entry.check, trusted_base)),
+                };
+                value.insert("result".into(), evidence::outcome(&entry.outcome));
+                value.insert("elapsed_ms".into(), json!(entry.elapsed_ms));
+                value.insert("execution_adapter".into(), json!(adapter));
+                value.insert("executed_args".into(), executed_args);
+                Value::Object(value)
+            })
+            .collect();
+        let mut report: Map<_, _> = [
+            ("schema_version", json!(evidence::SCHEMA_VERSION)),
+            ("group", json!(group.name())),
+            ("complete_pass", json!(passed)),
+            ("source", json!(self.context.as_ref().ok().map(source))),
+            ("source_at_end", json!(end.as_ref().ok().map(source))),
+            ("trusted_base", json!(trusted_base)),
+            ("tool_observations", Value::Array(tool_observations)),
+            ("checks", Value::Array(checks)),
+            ("run_blocker", json!(run_blocker)),
+        ]
+        .into_iter()
+        .map(|(key, value)| (key.to_owned(), value))
+        .collect();
         if let Some(coverage) = self.coverage.as_ref().filter(|_| passed) {
-            report["application_coverage"] = coverage.clone();
+            report.insert("application_coverage".into(), coverage.clone());
         }
         if let Some(mutation) = self.mutation.as_ref().filter(|_| passed) {
-            report["domain_mutation"] = mutation.clone();
+            report.insert("domain_mutation".into(), mutation.clone());
         }
-        report
+        Value::Object(report)
     }
 }
 
@@ -118,7 +147,11 @@ impl Executor for System<'_> {
             );
         }
         for tool in check.tools {
-            self.tools[tool.name()].as_ref().map_err(Clone::clone)?;
+            self.tools
+                .get(tool.name())
+                .ok_or_else(|| format!("no verification observation for {}", tool.name()))?
+                .as_ref()
+                .map_err(Clone::clone)?;
         }
         for prerequisite in check.prerequisites {
             match prerequisite {
@@ -254,7 +287,12 @@ impl Executor for System<'_> {
             crate::migrations::git::isolate_repository(&mut command);
             execute_command(&mut command)
         } else {
-            run_program(self.root, check.program, &args)
+            run_external(
+                check,
+                Command::new(check.program)
+                    .current_dir(self.root)
+                    .args(&args),
+            )
         }
     }
 }
@@ -346,8 +384,19 @@ fn valid_hash(value: &str) -> bool {
 
 /// Standard tool output stays on the console; it is not copied into artifacts.
 /// Dynamic Git references are resolved before execution and passed directly to cargo.
-fn run_program(root: &Path, program: &str, args: &[String]) -> Outcome {
-    execute_command(Command::new(program).current_dir(root).args(args))
+fn run_external(check: &Check, command: &mut Command) -> Outcome {
+    if !check.tools.contains(&Tool::Deny) {
+        return execute_command(command);
+    }
+
+    // Cargo can reuse a cached index when the locked crates are already
+    // downloaded. cargo-deny reads yank status from that index, so start
+    // with an empty Cargo home even when the caller's cache is warm.
+    let audit_home = match isolation::Scratch::create("deny-cargo-home") {
+        Ok(home) => home,
+        Err(reason) => return Outcome::NotRun { reason },
+    };
+    execute_command(command.env("CARGO_HOME", &audit_home.0))
 }
 
 fn execute_command(command: &mut Command) -> Outcome {
@@ -498,7 +547,7 @@ mod tests {
     fn unavailable_user_supplied_base_and_environment_values_never_enter_evidence() {
         let root = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
         let system = System::new(root, Some("do-not-record-this-invalid-reference"), &[]);
-        let report = system.report(Group::Architecture, &[], false);
+        let report = system.report(Group::Architecture, &[], false, None);
         let rendered = serde_json::to_string(&report).unwrap();
         assert!(!rendered.contains("do-not-record-this-invalid-reference"));
         assert!(report["trusted_base"].is_null());
@@ -511,16 +560,61 @@ mod tests {
     fn real_process_success_failure_and_missing_executable_are_distinct() {
         let root = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
         assert_eq!(
-            run_program(root, "rustc", &["--version".into()]),
+            execute_command(Command::new("rustc").current_dir(root).arg("--version")),
             Outcome::Passed
         );
         assert!(matches!(
-            run_program(root, "rustc", &["--nonexistent-harness-fixture".into()]),
+            execute_command(
+                Command::new("rustc")
+                    .current_dir(root)
+                    .arg("--nonexistent-harness-fixture")
+            ),
             Outcome::Failed { .. }
         ));
         assert!(matches!(
-            run_program(root, "fleetiq-no-such-fixture-executable", &[]),
+            execute_command(Command::new("fleetiq-no-such-fixture-executable").current_dir(root)),
             Outcome::NotRun { .. }
         ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn deny_checks_reject_yanks_even_with_a_stale_caller_index() {
+        use super::super::{catalogue::CHECKS, isolation::Scratch};
+
+        let caller = Scratch::create("stale-deny-fixture").unwrap();
+        let stale_index = caller.0.join("stale-index");
+        std::fs::write(&stale_index, "formerly unyanked").unwrap();
+        let used_home = caller.0.join("used-home");
+        for id in ["deny", "harness-deny"] {
+            let check = CHECKS.iter().find(|check| check.id == id).unwrap();
+            // Model cargo-deny's success with stale metadata and rejection after
+            // populating an empty Cargo home. Run it at the real process boundary.
+            let mut child = Command::new("sh");
+            child
+                .args([
+                    "-ec",
+                    r#"if [ -f "$CARGO_HOME/stale-index" ]; then exit 0; fi
+test -d "$CARGO_HOME"
+test -z "$(ls -A "$CARGO_HOME")"
+printf '%s' "$CARGO_HOME" > "$1"
+exit 13"#,
+                    "deny-fixture",
+                ])
+                .arg(&used_home)
+                .env("CARGO_HOME", &caller.0);
+            assert_eq!(
+                run_external(check, &mut child),
+                Outcome::Failed {
+                    exit_code: Some(13)
+                }
+            );
+            let audit_home = std::fs::read_to_string(&used_home).unwrap();
+            assert!(!Path::new(&audit_home).exists());
+            assert_eq!(
+                std::fs::read_to_string(&stale_index).unwrap(),
+                "formerly unyanked"
+            );
+        }
     }
 }

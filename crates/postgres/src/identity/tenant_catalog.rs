@@ -61,16 +61,14 @@ impl TenantCatalogRepository for PostgresTenantCatalogRepository {
             })
             .collect::<Result<Vec<_>, PostgresRepositoryError>>()?;
 
-        let has_more = entries.len() > usize::from(query.page_size().get());
-        if has_more {
+        let next = if entries.len() > usize::from(query.page_size().get()) {
             entries.pop();
-        }
-        let next = has_more.then(|| {
-            let last = entries
+            entries
                 .last()
-                .expect("a page with an extra row retains at least one entry");
-            TenantCatalogCursor::new(last.tenant_id().clone())
-        });
+                .map(|last| TenantCatalogCursor::new(last.tenant_id().clone()))
+        } else {
+            None
+        };
 
         Ok(TenantCatalogPage::new(entries, next))
     }

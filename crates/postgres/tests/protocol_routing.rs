@@ -1,4 +1,6 @@
 //! Real concurrency, persisted invariants and host-scoped routing eligibility.
+#![cfg(test)]
+
 #[path = "protocol_routing/support.rs"]
 mod support;
 use fleetiq_domain::{ActorId, AssetId, ExternalIdentifierAuthority, TenantId, UnixTimeMillis};

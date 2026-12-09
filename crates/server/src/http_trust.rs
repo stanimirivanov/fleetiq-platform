@@ -23,12 +23,13 @@ pub(crate) fn read_certificates(path: &Path) -> Option<Vec<Certificate>> {
             return None;
         }
         let end = remaining.find(END)? + END.len();
-        let parsed = Certificate::from_pem_bundle(&remaining.as_bytes()[..end]).ok()?;
+        let (certificate, rest) = remaining.split_at_checked(end)?;
+        let parsed = Certificate::from_pem_bundle(certificate.as_bytes()).ok()?;
         if parsed.len() != 1 {
             return None;
         }
         certificates.extend(parsed);
-        remaining = remaining[end..].trim();
+        remaining = rest.trim();
     }
     (!certificates.is_empty()).then_some(certificates)
 }

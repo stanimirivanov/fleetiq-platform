@@ -6,10 +6,13 @@ use crate::{MAX_FRAME_BYTES, WireError};
 /// # Errors
 /// Rejects incomplete, trailing, non-digit or non-15-byte handshakes.
 pub fn identify(frame: &[u8]) -> Result<&str, WireError> {
-    if frame.len() != 17 || frame[..2] != [0, 15] || !frame[2..].iter().all(u8::is_ascii_digit) {
+    let [0, 15, imei @ ..] = frame else {
+        return Err(WireError::Malformed);
+    };
+    if imei.len() != 15 || !imei.iter().all(u8::is_ascii_digit) {
         return Err(WireError::Malformed);
     }
-    std::str::from_utf8(&frame[2..]).map_err(|_| WireError::Malformed)
+    std::str::from_utf8(imei).map_err(|_| WireError::Malformed)
 }
 /// Finds the first complete frame in possibly fragmented/coalesced input.
 ///

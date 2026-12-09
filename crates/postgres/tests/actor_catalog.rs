@@ -1,5 +1,7 @@
 //! Integration tests for the authorized, cursor-paginated actor catalogue.
 
+#![cfg(test)]
+
 use std::error::Error;
 
 use fleetiq_access::{ManageIdentity, PlatformAuthorizationService};

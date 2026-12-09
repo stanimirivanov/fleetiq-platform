@@ -1,4 +1,6 @@
 //! Real-database scheduling, fencing, retries and atomic completion.
+#![cfg(test)]
+
 use fleetiq_analytics::*;
 use fleetiq_domain::{AssetId, TenantId, UnixTimeMillis};
 use fleetiq_postgres::{PostgresCalculatorPreparation, PostgresCalculatorWork};

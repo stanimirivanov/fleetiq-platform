@@ -100,11 +100,14 @@ impl<'a> Snapshot<'a> {
                 return Err(failed("could not parse a Git entry"));
             };
             let fields: Vec<_> = header.split_ascii_whitespace().collect();
-            if fields.len() != 3 || matches!(source, Source::Index) && fields[2] != "0" {
+            let [mode, _, stage] = fields.as_slice() else {
+                return Err(failed("could not inspect an unresolved Git entry"));
+            };
+            if matches!(source, Source::Index) && *stage != "0" {
                 return Err(failed("could not inspect an unresolved Git entry"));
             }
             if entries
-                .insert(path.to_owned(), fields[0].to_owned())
+                .insert(path.to_owned(), (*mode).to_owned())
                 .is_some()
             {
                 return Err(failed("Git reported a duplicate path"));
@@ -122,10 +125,10 @@ impl<'a> Snapshot<'a> {
     }
 
     pub(super) fn read(&self, path: &str) -> Result<Option<Vec<u8>>, String> {
-        if !self.contains(path) {
+        let Some(mode) = self.entries.get(path) else {
             return Ok(None);
-        }
-        if !matches!(self.entries[path].as_str(), "100644" | "100755") {
+        };
+        if !matches!(mode.as_str(), "100644" | "100755") {
             return Err(failed("a configuration path is not a regular file"));
         }
         let bytes = match self.source {

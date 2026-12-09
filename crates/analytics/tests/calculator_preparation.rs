@@ -1,4 +1,6 @@
 //! Public preparation and one-shot execution contracts.
+#![cfg(test)]
+
 use std::{
     convert::Infallible,
     future::{Future, ready},

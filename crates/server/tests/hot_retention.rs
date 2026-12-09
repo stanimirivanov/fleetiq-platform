@@ -1,4 +1,6 @@
 //! Exact hot reclamation, protected dependencies and retry/restore compatibility.
+#![cfg(test)]
+
 #[path = "../../archive/tests/support/provider.rs"]
 mod provider;
 use fleetiq_domain::UnixTimeMillis;

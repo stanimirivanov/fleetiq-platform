@@ -1,4 +1,6 @@
 //! Registry retry, ownership and immutability against the complete migration chain.
+#![cfg(test)]
+
 use fleetiq_analytics::{
     CalculatorDefinition, CalculatorId, CalculatorImplementation, CalculatorRef,
     CalculatorRegistrationOutcome, CalculatorVersion,

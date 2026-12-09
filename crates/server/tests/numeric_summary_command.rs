@@ -1,4 +1,6 @@
 //! Process and HTTP coverage for the trusted numeric summary command.
+#![cfg(test)]
+
 use reqwest::{Client, StatusCode};
 use serde_json::Value;
 use sqlx::{ConnectOptions, PgPool};

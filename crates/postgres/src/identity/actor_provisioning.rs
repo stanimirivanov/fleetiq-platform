@@ -76,20 +76,18 @@ impl ActorProvisioningRepository for PostgresActorProvisioning {
             .await
             .map_err(repository_error)?;
 
-            if existing.len() == 1 {
-                let existing = &existing[0];
-                if existing.provisioning_id == command.provisioning_id().as_str()
-                    && existing.actor_id == command.actor_id().as_str()
-                    && existing.authority_id == identity.authority_id().as_str()
-                    && existing.subject == identity.subject().as_str()
-                    && existing.provisioner_actor_id == command.provisioner_actor_id().as_str()
-                    && command.accepts_recorded_at(fleetiq_domain::UnixTimeMillis::new(
-                        existing.recorded_at_ms,
-                    ))
-                {
-                    transaction.commit().await.map_err(repository_error)?;
-                    return Ok(ActorProvisioningOutcome::AlreadyProvisioned);
-                }
+            if let [existing] = existing.as_slice()
+                && existing.provisioning_id == command.provisioning_id().as_str()
+                && existing.actor_id == command.actor_id().as_str()
+                && existing.authority_id == identity.authority_id().as_str()
+                && existing.subject == identity.subject().as_str()
+                && existing.provisioner_actor_id == command.provisioner_actor_id().as_str()
+                && command.accepts_recorded_at(fleetiq_domain::UnixTimeMillis::new(
+                    existing.recorded_at_ms,
+                ))
+            {
+                transaction.commit().await.map_err(repository_error)?;
+                return Ok(ActorProvisioningOutcome::AlreadyProvisioned);
             }
 
             return Err(PostgresActorProvisioningError::IdentityCollision {

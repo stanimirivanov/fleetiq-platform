@@ -43,8 +43,8 @@ pub(super) fn check(repository: &Repository) -> Vec<Violation> {
         }
     };
     let (Some(guides), Some(sensors)) = (
-        manifest["guides"].as_array(),
-        manifest["sensors"].as_array(),
+        manifest.get("guides").and_then(Value::as_array),
+        manifest.get("sensors").and_then(Value::as_array),
     ) else {
         return vec![manifest_error(
             "manifest must contain guide and sensor arrays",
@@ -52,8 +52,8 @@ pub(super) fn check(repository: &Repository) -> Vec<Violation> {
         )];
     };
     if !has_fields(&manifest, &["schema_version", "owner", "guides", "sensors"])
-        || manifest["schema_version"].as_u64() != Some(1)
-        || manifest["owner"].as_str() != Some("fleetiq-platform")
+        || manifest.get("schema_version").and_then(Value::as_u64) != Some(1)
+        || manifest.get("owner").and_then(Value::as_str) != Some("fleetiq-platform")
     {
         return vec![manifest_error(
             "invalid manifest schema version, owner, or fields",

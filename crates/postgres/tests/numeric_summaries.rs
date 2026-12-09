@@ -1,4 +1,6 @@
 //! Versioned snapshots never overwrite prior derived evidence.
+#![cfg(test)]
+
 use fleetiq_domain::{
     AssetId, DefinitionVersion, PropertyDefinitionId, PropertyDefinitionRef, SignalTarget, TenantId,
 };

@@ -26,7 +26,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
-use std::{fmt::Write, sync::Arc};
+use std::sync::Arc;
 struct Context<A> {
     authentication: A,
     authorization: TenantAuthorizationService<PostgresTenantAccessPolicy>,
@@ -112,11 +112,8 @@ fn millis(s: &str) -> Option<i64> {
     (n.to_string() == s).then_some(n)
 }
 fn scope(value: impl Serialize) -> Result<String, ReadError> {
-    let mut result = String::with_capacity(64);
-    for b in Sha256::digest(serde_json::to_vec(&value).map_err(|_| internal())?) {
-        write!(&mut result, "{b:02x}").expect("writing to String cannot fail");
-    }
-    Ok(result)
+    let digest = Sha256::digest(serde_json::to_vec(&value).map_err(|_| internal())?);
+    Ok(crate::hex::encode(&digest))
 }
 async fn authorize<A: RequestAuthenticator>(
     c: &Context<A>,
@@ -190,7 +187,11 @@ async fn list<A: RequestAuthenticator>(
         Some(
             cursor_codec::encode(&Key {
                 scope: binding,
-                event: r.replay["end"].as_i64().ok_or_else(internal)?,
+                event: r
+                    .replay
+                    .get("end")
+                    .and_then(Value::as_i64)
+                    .ok_or_else(internal)?,
                 evaluation: r.id.clone(),
                 index: 0,
             })

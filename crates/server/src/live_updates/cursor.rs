@@ -2,21 +2,15 @@
 use fleetiq_domain::{SignalTarget, TenantId};
 use fleetiq_projection::DeliveryPosition;
 use sha2::{Digest, Sha256};
-use std::fmt::Write;
 
-pub(super) fn scope(tenant: &TenantId, target: &SignalTarget) -> String {
+pub(super) fn scope(tenant: &TenantId, target: &SignalTarget) -> Result<String, serde_json::Error> {
     let bytes = serde_json::to_vec(&(
         tenant.as_str(),
         target.asset_id().as_str(),
         target.property().id().as_str(),
         target.property().version().get(),
-    ))
-    .expect("serializing identifier strings cannot fail");
-    let mut result = String::with_capacity(64);
-    for byte in &Sha256::digest(bytes) {
-        write!(&mut result, "{byte:02x}").expect("writing to String cannot fail");
-    }
-    result
+    ))?;
+    Ok(crate::hex::encode(&Sha256::digest(bytes)))
 }
 pub(super) fn encode(scope: &str, position: DeliveryPosition) -> String {
     format!("v1.{scope}.{}.{}", position.generation, position.revision)

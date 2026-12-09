@@ -103,8 +103,9 @@ fn metadata_lines(document: &Document, line_count: usize) -> (usize, usize) {
         .enumerate()
         .find(|(_, heading)| heading.level == 2 && heading.text.trim() == "Status")
     {
-        let end = headings[index + 1..]
+        let end = headings
             .iter()
+            .skip(index + 1)
             .find(|heading| heading.level <= 2)
             .map_or(line_count + 1, |heading| heading.line);
         return (status.line, end);

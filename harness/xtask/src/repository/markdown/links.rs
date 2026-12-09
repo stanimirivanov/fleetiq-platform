@@ -140,8 +140,8 @@ fn decode(value: &str) -> Result<String, String> {
 fn has_valid_percent_encoding(value: &str) -> bool {
     let bytes = value.as_bytes();
     let mut index = 0;
-    while index < bytes.len() {
-        if bytes[index] != b'%' {
+    while let Some(&byte) = bytes.get(index) {
+        if byte != b'%' {
             index += 1;
             continue;
         }
@@ -183,10 +183,7 @@ fn is_machine_absolute(destination: &str) -> bool {
     destination
         .get(..5)
         .is_some_and(|prefix| prefix.eq_ignore_ascii_case("file:"))
-        || (bytes.len() >= 3
-            && bytes[0].is_ascii_alphabetic()
-            && bytes[1] == b':'
-            && matches!(bytes[2], b'/' | b'\\'))
+        || matches!(bytes, [drive, b':', b'/' | b'\\', ..] if drive.is_ascii_alphabetic())
 }
 
 // A drive letter otherwise resembles a valid URI scheme. Decode only its
@@ -194,13 +191,12 @@ fn is_machine_absolute(destination: &str) -> bool {
 // destinations retain their existing unvalidated percent-encoding semantics.
 fn is_escaped_drive_absolute(destination: &str) -> bool {
     let bytes = destination.as_bytes();
-    bytes.len() >= 3
-        && bytes[0].is_ascii_alphabetic()
-        && bytes[1] == b':'
-        && bytes[2] == b'%'
-        && percent_decode_str(&destination[2..])
-            .next()
-            .is_some_and(|byte| matches!(byte, b'/' | b'\\'))
+    matches!(bytes, [drive, b':', b'%', ..] if drive.is_ascii_alphabetic())
+        && destination.get(2..).is_some_and(|path| {
+            percent_decode_str(path)
+                .next()
+                .is_some_and(|byte| matches!(byte, b'/' | b'\\'))
+        })
 }
 
 fn resolve_relative_path(source: &str, destination: &str) -> Result<PathBuf, String> {

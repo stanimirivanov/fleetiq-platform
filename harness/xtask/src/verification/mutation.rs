@@ -155,14 +155,18 @@ fn summarize(
     let (control_field, control_function, control_suffix) = target.control();
     let mut control_caught = false;
     for outcome in mutants {
-        let mutant = &outcome["scenario"]["Mutant"];
+        let invalid_outcome = "outcome does not match a unique selected mutation";
+        let mutant = outcome.pointer("/scenario/Mutant").ok_or(invalid_outcome)?;
         let name = name(target, mutant)
             .filter(|name| remaining.remove(name))
-            .ok_or("outcome does not match a unique selected mutation")?;
+            .ok_or(invalid_outcome)?;
         match outcome["summary"].as_str() {
             Some("CaughtMutant") => {
                 caught += 1;
-                control_caught |= mutant["function"]["function_name"] == control_function
+                control_caught |= mutant
+                    .pointer("/function/function_name")
+                    .and_then(Value::as_str)
+                    == Some(control_function)
                     && name.ends_with(control_suffix);
             }
             Some("MissedMutant") => missed.push(name),

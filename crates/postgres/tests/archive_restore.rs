@@ -1,4 +1,6 @@
 //! PostgreSQL ownership, atomic membership and staging-budget invariants.
+#![cfg(test)]
+
 use fleetiq_domain::TenantId;
 use fleetiq_history::{
     archive_work::{ArchiveClaim, ArchiveObject, ArchiveWorkRepository},

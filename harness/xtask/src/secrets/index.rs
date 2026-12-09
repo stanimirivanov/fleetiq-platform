@@ -42,13 +42,12 @@ pub(super) fn parse_entries(bytes: &[u8]) -> Result<BTreeMap<PathBuf, String>, S
             .split_once('\t')
             .ok_or_else(|| failure("Git returned a malformed index entry"))?;
         let fields: Vec<_> = header.split_whitespace().collect();
-        if fields.len() != 3 || fields[2] != "0" || !matches!(fields[0], "100644" | "100755") {
+        let &["100644" | "100755", object, "0"] = fields.as_slice() else {
             return Err(failure(
                 "secret scanning requires resolved regular index files; symlinks and submodules are not admitted",
             ));
-        }
-        if !matches!(fields[1].len(), 40 | 64)
-            || !fields[1].bytes().all(|byte| byte.is_ascii_hexdigit())
+        };
+        if !matches!(object.len(), 40 | 64) || !object.bytes().all(|byte| byte.is_ascii_hexdigit())
         {
             return Err(failure("Git returned an invalid index object identifier"));
         }
@@ -58,7 +57,7 @@ pub(super) fn parse_entries(bytes: &[u8]) -> Result<BTreeMap<PathBuf, String>, S
             .next()
             .ok_or_else(|| failure("Git returned an empty index path"))?;
         reject_ignore(&path)?;
-        if entries.insert(path, fields[1].to_owned()).is_some() {
+        if entries.insert(path, object.to_owned()).is_some() {
             return Err(failure("Git index entries must be unique and resolved"));
         }
     }
@@ -114,22 +113,22 @@ pub(super) fn parse_blobs(
     let malformed = || failure("Git returned incomplete raw index blob evidence");
     let mut blobs = BTreeMap::new();
     for (path, object) in entries {
-        let end = bytes
-            .iter()
-            .position(|byte| *byte == b'\n')
-            .ok_or_else(malformed)?;
-        let header = std::str::from_utf8(&bytes[..end]).map_err(|_| malformed())?;
+        let mut parts = bytes.splitn(2, |byte| *byte == b'\n');
+        let (Some(header), Some(body)) = (parts.next(), parts.next()) else {
+            return Err(malformed());
+        };
+        let header = std::str::from_utf8(header).map_err(|_| malformed())?;
         let fields: Vec<_> = header.split_whitespace().collect();
-        if fields.len() != 3 || fields[0] != object || fields[1] != "blob" {
+        let &[actual, "blob", size] = fields.as_slice() else {
+            return Err(malformed());
+        };
+        if actual != object {
             return Err(malformed());
         }
-        let size = fields[2].parse::<usize>().map_err(|_| malformed())?;
-        let body = &bytes[end + 1..];
-        if body.get(size) != Some(&b'\n') {
-            return Err(malformed());
-        }
-        blobs.insert(path.clone(), body[..size].to_vec());
-        bytes = &body[size + 1..];
+        let size = size.parse::<usize>().map_err(|_| malformed())?;
+        let (blob, remaining) = body.split_at_checked(size).ok_or_else(malformed)?;
+        bytes = remaining.strip_prefix(b"\n").ok_or_else(malformed)?;
+        blobs.insert(path.clone(), blob.to_vec());
     }
     if !bytes.is_empty() {
         return Err(malformed());

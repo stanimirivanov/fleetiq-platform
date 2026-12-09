@@ -1,4 +1,6 @@
 //! Attributed appends against real PostgreSQL, including immutable exact retries.
+#![cfg(test)]
+
 mod revision_commands {
     mod concurrency;
     mod invariants;

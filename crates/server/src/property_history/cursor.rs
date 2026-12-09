@@ -8,7 +8,6 @@ use fleetiq_telemetry::{
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::fmt::Write;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -116,14 +115,7 @@ fn scope(
         start,
         end,
     ))?;
-    // sha2's digest array does not implement LowerHex; encode each byte to
-    // preserve the version-one lowercase, zero-padded scope representation.
-    let digest = Sha256::digest(bytes);
-    let mut hex = String::with_capacity(64);
-    for byte in &digest {
-        write!(&mut hex, "{byte:02x}").expect("writing to String cannot fail");
-    }
-    Ok(hex)
+    Ok(crate::hex::encode(&Sha256::digest(bytes)))
 }
 pub(super) use crate::cursor_codec::{decode, encode};
 

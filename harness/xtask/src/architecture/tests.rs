@@ -137,7 +137,39 @@ fn removed_dependency_makes_its_permanent_rule_stale() {
 
 #[test]
 fn declared_policy_is_consistent_and_acyclic() {
-    assert_eq!(validate_policy(), Vec::<String>::new());
+    assert_eq!(
+        validate_policy(PACKAGE_POLICIES, TEMPORARY_EXCEPTIONS),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn unknown_policy_target_does_not_hide_a_production_cycle() {
+    let packages = [
+        PackagePolicy {
+            name: "a",
+            role: model::CrateRole::Domain,
+            normal: &["b", "unknown"],
+            development: &[],
+            build: &[],
+        },
+        PackagePolicy {
+            name: "b",
+            role: model::CrateRole::Domain,
+            normal: &[],
+            development: &[],
+            build: &[],
+        },
+    ];
+    let unknown = "dependency policy targets an unknown package: a -[normal]-> unknown";
+    assert_eq!(validate_policy(&packages, &[]), [unknown]);
+
+    let [source, mut target] = packages;
+    target.normal = &["a"];
+    assert_eq!(
+        validate_policy(&[source, target], &[]),
+        [unknown, "production dependency policy contains a cycle"]
+    );
 }
 
 #[test]

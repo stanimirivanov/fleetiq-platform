@@ -1,5 +1,7 @@
 //! Integration tests for persisted exact platform action grants.
 
+#![cfg(test)]
+
 use std::error::Error;
 
 use fleetiq_access::{

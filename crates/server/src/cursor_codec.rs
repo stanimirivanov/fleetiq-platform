@@ -1,15 +1,12 @@
 //! Shared version-one bounded opaque positions; tokens never grant authority.
 use serde::{Serialize, de::DeserializeOwned};
-use std::fmt::Write;
 
 // Hex keeps opaque JSON keys URL-safe without another runtime dependency. The
 // prefix is a codec version, not a signature; every lookup rechecks scope/grant.
 pub(crate) fn encode<T: Serialize>(value: &T) -> Result<String, serde_json::Error> {
     let bytes = serde_json::to_vec(value)?;
     let mut result = String::from("v1.");
-    for byte in bytes {
-        write!(&mut result, "{byte:02x}").expect("writing to String cannot fail");
-    }
+    crate::hex::append(&mut result, &bytes);
     Ok(result)
 }
 pub(crate) fn decode<T: DeserializeOwned>(value: &str) -> Option<T> {

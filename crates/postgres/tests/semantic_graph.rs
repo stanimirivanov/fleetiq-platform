@@ -1,4 +1,6 @@
 //! Bounded real PostgreSQL graph reads with active temporal/integrity constraints.
+#![cfg(test)]
+
 #[path = "semantic_graph/support.rs"]
 mod support;
 use fleetiq_domain::{AssetId, TenantId};

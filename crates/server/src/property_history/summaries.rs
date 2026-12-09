@@ -116,13 +116,15 @@ pub(super) async fn list<A: RequestAuthenticator>(
             });
         };
         let offset = position.as_ref().map_or(0, |p| p.offset);
-        if offset >= summary.buckets.len() { return Ok(invalid()); }
-        let end = (offset + limit).min(summary.buckets.len());
+        let end = offset.saturating_add(limit).min(summary.buckets.len());
+        let Some(page) = summary.buckets.get(offset..end).filter(|page| !page.is_empty()) else {
+            return Ok(invalid());
+        };
         let next_after = if end < summary.buckets.len() {
             Some(cursor_codec::encode(&Position { scope, series: summary.receipt.series, revision: summary.receipt.revision, offset: end })
                 .map_err(|_| ProtectedRequestError::Internal)?)
         } else { None };
-        let buckets = summary.buckets[offset..end].iter().map(|b| json!({
+        let buckets = page.iter().map(|b| json!({
             "start_ms": b.start.to_string(), "end_ms": b.end.to_string(),
             "total": b.total, "count": b.count, "excluded": b.excluded,
             "min": b.minimum.as_ref().map(|v| v.normalized().to_plain_string()),

@@ -125,6 +125,6 @@ fn rejects_malformed_toml_and_malformed_lockfile_shapes() {
 
 #[test]
 fn the_current_complete_lockfile_matches_the_approved_exception() {
-    let path = Path::new(super::super::WORKSPACE_MANIFEST).with_file_name("Cargo.lock");
+    let path = Path::new(super::super::WORKSPACE_ROOT).join("Cargo.lock");
     check(&path).expect("the committed complete graph should retain the exact approved scope");
 }

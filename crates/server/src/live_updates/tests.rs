@@ -141,8 +141,8 @@ async fn duplicate_and_cross_scope_resume_headers_are_rejected(pool: PgPool) {
         generation: 1,
         revision: 0,
     };
-    let own_cursor = cursor::encode(&cursor::scope(&tenant, &own_target), position);
-    let other_cursor = cursor::encode(&cursor::scope(&tenant, &other_target), position);
+    let own_cursor = cursor::encode(&cursor::scope(&tenant, &own_target).unwrap(), position);
+    let other_cursor = cursor::encode(&cursor::scope(&tenant, &other_target).unwrap(), position);
     for (value, duplicate) in [(other_cursor.as_str(), false), (own_cursor.as_str(), true)] {
         let mut request = Request::get(ROOT)
             .header("authorization", format!("Bearer {TOKEN}"))

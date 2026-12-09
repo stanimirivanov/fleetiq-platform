@@ -37,12 +37,14 @@ impl ExportKey {
     /// Rejects empty, oversized or noncanonical keys.
     pub fn new(value: impl Into<String>) -> Result<Self, ExportFailure> {
         let value = value.into();
-        if value.is_empty()
-            || value.len() > 128
+        if value.len() > 128
+            || !value
+                .as_bytes()
+                .first()
+                .is_some_and(u8::is_ascii_alphanumeric)
             || !value
                 .bytes()
                 .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"._-".contains(&b))
-            || !value.as_bytes()[0].is_ascii_alphanumeric()
         {
             return Err(ExportFailure::Bounds);
         }

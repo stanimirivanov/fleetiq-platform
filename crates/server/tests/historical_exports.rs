@@ -1,4 +1,6 @@
 //! Durable export selections preserve original exact evidence across restart and cancellation.
+#![cfg(test)]
+
 use fleetiq_domain::{
     AssetId, DefinitionVersion, PropertyDefinitionId, PropertyDefinitionRef, SignalTarget, TenantId,
 };

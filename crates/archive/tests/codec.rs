@@ -1,4 +1,6 @@
 //! Exact evidence and hostile segment regression fixtures.
+#![cfg(test)]
+
 use fleetiq_archive::{decode, encode};
 use fleetiq_domain::{
     AssetId, DefinitionVersion, DeviceEndpointId, PropertyDefinitionId, PropertyDefinitionRef,

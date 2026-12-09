@@ -9,7 +9,7 @@ use axum::{
         DefaultBodyLimit, Path, Query, State as ExtractState,
         rejection::{JsonRejection, PathRejection, QueryRejection},
     },
-    http::{HeaderMap, StatusCode, header},
+    http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
     routing::put,
 };
@@ -67,7 +67,7 @@ fn problem(status: StatusCode, title: &'static str) -> Response {
 async fn method_not_allowed() -> Response {
     let mut r = problem(StatusCode::METHOD_NOT_ALLOWED, "Method not allowed");
     r.headers_mut()
-        .insert(header::ALLOW, "PUT".parse().expect("static header"));
+        .insert(header::ALLOW, const { HeaderValue::from_static("PUT") });
     r
 }
 pub(crate) fn receipt(r: &AlertAcknowledgement) -> Value {

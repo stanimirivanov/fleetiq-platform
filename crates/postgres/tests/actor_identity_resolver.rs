@@ -1,5 +1,7 @@
 //! Integration tests for exact external-identity to actor resolution.
 
+#![cfg(test)]
+
 use std::error::Error;
 
 use fleetiq_access::ActorIdentityResolver;

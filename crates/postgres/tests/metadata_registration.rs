@@ -1,4 +1,6 @@
 //! Real PostgreSQL proves atomicity, winner visibility and durable provenance.
+#![cfg(test)]
+
 mod metadata_registration {
     mod concurrency;
     mod invariants;

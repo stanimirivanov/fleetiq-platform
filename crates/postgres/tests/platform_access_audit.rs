@@ -1,5 +1,7 @@
 //! Integration tests for authorized, cursor-paginated platform audit queries.
 
+#![cfg(test)]
+
 use std::error::Error;
 
 use fleetiq_access::{ManagePlatformAccess, PlatformAction, PlatformAuthorizationService};

@@ -1,4 +1,6 @@
 //! Real provider restore is exact, atomic, bounded and independently expiring.
+#![cfg(test)]
+
 #[path = "../../archive/tests/support/provider.rs"]
 mod provider;
 use fleetiq_archive::objects::{ArchiveObjectRef, ImmutableArchiveObjects};

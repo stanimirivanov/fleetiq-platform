@@ -1,4 +1,6 @@
 //! Exact arithmetic and fixed bucket semantics precede persistence.
+#![cfg(test)]
+
 use fleetiq_domain::{PropertyValue, PropertyValueKind, UnitId};
 use fleetiq_history::downsampling::{NumericSample, NumericSpec, SummaryFailure, summarize};
 use fleetiq_telemetry::ObservationQuality;

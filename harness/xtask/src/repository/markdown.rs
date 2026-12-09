@@ -155,31 +155,14 @@ pub(super) fn check_tldr(repository: &Repository) -> Vec<Violation> {
         .values()
         .filter(|document| requires_tldr(document))
         .filter_map(|document| {
-            let title = document
-                .headings
-                .iter()
-                .position(|heading| heading.level == 1);
-            let first_h2 = document.headings.iter().find(|heading| heading.level == 2);
-            let summary = document
-                .headings
-                .iter()
-                .position(|heading| heading.level == 2);
-            if first_h2.is_some_and(|heading| {
-                heading.text.trim() == "TL;DR"
-                    && document
-                        .first_raw_html_between(heading.line, heading.line + 1)
-                        .is_none()
-            }) && title.is_some_and(|title| summary.is_some_and(|summary| title < summary))
-                && title.is_some_and(|title| {
-                    first_h2.is_some_and(|summary| {
-                        no_prose_before_summary(
-                            document,
-                            document.headings[title].line,
-                            summary.line,
-                        )
-                    })
-                })
-                && summary.is_some_and(|summary| has_summary_body(document, summary))
+            let title = document.headings.iter().enumerate().find(|(_, heading)| heading.level == 1);
+            let first_h2 = document.headings.iter().enumerate().find(|(_, heading)| heading.level == 2);
+            if let (Some((title_index, title)), Some((summary_index, summary))) = (title, first_h2)
+                && title_index < summary_index
+                && summary.text.trim() == "TL;DR"
+                && document.first_raw_html_between(summary.line, summary.line + 1).is_none()
+                && no_prose_before_summary(document, title.line, summary.line)
+                && has_summary_body(document, summary_index, summary.line)
             {
                 return None;
             }
@@ -187,14 +170,8 @@ pub(super) fn check_tldr(repository: &Repository) -> Vec<Violation> {
             Some(Violation::new(
                 document.relative_path.clone(),
                 first_h2.map_or_else(
-                    || {
-                        document
-                            .headings
-                            .iter()
-                            .find(|heading| heading.level == 1)
-                            .map_or(1, |heading| heading.line + 1)
-                    },
-                    |heading| heading.line,
+                    || title.map_or(1, |(_, heading)| heading.line + 1),
+                    |(_, heading)| heading.line,
                 ),
                 "markdown.tldr",
                 "long-form guide must begin its level-two sections with a non-empty `TL;DR`",
@@ -205,15 +182,16 @@ pub(super) fn check_tldr(repository: &Repository) -> Vec<Violation> {
         .collect()
 }
 
-fn has_summary_body(document: &Document, summary_index: usize) -> bool {
-    let summary = &document.headings[summary_index];
-    let end = document.headings[summary_index + 1..]
+fn has_summary_body(document: &Document, summary_index: usize, summary_line: usize) -> bool {
+    let end = document
+        .headings
         .iter()
+        .skip(summary_index + 1)
         .find(|heading| heading.level <= 2)
         .map_or_else(|| document.body.lines().count() + 1, |heading| heading.line);
     document.body.lines().enumerate().any(|(index, source)| {
         let line = index + 1;
-        line > summary.line
+        line > summary_line
             && line < end
             && !source.trim_start().starts_with('#')
             && document.first_raw_html_between(line, line + 1).is_none()

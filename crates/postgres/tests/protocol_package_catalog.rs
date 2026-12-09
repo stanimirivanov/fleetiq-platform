@@ -1,5 +1,7 @@
 //! Integration tests for the PostgreSQL protocol-package catalogue adapter.
 
+#![cfg(test)]
+
 use std::{error::Error, num::NonZeroU64};
 
 use fleetiq_domain::TenantId;

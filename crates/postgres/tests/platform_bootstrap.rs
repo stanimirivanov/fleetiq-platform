@@ -1,5 +1,7 @@
 //! Integration tests for one-time atomic platform bootstrap.
 
+#![cfg(test)]
+
 use std::error::Error;
 
 use fleetiq_access::{

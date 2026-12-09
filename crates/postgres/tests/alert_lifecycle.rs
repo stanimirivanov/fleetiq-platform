@@ -1,4 +1,6 @@
 //! Real PostgreSQL lifecycle, replay, selection, cancellation and outbox guarantees.
+#![cfg(test)]
+
 use fleetiq_analytics::*;
 use fleetiq_domain::*;
 use fleetiq_postgres::{

@@ -1,0 +1,4 @@
+# Integration test crates use cfg(test) to include their fixture helpers in these exemptions.
+allow-expect-in-tests = true
+allow-indexing-slicing-in-tests = true
+allow-unwrap-in-tests = true

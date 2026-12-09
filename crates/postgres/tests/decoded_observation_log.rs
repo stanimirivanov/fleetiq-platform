@@ -1,5 +1,7 @@
 //! Integration tests for the PostgreSQL decoded-observation log.
 
+#![cfg(test)]
+
 use std::{error::Error, str::FromStr};
 
 use bigdecimal::BigDecimal;

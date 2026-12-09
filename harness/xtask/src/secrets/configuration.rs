@@ -78,16 +78,12 @@ fn validate_exception(value: &Value) -> Result<(), SecretsError> {
         ));
     }
     for key in ["paths", "regexes"] {
-        let values = table
-            .get(key)
-            .and_then(Value::as_array)
-            .filter(|values| values.len() == 1)
-            .ok_or_else(|| {
-                failure(
-                    "each secret-scanning exception requires one exact path and one exact secret",
-                )
-            })?;
-        let pattern = values[0]
+        let Some([pattern]) = table.get(key).and_then(Value::as_array).map(Vec::as_slice) else {
+            return Err(failure(
+                "each secret-scanning exception requires one exact path and one exact secret",
+            ));
+        };
+        let pattern = pattern
             .as_str()
             .ok_or_else(|| failure("secret-scanning exception patterns must be strings"))?;
         let portable;

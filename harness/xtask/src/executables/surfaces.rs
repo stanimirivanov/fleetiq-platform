@@ -215,14 +215,15 @@ fn workflow_steps(
 }
 
 fn digest(bytes: &[u8]) -> String {
-    const DIGITS: &[u8; 16] = b"0123456789abcdef";
+    let digit = |nibble| {
+        char::from(if nibble < 10 {
+            b'0' + nibble
+        } else {
+            b'a' + (nibble - 10)
+        })
+    };
     Sha256::digest(bytes)
         .iter()
-        .flat_map(|byte| {
-            [
-                char::from(DIGITS[usize::from(byte >> 4)]),
-                char::from(DIGITS[usize::from(byte & 15)]),
-            ]
-        })
+        .flat_map(|byte| [digit(byte >> 4), digit(byte & 15)])
         .collect()
 }

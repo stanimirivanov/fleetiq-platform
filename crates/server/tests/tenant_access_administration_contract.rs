@@ -1,4 +1,6 @@
 //! Tenant access contract enforces exact authority, bounded pages, and closed actions.
+#![cfg(test)]
+
 use jsonschema::validator_for;
 use serde_json::{Value, json};
 const SPEC: &str = include_str!("../../../contracts/http/dist/openapi.json");

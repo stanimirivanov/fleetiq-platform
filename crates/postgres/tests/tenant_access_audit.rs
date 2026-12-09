@@ -1,5 +1,7 @@
 //! Integration tests for authorized, cursor-paginated access audit queries.
 
+#![cfg(test)]
+
 use std::error::Error;
 
 use fleetiq_access::{ManageAccess, TenantAction, TenantAuthorizationService};

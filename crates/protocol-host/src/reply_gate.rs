@@ -77,11 +77,16 @@ impl DeferredReply {
     /// validate this invariant before a deferred reply can exist.
     #[must_use]
     pub fn into_proposal(self) -> fleetiq_protocol_sdk::ProposedReply {
-        fleetiq_protocol_sdk::ProposedReply::new(
+        #[expect(
+            clippy::expect_used,
+            reason = "ReplyGate::stage takes bytes from a validated nonempty ProposedReply; no other path constructs DeferredReply"
+        )]
+        let proposal = fleetiq_protocol_sdk::ProposedReply::new(
             Vec::from(self.0),
             fleetiq_protocol_sdk::ReplyRelease::AfterDurableAcceptance,
         )
-        .expect("deferred replies originate from nonempty validated proposals")
+        .expect("deferred replies originate from nonempty validated proposals");
+        proposal
     }
     /// Releases the reply after the triggering frame has been durably accepted.
     ///

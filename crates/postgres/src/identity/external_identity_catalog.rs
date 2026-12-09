@@ -64,20 +64,18 @@ impl ExternalIdentityCatalogRepository for PostgresExternalIdentityCatalogReposi
             })
             .collect::<Result<Vec<_>, PostgresRepositoryError>>()?;
 
-        let has_more = entries.len() > usize::from(query.page_size().get());
-        if has_more {
+        let next = if entries.len() > usize::from(query.page_size().get()) {
             entries.pop();
-        }
-        let next = has_more.then(|| {
-            let identity = entries
-                .last()
-                .expect("a page with an extra row retains at least one entry")
-                .external_identity();
-            ExternalIdentityCatalogCursor::new(
-                identity.authority_id().clone(),
-                identity.subject().clone(),
-            )
-        });
+            entries.last().map(|last| {
+                let identity = last.external_identity();
+                ExternalIdentityCatalogCursor::new(
+                    identity.authority_id().clone(),
+                    identity.subject().clone(),
+                )
+            })
+        } else {
+            None
+        };
 
         Ok(ExternalIdentityCatalogPage::new(entries, next))
     }

@@ -1,4 +1,6 @@
 //! Conformance of an actual source-built Rust guest, not a hand-written ABI fixture.
+#![cfg(test)]
+
 use fleetiq_protocol_host::{
     FrameProcessingGate, FrameProcessingLimits, SessionInputBuffer, SessionState, StagedReply,
 };

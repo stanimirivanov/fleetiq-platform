@@ -40,18 +40,27 @@ fn line_counts(
     export: &[u8],
 ) -> Result<Value, &'static str> {
     let report: Value = serde_json::from_slice(export).map_err(|_| "invalid LLVM coverage JSON")?;
-    let Some([data]) = report["data"].as_array().map(Vec::as_slice) else {
+    let Some([data]) = report
+        .get("data")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+    else {
         return Err("expected one LLVM coverage summary");
     };
-    let files = data["files"]
-        .as_array()
+    let files = data
+        .get("files")
+        .and_then(Value::as_array)
         .ok_or("missing LLVM file summaries")?;
     let mut counts: BTreeMap<_, _> = members
         .values()
         .map(|name| (name, (0_u64, 0_u64)))
         .collect();
     for file in files {
-        let filename = Path::new(file["filename"].as_str().ok_or("missing LLVM filename")?);
+        let filename = file
+            .get("filename")
+            .and_then(Value::as_str)
+            .map(Path::new)
+            .ok_or("missing LLVM filename")?;
         let relative = filename.strip_prefix(root).unwrap_or(filename);
         if relative.starts_with("harness") {
             continue;
@@ -60,15 +69,21 @@ fn line_counts(
             .iter()
             .find(|(sources, _)| relative.starts_with(sources))
         {
-            let lines = &file["summary"]["lines"];
-            let total = lines["count"].as_u64().ok_or("invalid LLVM line count")?;
-            let covered = lines["covered"]
-                .as_u64()
+            let lines = file
+                .pointer("/summary/lines")
+                .ok_or("invalid LLVM line count")?;
+            let total = lines
+                .get("count")
+                .and_then(Value::as_u64)
+                .ok_or("invalid LLVM line count")?;
+            let covered = lines
+                .get("covered")
+                .and_then(Value::as_u64)
                 .filter(|covered| *covered <= total)
                 .ok_or("invalid LLVM covered line count")?;
             let count = counts
                 .get_mut(name)
-                .expect("workspace member has a coverage row");
+                .ok_or("workspace member is missing a coverage row")?;
             count.0 += total;
             count.1 += covered;
         }

@@ -15,7 +15,10 @@ fn run() -> u8 {
         return 78;
     }
     let args: Vec<_> = std::env::args().skip(1).collect();
-    if args.len() != 1 || !matches!(args[0].as_str(), "runtime-v1" | "identity-v1") {
+    let [world] = args.as_slice() else {
+        return 78;
+    };
+    if !matches!(world.as_str(), "runtime-v1" | "identity-v1") {
         return 78;
     }
     let mut bytes = Vec::new();
@@ -31,16 +34,19 @@ fn run() -> u8 {
     }
     let Ok(sandbox) = WasmSandbox::new(
         Duration::from_millis(10),
-        NonZeroUsize::new(64 * 1024).expect("nonzero"),
+        const { NonZeroUsize::new(64 * 1024).unwrap() },
     ) else {
         return 78;
     };
-    let package = ProtocolPackageRef::new(
-        ProtocolPackageId::new("admission.validation").expect("fixed ID"),
-        ProtocolPackageVersion::new("1").expect("fixed version"),
-    );
-    let policy = ComponentAdmissionPolicy::new(NonZeroUsize::new(MAX_BYTES).expect("nonzero"));
-    let admitted = if args[0] == "identity-v1" {
+    let (Ok(id), Ok(version)) = (
+        ProtocolPackageId::new("admission.validation"),
+        ProtocolPackageVersion::new("1"),
+    ) else {
+        return 78;
+    };
+    let package = ProtocolPackageRef::new(id, version);
+    let policy = ComponentAdmissionPolicy::new(const { NonZeroUsize::new(MAX_BYTES).unwrap() });
+    let admitted = if world == "identity-v1" {
         sandbox
             .admit_identity_protocol_component(package, &bytes, policy)
             .is_ok()

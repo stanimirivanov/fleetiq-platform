@@ -1,5 +1,7 @@
 //! Integration tests for the authorized, cursor-paginated tenant catalogue.
 
+#![cfg(test)]
+
 use std::error::Error;
 
 use fleetiq_access::{ManageTenantLifecycle, PlatformAuthorizationService};

@@ -76,8 +76,9 @@ fn section_lines(
         .iter()
         .enumerate()
         .find(|(_, heading)| heading.level == 2 && heading.text.trim() == name)?;
-    let end = headings[index + 1..]
+    let end = headings
         .iter()
+        .skip(index + 1)
         .find(|candidate| candidate.level <= 2)
         .map_or_else(
             || document.body().lines().count() + 1,

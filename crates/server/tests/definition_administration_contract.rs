@@ -1,4 +1,6 @@
 //! Additive immutable publication and bounded discovery wire contracts.
+#![cfg(test)]
+
 use jsonschema::validator_for;
 use serde_json::{Value, json};
 const SPEC: &str = include_str!("../../../contracts/http/dist/openapi.json");

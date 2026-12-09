@@ -16,15 +16,12 @@ use std::{
     num::{NonZeroU64, NonZeroUsize},
     time::Duration,
 };
-fn nz(n: usize) -> NonZeroUsize {
-    NonZeroUsize::new(n).expect("fixed nonzero policy")
-}
 fn budget() -> Result<InvocationBudget, ReplayExecutionError> {
     InvocationBudget::new(
-        NonZeroU64::new(50_000_000).expect("fixed fuel"),
+        const { NonZeroU64::new(50_000_000).unwrap() },
         Duration::from_secs(5),
-        nz(16 * 1024 * 1024),
-        nz(1000),
+        const { NonZeroUsize::new(16 * 1024 * 1024).unwrap() },
+        const { NonZeroUsize::new(1000).unwrap() },
     )
     .map_err(|_| ReplayExecutionError::Rejected)
 }
@@ -56,10 +53,10 @@ pub fn live_turn(request: LiveRequest) -> Result<LiveResponse, ReplayExecutionEr
         .admit_identity_protocol_component(
             package,
             &request.artifact,
-            ComponentAdmissionPolicy::new(nz(8 * 1024 * 1024)),
+            ComponentAdmissionPolicy::new(const { NonZeroUsize::new(8 * 1024 * 1024).unwrap() }),
         )
         .map_err(|_| Rejected)?;
-    let mut state = SessionState::new(nz(16384));
+    let mut state = SessionState::new(const { NonZeroUsize::new(16384).unwrap() });
     state
         .update::<()>(|_| {
             Ok(SessionStateAction::Replace(
@@ -67,13 +64,13 @@ pub fn live_turn(request: LiveRequest) -> Result<LiveResponse, ReplayExecutionEr
             ))
         })
         .map_err(|_| Rejected)?;
-    let mut input = SessionInputBuffer::new(nz(65536));
+    let mut input = SessionInputBuffer::new(const { NonZeroUsize::new(65536).unwrap() });
     input.push(&request.unread).map_err(|_| Rejected)?;
     let gate = FrameProcessingGate::new(FrameProcessingLimits::new(
-        nz(1200),
-        nz(16),
-        nz(4096),
-        nz(16384),
+        const { NonZeroUsize::new(1200).unwrap() },
+        const { NonZeroUsize::new(16).unwrap() },
+        const { NonZeroUsize::new(4096).unwrap() },
+        const { NonZeroUsize::new(16384).unwrap() },
     ));
     let result = sandbox
         .run_component_session_turn(
@@ -96,7 +93,7 @@ pub fn live_turn(request: LiveRequest) -> Result<LiveResponse, ReplayExecutionEr
                 &component,
                 budget()?,
                 FramingInput::new(turn.frame().as_bytes(), &request.state),
-                nz(65536 + 16384),
+                const { NonZeroUsize::new(65536 + 16384).unwrap() },
             )
             .map_err(|_| Rejected)?;
         Some((claim.kind().to_owned(), claim.value().to_owned()))

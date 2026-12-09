@@ -7,9 +7,7 @@ use super::*;
 
 #[test]
 fn current_repository_has_no_source_overrides() {
-    let workspace_root = Path::new(super::super::WORKSPACE_MANIFEST)
-        .parent()
-        .expect("workspace manifest has a directory");
+    let workspace_root = Path::new(super::super::WORKSPACE_ROOT);
 
     check(workspace_root).expect("current Cargo policy has no overrides");
 }
