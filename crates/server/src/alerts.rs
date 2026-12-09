@@ -26,7 +26,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
-use std::{fmt::Write, sync::Arc};
+use std::sync::Arc;
 struct Context<A> {
     authentication: A,
     authorization: TenantAuthorizationService<PostgresTenantAccessPolicy>,
@@ -123,11 +123,8 @@ fn body(value: &Value) -> Reply {
     ))
 }
 fn scope(value: impl Serialize) -> Result<String, ReadError> {
-    let mut result = String::with_capacity(64);
-    for b in Sha256::digest(serde_json::to_vec(&value).map_err(|_| internal())?) {
-        write!(&mut result, "{b:02x}").expect("writing to String cannot fail");
-    }
-    Ok(result)
+    let digest = Sha256::digest(serde_json::to_vec(&value).map_err(|_| internal())?);
+    Ok(crate::hex::encode(&digest))
 }
 async fn authorize<A: RequestAuthenticator>(
     c: &Context<A>,

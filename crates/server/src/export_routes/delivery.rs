@@ -7,15 +7,19 @@ use axum::{
         Path, Query, State,
         rejection::{PathRejection, QueryRejection},
     },
-    http::{HeaderMap, StatusCode, header},
+    http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
 };
 use fleetiq_domain::TenantId;
 use fleetiq_history::{exports::ExportStatus, lifecycle::BudgetAdmission};
 use fleetiq_postgres::PostgresHistoryBudgets;
 use futures_util::stream::unfold;
-use std::{io, sync::Arc, time::Duration};
-use tokio::{sync::OwnedSemaphorePermit, time::Instant};
+use std::{
+    io,
+    sync::{Arc, Mutex, MutexGuard, OnceLock},
+    time::Duration,
+};
+use tokio::{sync::OwnedSemaphorePermit, task::AbortHandle, time::Instant};
 struct Transfer {
     pool: sqlx::PgPool,
     tenant: TenantId,
@@ -27,21 +31,37 @@ struct Transfer {
 struct Slot {
     transfer: Option<Transfer>,
     expired: bool,
-    release: Option<tokio::task::AbortHandle>,
+    release: Option<AbortHandle>,
     permit: Option<OwnedSemaphorePermit>,
 }
+impl Slot {
+    fn expire(&mut self) {
+        self.expired = true;
+        self.transfer.take();
+        self.permit.take();
+        if let Some(release) = self.release.take() {
+            release.abort();
+        }
+    }
+}
 struct Shared {
-    slot: std::sync::Mutex<Slot>,
-    watchdog: std::sync::Mutex<Option<tokio::task::AbortHandle>>,
+    slot: Mutex<Slot>,
+    watchdog: OnceLock<AbortHandle>,
+}
+impl Shared {
+    fn lock_slot(&self) -> MutexGuard<'_, Slot> {
+        self.slot.lock().unwrap_or_else(|poisoned| {
+            // A poisoned transfer cannot deliver another frame. Run the same
+            // local cleanup as the deadline and leave durable admission to expire.
+            let mut slot = poisoned.into_inner();
+            slot.expire();
+            slot
+        })
+    }
 }
 impl Drop for Shared {
     fn drop(&mut self) {
-        if let Some(watchdog) = self
-            .watchdog
-            .get_mut()
-            .expect("private transfer mutex")
-            .take()
-        {
+        if let Some(watchdog) = self.watchdog.get() {
             watchdog.abort();
         }
     }
@@ -49,52 +69,41 @@ impl Drop for Shared {
 struct BodyOwner(Arc<Shared>);
 impl Drop for BodyOwner {
     fn drop(&mut self) {
-        if let Some(release) = self
-            .0
-            .slot
-            .lock()
-            .expect("private transfer mutex")
-            .release
-            .take()
-        {
+        if let Some(release) = self.0.lock_slot().release.take() {
             release.abort();
         }
     }
 }
 fn watch(shared: &Arc<Shared>, deadline: Instant) {
-    let weak = Arc::downgrade(shared);
-    let watchdog = tokio::spawn(async move {
-        tokio::time::sleep_until(deadline).await;
-        if let Some(shared) = weak.upgrade() {
-            let mut slot = shared.slot.lock().expect("private transfer mutex");
-            slot.expired = true;
-            slot.transfer.take();
-            slot.permit.take();
-            if let Some(release) = slot.release.take() {
-                release.abort();
+    shared.watchdog.get_or_init(|| {
+        let weak = Arc::downgrade(shared);
+        tokio::spawn(async move {
+            tokio::time::sleep_until(deadline).await;
+            if let Some(shared) = weak.upgrade() {
+                shared.lock_slot().expire();
             }
-        }
+        })
+        .abort_handle()
     });
-    *shared.watchdog.lock().expect("private transfer mutex") = Some(watchdog.abort_handle());
 }
 fn stream(mut transfer: Transfer) -> Body {
     let permit = transfer.permit.take();
     let deadline = transfer.deadline;
     let shared = Arc::new(Shared {
-        slot: std::sync::Mutex::new(Slot {
+        slot: Mutex::new(Slot {
             transfer: Some(transfer),
             expired: false,
             release: None,
             permit,
         }),
-        watchdog: std::sync::Mutex::new(None),
+        watchdog: OnceLock::new(),
     });
     watch(&shared, deadline);
     Body::from_stream(unfold(Some(BodyOwner(shared)), |owner| async move {
         let owner = owner?;
         let shared = owner.0.clone();
         let (transfer, expired) = {
-            let mut slot = shared.slot.lock().expect("private transfer mutex");
+            let mut slot = shared.lock_slot();
             (slot.transfer.take(), slot.expired)
         };
         if expired {
@@ -118,7 +127,10 @@ fn stream(mut transfer: Transfer) -> Body {
         }
         // Independent bounded frames cannot retain the entire source allocation in the transport.
         let count = transfer.bytes.len().min(65_536);
-        let chunk = Bytes::copy_from_slice(&transfer.bytes[..count]);
+        let Some(frame) = transfer.bytes.get(..count) else {
+            return Some((Err(io::Error::other("invalid export frame bounds")), None));
+        };
+        let chunk = Bytes::copy_from_slice(frame);
         transfer.bytes = transfer.bytes.split_off(count);
         if transfer.bytes.is_empty() {
             transfer.bytes = Bytes::new();
@@ -137,7 +149,7 @@ fn stream(mut transfer: Transfer) -> Body {
                 let _ = finished.send(matches!(result, Ok(Ok(()))));
             });
             {
-                let mut slot = shared.slot.lock().expect("private transfer mutex");
+                let mut slot = shared.lock_slot();
                 if slot.expired {
                     release.abort();
                 } else {
@@ -145,10 +157,7 @@ fn stream(mut transfer: Transfer) -> Body {
                 }
             }
             let released = completion.await.unwrap_or(false);
-            if !released
-                || Instant::now() >= deadline
-                || shared.slot.lock().expect("private transfer mutex").expired
-            {
+            if !released || Instant::now() >= deadline || shared.lock_slot().expired {
                 return Some((
                     Err(io::Error::new(
                         io::ErrorKind::TimedOut,
@@ -160,7 +169,7 @@ fn stream(mut transfer: Transfer) -> Body {
             return Some((Ok(chunk), None));
         }
         {
-            let mut slot = shared.slot.lock().expect("private transfer mutex");
+            let mut slot = shared.lock_slot();
             if slot.expired || Instant::now() >= transfer.deadline {
                 return Some((
                     Err(io::Error::new(
@@ -279,9 +288,7 @@ fn attachment(body: Body, id: i64, length: usize) -> Result<Response, ProtectedR
     let h = response.headers_mut();
     h.insert(
         header::CONTENT_TYPE,
-        "application/vnd.apache.parquet"
-            .parse()
-            .expect("static header"),
+        const { HeaderValue::from_static("application/vnd.apache.parquet") },
     );
     h.insert(
         header::CONTENT_DISPOSITION,
@@ -298,11 +305,11 @@ fn attachment(body: Body, id: i64, length: usize) -> Result<Response, ProtectedR
     );
     h.insert(
         header::ACCEPT_RANGES,
-        "none".parse().expect("static header"),
+        const { HeaderValue::from_static("none") },
     );
     h.insert(
         "x-content-type-options",
-        "nosniff".parse().expect("static header"),
+        const { HeaderValue::from_static("nosniff") },
     );
     Ok(protected_request::no_store(response))
 }

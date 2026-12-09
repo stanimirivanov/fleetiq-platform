@@ -2,7 +2,6 @@
 use fleetiq_history::lifecycle::{EvidenceProtection, retention::RetentionCandidate};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::fmt::Write as _;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Parameters {
@@ -81,9 +80,5 @@ pub(super) fn fingerprint(
     candidates: &[CandidateBody],
 ) -> Result<String, serde_json::Error> {
     let digest = Sha256::digest(serde_json::to_vec(&(revision, more, candidates))?);
-    let mut result = String::with_capacity(64);
-    for byte in digest {
-        write!(result, "{byte:02x}").expect("String formatting");
-    }
-    Ok(result)
+    Ok(crate::hex::encode(&digest))
 }

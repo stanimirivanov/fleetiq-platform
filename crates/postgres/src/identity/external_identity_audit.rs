@@ -90,16 +90,14 @@ impl ExternalIdentityAuditRepository for PostgresExternalIdentityAuditRepository
             })
             .collect::<Result<Vec<_>, PostgresRepositoryError>>()?;
 
-        let has_more = entries.len() > usize::from(query.page_size().get());
-        if has_more {
+        let next = if entries.len() > usize::from(query.page_size().get()) {
             entries.pop();
-        }
-        let next = has_more.then(|| {
-            let last = entries
-                .last()
-                .expect("a page with an extra row retains at least one entry");
-            ExternalIdentityAuditCursor::new(last.recorded_at(), last.change_id().clone())
-        });
+            entries.last().map(|last| {
+                ExternalIdentityAuditCursor::new(last.recorded_at(), last.change_id().clone())
+            })
+        } else {
+            None
+        };
 
         Ok(ExternalIdentityAuditPage::new(entries, next))
     }

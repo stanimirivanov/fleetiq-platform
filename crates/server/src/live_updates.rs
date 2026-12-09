@@ -81,7 +81,7 @@ async fn prepare<A: RequestAuthenticator + 'static>(
     let Some(target) = crate::current_state::target(asset, property, &version) else {
         return Ok(invalid());
     };
-    let scope = cursor::scope(&tenant, &target);
+    let scope = cursor::scope(&tenant, &target).map_err(|_| ProtectedRequestError::Internal)?;
     let mut values = headers.get_all("last-event-id").iter();
     let previous = match values.next() {
         None => None,

@@ -70,8 +70,7 @@ impl TenantProvisioningRepository for PostgresTenantProvisioning {
             .await
             .map_err(repository_error)?;
 
-            if existing.len() == 1 {
-                let existing = &existing[0];
+            if let [existing] = existing.as_slice() {
                 if existing.provisioning_id == command.provisioning_id().as_str()
                     && existing.tenant_id == command.tenant_id().as_str()
                     && existing.provisioner_actor_id == command.provisioner_actor_id().as_str()

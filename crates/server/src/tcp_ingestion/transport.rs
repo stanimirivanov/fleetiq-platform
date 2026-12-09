@@ -73,15 +73,20 @@ pub(super) async fn connection<T, R, Q, E>(
         let mut chunk = [0_u8; 4096];
         loop {
             let available = session.available().min(chunk.len());
-            if available == 0 {
+            let Some(buffer) = chunk
+                .get_mut(..available)
+                .filter(|buffer| !buffer.is_empty())
+            else {
                 return;
-            }
-            let read =
-                tokio::time::timeout(limits.read, socket.read(&mut chunk[..available])).await;
+            };
+            let read = tokio::time::timeout(limits.read, socket.read(buffer)).await;
             let Ok(Ok(read)) = read else {
                 return;
             };
-            if read == 0 || session.push(&chunk[..read]).is_err() {
+            let Some(received) = buffer.get(..read).filter(|received| !received.is_empty()) else {
+                return;
+            };
+            if session.push(received).is_err() {
                 return;
             }
             let Ok(received) = now() else {

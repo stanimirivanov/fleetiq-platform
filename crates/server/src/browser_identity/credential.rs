@@ -4,8 +4,8 @@ use axum::http::{HeaderMap, header};
 use cookie::{Cookie, SameSite};
 use sha2::{Digest, Sha256};
 
-use crate::protected_request::ProtectedRequestError;
 pub(super) use crate::protected_request::now;
+use crate::{hex, protected_request::ProtectedRequestError};
 
 pub(super) const SESSION_COOKIE: &str = "__Host-fleetiq-session";
 pub(super) const LOGIN_COOKIE: &str = "__Host-fleetiq-login";
@@ -51,22 +51,12 @@ pub(super) fn credential(
 pub(super) fn random_credential() -> Result<String, ProtectedRequestError> {
     let mut bytes = [0_u8; 32];
     getrandom::fill(&mut bytes).map_err(|_| ProtectedRequestError::Internal)?;
-    Ok(hex(&bytes))
+    Ok(hex::encode(&bytes))
 }
 
 /// Stores an irreversible lookup key rather than the browser's bearer secret.
 pub(super) fn digest(value: &str) -> String {
-    hex(&Sha256::digest(value.as_bytes()))
-}
-
-fn hex(bytes: &[u8]) -> String {
-    const DIGITS: &[u8; 16] = b"0123456789abcdef";
-    let mut output = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        output.push(char::from(DIGITS[usize::from(byte >> 4)]));
-        output.push(char::from(DIGITS[usize::from(byte & 15)]));
-    }
-    output
+    hex::encode(&Sha256::digest(value.as_bytes()))
 }
 
 pub(super) fn cookie(name: &'static str, value: String, lifetime_seconds: i64) -> String {

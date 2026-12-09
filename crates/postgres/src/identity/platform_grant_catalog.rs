@@ -63,18 +63,14 @@ impl PlatformGrantCatalogRepository for PostgresPlatformGrantCatalogRepository {
             })
             .collect::<Result<Vec<_>, PostgresRepositoryError>>()?;
 
-        let has_more = entries.len() > usize::from(query.page_size().get());
-        if has_more {
+        let next = if entries.len() > usize::from(query.page_size().get()) {
             entries.pop();
-        }
-        let next = has_more.then(|| {
-            PlatformGrantCatalogCursor::new(
-                entries
-                    .last()
-                    .expect("a page with an extra row retains at least one entry")
-                    .action(),
-            )
-        });
+            entries
+                .last()
+                .map(|last| PlatformGrantCatalogCursor::new(last.action()))
+        } else {
+            None
+        };
 
         Ok(PlatformGrantCatalogPage::new(entries, next))
     }

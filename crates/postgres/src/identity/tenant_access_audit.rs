@@ -88,16 +88,14 @@ impl TenantAccessAuditRepository for PostgresTenantAccessAuditRepository {
             })
             .collect::<Result<Vec<_>, PostgresRepositoryError>>()?;
 
-        let has_more = entries.len() > usize::from(query.page_size().get());
-        if has_more {
+        let next = if entries.len() > usize::from(query.page_size().get()) {
             entries.pop();
-        }
-        let next = has_more.then(|| {
-            let last = entries
-                .last()
-                .expect("a page with an extra row retains at least one entry");
-            TenantAccessAuditCursor::new(last.recorded_at(), last.change_id().clone())
-        });
+            entries.last().map(|last| {
+                TenantAccessAuditCursor::new(last.recorded_at(), last.change_id().clone())
+            })
+        } else {
+            None
+        };
 
         Ok(TenantAccessAuditPage::new(entries, next))
     }

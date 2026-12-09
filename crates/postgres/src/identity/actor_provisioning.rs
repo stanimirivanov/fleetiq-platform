@@ -76,8 +76,7 @@ impl ActorProvisioningRepository for PostgresActorProvisioning {
             .await
             .map_err(repository_error)?;
 
-            if existing.len() == 1 {
-                let existing = &existing[0];
+            if let [existing] = existing.as_slice() {
                 if existing.provisioning_id == command.provisioning_id().as_str()
                     && existing.actor_id == command.actor_id().as_str()
                     && existing.authority_id == identity.authority_id().as_str()

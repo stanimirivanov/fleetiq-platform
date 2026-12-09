@@ -76,17 +76,12 @@ impl DefinitionCatalogueRepository for PostgresDefinitionRepository {
                 ))
             })
             .collect::<Result<Vec<_>, PostgresRepositoryError>>()?;
-        let more = entries.len() > usize::from(query.limit());
-        if more {
+        let next = if entries.len() > usize::from(query.limit()) {
             entries.pop();
-        }
-        let next = more.then(|| {
-            entries
-                .last()
-                .expect("lookahead leaves a nonempty bounded page")
-                .position()
-                .clone()
-        });
+            entries.last().map(|entry| entry.position().clone())
+        } else {
+            None
+        };
         Ok(DefinitionCataloguePage::new(entries, next))
     }
 }

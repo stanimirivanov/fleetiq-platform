@@ -12,7 +12,7 @@ use axum::{
         DefaultBodyLimit, Path, Query, State,
         rejection::{JsonRejection, PathRejection, QueryRejection},
     },
-    http::{HeaderMap, StatusCode, header},
+    http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
     routing::{get, put},
 };
@@ -78,7 +78,7 @@ fn error(e: &WorkRecoveryError) -> Response {
 async fn command_method_not_allowed() -> Response {
     let mut r = problem(StatusCode::METHOD_NOT_ALLOWED, "Method not allowed");
     r.headers_mut()
-        .insert(header::ALLOW, "PUT".parse().expect("static header"));
+        .insert(header::ALLOW, const { HeaderValue::from_static("PUT") });
     r
 }
 fn policy(

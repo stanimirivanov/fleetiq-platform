@@ -25,7 +25,7 @@ pub(super) fn summary(r: &CalculatorEvidenceRow) -> Result<Value, ()> {
     )
 }
 pub(super) fn exact(r: &CalculatorEvidenceRow) -> Result<Value, ()> {
-    let inputs = r.replay["inputs"].as_array().ok_or(())?;
+    let inputs = r.replay.get("inputs").and_then(Value::as_array).ok_or(())?;
     if inputs.len() > 1024 || inputs.len() != usize::try_from(r.input_count).map_err(|_| ())? {
         return Err(());
     }
