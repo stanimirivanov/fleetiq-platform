@@ -11,12 +11,12 @@ use sqlx::PgPool;
 struct UnexpectedProvider;
 
 impl ArchiveRestoreSource for UnexpectedProvider {
-    async fn load(
+    fn load(
         &self,
         _tenant: &TenantId,
         _object: ArchiveObject,
-    ) -> Result<RestoredSegment, RestoreFailure> {
-        panic!("a disabled turn must not reach the provider")
+    ) -> impl Future<Output = Result<RestoredSegment, RestoreFailure>> + Send {
+        async { panic!("a disabled turn must not reach the provider") }
     }
 }
 

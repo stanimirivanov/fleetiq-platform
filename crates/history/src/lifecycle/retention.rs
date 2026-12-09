@@ -88,7 +88,7 @@ impl RetentionCandidate {
             protections,
         }
     }
-    /// Opaque digest of the complete interpretation identity.
+    /// Opaque digest of the complete interpretation identity. The digest carries no authorization.
     pub fn id(&self) -> &str {
         &self.id
     }
@@ -97,6 +97,7 @@ impl RetentionCandidate {
         self.age_floor_ms
     }
     /// Whether a valid committed publication receipt established the archive evidence.
+    /// The assessment performs no fresh provider durability check.
     pub const fn archive_verified(&self) -> bool {
         self.archive_verified
     }
