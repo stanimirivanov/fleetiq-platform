@@ -65,8 +65,7 @@ pub(super) fn run(root: &Path, group: Group, base: Option<&str>) -> Result<bool,
     let consistency = system.finish();
     let passed =
         consistency.is_ok() && entries.iter().all(|entry| entry.outcome == Outcome::Passed);
-    let mut report = system.report(group, &entries, passed);
-    report["run_blocker"] = serde_json::json!(consistency.err());
+    let report = system.report(group, &entries, passed, consistency.err().as_deref());
     let path = evidence::write(root, group, &report)?;
     println!("verification evidence: {path}");
     if !passed {

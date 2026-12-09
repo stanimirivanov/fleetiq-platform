@@ -1,6 +1,6 @@
 //! Fresh ignored JSON artifacts contain only selected metadata.
 
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use std::{
     collections::BTreeSet,
     fs,
@@ -14,18 +14,31 @@ use super::{
     runner::Outcome,
 };
 
-pub(super) fn inventory_entry(check: &Check) -> Value {
-    json!({
-        "id": check.id,
-        "group": check.group.name(),
-        "command": check.command,
-        "program": check.program,
-        "args": check.args,
-        "acceptance": check.acceptance,
-        "outcome": check.outcome,
-        "prerequisites": check.prerequisites.iter().map(|item| json!({ "name": item.name(), "requirement": item.description() })).collect::<Vec<_>>(),
-        "tools": check.tools.iter().map(|tool| json!({ "name": tool.name(), "required": tool.expected() })).collect::<Vec<_>>(),
-    })
+pub(super) fn inventory_entry(check: &Check) -> Map<String, Value> {
+    let prerequisites = check
+        .prerequisites
+        .iter()
+        .map(|item| json!({ "name": item.name(), "requirement": item.description() }))
+        .collect();
+    let tools = check
+        .tools
+        .iter()
+        .map(|tool| json!({ "name": tool.name(), "required": tool.expected() }))
+        .collect();
+    [
+        ("id", json!(check.id)),
+        ("group", json!(check.group.name())),
+        ("command", json!(check.command)),
+        ("program", json!(check.program)),
+        ("args", json!(check.args)),
+        ("acceptance", json!(check.acceptance)),
+        ("outcome", json!(check.outcome)),
+        ("prerequisites", Value::Array(prerequisites)),
+        ("tools", Value::Array(tools)),
+    ]
+    .into_iter()
+    .map(|(key, value)| (key.to_owned(), value))
+    .collect()
 }
 
 pub(super) fn outcome(outcome: &Outcome) -> Value {
@@ -203,11 +216,11 @@ fn valid_check_results(checks: &[Value], group: Group) -> Option<bool> {
         let executed_args = metadata.remove("executed_args")?;
         if metadata.remove("elapsed_ms")?.as_u64().is_none()
             || metadata.remove("execution_adapter")? != "external-tool"
-            || Value::Object(metadata) != inventory_entry(check)
+            || metadata != inventory_entry(check)
         {
             return None;
         }
-        let status = result["status"].as_str()?;
+        let status = result.get("status")?.as_str()?;
         let valid_result = match status {
             "passed" => result == outcome(&Outcome::Passed),
             "failed" => {
@@ -219,7 +232,9 @@ fn valid_check_results(checks: &[Value], group: Group) -> Option<bool> {
                                 .is_some_and(|code| code != 0 && i32::try_from(code).is_ok())
                     })
             }
-            "not-run" => result.as_object()?.len() == 2 && result["reason"].is_string(),
+            "not-run" => {
+                result.as_object()?.len() == 2 && result.get("reason").is_some_and(Value::is_string)
+            }
             _ => false,
         };
         let expected_args = if status == "not-run" {

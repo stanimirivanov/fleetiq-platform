@@ -13,7 +13,7 @@ fn validate(document: &str) -> Result<(), String> {
     let actual = document.parse::<toml::Table>();
     let expected = expected()
         .parse::<toml::Table>()
-        .expect("valid reviewed Nextest policy");
+        .map_err(|_| "the built-in Nextest verification policy is invalid")?;
     if actual.as_ref().is_ok_and(|value| *value == expected) {
         Ok(())
     } else {

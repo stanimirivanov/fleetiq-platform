@@ -20,7 +20,8 @@ pub(crate) fn resolve_base(root: &Path, base: &str) -> Result<String, MigrationC
     let object = format!("{base}^{{commit}}");
     let output = run(
         root,
-        &["rev-parse", "--verify", "--end-of-options", &object],
+        "rev-parse",
+        &["--verify", "--end-of-options", &object],
     )?;
     let commit = text(&output.stdout, "resolve baseline commit")?
         .trim()
@@ -47,12 +48,12 @@ pub(super) fn published_entries(
     root: &Path,
     commit: &str,
 ) -> Result<BTreeMap<String, Entry>, MigrationCheckError> {
-    let output = run(root, &["ls-tree", "-r", "-z", commit, "--", "migrations"])?;
+    let output = run(root, "ls-tree", &["-r", "-z", commit, "--", "migrations"])?;
     parse_entries(&output.stdout, false)
 }
 
 pub(super) fn index_entries(root: &Path) -> Result<BTreeMap<String, Entry>, MigrationCheckError> {
-    let output = run(root, &["ls-files", "--stage", "-z", "--", "migrations"])?;
+    let output = run(root, "ls-files", &["--stage", "-z", "--", "migrations"])?;
     parse_entries(&output.stdout, true)
 }
 
@@ -70,18 +71,19 @@ pub(super) fn parse_entries(
             MigrationCheckError::invalid("Git returned a malformed migration entry")
         })?;
         let fields: Vec<_> = header.split_whitespace().collect();
-        if fields.len() != 3 || (index && fields[2] != "0") || (!index && fields[1] != "blob") {
+        let ((true, &[mode, object, "0"]) | (false, &[mode, "blob", object])) =
+            (index, fields.as_slice())
+        else {
             return Err(MigrationCheckError::invalid(format!(
                 "`{path}` is not a resolved regular migration blob; resolve merge conflicts and use a regular SQL file",
             )));
-        }
-        let object = fields[if index { 1 } else { 2 }].to_owned();
+        };
         if entries
             .insert(
                 path.to_owned(),
                 Entry {
-                    mode: fields[0].to_owned(),
-                    object,
+                    mode: mode.to_owned(),
+                    object: object.to_owned(),
                 },
             )
             .is_some()
@@ -141,22 +143,22 @@ pub(super) fn parse_blobs(
     };
     let mut blobs = BTreeMap::new();
     for (path, entry) in entries {
-        let header_end = bytes
-            .iter()
-            .position(|byte| *byte == b'\n')
-            .ok_or_else(malformed)?;
-        let header = text(&bytes[..header_end], "read Git blob header")?;
+        let mut parts = bytes.splitn(2, |byte| *byte == b'\n');
+        let (Some(header), Some(body)) = (parts.next(), parts.next()) else {
+            return Err(malformed());
+        };
+        let header = text(header, "read Git blob header")?;
         let fields: Vec<_> = header.split_whitespace().collect();
-        if fields.len() != 3 || fields[0] != entry.object || fields[1] != "blob" {
+        let &[object, "blob", size] = fields.as_slice() else {
+            return Err(malformed());
+        };
+        if object != entry.object {
             return Err(malformed());
         }
-        let size = fields[2].parse::<usize>().map_err(|_| malformed())?;
-        let body = &bytes[header_end + 1..];
-        if body.get(size) != Some(&b'\n') {
-            return Err(malformed());
-        }
-        blobs.insert(path.clone(), body[..size].to_vec());
-        bytes = &body[size + 1..];
+        let size = size.parse::<usize>().map_err(|_| malformed())?;
+        let (blob, remaining) = body.split_at_checked(size).ok_or_else(malformed)?;
+        bytes = remaining.strip_prefix(b"\n").ok_or_else(malformed)?;
+        blobs.insert(path.clone(), blob.to_vec());
     }
     if !bytes.is_empty() {
         return Err(malformed());
@@ -208,9 +210,10 @@ fn trusted_directory(root: &Path) -> String {
     display.into_owned()
 }
 
-fn run(root: &Path, arguments: &[&str]) -> Result<Output, MigrationCheckError> {
-    let operation = format!("git {} for migration verification", arguments[0]);
+fn run(root: &Path, subcommand: &str, arguments: &[&str]) -> Result<Output, MigrationCheckError> {
+    let operation = format!("git {subcommand} for migration verification");
     let output = command(root)
+        .arg(subcommand)
         .args(arguments)
         .output()
         .map_err(|source| MigrationCheckError::io(&operation, source))?;

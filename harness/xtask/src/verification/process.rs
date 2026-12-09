@@ -10,7 +10,7 @@ use std::{
     process::{Command, Stdio},
 };
 
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use super::{
     catalogue::{Check, Group, Prerequisite},
@@ -72,39 +72,68 @@ impl<'a> System<'a> {
         ci::check(self.root)
     }
 
-    pub(super) fn report(&self, group: Group, entries: &[ResultEntry], passed: bool) -> Value {
+    pub(super) fn report(
+        &self,
+        group: Group,
+        entries: &[ResultEntry],
+        passed: bool,
+        run_blocker: Option<&str>,
+    ) -> Value {
         let end = context(self.root);
-        let mut report = json!({
-            "schema_version": evidence::SCHEMA_VERSION,
-            "group": group.name(),
-            "complete_pass": passed,
-            "source": self.context.as_ref().ok().map(|context| json!({ "commit": context.head, "dirty": context.dirty })),
-            "source_at_end": end.as_ref().ok().map(|context| json!({ "commit": context.head, "dirty": context.dirty })),
-            "trusted_base": self.base.as_ref().ok().and_then(Option::as_ref),
-            "tool_observations": self.tools.iter().map(|(name, observation)| json!({
-                "tool": name,
-                "version": observation.as_ref().ok(),
-                "blocker": observation.as_ref().err(),
-            })).collect::<Vec<_>>(),
-            "checks": entries.iter().map(|entry| {
+        let source = |context: &Context| json!({ "commit": context.head, "dirty": context.dirty });
+        let trusted_base = self.base.as_ref().ok().and_then(Option::as_deref);
+        let tool_observations = self
+            .tools
+            .iter()
+            .map(|(name, observation)| {
+                json!({
+                    "tool": name,
+                    "version": observation.as_ref().ok(),
+                    "blocker": observation.as_ref().err(),
+                })
+            })
+            .collect();
+        let checks = entries
+            .iter()
+            .map(|entry| {
                 let mut value = evidence::inventory_entry(entry.check);
-                value["result"] = evidence::outcome(&entry.outcome);
-                value["elapsed_ms"] = json!(entry.elapsed_ms);
-                value["execution_adapter"] = json!(if is_xtask(entry.check) { "current-xtask" } else { "external-tool" });
-                value["executed_args"] = match entry.outcome {
-                    Outcome::NotRun { .. } => Value::Null,
-                    _ => json!(execution_arguments(entry.check, self.base.as_ref().ok().and_then(Option::as_deref))),
+                let adapter = if is_xtask(entry.check) {
+                    "current-xtask"
+                } else {
+                    "external-tool"
                 };
-                value
-            }).collect::<Vec<_>>(),
-        });
+                let executed_args = match entry.outcome {
+                    Outcome::NotRun { .. } => Value::Null,
+                    _ => json!(execution_arguments(entry.check, trusted_base)),
+                };
+                value.insert("result".into(), evidence::outcome(&entry.outcome));
+                value.insert("elapsed_ms".into(), json!(entry.elapsed_ms));
+                value.insert("execution_adapter".into(), json!(adapter));
+                value.insert("executed_args".into(), executed_args);
+                Value::Object(value)
+            })
+            .collect();
+        let mut report: Map<_, _> = [
+            ("schema_version", json!(evidence::SCHEMA_VERSION)),
+            ("group", json!(group.name())),
+            ("complete_pass", json!(passed)),
+            ("source", json!(self.context.as_ref().ok().map(source))),
+            ("source_at_end", json!(end.as_ref().ok().map(source))),
+            ("trusted_base", json!(trusted_base)),
+            ("tool_observations", Value::Array(tool_observations)),
+            ("checks", Value::Array(checks)),
+            ("run_blocker", json!(run_blocker)),
+        ]
+        .into_iter()
+        .map(|(key, value)| (key.to_owned(), value))
+        .collect();
         if let Some(coverage) = self.coverage.as_ref().filter(|_| passed) {
-            report["application_coverage"] = coverage.clone();
+            report.insert("application_coverage".into(), coverage.clone());
         }
         if let Some(mutation) = self.mutation.as_ref().filter(|_| passed) {
-            report["domain_mutation"] = mutation.clone();
+            report.insert("domain_mutation".into(), mutation.clone());
         }
-        report
+        Value::Object(report)
     }
 }
 
@@ -118,7 +147,11 @@ impl Executor for System<'_> {
             );
         }
         for tool in check.tools {
-            self.tools[tool.name()].as_ref().map_err(Clone::clone)?;
+            self.tools
+                .get(tool.name())
+                .ok_or_else(|| format!("no verification observation for {}", tool.name()))?
+                .as_ref()
+                .map_err(Clone::clone)?;
         }
         for prerequisite in check.prerequisites {
             match prerequisite {
@@ -498,7 +531,7 @@ mod tests {
     fn unavailable_user_supplied_base_and_environment_values_never_enter_evidence() {
         let root = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
         let system = System::new(root, Some("do-not-record-this-invalid-reference"), &[]);
-        let report = system.report(Group::Architecture, &[], false);
+        let report = system.report(Group::Architecture, &[], false, None);
         let rendered = serde_json::to_string(&report).unwrap();
         assert!(!rendered.contains("do-not-record-this-invalid-reference"));
         assert!(report["trusted_base"].is_null());

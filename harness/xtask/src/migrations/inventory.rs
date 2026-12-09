@@ -182,14 +182,16 @@ fn version(path: &str) -> Result<i64, &'static str> {
     let (digits, description) = stem.split_once('_').ok_or(FORMAT)?;
     if digits.len() < 4
         || !digits.bytes().all(|byte| byte.is_ascii_digit())
-        || description.is_empty()
+        || !description
+            .as_bytes()
+            .first()
+            .is_some_and(u8::is_ascii_lowercase)
         || description.split('_').any(|word| {
             word.is_empty()
                 || !word
                     .bytes()
                     .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
         })
-        || !description.as_bytes()[0].is_ascii_lowercase()
     {
         return Err(FORMAT);
     }
