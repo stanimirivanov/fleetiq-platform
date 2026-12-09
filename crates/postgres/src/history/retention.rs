@@ -2,7 +2,7 @@
 use crate::error::{PostgresRepositoryError, classify_database_error};
 use fleetiq_access::{AuthorizedTenant, ReadOperations};
 use fleetiq_history::lifecycle::retention::{
-    RetentionCandidate, RetentionConsumer, RetentionPreview,
+    RetentionCandidate, RetentionConsumer, RetentionPreview, RetentionStorageBlocker,
 };
 use sqlx::PgPool;
 /// Tenant-scoped bounded eligibility preview under operations.read authority.
@@ -69,19 +69,19 @@ impl PostgresRetentionPreview {
                 for (protected, reason) in [
                     (
                         !row.payload_present,
-                        fleetiq_history::lifecycle::EvidenceProtection::ArchivedPayload,
+                        RetentionStorageBlocker::ArchivedPayload,
                     ),
                     (
                         row.current_projection,
-                        fleetiq_history::lifecycle::EvidenceProtection::CurrentProjection,
+                        RetentionStorageBlocker::CurrentProjection,
                     ),
                     (
                         row.pinned_analytics,
-                        fleetiq_history::lifecycle::EvidenceProtection::PinnedAnalytics,
+                        RetentionStorageBlocker::PinnedAnalytics,
                     ),
                 ] {
                     if protected {
-                        candidate.protections.push(reason);
+                        candidate.add_storage_blocker(reason);
                     }
                 }
                 candidate

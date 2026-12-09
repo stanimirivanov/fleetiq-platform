@@ -4,11 +4,15 @@ use fleetiq_domain::TenantId;
 use fleetiq_history::{
     archive_work::ArchiveObject,
     restore::{ArchiveRestoreSource, RestoredSegment},
-    retention_work::{
-        RetentionCheck, RetentionFailure, RetentionRepository, RetentionTarget, RetentionTick,
-    },
+    retention_work::{RetentionFailure, RetentionRepository, RetentionTarget, RetentionTick},
 };
 use sqlx::{PgPool, Row};
+
+enum RetentionPreflight {
+    Finished(RetentionTick),
+    Verify(ArchiveObject),
+}
+
 /// Private database lifecycle adapter. The composition caller establishes operator authority.
 pub struct PostgresHotRetention(PgPool);
 impl PostgresHotRetention {
@@ -115,10 +119,10 @@ impl PostgresHotRetention {
         tx.commit().await?;
         Ok(RetentionTick::Reclaimed(count.cast_unsigned()))
     }
-}
-
-impl RetentionRepository for PostgresHotRetention {
-    async fn inspect(&self, target: &RetentionTarget) -> Result<RetentionCheck, RetentionFailure> {
+    async fn preflight(
+        &self,
+        target: &RetentionTarget,
+    ) -> Result<RetentionPreflight, RetentionFailure> {
         let mut tx = self.0.begin().await.map_err(|_| RetentionFailure)?;
         sqlx::raw_sql(
             "SET TRANSACTION ISOLATION LEVEL READ COMMITTED; SET LOCAL statement_timeout='2s';",
@@ -129,14 +133,14 @@ impl RetentionRepository for PostgresHotRetention {
         let n:Option<i32>=sqlx::query_scalar("SELECT records FROM history.retention_receipts WHERE tenant_id=$1 AND manifest_id=$2 AND policy_revision=$3")
             .bind(target.tenant().as_str()).bind(target.manifest()).bind(target.revision()).fetch_optional(&mut *tx).await.map_err(|_|RetentionFailure)?;
         if let Some(n) = n {
-            return Ok(RetentionCheck::Finished(RetentionTick::AlreadyReclaimed(
-                u32::try_from(n).map_err(|_| RetentionFailure)?,
-            )));
+            return Ok(RetentionPreflight::Finished(
+                RetentionTick::AlreadyReclaimed(u32::try_from(n).map_err(|_| RetentionFailure)?),
+            ));
         }
         let row=sqlx::query("SELECT c.policy_revision,t.is_active tenant_active,a.is_active actor_active,(SELECT max(revision) FROM history.lifecycle_policies WHERE tenant_id=c.tenant_id) latest,j.object_sha256,j.object_bytes FROM history.retention_controls c JOIN metadata.tenants t USING (tenant_id) JOIN identity.actors a USING (actor_id) LEFT JOIN history.archive_jobs j ON j.tenant_id=c.tenant_id AND j.job_id=$2 WHERE c.tenant_id=$1")
             .bind(target.tenant().as_str()).bind(target.manifest()).fetch_optional(&mut *tx).await.map_err(|_|RetentionFailure)?;
         let Some(row) = row else {
-            return Ok(RetentionCheck::Finished(RetentionTick::Disabled));
+            return Ok(RetentionPreflight::Finished(RetentionTick::Disabled));
         };
         if row
             .try_get::<i64, _>("policy_revision")
@@ -153,13 +157,13 @@ impl RetentionRepository for PostgresHotRetention {
                 .try_get::<bool, _>("actor_active")
                 .map_err(|_| RetentionFailure)?
         {
-            return Ok(RetentionCheck::Finished(RetentionTick::Disabled));
+            return Ok(RetentionPreflight::Finished(RetentionTick::Disabled));
         }
         let Some(digest) = row
             .try_get::<Option<Vec<u8>>, _>("object_sha256")
             .map_err(|_| RetentionFailure)?
         else {
-            return Ok(RetentionCheck::Finished(RetentionTick::Protected));
+            return Ok(RetentionPreflight::Finished(RetentionTick::Protected));
         };
         let object = ArchiveObject::new(
             digest.try_into().map_err(|_| RetentionFailure)?,
@@ -167,16 +171,19 @@ impl RetentionRepository for PostgresHotRetention {
         )
         .map_err(|_| RetentionFailure)?;
         tx.commit().await.map_err(|_| RetentionFailure)?;
-        Ok(RetentionCheck::Verify(object))
+        Ok(RetentionPreflight::Verify(object))
     }
+}
+
+impl RetentionRepository for PostgresHotRetention {
     async fn reclaim<S: ArchiveRestoreSource>(
         &self,
         target: &RetentionTarget,
         source: &S,
     ) -> Result<RetentionTick, RetentionFailure> {
-        let object = match self.inspect(target).await? {
-            RetentionCheck::Finished(result) => return Ok(result),
-            RetentionCheck::Verify(object) => object,
+        let object = match self.preflight(target).await? {
+            RetentionPreflight::Finished(result) => return Ok(result),
+            RetentionPreflight::Verify(object) => object,
         };
         let budgets = PostgresHistoryBudgets::new(self.0.clone());
         let reservation = match budgets

@@ -1,5 +1,5 @@
 //! Explicit retention of verified hot projection payloads; source/identity anchors remain.
-use crate::{archive_work::ArchiveObject, restore::ArchiveRestoreSource};
+use crate::restore::ArchiveRestoreSource;
 use fleetiq_domain::TenantId;
 use std::future::Future;
 /// Redacted failure; an uncertain transaction is reconciled by retrying the same target.
@@ -58,21 +58,19 @@ pub enum RetentionTick {
     /// A prior committed receipt reconciles this exact retry.
     AlreadyReclaimed(u32),
 }
-/// Outcome before object I/O; terminal retries do not need the provider.
-pub enum RetentionCheck {
-    /// No new mutation is attempted.
-    Finished(RetentionTick),
-    /// Whole immutable object requiring a fresh bounded verified read.
-    Verify(ArchiveObject),
-}
 /// Trusted history-owned atomic lifecycle boundary; no caller-supplied deletion permit.
+///
+/// Callers execute the whole turn through [`RetentionRepository::reclaim`].
+///
+/// ```compile_fail
+/// use fleetiq_history::retention_work::{RetentionRepository, RetentionTarget};
+/// async fn inspect<R: RetentionRepository>(repo: &R, target: &RetentionTarget) {
+///     let _ = repo.inspect(target).await;
+/// }
+/// ```
 pub trait RetentionRepository: Send + Sync {
-    /// Resolves explicit approval/current state or a previous immutable receipt.
-    fn inspect(
-        &self,
-        target: &RetentionTarget,
-    ) -> impl Future<Output = Result<RetentionCheck, RetentionFailure>> + Send;
-    /// Freshly loads through the trusted verifying source, admits bounded work, then rechecks protections under write exclusion.
+    /// Reconciles exact receipts, admits bounded work before provider verification,
+    /// and rechecks protections under write exclusion before reclamation.
     fn reclaim<S: ArchiveRestoreSource>(
         &self,
         target: &RetentionTarget,

@@ -26,18 +26,31 @@ impl RetentionConsumer {
         }
     }
 }
+/// Additional payload blockers observed in a storage snapshot.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RetentionStorageBlocker {
+    /// The hot payload has already been reclaimed.
+    ArchivedPayload,
+    /// A current projection pins the identity or its archive manifest.
+    CurrentProjection,
+    /// A terminal calculator evaluation pins the identity or its archive manifest.
+    PinnedAnalytics,
+}
 /// One bounded interpretation assessment, containing no telemetry values.
+///
+/// Callers cannot clear assessed protections to make a candidate eligible.
+///
+/// ```compile_fail
+/// use fleetiq_history::lifecycle::retention::RetentionCandidate;
+/// let mut candidate = RetentionCandidate::assess("sample".into(), None, 0, None, false, vec![]);
+/// candidate.protections.clear();
+/// ```
 pub struct RetentionCandidate {
-    /// Opaque complete-identity digest, not an authorization grant.
-    pub id: String,
-    /// Verified manifest lease end; a conservative floor after source visibility.
-    pub age_floor_ms: Option<i64>,
-    /// Valid committed publication receipt, not a fresh provider durability check.
-    pub archive_verified: bool,
-    /// Conservative tenant-wide consumer holds.
-    pub consumers: Vec<RetentionConsumer>,
-    /// Payload blockers; identity/lineage anchors are retained separately in every case.
-    pub protections: Vec<EvidenceProtection>,
+    id: String,
+    age_floor_ms: Option<i64>,
+    archive_verified: bool,
+    consumers: Vec<RetentionConsumer>,
+    protections: Vec<EvidenceProtection>,
 }
 impl RetentionCandidate {
     /// Assesses policy, conservative age, archive receipt and every consumer hold.
@@ -73,6 +86,38 @@ impl RetentionCandidate {
             archive_verified: verified,
             consumers,
             protections,
+        }
+    }
+    /// Opaque digest of the complete interpretation identity. The digest carries no authorization.
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+    /// Verified manifest lease end, a conservative floor after source visibility.
+    pub const fn age_floor_ms(&self) -> Option<i64> {
+        self.age_floor_ms
+    }
+    /// Whether a valid committed publication receipt established the archive evidence.
+    /// The assessment performs no fresh provider durability check.
+    pub const fn archive_verified(&self) -> bool {
+        self.archive_verified
+    }
+    /// Conservative tenant-wide consumer holds considered in the assessment.
+    pub fn consumers(&self) -> &[RetentionConsumer] {
+        &self.consumers
+    }
+    /// Payload blockers in assessment order. Identity and lineage anchors are always retained.
+    pub fn protections(&self) -> &[EvidenceProtection] {
+        &self.protections
+    }
+    /// Appends a storage blocker once, preserving existing protections and their order.
+    pub fn add_storage_blocker(&mut self, blocker: RetentionStorageBlocker) {
+        let protection = match blocker {
+            RetentionStorageBlocker::ArchivedPayload => EvidenceProtection::ArchivedPayload,
+            RetentionStorageBlocker::CurrentProjection => EvidenceProtection::CurrentProjection,
+            RetentionStorageBlocker::PinnedAnalytics => EvidenceProtection::PinnedAnalytics,
+        };
+        if !self.protections.contains(&protection) {
+            self.protections.push(protection);
         }
     }
     /// Eligible only as a future payload candidate; never authority to mutate an immutable row.
