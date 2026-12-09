@@ -78,10 +78,7 @@ impl ExportCodec for UnavailableWriter {
         tenant: &TenantId,
         rows: &[StoredPropertyChange],
     ) -> Result<Vec<u8>, ExportFailure> {
-        let fields = crate::validate(tenant, rows).map_err(export_failure)?;
-        crate::write_segment(Self, &fields)
-            .map(|_| Vec::new())
-            .map_err(export_failure)
+        encode_into(Self, tenant, rows).map(|_| Vec::new())
     }
 
     fn decode(
@@ -122,6 +119,25 @@ async fn worker_reports_invalid_coverage_and_abandons_attempt() {
         )
         .await,
         Err(ExportFailure::Coverage)
+    );
+    assert!(!repo.published.load(Ordering::Relaxed));
+    assert!(repo.abandoned.load(Ordering::Relaxed));
+}
+
+#[tokio::test]
+async fn worker_reports_frozen_file_size_limit_and_abandons_attempt() {
+    let padding = vec![0; crate::MAX_FILE_BYTES - SELECTION.len() + 1];
+    let (magic, contents) = SELECTION.split_at(4);
+    let repo = FrozenSelection::new([magic, &padding, contents].concat());
+    assert_eq!(
+        export_once(
+            &repo,
+            &ExactExportCodec,
+            &TenantId::new("tenant-a").unwrap(),
+            ExportTicket::new(1).unwrap(),
+        )
+        .await,
+        Err(ExportFailure::Limit)
     );
     assert!(!repo.published.load(Ordering::Relaxed));
     assert!(repo.abandoned.load(Ordering::Relaxed));

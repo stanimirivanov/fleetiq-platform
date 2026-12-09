@@ -1,5 +1,5 @@
 //! Version-one flat string columns; never narrow exact numeric evidence.
-use crate::{ArchiveError, EncodeError, MAX_FIELD_BYTES};
+use crate::{CodecError, MAX_FIELD_BYTES};
 use fleetiq_domain::{
     AssetId, DefinitionVersion, DeviceEndpointId, PropertyDefinitionId, PropertyDefinitionRef,
     PropertyValue, RecordRevision, SignalBindingId, SignalSource, SignalTarget, SourceSignalId,
@@ -38,10 +38,10 @@ pub(crate) const NAMES: [&str; 23] = [
     "quality",
 ];
 pub(crate) type Fields = [String; 23];
-fn invalid<T, E>(r: Result<T, E>) -> Result<T, ArchiveError> {
-    r.map_err(|_| ArchiveError)
+fn invalid<T, E>(r: Result<T, E>) -> Result<T, CodecError> {
+    r.map_err(|_| CodecError::Evidence)
 }
-pub(crate) fn fields(c: &StoredPropertyChange) -> Result<Fields, EncodeError> {
+pub(crate) fn fields(c: &StoredPropertyChange) -> Result<Fields, CodecError> {
     let s = c.observation();
     let id = c.id();
     let source = s.source();
@@ -52,13 +52,13 @@ pub(crate) fn fields(c: &StoredPropertyChange) -> Result<Fields, EncodeError> {
             if v.digits() > MAX_FIELD_BYTES as u64
                 || v.fractional_digit_count().unsigned_abs() > MAX_FIELD_BYTES as u64
             {
-                return Err(EncodeError::Limit);
+                return Err(CodecError::Limit);
             }
             ("decimal", v.to_string())
         }
         PropertyValue::Text(v) => {
             if v.len() > MAX_FIELD_BYTES {
-                return Err(EncodeError::Limit);
+                return Err(CodecError::Limit);
             }
             ("text", v.clone())
         }
@@ -100,7 +100,7 @@ pub(crate) fn fields(c: &StoredPropertyChange) -> Result<Fields, EncodeError> {
         .into(),
     ])
 }
-pub(crate) fn reconstruct(f: &Fields) -> Result<StoredPropertyChange, ArchiveError> {
+pub(crate) fn reconstruct(f: &Fields) -> Result<StoredPropertyChange, CodecError> {
     let tenant = invalid(TenantId::new(&f[0]))?;
     let package = ProtocolPackageRef::new(
         invalid(ProtocolPackageId::new(&f[2]))?,
@@ -121,12 +121,12 @@ pub(crate) fn reconstruct(f: &Fields) -> Result<StoredPropertyChange, ArchiveErr
                 && (v.digits() > MAX_FIELD_BYTES as u64
                     || v.fractional_digit_count().unsigned_abs() > MAX_FIELD_BYTES as u64)
             {
-                return Err(ArchiveError);
+                return Err(CodecError::Limit);
             }
             value
         }
         "text" => PropertyValue::Text(f[20].clone()),
-        _ => return Err(ArchiveError),
+        _ => return Err(CodecError::Evidence),
     };
     let unit = if f[21].is_empty() {
         None
@@ -137,7 +137,7 @@ pub(crate) fn reconstruct(f: &Fields) -> Result<StoredPropertyChange, ArchiveErr
         "good" => ObservationQuality::Good,
         "uncertain" => ObservationQuality::Uncertain,
         "invalid" => ObservationQuality::Invalid,
-        _ => return Err(ArchiveError),
+        _ => return Err(CodecError::Evidence),
     };
     let measurement = invalid(DecodedMeasurement::new(value, unit, quality))?;
     let source = SignalSource::new(
@@ -160,7 +160,7 @@ pub(crate) fn reconstruct(f: &Fields) -> Result<StoredPropertyChange, ArchiveErr
     let basis = match f[7].as_str() {
         "device" => EventTimeBasis::DeviceRecorded,
         "received" => EventTimeBasis::ReceivedAt,
-        _ => return Err(ArchiveError),
+        _ => return Err(CodecError::Evidence),
     };
     let id = AssetPropertyChangeId::from_parts(
         observation,
@@ -187,7 +187,7 @@ pub(crate) fn reconstruct(f: &Fields) -> Result<StoredPropertyChange, ArchiveErr
     ))?;
     // Canonical forms prevent alternative spellings from bypassing identity checks.
     if fields(&record)? != *f {
-        return Err(ArchiveError);
+        return Err(CodecError::Evidence);
     }
     Ok(record)
 }

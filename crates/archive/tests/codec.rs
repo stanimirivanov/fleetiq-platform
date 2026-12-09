@@ -2,7 +2,9 @@
 #![cfg(test)]
 
 use bytes::Bytes;
-use fleetiq_archive::{ArchiveError, ExactExportCodec, MAX_FIELD_BYTES, decode, encode};
+use fleetiq_archive::{
+    ArchiveError, ExactExportCodec, MAX_FIELD_BYTES, MAX_FILE_BYTES, decode, encode,
+};
 use fleetiq_domain::{PropertyValue, TenantId};
 use fleetiq_history::{
     StoredPropertyChange,
@@ -12,7 +14,7 @@ use parquet::{
     basic::{Compression, ConvertedType, Encoding, Type},
     data_type::{ByteArray, ByteArrayType},
     file::{
-        properties::{EnabledStatistics, WriterProperties, WriterVersion},
+        properties::{EnabledStatistics, WriterProperties, WriterPropertiesBuilder, WriterVersion},
         reader::FileReader,
         serialized_reader::SerializedFileReader,
         writer::SerializedFileWriter,
@@ -52,7 +54,11 @@ const V1_COLUMNS: [&str; 23] = [
     "quality",
 ];
 
-fn write_parquet_with_declared_columns(valid: &[u8], declarations: &[String]) -> Vec<u8> {
+fn rewrite_parquet(
+    valid: &[u8],
+    declarations: &[String],
+    configure: impl FnOnce(WriterPropertiesBuilder) -> WriterPropertiesBuilder,
+) -> Vec<u8> {
     let input = SerializedFileReader::new(Bytes::copy_from_slice(valid)).unwrap();
     let rows = input
         .get_row_iter(None)
@@ -64,21 +70,23 @@ fn write_parquet_with_declared_columns(valid: &[u8], declarations: &[String]) ->
         declarations.join(" ")
     ))
     .unwrap();
-    let props = WriterProperties::builder()
-        .set_writer_version(WriterVersion::PARQUET_1_0)
-        .set_dictionary_enabled(false)
-        .set_encoding(Encoding::PLAIN)
-        .set_compression(Compression::UNCOMPRESSED)
-        .set_statistics_enabled(EnabledStatistics::None)
-        .set_offset_index_disabled(true)
-        .set_key_value_metadata(
-            input
-                .metadata()
-                .file_metadata()
-                .key_value_metadata()
-                .cloned(),
-        )
-        .build();
+    let props = configure(
+        WriterProperties::builder()
+            .set_writer_version(WriterVersion::PARQUET_1_0)
+            .set_dictionary_enabled(false)
+            .set_encoding(Encoding::PLAIN)
+            .set_compression(Compression::UNCOMPRESSED)
+            .set_statistics_enabled(EnabledStatistics::None)
+            .set_offset_index_disabled(true)
+            .set_key_value_metadata(
+                input
+                    .metadata()
+                    .file_metadata()
+                    .key_value_metadata()
+                    .cloned(),
+            ),
+    )
+    .build();
     let mut writer =
         SerializedFileWriter::new(Vec::new(), Arc::new(schema), Arc::new(props)).unwrap();
     let mut group = writer.next_row_group().unwrap();
@@ -117,13 +125,45 @@ fn rejects_parquet_that_declares_other_columns() {
         ("raw binary", raw_binary),
         ("nested", nested),
     ] {
-        let different = write_parquet_with_declared_columns(&bytes, &declarations);
+        let different = rewrite_parquet(&bytes, &declarations, std::convert::identity);
         assert_eq!(
             decode(&tenant, &different),
             Err(ArchiveError),
             "{schema_change}"
         );
     }
+}
+
+#[test]
+fn archive_profile_rejects_parquet_with_chunk_statistics() {
+    let tenant = TenantId::new("tenant-a").unwrap();
+    let bytes = encode(&tenant, &[evidence(0, PropertyValue::Integer(42))]).unwrap();
+    let declarations = V1_COLUMNS.map(|name| format!("required binary {name} (UTF8);"));
+    let with_statistics = rewrite_parquet(&bytes, &declarations, |props| {
+        props.set_statistics_enabled(EnabledStatistics::Chunk)
+    });
+    let reader = SerializedFileReader::new(Bytes::copy_from_slice(&with_statistics)).unwrap();
+    assert_eq!(reader.metadata().file_metadata().num_rows(), 1);
+    assert_eq!(
+        ExactExportCodec.decode(&tenant, &with_statistics),
+        Err(ExportFailure::Coverage)
+    );
+}
+
+#[test]
+fn export_decoding_reports_a_footer_size_limit() {
+    let tenant = TenantId::new("tenant-a").unwrap();
+    let bytes = encode(&tenant, &[evidence(0, PropertyValue::Integer(42))]).unwrap();
+    let declarations = V1_COLUMNS.map(|name| format!("required binary {name} (UTF8);"));
+    let long_footer = rewrite_parquet(&bytes, &declarations, |props| {
+        props.set_created_by("x".repeat(32_768))
+    });
+    assert!(long_footer.len() < MAX_FILE_BYTES);
+    assert_eq!(decode(&tenant, &long_footer), Err(ArchiveError));
+    assert_eq!(
+        ExactExportCodec.decode(&tenant, &long_footer),
+        Err(ExportFailure::Limit)
+    );
 }
 
 fn exact_evidence() -> [StoredPropertyChange; 4] {
@@ -216,7 +256,7 @@ fn export_encoding_distinguishes_invalid_evidence_from_size_limits() {
 
 #[test]
 fn profile_limits_and_integrity_fail_closed() {
-    use fleetiq_archive::{MAX_FILE_BYTES, MAX_ROWS};
+    use fleetiq_archive::MAX_ROWS;
     let tenant = TenantId::new("tenant-a").unwrap();
     assert!(encode(&tenant, &[]).is_err());
     let rows = (0..=MAX_ROWS)

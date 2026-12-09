@@ -1,10 +1,11 @@
 //! Existing exact Parquet profile reused for frozen export selections and artifacts.
-use crate::EncodeError;
+use crate::CodecError;
 use fleetiq_domain::TenantId;
 use fleetiq_history::{
     StoredPropertyChange,
     exports::{ExportCodec, ExportFailure},
 };
+use std::io::Write;
 /// Trusted exact version-one codec; introduces no format or I/O protocol.
 pub struct ExactExportCodec;
 impl ExportCodec for ExactExportCodec {
@@ -13,22 +14,30 @@ impl ExportCodec for ExactExportCodec {
         tenant: &TenantId,
         rows: &[StoredPropertyChange],
     ) -> Result<Vec<u8>, ExportFailure> {
-        crate::encode_checked(tenant, rows).map_err(export_failure)
+        encode_into(Vec::new(), tenant, rows)
     }
     fn decode(
         &self,
         tenant: &TenantId,
         bytes: &[u8],
     ) -> Result<Vec<StoredPropertyChange>, ExportFailure> {
-        crate::decode(tenant, bytes).map_err(|_| ExportFailure::Coverage)
+        crate::decode_checked(tenant, bytes).map_err(export_failure)
     }
 }
 
-fn export_failure(error: EncodeError) -> ExportFailure {
+fn encode_into<W: Write + Send>(
+    sink: W,
+    tenant: &TenantId,
+    rows: &[StoredPropertyChange],
+) -> Result<W, ExportFailure> {
+    crate::encode_checked(sink, tenant, rows).map_err(export_failure)
+}
+
+fn export_failure(error: CodecError) -> ExportFailure {
     match error {
-        EncodeError::Limit => ExportFailure::Limit,
-        EncodeError::Evidence => ExportFailure::Coverage,
-        EncodeError::Writer => ExportFailure::Storage,
+        CodecError::Limit => ExportFailure::Limit,
+        CodecError::Evidence => ExportFailure::Coverage,
+        CodecError::Writer => ExportFailure::Storage,
     }
 }
 
