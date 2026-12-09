@@ -94,22 +94,25 @@ impl PublicationBody {
                 if body.supported_properties.len() > 100 {
                     return None;
                 }
-                let mut value = AssetTypeDefinition::new(
-                    AssetTypeRef::new(
-                        fleetiq_domain::AssetTypeId::new(body.id).ok()?,
-                        DefinitionVersion::new(body.version).ok()?,
-                    ),
-                    DefinitionName::new(body.name).ok()?,
+                let reference = AssetTypeRef::new(
+                    fleetiq_domain::AssetTypeId::new(body.id).ok()?,
+                    DefinitionVersion::new(body.version).ok()?,
                 );
-                for property in body.supported_properties {
-                    value
-                        .add_property(PropertyDefinitionRef::new(
+                let name = DefinitionName::new(body.name).ok()?;
+                let properties = body
+                    .supported_properties
+                    .into_iter()
+                    .map(|property| {
+                        Some(PropertyDefinitionRef::new(
                             fleetiq_domain::PropertyDefinitionId::new(property.id).ok()?,
                             DefinitionVersion::new(property.version).ok()?,
                         ))
-                        .ok()?;
-                }
-                Some(SemanticDefinition::AssetType(value))
+                    })
+                    .collect::<Option<Vec<_>>>()?;
+
+                AssetTypeDefinition::with_supported_properties(reference, name, properties)
+                    .ok()
+                    .map(SemanticDefinition::AssetType)
             }
             _ => None,
         }

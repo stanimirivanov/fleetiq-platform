@@ -46,18 +46,17 @@ impl AssetBody {
         if self.external_identifiers.len() > 100 {
             return None;
         }
-        let mut asset = Asset::new(
-            tenant,
-            AssetId::new(self.id).ok()?,
-            AssetTypeRef::new(
-                AssetTypeId::new(self.asset_type.id).ok()?,
-                DefinitionVersion::new(self.asset_type.version).ok()?,
-            ),
-            AssetName::new(self.name).ok()?,
+        let id = AssetId::new(self.id).ok()?;
+        let type_reference = AssetTypeRef::new(
+            AssetTypeId::new(self.asset_type.id).ok()?,
+            DefinitionVersion::new(self.asset_type.version).ok()?,
         );
-        for identifier in self.external_identifiers {
-            asset
-                .add_external_identifier(ExternalIdentifier::new(
+        let name = AssetName::new(self.name).ok()?;
+        let identifiers = self
+            .external_identifiers
+            .into_iter()
+            .map(|identifier| {
+                Some(ExternalIdentifier::new(
                     ExternalIdentifierKind::new(identifier.kind).ok()?,
                     identifier
                         .authority
@@ -66,9 +65,12 @@ impl AssetBody {
                         .ok()?,
                     ExternalIdentifierValue::new(identifier.value).ok()?,
                 ))
-                .ok()?;
-        }
-        Some(MetadataRegistration::Asset(asset))
+            })
+            .collect::<Option<Vec<_>>>()?;
+
+        Asset::with_external_identifiers(tenant, id, type_reference, name, identifiers)
+            .ok()
+            .map(MetadataRegistration::Asset)
     }
 }
 impl DeviceBody {
@@ -80,17 +82,22 @@ impl DeviceBody {
         if self.endpoints.len() > 100 {
             return None;
         }
-        let mut device = CommunicationDevice::new(tenant, AssetId::new(asset).ok()?);
-        for endpoint in self.endpoints {
-            device
-                .add_endpoint(DeviceEndpoint::new(
+        let asset_id = AssetId::new(asset).ok()?;
+        let endpoints = self
+            .endpoints
+            .into_iter()
+            .map(|endpoint| {
+                Some(DeviceEndpoint::new(
                     DeviceEndpointId::new(endpoint.id).ok()?,
                     DeviceEndpointKindId::new(endpoint.kind).ok()?,
                     DeviceEndpointName::new(endpoint.name).ok()?,
                 ))
-                .ok()?;
-        }
-        Some(MetadataRegistration::Device(device))
+            })
+            .collect::<Option<Vec<_>>>()?;
+
+        CommunicationDevice::with_endpoints(tenant, asset_id, endpoints)
+            .ok()
+            .map(MetadataRegistration::Device)
     }
 }
 #[derive(Serialize)]

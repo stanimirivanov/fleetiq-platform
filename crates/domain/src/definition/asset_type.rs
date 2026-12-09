@@ -1,4 +1,4 @@
-use std::{error::Error, fmt};
+use std::{collections::HashSet, error::Error, fmt};
 
 use crate::PropertyDefinitionId;
 
@@ -22,6 +22,32 @@ impl AssetTypeDefinition {
         }
     }
 
+    /// Constructs an asset-type definition with supported properties in declaration order.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AssetTypeDefinitionError::DuplicateProperty`] when a property ID
+    /// occurs more than once, even if the references pin different versions.
+    pub fn with_supported_properties(
+        reference: AssetTypeRef,
+        name: DefinitionName,
+        supported_properties: Vec<PropertyDefinitionRef>,
+    ) -> Result<Self, AssetTypeDefinitionError> {
+        let mut seen = HashSet::with_capacity(supported_properties.len());
+        if !supported_properties
+            .iter()
+            .all(|property| seen.insert(property.id()))
+        {
+            return Err(AssetTypeDefinitionError::DuplicateProperty);
+        }
+
+        Ok(Self {
+            reference,
+            name,
+            supported_properties,
+        })
+    }
+
     /// Returns the identity and version of this immutable definition.
     pub fn reference(&self) -> &AssetTypeRef {
         &self.reference
@@ -32,7 +58,7 @@ impl AssetTypeDefinition {
         &self.name
     }
 
-    /// Returns the property IDs supported by this asset type.
+    /// Returns the supported property references in declaration order.
     pub fn supported_properties(&self) -> &[PropertyDefinitionRef] {
         &self.supported_properties
     }

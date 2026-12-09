@@ -242,25 +242,23 @@ impl AssetRow {
     ) -> Result<Asset, PostgresRepositoryError> {
         let version = u32::try_from(self.type_version)
             .map_err(|error| corrupt("assets.type_version", error))?;
-        let mut asset = Asset::new(
-            TenantId::new(self.tenant_id).map_err(|error| corrupt("assets.tenant_id", error))?,
-            AssetId::new(self.asset_id).map_err(|error| corrupt("assets.asset_id", error))?,
-            AssetTypeRef::new(
-                AssetTypeId::new(self.type_id).map_err(|error| corrupt("assets.type_id", error))?,
-                DefinitionVersion::new(version)
-                    .map_err(|error| corrupt("assets.type_version", error))?,
-            ),
-            AssetName::new(self.display_name)
-                .map_err(|error| corrupt("assets.display_name", error))?,
+        let tenant_id =
+            TenantId::new(self.tenant_id).map_err(|error| corrupt("assets.tenant_id", error))?;
+        let id = AssetId::new(self.asset_id).map_err(|error| corrupt("assets.asset_id", error))?;
+        let type_reference = AssetTypeRef::new(
+            AssetTypeId::new(self.type_id).map_err(|error| corrupt("assets.type_id", error))?,
+            DefinitionVersion::new(version)
+                .map_err(|error| corrupt("assets.type_version", error))?,
         );
+        let name = AssetName::new(self.display_name)
+            .map_err(|error| corrupt("assets.display_name", error))?;
+        let identifiers = identifiers
+            .into_iter()
+            .map(ExternalIdentifierRow::into_domain)
+            .collect::<Result<Vec<_>, _>>()?;
 
-        for identifier in identifiers {
-            asset
-                .add_external_identifier(identifier.into_domain()?)
-                .map_err(|error| corrupt("asset_external_identifiers", error))?;
-        }
-
-        Ok(asset)
+        Asset::with_external_identifiers(tenant_id, id, type_reference, name, identifiers)
+            .map_err(|error| corrupt("asset_external_identifiers", error))
     }
 }
 

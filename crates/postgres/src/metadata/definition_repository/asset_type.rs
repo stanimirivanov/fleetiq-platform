@@ -136,23 +136,20 @@ impl AssetTypeDefinitionRow {
         self,
         properties: Vec<PropertyReferenceRow>,
     ) -> Result<AssetTypeDefinition, PostgresRepositoryError> {
-        let mut definition = AssetTypeDefinition::new(
-            AssetTypeRef::new(
-                AssetTypeId::new(self.type_id)
-                    .map_err(|error| corrupt("asset_type_definitions.type_id", error))?,
-                definition_version("asset_type_definitions.version", self.version)?,
-            ),
-            DefinitionName::new(self.display_name)
-                .map_err(|error| corrupt("asset_type_definitions.display_name", error))?,
+        let reference = AssetTypeRef::new(
+            AssetTypeId::new(self.type_id)
+                .map_err(|error| corrupt("asset_type_definitions.type_id", error))?,
+            definition_version("asset_type_definitions.version", self.version)?,
         );
+        let name = DefinitionName::new(self.display_name)
+            .map_err(|error| corrupt("asset_type_definitions.display_name", error))?;
+        let properties = properties
+            .into_iter()
+            .map(PropertyReferenceRow::into_domain)
+            .collect::<Result<Vec<_>, _>>()?;
 
-        for property in properties {
-            definition
-                .add_property(property.into_domain()?)
-                .map_err(|error| corrupt("asset_type_properties", error))?;
-        }
-
-        Ok(definition)
+        AssetTypeDefinition::with_supported_properties(reference, name, properties)
+            .map_err(|error| corrupt("asset_type_properties", error))
     }
 }
 
