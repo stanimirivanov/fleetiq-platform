@@ -158,7 +158,7 @@ mod tests {
             ExternalIdentitySubject::new("synthetic-opaque-subject").expect("valid subject");
         let diagnostic = format!("{subject:?}");
 
-        assert!(!diagnostic.contains("synthetic-opaque-subject"));
+        assert!(!diagnostic.contains(subject.as_str()));
         assert!(diagnostic.contains("<redacted>"));
     }
 
@@ -170,7 +170,7 @@ mod tests {
         );
         let diagnostic = format!("{identity:#?}");
 
-        assert!(!diagnostic.contains("synthetic-opaque-subject"));
+        assert!(!diagnostic.contains(identity.subject().as_str()));
         assert!(diagnostic.contains("<redacted>"));
     }
 
