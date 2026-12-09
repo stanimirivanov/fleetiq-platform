@@ -113,20 +113,29 @@ pub struct Asset {
 
 impl PartialEq for Asset {
     fn eq(&self, other: &Self) -> bool {
-        if self.tenant_id != other.tenant_id
-            || self.id != other.id
-            || self.type_reference != other.type_reference
-            || self.name != other.name
-            || self.external_identifiers.len() != other.external_identifiers.len()
+        // Registration compares complete asset contents, so new fields must be considered here.
+        let Self {
+            tenant_id,
+            id,
+            type_reference,
+            name,
+            external_identifiers,
+        } = self;
+
+        if tenant_id != &other.tenant_id
+            || id != &other.id
+            || type_reference != &other.type_reference
+            || name != &other.name
+            || external_identifiers.len() != other.external_identifiers.len()
         {
             return false;
         }
 
-        if self.external_identifiers == other.external_identifiers {
+        if external_identifiers == &other.external_identifiers {
             return true;
         }
 
-        let identifiers: HashSet<_> = self.external_identifiers.iter().collect();
+        let identifiers: HashSet<_> = external_identifiers.iter().collect();
         other
             .external_identifiers
             .iter()
