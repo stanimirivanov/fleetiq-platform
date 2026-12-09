@@ -98,6 +98,13 @@ export function validateDockerfile(text, rust) {
     JSON.stringify(copies.sort()) === JSON.stringify(libraryCopies.sort()),
     "Only the complete libgcc runtime package, metadata and license may be copied from the donor.",
   );
+  if (text.includes("/tmp/libc6-security")) {
+    ensure(
+      /^ADD --checksum=sha256:[a-f0-9]{64} https:\/\/snapshot\.debian\.org\/archive\/debian-security\/\d{8}T\d{6}Z\/pool\/updates\/main\/g\/glibc\/libc6_\d+\.\d+-\d+\+deb13u\d+_amd64\.deb \/tmp\/libc6-security\.deb$/m.test(text) &&
+        /^COPY --from=builder \/tmp\/libc6-security-root\/ \/$/m.test(text),
+      "The glibc security overlay requires a checksum-pinned Debian Snapshot package and the exact runtime overlay path.",
+    );
+  }
   ensure(
     text.includes('CMD ["/usr/local/bin/fleetiq-server", "healthcheck"]'),
     "Container readiness must use the bounded application probe.",

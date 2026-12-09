@@ -42,8 +42,13 @@ without dictionaries, statistics or indexes. This is a safety baseline, not a
 compression or production capacity claim. Compression requires another reviewed
 profile and representative resource evidence.
 
-The reader checks file/footer bounds before native metadata parsing and supplies
-the fixed flat schema to avoid reconstructing attacker-controlled schema trees.
+The reader checks file and footer bounds before reading metadata. A compact
+Thrift preflight verifies the stored flat schema, including the root and the
+ordered column names, physical types, repetition and UTF-8 annotations. It
+checks the remainder of the footer against the v1 metadata field IDs, types
+and list element types so the native parser follows the same byte boundaries.
+Only then does the reader supply the fixed flat schema to Parquet's footer
+decoder, which skips reconstructing the stored schema tree.
 It validates one row group, bounded counts, uncompressed inline columns and exact
 contiguous byte ranges. A small canonical V1/PLAIN page fence checks the emitted
 header layout and each length-delimited UTF-8 field before reconstruction. It
@@ -56,7 +61,9 @@ logical fields in row order. The digest detects accidental evidence corruption;
 it is not authenticity or whole-file integrity. Harmless metadata differences may
 leave logical evidence unchanged. Later object manifests must validate the whole
 object hash before publication/restore and retain the original provenance anchors.
-Errors expose a fixed category without row values or underlying parser diagnostics.
+Public codec errors redact row values and parser diagnostics. The export adapter
+distinguishes size limits, invalid evidence and writer failures for its existing
+limit, coverage and storage outcomes.
 
 ## Consequences
 
@@ -64,8 +71,8 @@ No migration, process, HTTP route, network access or hot-data deletion is added.
 The codec can round-trip independent evidence but cannot establish archive coverage
 or authorize reclamation. Future format changes need explicit version handling;
 Parquet dependency upgrades must rerun native interoperability and profile fixtures.
-The private page fence is intentionally tiny and coupled to this owned writer
-profile, not an alternative general Parquet/Thrift implementation.
+The footer and page checks follow the owned v1 writer profile. New metadata or
+page features require explicit profile support.
 
 ## Alternatives considered
 

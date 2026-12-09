@@ -113,6 +113,12 @@ keeps unused OpenSSL, zlib, zstd, C++ and OpenMP runtime libraries out of the fi
 image. The Rust server and all three executors use glibc/libgcc and rustls TLS.
 See [ADR 0138](../adr/0138-minimize-native-runtime-libraries.md).
 
+The runtime temporarily overlays Debian `libc6` `2.41-12+deb13u6` for
+[DSA-6693-1](https://security-tracker.debian.org/tracker/DSA-6693-1). The
+builder extracts the checksummed Debian Snapshot package and copies its files,
+package record, and checksums over the Distroless package. Retire the overlay
+and its policy test when a reviewed Distroless digest supplies a fixed version.
+
 Fresh scans reject HIGH/CRITICAL findings, including unfixed vulnerabilities.
 Both donor/runtime updates require the complete platform and image gates.
 The compiler, native-library donor and final runtime remain separate stages.
