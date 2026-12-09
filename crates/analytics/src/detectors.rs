@@ -1,5 +1,6 @@
 //! Exact, bounded latest-point median/MAD policy; no clock or learned state.
 use crate::CalculatorExecutionFailure;
+use crate::decimal_budget::{CALCULATOR_COEFFICIENT_CHARACTERS, bounded_coefficient_digits};
 use bigdecimal::BigDecimal;
 use fleetiq_domain::PropertyValue;
 
@@ -40,21 +41,22 @@ pub fn detect_mad(
     for sample in samples.iter().flatten() {
         let value = match sample {
             PropertyValue::Integer(value) => BigDecimal::from(*value),
-            PropertyValue::Decimal(value) => value.clone(),
+            PropertyValue::Decimal(value) => {
+                if bounded_coefficient_digits(value, CALCULATOR_COEFFICIENT_CHARACTERS).is_none() {
+                    return Err(CalculatorExecutionFailure::ResourceLimit);
+                }
+                value.clone()
+            }
             _ => return Err(CalculatorExecutionFailure::IncompatibleInput),
         };
-        let (coefficient, scale) = value.as_bigint_and_exponent();
-        if !(-256..=256).contains(&scale) || coefficient.to_string().len() > 1024 {
-            return Err(CalculatorExecutionFailure::ResourceLimit);
-        }
         values.push(value);
     }
     let observed = values
         .pop()
         .ok_or(CalculatorExecutionFailure::IncompatibleInput)?;
-    let median = midpoint(&mut values);
+    let median = midpoint(&mut values).ok_or(CalculatorExecutionFailure::IncompatibleInput)?;
     let mut deviations: Vec<_> = values.iter().map(|v| (v - &median).abs()).collect();
-    let mad = midpoint(&mut deviations);
+    let mad = midpoint(&mut deviations).ok_or(CalculatorExecutionFailure::IncompatibleInput)?;
     let deviation = (&observed - &median).abs();
     let threshold = &mad * BigDecimal::from(6);
     let anomalous = deviation > threshold;
@@ -67,13 +69,15 @@ pub fn detect_mad(
         anomalous,
     }))
 }
-fn midpoint(values: &mut [BigDecimal]) -> BigDecimal {
+fn midpoint(values: &mut [BigDecimal]) -> Option<BigDecimal> {
     values.sort();
     let middle = values.len() / 2;
+    let upper = values.get(middle)?;
     if values.len().is_multiple_of(2) {
-        (&values[middle - 1] + &values[middle]) * BigDecimal::new(5.into(), 1)
+        let lower = values.get(middle.checked_sub(1)?)?;
+        Some((lower + upper) * BigDecimal::new(5.into(), 1))
     } else {
-        values[middle].clone()
+        Some(upper.clone())
     }
 }
 #[cfg(test)]

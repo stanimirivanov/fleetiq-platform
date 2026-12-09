@@ -11,6 +11,7 @@ pub use execution::{
 };
 
 mod assembly;
+mod decimal_budget;
 mod identifier;
 mod output;
 

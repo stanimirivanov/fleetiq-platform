@@ -23,6 +23,10 @@ fn normal_spike_flat_and_threshold_equality_are_explained() {
     }
 }
 #[test]
+fn midpoint_returns_none_for_an_empty_slice() {
+    assert_eq!(midpoint(&mut []), None);
+}
+#[test]
 fn exact_midpoints_and_large_integers_preserve_precision() {
     let input = samples(&["0.1", "0.2", "0.3", "0.4", "2"]);
     let evidence = detect_mad(&input, 5).unwrap().unwrap();

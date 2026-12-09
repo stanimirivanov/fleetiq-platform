@@ -1,4 +1,5 @@
 //! One-shot first-party execution; clocks, selection and durability stay at ports.
+use crate::decimal_budget::{CALCULATOR_COEFFICIENT_CHARACTERS, bounded_coefficient_digits};
 use crate::{
     CalculatedProperty, CalculatorConfigurationId, CalculatorEvaluation,
     CalculatorEvaluationRecord, CalculatorEvaluationStore, CalculatorExecutionFailure,
@@ -176,7 +177,8 @@ pub trait CalculatorPreparation: Send + Sync {
     ) -> impl std::future::Future<Output = Result<PreparedCalculatorEvaluation, Self::Error>> + Send + 'a;
 }
 /// Computes the reviewed mean: exact sum, then truncation toward zero at 18 places.
-/// Numeric coefficients are bounded to 1024 digits and scale to +/-256.
+/// Numeric coefficients are bounded to 1024 characters, including the minus
+/// sign, and scale to +/-256.
 /// # Errors
 /// Rejects malformed host context; insufficient/unusable samples produce a
 /// terminal insufficient outcome, numeric resource excess a bounded failure.
@@ -189,31 +191,34 @@ pub fn calculate_mean(
     let request = prepared.request;
     let mut outcome = CalculatorExecutionOutcome::InsufficientEvidence;
     let mut properties = Vec::new();
-    if !prepared.samples.is_empty()
-        && prepared.samples.len() >= usize::from(request.minimum_samples)
+    let sample_count = prepared.samples.len();
+    if sample_count != 0
+        && sample_count >= usize::from(request.minimum_samples)
         && prepared.samples.iter().all(Option::is_some)
     {
         let mut sum = BigDecimal::from(0);
         let mut limited = false;
-        for sample in prepared.samples.iter().flatten() {
+        for sample in prepared.samples.into_iter().flatten() {
             let value = match sample {
-                PropertyValue::Integer(value) => BigDecimal::from(*value),
-                PropertyValue::Decimal(value) => value.clone(),
+                PropertyValue::Integer(value) => BigDecimal::from(value),
+                PropertyValue::Decimal(value) => {
+                    if bounded_coefficient_digits(&value, CALCULATOR_COEFFICIENT_CHARACTERS)
+                        .is_none()
+                    {
+                        limited = true;
+                        break;
+                    }
+                    value
+                }
                 _ => return Err(CalculatorRunError::Context),
             };
-            let (coefficient, scale) = value.as_bigint_and_exponent();
-            if !(-256..=256).contains(&scale) || coefficient.to_string().len() > 1024 {
-                limited = true;
-                break;
-            }
             sum += value;
         }
         if limited {
             outcome = CalculatorExecutionOutcome::Failed(CalculatorExecutionFailure::ResourceLimit);
         } else {
             let (coefficient, _) = sum.with_scale(18).into_bigint_and_exponent();
-            let count =
-                i64::try_from(prepared.samples.len()).map_err(|_| CalculatorRunError::Context)?;
+            let count = i64::try_from(sample_count).map_err(|_| CalculatorRunError::Context)?;
             let mean = BigDecimal::new(coefficient / count, 18);
             properties.push(
                 CalculatedProperty::new(

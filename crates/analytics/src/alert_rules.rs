@@ -1,6 +1,7 @@
 //! Versioned bounded numeric rule grammar; no clock, lifecycle or delivery engine.
 use crate::CalculatorRef;
-use bigdecimal::BigDecimal;
+use crate::decimal_budget::bounded_coefficient_digits;
+use bigdecimal::{BigDecimal, Zero};
 use fleetiq_domain::{AssetId, PropertyDefinitionRef, UnitId};
 /// Persisted grammar meaning; changes require a new reviewed grammar version.
 pub const ALERT_RULE_GRAMMAR: &str = "numeric-threshold-v1";
@@ -82,17 +83,23 @@ pub struct AlertRuleDefinition {
 impl AlertRuleDefinition {
     /// Checks deterministic numeric/resource bounds without clocks or I/O.
     pub fn is_valid(&self) -> bool {
-        let (coefficient, scale) = self.threshold.as_bigint_and_exponent();
-        if !(-256..=256).contains(&scale) || coefficient.to_string().len() > 256 {
+        let Some(digits) = bounded_coefficient_digits(&self.threshold, 256) else {
+            return false;
+        };
+        if self.output_index >= 1024
+            || self.hold_ms > 604_800_000
+            || self.resolve_after_ms > 604_800_000
+        {
             return false;
         }
-        let (coefficient, scale) = self.threshold.normalized().as_bigint_and_exponent();
-        let digits = coefficient.to_string().trim_start_matches('-').len();
-        self.output_index < 1024
-            && self.hold_ms <= 604_800_000
-            && self.resolve_after_ms <= 604_800_000
-            && scale <= 64
-            && i128::try_from(digits).is_ok_and(|n| n - i128::from(scale) <= 128)
+        if self.threshold.is_zero() {
+            return true;
+        }
+        let scale = self.threshold.fractional_digit_count();
+        // Normalization subtracts each trailing zero from both the digit count
+        // and the scale, leaving their difference unchanged.
+        i128::from(digits) - i128::from(scale) <= 128
+            && (scale <= 64 || self.threshold.normalized().fractional_digit_count() <= 64)
     }
     /// Tests one already selected usable value; does not advance alert state.
     /// The lifecycle consumer must pass None for absent/failed/unusable evidence.

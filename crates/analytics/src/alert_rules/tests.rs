@@ -73,3 +73,51 @@ fn bounds_and_normalized_precision_are_checked_without_expansion() {
     rule.resolve_after_ms = 604_800_001;
     assert!(!rule.is_valid());
 }
+
+#[test]
+fn threshold_bounds_include_the_raw_minus_sign_and_zero_scale() {
+    let mut rule = definition();
+    let significant = "9".repeat(64);
+    for (sign, digits, valid) in [
+        ("", 255, true),
+        ("", 256, true),
+        ("", 257, false),
+        ("-", 254, true),
+        ("-", 255, true),
+        ("-", 256, false),
+        ("", 512, false),
+    ] {
+        // The trailing zeros keep normalized precision within its limits at
+        // the coefficient boundary.
+        let threshold = format!("{sign}{significant}{}e-253", "0".repeat(digits - 64));
+        rule.threshold = threshold.parse().unwrap();
+        assert_eq!(rule.is_valid(), valid, "{threshold}");
+    }
+    for (threshold, valid) in [
+        ("0e255", true),
+        ("-0e256", true),
+        ("0e257", false),
+        ("0e-255", true),
+        ("-0e-256", true),
+        ("0e-257", false),
+    ] {
+        rule.threshold = threshold.parse().unwrap();
+        assert_eq!(rule.is_valid(), valid, "{threshold}");
+    }
+}
+
+#[test]
+fn threshold_normalization_bounds_fractional_and_integer_digits() {
+    let mut rule = definition();
+    for (threshold, valid) in [
+        ("100e-65", true),
+        ("-100e-66", true),
+        ("100e-67", false),
+        ("100e124", true),
+        ("-100e125", true),
+        ("100e126", false),
+    ] {
+        rule.threshold = threshold.parse().unwrap();
+        assert_eq!(rule.is_valid(), valid, "{threshold}");
+    }
+}
