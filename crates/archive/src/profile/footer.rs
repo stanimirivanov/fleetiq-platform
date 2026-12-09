@@ -3,6 +3,7 @@ use super::varint;
 use crate::{CodecError, CodecError::Evidence, wire};
 
 pub(crate) const SCHEMA_NAME: &str = "fleetiq_history_v1";
+const STRUCT_KIND: u8 = 12;
 
 #[derive(Clone, Copy)]
 enum Value {
@@ -12,6 +13,7 @@ enum Value {
     Binary,
     List(&'static Value),
     Struct(&'static [Field]),
+    ColumnChunks,
 }
 
 impl Value {
@@ -21,15 +23,15 @@ impl Value {
             Self::I32 => 5,
             Self::I64 => 6,
             Self::Binary => 8,
-            Self::List(_) => 9,
-            Self::Struct(_) => 12,
+            Self::List(_) | Self::ColumnChunks => 9,
+            Self::Struct(_) => STRUCT_KIND,
         }
     }
 }
 
 type Field = (u8, Value);
 
-use Value::{Binary, I16, I32, I64, List, Struct};
+use Value::{Binary, ColumnChunks, I16, I32, I64, List, Struct};
 
 // Metadata fields emitted by the v1 writer after the schema. Parquet reads
 // known fields by ID, so every field and list element must carry the type it
@@ -42,18 +44,14 @@ const FILE_FIELDS: &[Field] = &[
     (7, List(&Struct(&[(1, Struct(&[]))]))),         // column_orders (TYPE_ORDER)
 ];
 const ROW_GROUP_FIELDS: &[Field] = &[
-    (1, List(&Struct(COLUMN_CHUNK_FIELDS))),
-    (2, I64),
-    (3, I64),
-    (5, I64),
-    (6, I64),
-    (7, I16),
+    (1, ColumnChunks), // columns
+    (2, I64),          // total_byte_size
+    (3, I64),          // num_rows
+    (5, I64),          // file_offset
+    (6, I64),          // total_compressed_size
+    (7, I16),          // ordinal
 ];
-const COLUMN_CHUNK_FIELDS: &[Field] = &[(2, I64), (3, Struct(COLUMN_METADATA_FIELDS))];
 const COLUMN_METADATA_FIELDS: &[Field] = &[
-    (1, I32),                                             // type
-    (2, List(&I32)),                                      // encodings
-    (3, List(&Binary)),                                   // path_in_schema
     (4, I32),                                             // codec
     (5, I64),                                             // num_values
     (6, I64),                                             // total_uncompressed_size
@@ -62,7 +60,7 @@ const COLUMN_METADATA_FIELDS: &[Field] = &[
     (13, List(&Struct(&[(1, I32), (2, I32), (3, I32)]))), // encoding_stats
 ];
 
-pub(crate) fn check_footer_schema(footer: &[u8]) -> Result<(), CodecError> {
+pub(crate) fn check_footer(footer: &[u8]) -> Result<(), CodecError> {
     // The compact Thrift v1 writer emits FileMetaData.version (i32 = 1), then
     // FileMetaData.schema (a long list of structs). Its root has only a name and
     // a child count. These bytes are identical in both released v1 writers.
@@ -157,15 +155,16 @@ fn skip_value(input: &[u8], value_type: Value) -> Result<&[u8], CodecError> {
         }
         List(element) => skip_list(input, *element),
         Struct(fields) => skip_fields(input, 0, fields),
+        ColumnChunks => check_column_chunks(input),
     }
 }
 
-fn skip_list(input: &[u8], element: Value) -> Result<&[u8], CodecError> {
+fn read_list(input: &[u8], element_kind: u8) -> Result<(usize, &[u8]), CodecError> {
     let (&header, rest) = input.split_first().ok_or(Evidence)?;
-    if header & 0x0f != element.kind() {
+    if header & 0x0f != element_kind {
         return Err(Evidence);
     }
-    let (len, mut remaining) = match header >> 4 {
+    let (len, remaining) = match header >> 4 {
         15 => read_unsigned(rest)?,
         len => (u64::from(len), rest),
     };
@@ -175,8 +174,41 @@ fn skip_list(input: &[u8], element: Value) -> Result<&[u8], CodecError> {
     if len > remaining.len() {
         return Err(Evidence);
     }
+    Ok((len, remaining))
+}
+
+fn skip_list(input: &[u8], element: Value) -> Result<&[u8], CodecError> {
+    let (len, mut remaining) = read_list(input, element.kind())?;
     for _ in 0..len {
         remaining = skip_value(remaining, element)?;
+    }
+    Ok(remaining)
+}
+
+fn check_column_chunks(input: &[u8]) -> Result<&[u8], CodecError> {
+    let (len, mut remaining) = read_list(input, STRUCT_KIND)?;
+    if len != wire::NAMES.len() {
+        return Err(Evidence);
+    }
+    for name in wire::NAMES {
+        // ColumnChunk.file_offset (field 2, i64) precedes its metadata struct.
+        let chunk = remaining.strip_prefix(&[0x26]).ok_or(Evidence)?;
+        let (_, chunk) = read_unsigned(chunk)?;
+        // Parquet uses the supplied schema descriptor for these redundant fields.
+        // Require the on-disk BYTE_ARRAY type (6), then the list of encodings.
+        let metadata = chunk
+            .strip_prefix(&[0x1c, 0x15, 12, 0x19])
+            .ok_or(Evidence)?;
+        let metadata = skip_list(metadata, I32)?;
+        // ColumnMetaData.path_in_schema (field 3) is a list of one binary name.
+        let metadata = metadata.strip_prefix(&[0x19, 0x18]).ok_or(Evidence)?;
+        let (name_len, metadata) = read_unsigned(metadata)?;
+        if usize::try_from(name_len).map_err(|_| Evidence)? != name.len() {
+            return Err(Evidence);
+        }
+        let metadata = metadata.strip_prefix(name.as_bytes()).ok_or(Evidence)?;
+        let chunk = skip_fields(metadata, 3, COLUMN_METADATA_FIELDS)?;
+        remaining = chunk.strip_prefix(&[0]).ok_or(Evidence)?;
     }
     Ok(remaining)
 }
