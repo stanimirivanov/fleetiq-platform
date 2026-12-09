@@ -353,6 +353,40 @@ pub(super) async fn head<A: RequestAuthenticator>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn poisoned_transfer_expires_and_cancels_pending_release() {
+        let capacity = Arc::new(tokio::sync::Semaphore::new(1));
+        let (started, release_started) = tokio::sync::oneshot::channel();
+        let release = tokio::spawn(async move {
+            started.send(()).unwrap();
+            std::future::pending::<()>().await;
+        });
+        release_started.await.unwrap();
+        let shared = Shared {
+            slot: Mutex::new(Slot {
+                transfer: None,
+                expired: false,
+                release: Some(release.abort_handle()),
+                permit: Some(capacity.clone().acquire_owned().await.unwrap()),
+            }),
+            watchdog: OnceLock::new(),
+        };
+        let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _slot = shared.slot.lock().unwrap();
+            panic!("poison the transfer slot while holding its lock");
+        }));
+        assert!(panic.is_err());
+
+        assert!(shared.lock_slot().expired);
+        assert_eq!(capacity.available_permits(), 1);
+        let release_error = tokio::time::timeout(Duration::from_secs(1), release)
+            .await
+            .expect("poisoning should end the pending release")
+            .expect_err("the pending release should be cancelled");
+        assert!(release_error.is_cancelled());
+    }
+
     #[tokio::test(start_paused = true)]
     async fn unpolled_transfer_expires_and_frees_buffer_capacity() {
         let pool = sqlx::postgres::PgPoolOptions::new()

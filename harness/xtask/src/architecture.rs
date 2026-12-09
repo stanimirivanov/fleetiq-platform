@@ -17,7 +17,10 @@ use std::{
 };
 
 use cargo_metadata::{DependencyKind, Metadata, MetadataCommand};
-use model::{AppliedException, DependencyClass, DependencyEdge, PackagePolicy, WorkspaceGraph};
+use model::{
+    AppliedException, DependencyClass, DependencyEdge, PackagePolicy, TemporaryException,
+    WorkspaceGraph,
+};
 use policy::{PACKAGE_POLICIES, TEMPORARY_EXCEPTIONS};
 
 const HARNESS_ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/..");
@@ -88,7 +91,7 @@ impl Error for ArchitectureCheckError {
 
 /// Checks direct dependency ownership and lint inheritance for every workspace package.
 pub(crate) fn check() -> Result<ArchitectureReport, ArchitectureCheckError> {
-    let policy_violations = validate_policy();
+    let policy_violations = validate_policy(PACKAGE_POLICIES, TEMPORARY_EXCEPTIONS);
     if !policy_violations.is_empty() {
         return Err(ArchitectureCheckError::Policy(policy_violations));
     }
@@ -251,12 +254,12 @@ fn dependency_class(kind: DependencyKind) -> Result<DependencyClass, &'static st
     }
 }
 
-fn validate_policy() -> Vec<String> {
+fn validate_policy(packages: &[PackagePolicy], exceptions: &[TemporaryException]) -> Vec<String> {
     let mut violations = BTreeSet::new();
     let mut package_names = BTreeSet::new();
     let mut allowed_edges = BTreeSet::new();
 
-    for package in PACKAGE_POLICIES {
+    for package in packages {
         if !package_names.insert(package.name) {
             violations.insert(format!("duplicate package policy for `{}`", package.name));
         }
@@ -276,7 +279,7 @@ fn validate_policy() -> Vec<String> {
     }
 
     let mut exception_edges = BTreeSet::new();
-    for exception in TEMPORARY_EXCEPTIONS {
+    for exception in exceptions {
         let edge = exception.edge();
         if !package_names.contains(exception.package) {
             violations.insert(format!(
