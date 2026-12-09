@@ -16,7 +16,7 @@ impl ArchiveRestoreSource for UnexpectedProvider {
         _tenant: &TenantId,
         _object: ArchiveObject,
     ) -> impl Future<Output = Result<RestoredSegment, RestoreFailure>> + Send {
-        async { panic!("a disabled turn must not reach the provider") }
+        std::future::poll_fn(|_| panic!("a disabled turn must not reach the provider"))
     }
 }
 
