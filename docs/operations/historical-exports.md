@@ -36,12 +36,13 @@ snapshot, never complete interval coverage. No correction collapse or unit conve
 ## Produce and retrieve
 
 Call export_once for the exact tenant and ExportTicket. Each twenty-second turn
-claims a thirty-second fenced attempt, decodes/re-encodes/verifies the frozen file,
-and atomically makes its identical bytes ready. Restart retries the selected file
-with a new attempt, not a new selection generation. Late evidence requires a new key.
-A known codec/publication failure acknowledges stopped work; uncertainty retains
-capacity until the lease expires. Pending selections remain available to retry until
-their original one-hour expiry.
+claims a thirty-second fenced attempt, validates the frozen file with the exact v1
+reader, and publishes the original bytes. Supported files survive writer upgrades.
+Restart retries the same selected file under a new attempt. Late evidence requires
+a new key. Acknowledged publication clears the lease and returns ready. Failed or
+fenced attempts acknowledge stopped work. If neither publication nor stop is
+acknowledged, the lease expires before recovery. Pending selections remain available
+to retry until their original one-hour expiry.
 
 PostgresExports provides trusted status, artifact, cancel and expire operations.
 Ready artifacts carry exact bytes, format version, selected generation, original
@@ -81,7 +82,8 @@ schema/identity receipts; do not rewrite published migrations or raw evidence.
 
 Private database writers must keep deferred completion constraints through commit.
 The private database role and exact codec host remain trusted. Public UI integration and installed/volume qualification remain later work.
-See [ADR 0150](../adr/0150-produce-bounded-historical-exports.md).
+See [ADR 0150](../adr/0150-produce-bounded-historical-exports.md) and
+[ADR 0161](../adr/0161-publish-original-frozen-export-bytes.md).
 
 ## Authorized HTTP operations
 

@@ -238,9 +238,10 @@ pub trait ExportCodec: Send + Sync {
         tenant: &TenantId,
         rows: &[StoredPropertyChange],
     ) -> Result<Vec<u8>, ExportFailure>;
-    /// Decodes the complete bounded tenant-owned frozen file.
+    /// Validates and decodes the complete bounded tenant-owned frozen file.
     /// # Errors
-    /// Rejects malformed, oversized or cross-tenant evidence.
+    /// Rejects unsupported profiles, integrity mismatches, and malformed, oversized
+    /// or cross-tenant evidence.
     fn decode(
         &self,
         tenant: &TenantId,
@@ -256,12 +257,13 @@ pub trait ExportRepository: Send + Sync {
         ticket: ExportTicket,
     ) -> impl Future<Output = Result<ExportClaim, ExportFailure>> + Send;
     /// Publishes only matching exact bytes under the current unexpired attempt.
+    /// `Ok(true)` acknowledges committed publication and clears ownership.
     fn complete(
         &self,
         lease: &ExportLease,
         bytes: &[u8],
     ) -> impl Future<Output = Result<bool, ExportFailure>> + Send;
-    /// Acknowledges stopped work without reopening or changing its frozen membership.
+    /// Acknowledges stopped work after failure or fencing without reopening the selection.
     fn abandon(
         &self,
         lease: &ExportLease,
@@ -269,7 +271,8 @@ pub trait ExportRepository: Send + Sync {
 }
 /// Runs one durable attempt; the trusted host enforces a twenty-second turn deadline.
 /// # Errors
-/// Returns redacted quota, codec and publication failures; uncertain attempts expire.
+/// Returns redacted quota, codec, publication and stop acknowledgement failures.
+/// Attempts without acknowledged publication or stop recover when their lease expires.
 pub async fn export_once<R: ExportRepository, C: ExportCodec>(
     repo: &R,
     codec: &C,
@@ -281,29 +284,26 @@ pub async fn export_once<R: ExportRepository, C: ExportCodec>(
         ExportClaim::Denied => return Ok(ExportTick::Denied),
         ExportClaim::Claimed(lease) => lease,
     };
-    let output = (|| {
+    let validation = (|| {
+        if lease.payload.is_empty() || lease.payload.len() > 2_097_152 {
+            return Err(ExportFailure::Limit);
+        }
         let rows = codec.decode(tenant, &lease.payload)?;
         if rows.is_empty() || rows.len() > 16 {
             return Err(ExportFailure::Limit);
         }
-        let bytes = codec.encode(tenant, &rows)?;
-        if bytes.is_empty() || bytes.len() > 2_097_152 || bytes != lease.payload {
-            return Err(ExportFailure::Coverage);
-        }
-        Ok(bytes)
+        Ok(())
     })();
-    let result = match output {
-        Ok(bytes) => repo.complete(&lease, &bytes).await.map(|ready| {
-            if ready {
-                ExportTick::Ready
-            } else {
-                ExportTick::Fenced
-            }
-        }),
-        Err(e) => Err(e),
+    let stopped = match validation {
+        Ok(()) => match repo.complete(&lease, &lease.payload).await {
+            Ok(true) => return Ok(ExportTick::Ready),
+            Ok(false) => Ok(ExportTick::Fenced),
+            Err(error) => Err(error),
+        },
+        Err(error) => Err(error),
     };
     repo.abandon(&lease).await?;
-    result
+    stopped
 }
 #[cfg(test)]
 mod tests {
