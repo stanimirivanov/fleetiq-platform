@@ -23,9 +23,11 @@ remain in lineage and total/excluded counts. A zero-count bucket has null extrem
 zero sum and an undefined mean. For a nonempty bucket, sum/count is the exact
 arithmetic mean; choosing a presentation rounding rule belongs to its consumer.
 
-The coefficient-text/scale envelope matches existing calculator limits (1024
-characters, scale -256 through 256). Persisted numbers are normalized plain decimal
-strings. Input is capped at 100 unique interpretations with one look-ahead; larger
+Every candidate decimal must have a scale from -256 through 256 and a coefficient
+of at most 1024 characters, including the minus sign. Both hot and restored copies
+must meet those limits before overlap comparison, including samples excluded by
+quality. Persisted numbers are normalized plain decimal strings.
+Input is capped at 100 unique interpretations with one look-ahead; larger
 windows/data fail InputLimit rather than silently truncating. Choose a narrower
 window and explicitly retain the changed scope.
 

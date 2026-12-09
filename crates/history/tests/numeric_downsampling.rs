@@ -101,6 +101,85 @@ fn decimal_sums_remain_exact_and_invalid_context_fails_closed() {
         .is_err()
     );
 }
+
+#[test]
+fn equal_decimals_must_both_fit_the_scale_envelope_in_either_order() {
+    let spec = NumericSpec::new(0, 1, 1).unwrap();
+    let unit = UnitId::new("volt").unwrap();
+    for (outside, inside) in [("10e-257", "1e-256"), ("1e257", "10e256")] {
+        let outside = sample("same", 0, PropertyValue::Decimal(outside.parse().unwrap()));
+        let inside = sample("same", 0, PropertyValue::Decimal(inside.parse().unwrap()));
+        assert_eq!(outside, inside);
+        for rows in [[outside.clone(), inside.clone()], [inside, outside]] {
+            assert_eq!(
+                summarize(spec, PropertyValueKind::Decimal, Some(&unit), &rows),
+                Err(SummaryFailure::InputLimit)
+            );
+        }
+    }
+}
+
+#[test]
+fn coefficient_limit_includes_the_minus_sign() {
+    let spec = NumericSpec::new(0, 1, 1).unwrap();
+    let unit = UnitId::new("volt").unwrap();
+    let digits = "9".repeat(1024);
+    for inside in [digits.clone(), format!("-{}", &digits[..1023])] {
+        let rows = [sample(
+            "inside",
+            0,
+            PropertyValue::Decimal(inside.parse().unwrap()),
+        )];
+        let result = summarize(spec, PropertyValueKind::Decimal, Some(&unit), &rows).unwrap();
+        let bucket = &result[0];
+        assert_eq!(bucket.sum.to_plain_string(), inside);
+        assert_eq!(bucket.minimum.as_ref(), Some(&bucket.sum));
+        assert_eq!(bucket.maximum.as_ref(), Some(&bucket.sum));
+    }
+
+    for outside in [format!("{digits}9"), format!("-{digits}"), "9".repeat(4096)] {
+        let rows = [sample(
+            "outside",
+            0,
+            PropertyValue::Decimal(outside.parse().unwrap()),
+        )];
+        assert_eq!(
+            summarize(spec, PropertyValueKind::Decimal, Some(&unit), &rows),
+            Err(SummaryFailure::InputLimit)
+        );
+    }
+}
+
+#[test]
+fn excluded_quality_does_not_exempt_overlapping_decimals_from_admission() {
+    let spec = NumericSpec::new(0, 1, 1).unwrap();
+    let unit = UnitId::new("volt").unwrap();
+    for quality in [ObservationQuality::Uncertain, ObservationQuality::Invalid] {
+        let mut outside = sample(
+            "same",
+            0,
+            PropertyValue::Decimal("10e-257".parse().unwrap()),
+        );
+        outside.quality = quality;
+        let mut inside = outside.clone();
+        inside.value = PropertyValue::Decimal("1e-256".parse().unwrap());
+        assert_eq!(
+            summarize(
+                spec,
+                PropertyValueKind::Decimal,
+                Some(&unit),
+                &[outside, inside.clone()]
+            ),
+            Err(SummaryFailure::InputLimit)
+        );
+        let buckets = summarize(spec, PropertyValueKind::Decimal, Some(&unit), &[inside]).unwrap();
+        let bucket = &buckets[0];
+        assert_eq!((bucket.total, bucket.count, bucket.excluded), (1, 0, 1));
+        assert!(bucket.minimum.is_none() && bucket.maximum.is_none());
+        assert_eq!(bucket.sum.to_plain_string(), "0");
+    }
+}
+
 #[test]
 fn windows_bucket_counts_and_input_counts_are_bounded() {
     for args in [

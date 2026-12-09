@@ -1,5 +1,5 @@
 //! Version-one fixed numeric buckets; means are the exact sum/count pair, never rounded.
-use bigdecimal::BigDecimal;
+use bigdecimal::{BigDecimal, num_bigint::Sign};
 use fleetiq_domain::{PropertyValue, PropertyValueKind, UnitId};
 use fleetiq_telemetry::ObservationQuality;
 use std::collections::BTreeMap;
@@ -99,9 +99,69 @@ pub struct NumericBucket {
     /// Exact sum and mean numerator; zero with count zero does not define a mean.
     pub sum: BigDecimal,
 }
-/// Reduces one bounded snapshot, deduplicating exact overlapping interpretations.
+
+/// Checks a numeric sample's original representation before comparing or merging evidence.
+///
+/// Integers always fit. Decimal scale must be in `-256..=256` and the coefficient
+/// is limited to 1024 characters, including the minus sign.
+///
 /// # Errors
+///
+/// Returns [`SummaryFailure::InvalidEvidence`] for a nonnumeric value or
+/// [`SummaryFailure::InputLimit`] for a decimal outside the arithmetic envelope.
+pub fn validate_numeric_value(value: &PropertyValue) -> Result<(), SummaryFailure> {
+    let decimal = match value {
+        PropertyValue::Integer(_) => return Ok(()),
+        PropertyValue::Decimal(decimal) => decimal,
+        _ => return Err(SummaryFailure::InvalidEvidence),
+    };
+    let (coefficient, scale) = decimal.as_bigint_and_scale();
+    if !(-256..=256).contains(&scale) {
+        return Err(SummaryFailure::InputLimit);
+    }
+    let digit_limit = 1024 - u64::from(coefficient.sign() == Sign::Minus);
+    // log2(10) < 10/3. Skip exact digit counting for coefficients that cannot fit.
+    if coefficient.bits() > (10 * digit_limit).div_ceil(3) || decimal.digits() > digit_limit {
+        return Err(SummaryFailure::InputLimit);
+    }
+    Ok(())
+}
+
+/// Reduces one bounded snapshot, deduplicating exact overlapping interpretations.
+///
+/// Every candidate, including excluded qualities and overlapping copies, must
+/// fit the numeric envelope described by [`validate_numeric_value`].
+///
+/// # Errors
+///
 /// Rejects malformed context, conflicting identities, unsupported kinds or resource excess.
+///
+/// # Examples
+///
+/// ```
+/// use fleetiq_domain::{PropertyValue, PropertyValueKind};
+/// use fleetiq_history::downsampling::{NumericSample, NumericSpec, SummaryFailure, summarize};
+/// use fleetiq_telemetry::ObservationQuality;
+///
+/// let spec = NumericSpec::new(0, 1000, 1000)?;
+/// let row = |identity: &str, decimal: &str, quality| NumericSample {
+///     identity: identity.into(),
+///     event_at_ms: 500,
+///     value: PropertyValue::Decimal(decimal.parse().unwrap()),
+///     unit: None,
+///     quality,
+/// };
+/// let rows = [
+///     row("first", "1.25", ObservationQuality::Good),
+///     row("first", "1.250", ObservationQuality::Good),
+///     row("second", "2.50", ObservationQuality::Good),
+///     row("third", "8.00", ObservationQuality::Uncertain),
+/// ];
+/// let buckets = summarize(spec, PropertyValueKind::Decimal, None, &rows)?;
+/// assert_eq!((buckets[0].total, buckets[0].count, buckets[0].excluded), (3, 2, 1));
+/// assert_eq!(buckets[0].sum, "3.75".parse::<bigdecimal::BigDecimal>().unwrap());
+/// # Ok::<(), SummaryFailure>(())
+/// ```
 pub fn summarize(
     spec: NumericSpec,
     kind: PropertyValueKind,
@@ -128,6 +188,7 @@ pub fn summarize(
         {
             return Err(SummaryFailure::InvalidEvidence);
         }
+        validate_numeric_value(&row.value)?;
         if let Some(old) = unique.insert(&row.identity, row)
             && old != row
         {
@@ -151,16 +212,6 @@ pub fn summarize(
         })
         .collect::<Vec<_>>();
     for row in unique.values() {
-        let value = match &row.value {
-            PropertyValue::Integer(v) => BigDecimal::from(*v),
-            PropertyValue::Decimal(v) => v.clone(),
-            _ => return Err(SummaryFailure::InvalidEvidence),
-        };
-        // Reuse the existing calculator numeric envelope before aligning decimal scales.
-        let (coefficient, scale) = value.as_bigint_and_exponent();
-        if !(-256..=256).contains(&scale) || coefficient.to_string().len() > 1024 {
-            return Err(SummaryFailure::InputLimit);
-        }
         let index = usize::try_from((row.event_at_ms - spec.start) / spec.width)
             .map_err(|_| SummaryFailure::Bounds)?;
         let bucket = buckets.get_mut(index).ok_or(SummaryFailure::Bounds)?;
@@ -169,6 +220,11 @@ pub fn summarize(
             bucket.excluded += 1;
             continue;
         }
+        let value = match &row.value {
+            PropertyValue::Integer(v) => BigDecimal::from(*v),
+            PropertyValue::Decimal(v) => v.clone(),
+            _ => return Err(SummaryFailure::InvalidEvidence),
+        };
         bucket.count += 1;
         bucket.sum += &value;
         if bucket.minimum.as_ref().is_none_or(|v| &value < v) {

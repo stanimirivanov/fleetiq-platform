@@ -4,9 +4,13 @@
 use fleetiq_domain::{
     AssetId, DefinitionVersion, PropertyDefinitionId, PropertyDefinitionRef, SignalTarget, TenantId,
 };
-use fleetiq_history::downsampling::{NumericRequest, NumericSpec};
+use fleetiq_history::downsampling::{NumericRequest, NumericSpec, SummaryFailure};
 use fleetiq_postgres::{PostgresHistoryBudgets, PostgresNumericSummaries};
 use sqlx::PgPool;
+
+#[path = "numeric_summaries/overlap.rs"]
+mod overlap;
+
 fn request() -> NumericRequest {
     NumericRequest::new(
         TenantId::new("tenant-a").unwrap(),
@@ -273,8 +277,9 @@ async fn older_unpublished_snapshot_cannot_replace_more_complete_evidence(
     let newest = repo
         .publish(repo.capture(&req, id).await?, &HotOnly)
         .await?;
-    assert!(
-        repo.publish(older, &HotOnly).await.is_err(),
+    assert_eq!(
+        repo.publish(older, &HotOnly).await,
+        Err(SummaryFailure::StaleSnapshot),
         "a slower old snapshot must not advance the head after newer evidence"
     );
     let head: i64 = sqlx::query_scalar(
