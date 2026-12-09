@@ -30,14 +30,14 @@ pub(super) struct CandidateBody {
 impl From<&RetentionCandidate> for CandidateBody {
     fn from(c: &RetentionCandidate) -> Self {
         Self {
-            candidate_id: c.id.clone(),
-            age_floor_ms: c.age_floor_ms.map(|n| n.to_string()),
-            archive_verified: c.archive_verified,
-            active_consumers: c.consumers.iter().map(|c| c.code()).collect(),
+            candidate_id: c.id().to_owned(),
+            age_floor_ms: c.age_floor_ms().map(|n| n.to_string()),
+            archive_verified: c.archive_verified(),
+            active_consumers: c.consumers().iter().map(|c| c.code()).collect(),
             payload_eligible: c.payload_eligible(),
             estimated_reclaimable_bytes: c.estimated_reclaimable_bytes().to_string(),
             protections: c
-                .protections
+                .protections()
                 .iter()
                 .map(|p| match p {
                     EvidenceProtection::ArchivedPayload => "archived_payload",

@@ -56,6 +56,15 @@ async fn preview_requires_independent_authority_and_rechecks_context(pool: PgPoo
     assert_eq!(initial["reclamation_supported"], true);
     assert_eq!(initial["estimated_reclaimable_bytes"], "0");
     assert_eq!(initial["candidates"].as_array().unwrap().len(), 2);
+    let candidate = &initial["candidates"][0];
+    assert_eq!(candidate["age_floor_ms"], Value::Null);
+    assert_eq!(candidate["archive_verified"], false);
+    assert_eq!(candidate["payload_eligible"], false);
+    assert_eq!(candidate["estimated_reclaimable_bytes"], "0");
+    assert_eq!(
+        candidate["protections"],
+        serde_json::json!(["policy_disabled", "unverified_archive", "active_consumer"])
+    );
     let token = initial["preview_token"].as_str().unwrap();
     assert_eq!(
         read(&app, &format!("?preview={token}"), true).await.0,

@@ -3,12 +3,12 @@
 
 #[path = "../../archive/tests/support/provider.rs"]
 mod provider;
-use fleetiq_domain::UnixTimeMillis;
+use fleetiq_domain::{TenantId, UnixTimeMillis};
 use fleetiq_history::{
     AssetPropertyChangeLog, AssetPropertyChangeView, PropertyChangeAppendOutcome,
     archive_work::{ArchiveObject, ArchiveSegmentStore},
-    restore::RestoredSegment,
-    retention_work::{RetentionCheck, RetentionRepository, RetentionTarget, RetentionTick},
+    restore::{ArchiveRestoreSource, RestoreFailure, RestoredSegment},
+    retention_work::{RetentionRepository, RetentionTarget, RetentionTick},
 };
 use fleetiq_postgres::{
     PostgresAssetPropertyChangeLog, PostgresAssetPropertyChangeView, PostgresHotRetention,
@@ -16,6 +16,7 @@ use fleetiq_postgres::{
 use fleetiq_projection::ProjectionMaintenance;
 use sha2::{Digest, Sha256};
 use sqlx::{ConnectOptions, PgPool};
+use std::sync::atomic::{AtomicUsize, Ordering};
 #[path = "hot_retention/support.rs"]
 mod support;
 use support::{quiesce, selection};
@@ -63,10 +64,6 @@ async fn verified_reclamation_preserves_retry_anchors_current_state_and_restore(
     let objects = fleetiq_archive::objects::ImmutableArchiveObjects::connect(fixture.config())?;
     objects.store(target.tenant(), &original).await?;
     let repo = PostgresHotRetention::new(pool.clone());
-    assert!(matches!(
-        repo.inspect(&target).await?,
-        RetentionCheck::Finished(RetentionTick::Disabled)
-    ));
     reclaim_command(&pool, &fixture, &target, "disabled").await?;
     repo.approve(target.tenant(), 1, "operator-a").await?;
     assert_eq!(
@@ -232,22 +229,26 @@ async fn verified_reclamation_preserves_retry_anchors_current_state_and_restore(
     Ok(())
 }
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
-async fn provider_success_cannot_bypass_fresh_policy_consumer_or_membership_checks(
+async fn policy_change_during_provider_load_prevents_reclamation(
     pool: PgPool,
 ) -> Result<(), Error> {
     let (target, original, bytes) = selection(&pool).await?;
     quiesce(&pool).await?;
     let repo = PostgresHotRetention::new(pool.clone());
     repo.approve(target.tenant(), 1, "operator-a").await?;
-    let segment = RestoredSegment::new(bytes.clone(), original.clone())?;
-    assert!(matches!(
-        repo.inspect(&target).await?,
-        RetentionCheck::Verify(_)
-    ));
-    sqlx::query("INSERT INTO history.lifecycle_policies (tenant_id,revision,actor_id) VALUES ('tenant-a',2,'operator-a')").execute(&pool).await?;
+    let segment = RestoredSegment::new(bytes, original)?;
+    let source = PolicyChangingProvider {
+        pool: &pool,
+        source: support::Source(&segment),
+    };
     assert_eq!(
-        reclaim(&repo, &target, &segment).await?,
-        RetentionTick::Disabled
+        repo.reclaim(&target, &source).await?,
+        RetentionTick::Protected
+    );
+    assert_eq!(
+        repo.reclaim(&target, &source).await?,
+        RetentionTick::Disabled,
+        "the stale approval now stops the turn before another load"
     );
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM history.retention_receipts")
@@ -261,6 +262,90 @@ async fn provider_success_cannot_bypass_fresh_policy_consumer_or_membership_chec
             .is_err()
     );
     Ok(())
+}
+
+struct PolicyChangingProvider<'a> {
+    pool: &'a PgPool,
+    source: support::Source<'a>,
+}
+
+impl ArchiveRestoreSource for PolicyChangingProvider<'_> {
+    async fn load(
+        &self,
+        tenant: &TenantId,
+        object: ArchiveObject,
+    ) -> Result<RestoredSegment, RestoreFailure> {
+        let segment = self.source.load(tenant, object).await?;
+        sqlx::query("INSERT INTO history.lifecycle_policies (tenant_id,revision,actor_id) VALUES ($1,2,'operator-a')")
+            .bind(tenant.as_str())
+            .execute(self.pool)
+            .await
+            .expect("change the policy before the verified object is returned");
+        Ok(segment)
+    }
+}
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn only_admitted_targets_without_receipts_reach_provider(pool: PgPool) -> Result<(), Error> {
+    let (target, original, bytes) = selection(&pool).await?;
+    quiesce(&pool).await?;
+    let repo = PostgresHotRetention::new(pool.clone());
+    let segment = RestoredSegment::new(bytes, original)?;
+    let source = CountingProvider {
+        source: support::Source(&segment),
+        loads: AtomicUsize::new(0),
+    };
+    assert_eq!(
+        repo.reclaim(&target, &source).await?,
+        RetentionTick::Disabled
+    );
+    repo.approve(target.tenant(), target.revision(), "operator-a")
+        .await?;
+    let missing = RetentionTarget::new(target.tenant().clone(), i64::MAX, target.revision())?;
+    assert_eq!(
+        repo.reclaim(&missing, &source).await?,
+        RetentionTick::Protected
+    );
+
+    let budgets = fleetiq_postgres::PostgresHistoryBudgets::new(pool);
+    let fleetiq_history::lifecycle::BudgetAdmission::Reserved(held) =
+        budgets.reserve(target.tenant(), 4_194_304).await?
+    else {
+        panic!("reservation");
+    };
+    assert_eq!(repo.reclaim(&target, &source).await?, RetentionTick::Denied);
+    assert_eq!(source.loads.load(Ordering::Relaxed), 0);
+
+    budgets.release(target.tenant(), held).await?;
+    assert_eq!(
+        repo.reclaim(&target, &source).await?,
+        RetentionTick::Reclaimed(2)
+    );
+    assert_eq!(source.loads.load(Ordering::Relaxed), 1);
+
+    repo.revoke(target.tenant()).await?;
+    assert_eq!(
+        repo.reclaim(&target, &source).await?,
+        RetentionTick::AlreadyReclaimed(2)
+    );
+    assert_eq!(source.loads.load(Ordering::Relaxed), 1);
+    Ok(())
+}
+
+struct CountingProvider<'a> {
+    source: support::Source<'a>,
+    loads: AtomicUsize,
+}
+
+impl ArchiveRestoreSource for CountingProvider<'_> {
+    async fn load(
+        &self,
+        tenant: &TenantId,
+        object: ArchiveObject,
+    ) -> Result<RestoredSegment, RestoreFailure> {
+        self.loads.fetch_add(1, Ordering::Relaxed);
+        self.source.load(tenant, object).await
+    }
 }
 
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
@@ -340,10 +425,6 @@ async fn fresh_restore_revocation_and_calculator_holds_block_verified_bytes(
     let repo = PostgresHotRetention::new(pool.clone());
     repo.approve(target.tenant(), 1, "operator-a").await?;
     let segment = RestoredSegment::new(bytes, original)?;
-    assert!(matches!(
-        repo.inspect(&target).await?,
-        RetentionCheck::Verify(_)
-    ));
     let restores = fleetiq_postgres::PostgresRestore::new(pool.clone());
     let ticket = restores
         .request(target.tenant(), target.manifest(), 0)
@@ -501,13 +582,13 @@ async fn manifest_preview_propagates_unsampled_pins_without_duplicate_reasons(
     let archived = report
         .candidates
         .iter()
-        .filter(|c| c.archive_verified)
+        .filter(|c| c.archive_verified())
         .collect::<Vec<_>>();
     assert_eq!(archived.len(), 2);
     for candidate in archived {
         assert_eq!(
             candidate
-                .protections
+                .protections()
                 .iter()
                 .filter(|p| **p == EvidenceProtection::CurrentProjection)
                 .count(),
@@ -515,7 +596,7 @@ async fn manifest_preview_propagates_unsampled_pins_without_duplicate_reasons(
         );
         assert_eq!(
             candidate
-                .protections
+                .protections()
                 .iter()
                 .filter(|p| **p == EvidenceProtection::PinnedAnalytics)
                 .count(),
@@ -534,12 +615,12 @@ async fn manifest_preview_propagates_unsampled_pins_without_duplicate_reasons(
     let sampled = report
         .candidates
         .iter()
-        .filter(|c| c.archive_verified)
+        .filter(|c| c.archive_verified())
         .collect::<Vec<_>>();
     assert_eq!(sampled.len(), 1);
     assert!(
         sampled[0]
-            .protections
+            .protections()
             .contains(&EvidenceProtection::CurrentProjection)
     );
     assert_eq!(sampled[0].estimated_reclaimable_bytes(), 0);
