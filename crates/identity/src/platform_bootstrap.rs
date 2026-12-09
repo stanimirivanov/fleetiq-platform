@@ -173,6 +173,15 @@ mod tests {
         }
     }
 
+    #[test]
+    fn bootstrap_request_debug_redacts_opaque_text() {
+        let request = request();
+        let diagnostic = format!("{request:?}");
+
+        assert!(!diagnostic.contains(request.external_identity().subject().as_str()));
+        assert!(diagnostic.contains("<redacted>"));
+    }
+
     #[tokio::test]
     async fn forwards_the_complete_trusted_bootstrap_request() {
         let repository = RecordingRepository::default();

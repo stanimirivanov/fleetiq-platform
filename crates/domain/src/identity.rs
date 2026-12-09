@@ -8,7 +8,10 @@ const MAX_EXTERNAL_IDENTITY_SUBJECT_LENGTH: usize = 512;
 ///
 /// Subjects are opaque and case-sensitive. `FleetIQ` preserves their exact
 /// validated text and does not apply provider-specific normalization.
-#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+/// `Debug` redacts the subject, including when a containing type derives
+/// `Debug`. [`Self::as_str`], [`Self::into_inner`], and [`fmt::Display`]
+/// provide the exact text.
+#[derive(Clone, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct ExternalIdentitySubject(String);
 
 impl ExternalIdentitySubject {
@@ -53,6 +56,12 @@ impl ExternalIdentitySubject {
 impl AsRef<str> for ExternalIdentitySubject {
     fn as_ref(&self) -> &str {
         self.as_str()
+    }
+}
+
+impl fmt::Debug for ExternalIdentitySubject {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("<redacted>")
     }
 }
 
@@ -136,10 +145,33 @@ mod tests {
             .expect("surrounding whitespace is meaningful opaque subject text");
 
         assert_eq!(subject.as_str(), " User/Ä-01 ");
+        assert_eq!(subject.to_string(), " User/Ä-01 ");
         assert_ne!(
             subject,
             ExternalIdentitySubject::new(" user/ä-01 ").expect("valid distinct subject")
         );
+    }
+
+    #[test]
+    fn subject_debug_redacts_opaque_text() {
+        let subject =
+            ExternalIdentitySubject::new("synthetic-opaque-subject").expect("valid subject");
+        let diagnostic = format!("{subject:?}");
+
+        assert!(!diagnostic.contains(subject.as_str()));
+        assert!(diagnostic.contains("<redacted>"));
+    }
+
+    #[test]
+    fn external_identity_debug_redacts_opaque_text() {
+        let identity = ExternalIdentity::new(
+            IdentityAuthorityId::new("test-authority").expect("valid authority ID"),
+            ExternalIdentitySubject::new("synthetic-opaque-subject").expect("valid subject"),
+        );
+        let diagnostic = format!("{identity:#?}");
+
+        assert!(!diagnostic.contains(identity.subject().as_str()));
+        assert!(diagnostic.contains("<redacted>"));
     }
 
     #[test]
