@@ -83,9 +83,11 @@ trait implementations. Apply the grouping preference in review when editing
 code. Keep attached doc comments and attributes with their item.
 
 Use four-space indentation and a 100-column limit for ordinary source. Aim for
-80 columns for standalone comment prose, excluding indentation and staying
-within the 100-column limit. Preserve the meaningful layout of strings,
-macro input, doctest code, and fixture data. The [harness formatting
+80 columns for new or edited standalone comment prose, excluding indentation
+and staying within the 100-column limit. Apply ordinary Rust spacing and
+indentation around long literals even when rustfmt preserves the original
+layout. Preserve the meaningful layout of strings, macro input, doctest code,
+and fixture data. The [harness formatting
 guide](harness.md#rust-formatting) describes the automated coverage and
 reproduction commands.
 

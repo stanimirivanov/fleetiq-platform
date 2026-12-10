@@ -163,19 +163,69 @@ The [pinned formatter](../../rust-toolchain.toml) checks ordinary Rust layout,
 including four-space block indentation, wrapping and trailing commas in
 supported constructs, attribute layout, supported import ordering, trailing
 whitespace on code lines, and the upper bound of one blank separator in ordinary
-code. Its 100-column setting is
-a layout target. An absolute length check also catches unbreakable tokens,
-literals, macro input, and fixture text. Rustfmt orders supported contiguous
-groups and preserves their placement among other items. The pinned release
-version-sorts imports and can sort out-of-line module declarations
-lexicographically. Review item placement and ordering where moving an item
-could affect macro scope or the way a module presents its API.
+code. The 100-column setting guides layout. A hypothetical hard length checker
+would also flag unbreakable tokens, literals, macro input, and fixture text.
+
+The [Rust Style Guide's item ordering](https://doc.rust-lang.org/style-guide/items.html)
+puts imports before out-of-line module declarations and version-sorts both
+groups. Pinned rustfmt version-sorts supported import groups, sorts supported
+out-of-line module groups lexicographically, and preserves their placement.
+Review both ordering gaps in context. Keep the existing declaration order
+where moving declarations could change macro scope, including modules with
+`#[macro_use]`. Preserve deliberate module and re-export groupings in
+public facades such as `crates/postgres/src/lib.rs`, where adjacent
+declarations and re-exports show how the public API is organized.
 
 Review comment wrapping, doctest layout, and the grouping preference in the
 [engineering standards](engineering-standards.md#formatting) where their meaning
-depends on context. The audit found valid adjacent and separated impls, as well
-as ten standalone prose lines over 100 columns that were rewrapped. Use
-rustfmt's diff as the formatting gate, with review for the remaining choices.
+depends on context. The audit found valid adjacent and separated impls and
+rewrapped ten standalone prose lines that put their source lines over 100
+columns. The 80-column target for standalone prose applies when writing or
+editing comments, measured without indentation. The one-time backfill used the
+100-column source boundary.
+
+#### Layout around long literals
+
+When an expression contains an overlength literal, pinned rustfmt can accept
+its original layout, including missing spaces in a typed assignment and packed
+method calls outside the literal. Keep the literal intact and adjust the
+surrounding Rust by hand. Put spaces after the type colon and around the
+assignment, and break a long call chain into indented continuations.
+
+Run this temporary probe from the repository root. Pinned rustfmt exits with
+status 0 and emits no diff, even though the assignment and chain need review.
+
+```bash
+(
+  scratch=$(mktemp -d)
+  trap 'rm -rf -- "$scratch"' EXIT
+  cat > "$scratch/long_literal.rs" <<'EOF'
+async fn probe() -> bool {
+    let matches:bool=query("SELECT EXISTS(SELECT 1 FROM history.archive_jobs WHERE tenant_id=$1 AND job_id=$2 AND object_sha256=sha256($3::bytea) AND object_bytes=octet_length($3::bytea))")
+        .bind(1).bind(2).await;
+    matches
+}
+EOF
+  rustfmt --config-path . --check "$scratch/long_literal.rs"
+)
+```
+
+The audit located packed typed assignments in both workspaces with this search,
+then reviewed the hits in source to confirm the affected Rust tokens.
+
+```bash
+git grep -n -E 'let [[:alnum:]_]+:[^[:blank:]]+=' -- '*.rs'
+```
+
+The search found 43 affected locations in 29 application files and no harness
+matches. The cleanup covered these assignments and their surrounding statement
+layout. Other overlength expressions and chains, including ones without typed
+assignments, require contextual review when edited. Searches can identify
+candidates for review because packed text can also be deliberate inside an
+SQL literal, macro input, or fixture. Use the existing formatter checks as the
+automated gate.
+
+#### Blank-line separators
 
 To reproduce the upstream separator rule with the repository's formatter
 configuration, run this probe from the root. The first two inputs pass. The
