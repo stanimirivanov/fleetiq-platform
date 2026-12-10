@@ -195,7 +195,9 @@ async fn pending_firing_resolution_restart_and_duplicate_retries_are_atomic(
             .fetch_all(&pool)
             .await?;
     assert_eq!(phases, ["pending", "firing", "resolved"]);
-    let scope:String=sqlx::query_scalar("SELECT r.scope_asset_id FROM analytics.alert_lifecycles a JOIN analytics.alert_rule_revisions r USING(tenant_id,rule_id,revision)").fetch_one(&pool).await?;
+    let scope: String = sqlx::query_scalar("SELECT r.scope_asset_id FROM analytics.alert_lifecycles a JOIN analytics.alert_rule_revisions r USING(tenant_id,rule_id,revision)")
+        .fetch_one(&pool)
+        .await?;
     assert_eq!(scope, "asset-a");
     Ok(())
 }
@@ -410,7 +412,10 @@ async fn cancellation_at_the_outbox_boundary_rolls_back_before_restart(
     let task = tokio::spawn(async move { worker.advance_one().await });
     tokio::time::timeout(std::time::Duration::from_secs(5),async {
         loop {
-            let blocked:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM pg_locks WHERE locktype='advisory' AND objid=74423 AND NOT granted AND database=(SELECT oid FROM pg_database WHERE datname=current_database()))").fetch_one(&pool).await.unwrap();
+            let blocked: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM pg_locks WHERE locktype='advisory' AND objid=74423 AND NOT granted AND database=(SELECT oid FROM pg_database WHERE datname=current_database()))")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
             if blocked { break; }
             tokio::task::yield_now().await;
         }

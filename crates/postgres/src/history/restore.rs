@@ -84,15 +84,30 @@ impl PostgresRestore {
         {
             return Err(RestoreRequestError::Unavailable);
         }
-        let valid:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM history.archive_jobs WHERE tenant_id=$1 AND job_id=$2 AND object_sha256 IS NOT NULL) AND COALESCE((SELECT max_jobs IS NOT NULL FROM history.lifecycle_policies WHERE tenant_id=$1 ORDER BY revision DESC LIMIT 1),false)").bind(tenant.as_str()).bind(manifest).fetch_one(&mut *tx).await.map_err(|_|RestoreRequestError::Storage)?;
+        let valid: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM history.archive_jobs WHERE tenant_id=$1 AND job_id=$2 AND object_sha256 IS NOT NULL) AND COALESCE((SELECT max_jobs IS NOT NULL FROM history.lifecycle_policies WHERE tenant_id=$1 ORDER BY revision DESC LIMIT 1),false)")
+            .bind(tenant.as_str())
+            .bind(manifest)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|_| RestoreRequestError::Storage)?;
         if !valid {
             return Err(RestoreRequestError::Unavailable);
         }
-        let next:Option<i64>=if expected==0 {
-            sqlx::query_scalar("INSERT INTO history.restore_jobs (tenant_id,manifest_id,request_generation) VALUES ($1,$2,1) ON CONFLICT DO NOTHING RETURNING request_generation").bind(tenant.as_str()).bind(manifest).fetch_optional(&mut *tx).await
+        let next: Option<i64> = if expected == 0 {
+            sqlx::query_scalar("INSERT INTO history.restore_jobs (tenant_id,manifest_id,request_generation) VALUES ($1,$2,1) ON CONFLICT DO NOTHING RETURNING request_generation")
+                .bind(tenant.as_str())
+                .bind(manifest)
+                .fetch_optional(&mut *tx)
+                .await
         } else {
-            sqlx::query_scalar("UPDATE history.restore_jobs SET request_generation=request_generation+1,status='pending',payload=NULL,lease_until=NULL,reservation_id=NULL,expires_at=clock_timestamp()+interval '1 hour' WHERE tenant_id=$1 AND manifest_id=$2 AND request_generation=$3 AND (status IN ('cancelled','expired') OR expires_at<=clock_timestamp()) RETURNING request_generation").bind(tenant.as_str()).bind(manifest).bind(expected).fetch_optional(&mut *tx).await
-        }.map_err(|_|RestoreRequestError::Storage)?;
+            sqlx::query_scalar("UPDATE history.restore_jobs SET request_generation=request_generation+1,status='pending',payload=NULL,lease_until=NULL,reservation_id=NULL,expires_at=clock_timestamp()+interval '1 hour' WHERE tenant_id=$1 AND manifest_id=$2 AND request_generation=$3 AND (status IN ('cancelled','expired') OR expires_at<=clock_timestamp()) RETURNING request_generation")
+                .bind(tenant.as_str())
+                .bind(manifest)
+                .bind(expected)
+                .fetch_optional(&mut *tx)
+                .await
+        }
+        .map_err(|_| RestoreRequestError::Storage)?;
         let generation = if let Some(next) = next {
             next
         } else {
@@ -112,7 +127,13 @@ impl PostgresRestore {
         ticket: &RestoreTicket,
     ) -> Result<RestoreStatus, RestoreFailure> {
         let mut tx = self.transaction().await.map_err(|_| RestoreFailure)?;
-        let status:Option<String>=sqlx::query_scalar("SELECT CASE WHEN expires_at<=clock_timestamp() THEN 'expired' ELSE status END FROM history.restore_jobs j JOIN metadata.tenants t USING (tenant_id) WHERE j.tenant_id=$1 AND manifest_id=$2 AND request_generation=$3 AND t.is_active").bind(tenant.as_str()).bind(ticket.manifest()).bind(ticket.generation()).fetch_optional(&mut *tx).await.map_err(|_|RestoreFailure)?;
+        let status: Option<String> = sqlx::query_scalar("SELECT CASE WHEN expires_at<=clock_timestamp() THEN 'expired' ELSE status END FROM history.restore_jobs j JOIN metadata.tenants t USING (tenant_id) WHERE j.tenant_id=$1 AND manifest_id=$2 AND request_generation=$3 AND t.is_active")
+            .bind(tenant.as_str())
+            .bind(ticket.manifest())
+            .bind(ticket.generation())
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(|_| RestoreFailure)?;
         match status.as_deref() {
             None => Ok(RestoreStatus::Missing),
             Some("pending") => Ok(RestoreStatus::Pending),

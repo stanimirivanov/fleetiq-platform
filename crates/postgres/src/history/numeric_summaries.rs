@@ -171,7 +171,12 @@ impl PostgresNumericSummaries {
         if !active {
             return Err(SummaryFailure::Disabled);
         }
-        let live:Option<i64>=sqlx::query_scalar("SELECT reservation_id FROM history.work_reservations WHERE tenant_id=$1 AND reservation_id=$2 AND reserved_bytes>=2097152 AND expires_at>clock_timestamp() AND policy_revision=(SELECT max(revision) FROM history.lifecycle_policies WHERE tenant_id=$1) FOR UPDATE").bind(req.tenant().as_str()).bind(snapshot.reservation).fetch_optional(&mut *tx).await.map_err(|_|SummaryFailure::Storage)?;
+        let live: Option<i64> = sqlx::query_scalar("SELECT reservation_id FROM history.work_reservations WHERE tenant_id=$1 AND reservation_id=$2 AND reserved_bytes>=2097152 AND expires_at>clock_timestamp() AND policy_revision=(SELECT max(revision) FROM history.lifecycle_policies WHERE tenant_id=$1) FOR UPDATE")
+            .bind(req.tenant().as_str())
+            .bind(snapshot.reservation)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(|_| SummaryFailure::Storage)?;
         if live.is_none() {
             return Err(SummaryFailure::BudgetDenied);
         }
@@ -202,8 +207,13 @@ impl PostgresNumericSummaries {
             tx.commit().await.map_err(|_| SummaryFailure::Storage)?;
             return Ok(receipt);
         }
-        let contains_previous:bool=sqlx::query_scalar("SELECT COALESCE((SELECT ($3::jsonb->'inputs') @> (body->'inputs') FROM history.numeric_summaries WHERE tenant_id=$1 AND series_id=$2 ORDER BY revision DESC LIMIT 1),true)")
-            .bind(req.tenant().as_str()).bind(series).bind(&body).fetch_one(&mut *tx).await.map_err(|_|SummaryFailure::Storage)?;
+        let contains_previous: bool = sqlx::query_scalar("SELECT COALESCE((SELECT ($3::jsonb->'inputs') @> (body->'inputs') FROM history.numeric_summaries WHERE tenant_id=$1 AND series_id=$2 ORDER BY revision DESC LIMIT 1),true)")
+            .bind(req.tenant().as_str())
+            .bind(series)
+            .bind(&body)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|_| SummaryFailure::Storage)?;
         if !contains_previous {
             return Err(SummaryFailure::StaleSnapshot);
         }
@@ -240,7 +250,12 @@ async fn capture_restore(
             return Err(SummaryFailure::CoverageUnavailable);
         }
         let file = state.payload.ok_or(SummaryFailure::CoverageUnavailable)?;
-        let members:Vec<Value>=sqlx::query_scalar("SELECT jsonb_build_array(message_id,protocol_package_id,protocol_package_version,output_index,binding_id,trunc(binding_revision)::text,event_time_basis) FROM history.archive_members WHERE tenant_id=$1 AND job_id=$2").bind(request.tenant().as_str()).bind(ticket.manifest()).fetch_all(&mut **tx).await.map_err(|_|SummaryFailure::Storage)?;
+        let members: Vec<Value> = sqlx::query_scalar("SELECT jsonb_build_array(message_id,protocol_package_id,protocol_package_version,output_index,binding_id,trunc(binding_revision)::text,event_time_basis) FROM history.archive_members WHERE tenant_id=$1 AND job_id=$2")
+            .bind(request.tenant().as_str())
+            .bind(ticket.manifest())
+            .fetch_all(&mut **tx)
+            .await
+            .map_err(|_| SummaryFailure::Storage)?;
         (Some(file), members)
     } else {
         (None, vec![])

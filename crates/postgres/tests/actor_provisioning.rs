@@ -349,7 +349,9 @@ async fn delivery_retries_keep_first_host_time_but_strict_commands_still_compare
             .count(),
         1
     );
-    let stored:i64=sqlx::query_scalar("SELECT recorded_at_ms FROM identity.actor_provisionings WHERE provisioning_id='delivery-a'").fetch_one(&pool).await?;
+    let stored: i64 = sqlx::query_scalar("SELECT recorded_at_ms FROM identity.actor_provisionings WHERE provisioning_id='delivery-a'")
+        .fetch_one(&pool)
+        .await?;
     assert!([1_000, 2_000].contains(&stored));
     assert_eq!(
         service
@@ -366,7 +368,9 @@ async fn delivery_retries_keep_first_host_time_but_strict_commands_still_compare
             .await
             .is_err()
     );
-    let after:i64=sqlx::query_scalar("SELECT recorded_at_ms FROM identity.actor_provisionings WHERE provisioning_id='delivery-a'").fetch_one(&pool).await?;
+    let after: i64 = sqlx::query_scalar("SELECT recorded_at_ms FROM identity.actor_provisionings WHERE provisioning_id='delivery-a'")
+        .fetch_one(&pool)
+        .await?;
     assert_eq!(stored, after);
     Ok(())
 }

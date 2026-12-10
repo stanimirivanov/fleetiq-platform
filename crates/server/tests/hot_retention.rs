@@ -496,7 +496,9 @@ async fn dependency_creation_is_excluded_inside_the_retention_transaction(
 
 async fn calculator_key(pool: &PgPool) -> Result<serde_json::Value, Error> {
     sqlx::raw_sql("INSERT INTO metadata.property_definitions(tenant_id,property_id,version,display_name,value_kind,canonical_unit) VALUES ('tenant-a','retention.mean',1,'Mean','decimal','volt'); INSERT INTO analytics.calculator_definitions VALUES ('tenant-a','retention-mean','1','window-mean-v1','electrical.voltage',1,'retention.mean',1)").execute(pool).await?;
-    let evidence:String=sqlx::query_scalar("SELECT analytics.semantic_evidence_id(tenant_id,message_id,protocol_package_id,protocol_package_version,output_index,binding_id,binding_revision,event_time_basis) FROM history.asset_property_changes WHERE output_index=0 AND event_time_basis='device_recorded'").fetch_one(pool).await?;
+    let evidence: String = sqlx::query_scalar("SELECT analytics.semantic_evidence_id(tenant_id,message_id,protocol_package_id,protocol_package_version,output_index,binding_id,binding_revision,event_time_basis) FROM history.asset_property_changes WHERE output_index=0 AND event_time_basis='device_recorded'")
+        .fetch_one(pool)
+        .await?;
     Ok(
         serde_json::json!({"scope":"asset-a","calculator":"retention-mean","version":"1","configuration":"retention-mean-config","start":0,"end":3000,"finalize":3000,"known":3000,"inputs":[[evidence,1000]]}),
     )

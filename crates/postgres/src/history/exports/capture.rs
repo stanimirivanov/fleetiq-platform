@@ -127,7 +127,12 @@ async fn restored_rows<C: ExportCodec>(
     }
     let file = state.payload.ok_or(ExportFailure::Coverage)?;
     let restored = codec.decode(req.tenant(), &file)?;
-    let members:Vec<Value>=sqlx::query_scalar("SELECT jsonb_build_array(message_id,protocol_package_id,protocol_package_version,output_index,binding_id,trunc(binding_revision)::text,event_time_basis) FROM history.archive_members WHERE tenant_id=$1 AND job_id=$2").bind(req.tenant().as_str()).bind(ticket.manifest()).fetch_all(&mut **tx).await.map_err(|_|ExportFailure::Storage)?;
+    let members: Vec<Value> = sqlx::query_scalar("SELECT jsonb_build_array(message_id,protocol_package_id,protocol_package_version,output_index,binding_id,trunc(binding_revision)::text,event_time_basis) FROM history.archive_members WHERE tenant_id=$1 AND job_id=$2")
+        .bind(req.tenant().as_str())
+        .bind(ticket.manifest())
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(|_| ExportFailure::Storage)?;
     if restored.len() > 16
         || restored.len() != members.len()
         || restored.iter().any(|r| r.tenant_id() != req.tenant())

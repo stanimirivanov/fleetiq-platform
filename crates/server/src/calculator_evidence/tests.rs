@@ -207,7 +207,10 @@ async fn maximum_manifest_and_outputs_remain_separately_bounded(pool: PgPool) {
       INSERT INTO ingestion.decoded_message_results VALUES ('tenant-a','many','vendor.protocol','1',1022);
       INSERT INTO ingestion.decoded_observations (tenant_id,message_id,protocol_package_id,protocol_package_version,output_index,endpoint_id,signal_id,device_recorded_at_ms,value_kind,value_integer,source_unit,quality) SELECT o.tenant_id,'many',o.protocol_package_id,o.protocol_package_version,n,o.endpoint_id,o.signal_id,1500,o.value_kind,1,o.source_unit,o.quality FROM ingestion.decoded_observations o CROSS JOIN generate_series(0,1021) n WHERE message_id='message-1' AND output_index=0;
       INSERT INTO history.asset_property_changes SELECT 'tenant-a','many','vendor.protocol','1',n,'binding-1',1,'device_recorded',1500,1500,150 FROM generate_series(0,1021) n;").execute(&pool).await.unwrap();
-    let inputs:Vec<Value>=sqlx::query_scalar("SELECT jsonb_build_array(analytics.semantic_evidence_id(tenant_id,message_id,protocol_package_id,protocol_package_version,output_index,binding_id,binding_revision,event_time_basis),event_at_ms) FROM history.asset_property_changes ORDER BY event_at_ms,analytics.semantic_evidence_id(tenant_id,message_id,protocol_package_id,protocol_package_version,output_index,binding_id,binding_revision,event_time_basis) COLLATE \"C\"").fetch_all(&pool).await.unwrap();
+    let inputs: Vec<Value> = sqlx::query_scalar("SELECT jsonb_build_array(analytics.semantic_evidence_id(tenant_id,message_id,protocol_package_id,protocol_package_version,output_index,binding_id,binding_revision,event_time_basis),event_at_ms) FROM history.asset_property_changes ORDER BY event_at_ms,analytics.semantic_evidence_id(tenant_id,message_id,protocol_package_id,protocol_package_version,output_index,binding_id,binding_revision,event_time_basis) COLLATE \"C\"")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
     assert_eq!(inputs.len(), 1024);
     let expected = inputs[0][0].clone();
     insert(

@@ -454,7 +454,11 @@ async fn publication_cannot_commit_after_its_attempt_deadline(pool: PgPool) {
         panic!("claim")
     };
     let mut tx = pool.begin().await.unwrap();
-    let deadline:i64=sqlx::query_scalar("UPDATE history.export_jobs SET lease_until=clock_timestamp()+interval '3 seconds' WHERE job_id=$1 RETURNING floor(extract(epoch FROM lease_until)*1000)::bigint").bind(ticket.id()).fetch_one(&mut *tx).await.unwrap();
+    let deadline: i64 = sqlx::query_scalar("UPDATE history.export_jobs SET lease_until=clock_timestamp()+interval '3 seconds' WHERE job_id=$1 RETURNING floor(extract(epoch FROM lease_until)*1000)::bigint")
+        .bind(ticket.id())
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
     sqlx::query("UPDATE history.export_jobs SET status='ready',lease_until=NULL WHERE job_id=$1")
         .bind(ticket.id())
         .execute(&mut *tx)

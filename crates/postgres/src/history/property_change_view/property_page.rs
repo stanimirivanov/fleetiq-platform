@@ -94,8 +94,14 @@ impl PropertyHistoryView for PostgresAssetPropertyChangeView {
             .execute(&mut *tx)
             .await
             .map_err(classify_database_error)?;
-        let archived:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM history.asset_property_changes h JOIN metadata.signal_binding_revisions b ON b.tenant_id=h.tenant_id AND b.binding_id=h.binding_id AND b.revision=h.binding_revision WHERE h.tenant_id=$1 AND b.target_asset_id=$2 AND b.target_property_id=$3 AND b.target_property_version=$4 AND h.event_at_ms IS NULL)")
-            .bind(tenant.as_str()).bind(query.target().asset_id().as_str()).bind(query.target().property().id().as_str()).bind(i64::from(query.target().property().version().get())).fetch_one(&mut *tx).await.map_err(classify_database_error)?;
+        let archived: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM history.asset_property_changes h JOIN metadata.signal_binding_revisions b ON b.tenant_id=h.tenant_id AND b.binding_id=h.binding_id AND b.revision=h.binding_revision WHERE h.tenant_id=$1 AND b.target_asset_id=$2 AND b.target_property_id=$3 AND b.target_property_version=$4 AND h.event_at_ms IS NULL)")
+            .bind(tenant.as_str())
+            .bind(query.target().asset_id().as_str())
+            .bind(query.target().property().id().as_str())
+            .bind(i64::from(query.target().property().version().get()))
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(classify_database_error)?;
         if archived {
             return Err(PostgresRepositoryError::ArchivedPayload);
         }

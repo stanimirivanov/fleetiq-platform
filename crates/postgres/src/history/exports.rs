@@ -135,8 +135,22 @@ impl PostgresExports {
         let q = req.query();
         let target = q.target();
         let ticket = req.restore();
-        let id:i64=sqlx::query_scalar("INSERT INTO history.export_jobs(tenant_id,request_key,asset_id,property_id,property_version,start_ms,end_ms,manifest_id,restore_generation,row_count,payload,fingerprint,file_bytes,admitted_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,sha256($11::bytea),octet_length($11::bytea),$12) RETURNING job_id")
-   .bind(req.tenant().as_str()).bind(key.as_str()).bind(target.asset_id().as_str()).bind(target.property().id().as_str()).bind(i64::from(target.property().version().get())).bind(q.start().get()).bind(q.end().get()).bind(ticket.map(fleetiq_history::restore::RestoreTicket::manifest)).bind(ticket.map(fleetiq_history::restore::RestoreTicket::generation)).bind(rows).bind(payload).bind(reservation).fetch_one(&mut *tx).await.map_err(|_|ExportFailure::Storage)?;
+        let id: i64 = sqlx::query_scalar("INSERT INTO history.export_jobs(tenant_id,request_key,asset_id,property_id,property_version,start_ms,end_ms,manifest_id,restore_generation,row_count,payload,fingerprint,file_bytes,admitted_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,sha256($11::bytea),octet_length($11::bytea),$12) RETURNING job_id")
+            .bind(req.tenant().as_str())
+            .bind(key.as_str())
+            .bind(target.asset_id().as_str())
+            .bind(target.property().id().as_str())
+            .bind(i64::from(target.property().version().get()))
+            .bind(q.start().get())
+            .bind(q.end().get())
+            .bind(ticket.map(fleetiq_history::restore::RestoreTicket::manifest))
+            .bind(ticket.map(fleetiq_history::restore::RestoreTicket::generation))
+            .bind(rows)
+            .bind(payload)
+            .bind(reservation)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|_| ExportFailure::Storage)?;
         sqlx::query(
             "DELETE FROM history.work_reservations WHERE tenant_id=$1 AND reservation_id=$2",
         )
@@ -156,7 +170,12 @@ impl PostgresExports {
         tenant: &TenantId,
         ticket: ExportTicket,
     ) -> Result<ExportStatus, ExportFailure> {
-        let state:Option<String>=sqlx::query_scalar("SELECT CASE WHEN expires_at<=clock_timestamp() THEN 'expired' ELSE status END FROM history.export_jobs j JOIN metadata.tenants t USING(tenant_id) WHERE j.tenant_id=$1 AND job_id=$2 AND t.is_active").bind(tenant.as_str()).bind(ticket.id()).fetch_optional(&self.0).await.map_err(|_|ExportFailure::Storage)?;
+        let state: Option<String> = sqlx::query_scalar("SELECT CASE WHEN expires_at<=clock_timestamp() THEN 'expired' ELSE status END FROM history.export_jobs j JOIN metadata.tenants t USING(tenant_id) WHERE j.tenant_id=$1 AND job_id=$2 AND t.is_active")
+            .bind(tenant.as_str())
+            .bind(ticket.id())
+            .fetch_optional(&self.0)
+            .await
+            .map_err(|_| ExportFailure::Storage)?;
         Ok(match state.as_deref() {
             None => ExportStatus::Missing,
             Some("pending") => ExportStatus::Pending,

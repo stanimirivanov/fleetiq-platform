@@ -62,13 +62,21 @@ impl PostgresHotRetention {
         sqlx::query("SELECT history.lock_retention_dependencies()")
             .execute(&mut *tx)
             .await?;
-        let done:Option<i32>=sqlx::query_scalar("SELECT records FROM history.retention_receipts WHERE tenant_id=$1 AND manifest_id=$2 AND policy_revision=$3")
-            .bind(target.tenant().as_str()).bind(target.manifest()).bind(target.revision()).fetch_optional(&mut *tx).await?;
+        let done: Option<i32> = sqlx::query_scalar("SELECT records FROM history.retention_receipts WHERE tenant_id=$1 AND manifest_id=$2 AND policy_revision=$3")
+            .bind(target.tenant().as_str())
+            .bind(target.manifest())
+            .bind(target.revision())
+            .fetch_optional(&mut *tx)
+            .await?;
         if let Some(n) = done {
             return Ok(RetentionTick::AlreadyReclaimed(n.cast_unsigned()));
         }
-        let live:Option<i64>=sqlx::query_scalar("SELECT reservation_id FROM history.work_reservations WHERE tenant_id=$1 AND reservation_id=$2 AND policy_revision=$3 AND reserved_bytes>=2097152 AND expires_at>clock_timestamp() FOR UPDATE")
-            .bind(target.tenant().as_str()).bind(reservation).bind(target.revision()).fetch_optional(&mut *tx).await?;
+        let live: Option<i64> = sqlx::query_scalar("SELECT reservation_id FROM history.work_reservations WHERE tenant_id=$1 AND reservation_id=$2 AND policy_revision=$3 AND reserved_bytes>=2097152 AND expires_at>clock_timestamp() FOR UPDATE")
+            .bind(target.tenant().as_str())
+            .bind(reservation)
+            .bind(target.revision())
+            .fetch_optional(&mut *tx)
+            .await?;
         if live.is_none() {
             return Ok(RetentionTick::Protected);
         }
@@ -83,8 +91,12 @@ impl PostgresHotRetention {
         }
         // Fresh provider read must match the immutable manifest's WHOLE file, not its
         // logical digest.
-        let matches:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM history.archive_jobs WHERE tenant_id=$1 AND job_id=$2 AND object_sha256=sha256($3::bytea) AND object_bytes=octet_length($3::bytea))")
-            .bind(target.tenant().as_str()).bind(target.manifest()).bind(segment.bytes()).fetch_one(&mut *tx).await?;
+        let matches: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM history.archive_jobs WHERE tenant_id=$1 AND job_id=$2 AND object_sha256=sha256($3::bytea) AND object_bytes=octet_length($3::bytea))")
+            .bind(target.tenant().as_str())
+            .bind(target.manifest())
+            .bind(segment.bytes())
+            .fetch_one(&mut *tx)
+            .await?;
         if !matches {
             return Err(sqlx::Error::Protocol("archive verification failed".into()));
         }
@@ -132,8 +144,13 @@ impl PostgresHotRetention {
         .execute(&mut *tx)
         .await
         .map_err(|_| RetentionFailure)?;
-        let n:Option<i32>=sqlx::query_scalar("SELECT records FROM history.retention_receipts WHERE tenant_id=$1 AND manifest_id=$2 AND policy_revision=$3")
-            .bind(target.tenant().as_str()).bind(target.manifest()).bind(target.revision()).fetch_optional(&mut *tx).await.map_err(|_|RetentionFailure)?;
+        let n: Option<i32> = sqlx::query_scalar("SELECT records FROM history.retention_receipts WHERE tenant_id=$1 AND manifest_id=$2 AND policy_revision=$3")
+            .bind(target.tenant().as_str())
+            .bind(target.manifest())
+            .bind(target.revision())
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(|_| RetentionFailure)?;
         if let Some(n) = n {
             return Ok(RetentionPreflight::Finished(
                 RetentionTick::AlreadyReclaimed(u32::try_from(n).map_err(|_| RetentionFailure)?),

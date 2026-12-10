@@ -220,7 +220,10 @@ async fn acknowledgement_resolve_race_serializes_at_the_checkpoint(pool: PgPool)
     let release = async {
         tokio::time::timeout(std::time::Duration::from_secs(5),async {
             loop {
-                let blocked:i64=sqlx::query_scalar("SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'").fetch_one(&pool).await.unwrap();
+                let blocked: i64 = sqlx::query_scalar("SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'")
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap();
                 if blocked>=2 {break;}tokio::task::yield_now().await;
             }
         }).await.unwrap();
