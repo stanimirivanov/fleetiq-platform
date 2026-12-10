@@ -46,7 +46,9 @@ pub(super) fn failure(error: &Failure) -> Response {
                 "Admission worker unavailable",
             )
         }
-        Failure::Catalog(_) | Failure::Store(_) => ProtectedRequestError::Internal.into_response(),
+        Failure::Catalog(_) | Failure::Store(_) | Failure::AdapterContractViolation => {
+            ProtectedRequestError::Internal.into_response()
+        }
     }
 }
 pub(super) async fn find<A: RequestAuthenticator, V: ProtocolCompiler>(

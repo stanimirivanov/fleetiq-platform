@@ -1,16 +1,28 @@
-use super::*;
-#[path = "test_support.rs"]
+//! Package lifecycle and adapter result contracts through the public ingestion ports.
+#![cfg(test)]
+
+#[path = "protocol_package_service/adapter_contracts.rs"]
+mod adapter_contracts;
+#[path = "protocol_package_service/authentication.rs"]
 mod authentication;
-use crate::{ProtocolPackageCatalog, ProtocolPackageRegistrationOutcome, ProtocolPackageRelease};
+
 use fleetiq_access::{
     AccessDecision, AuthorizedTenant, ManageProtocols, TenantAccessPolicy, TenantAccessRequest,
     TenantAuthorizationService,
 };
 use fleetiq_domain::{ActorId, TenantId, UnixTimeMillis};
-use fleetiq_telemetry::{ProtocolPackageId, ProtocolPackageRef, ProtocolPackageVersion};
+use fleetiq_ingestion::{
+    MAX_PROTOCOL_ARTIFACT_BYTES, ProtocolAdmission, ProtocolAdmissionWorld, ProtocolArtifact,
+    ProtocolArtifactStore, ProtocolCompiler, ProtocolCompilerError, ProtocolPackageCatalog,
+    ProtocolPackageRegistrationOutcome, ProtocolPackageRelease, ProtocolPackageService,
+    ProtocolPackageServiceError,
+};
+use fleetiq_telemetry::{
+    ProtocolArtifactDigest, ProtocolPackageId, ProtocolPackageRef, ProtocolPackageVersion,
+};
 use std::{
     convert::Infallible,
-    future::ready,
+    future::{Future, ready},
     num::NonZeroU64,
     sync::{
         Arc, Mutex,
@@ -23,6 +35,10 @@ struct Memory {
     bytes: Arc<Mutex<Option<ProtocolArtifact>>>,
     receipt: Arc<Mutex<Option<ProtocolAdmission>>>,
     calls: Arc<AtomicUsize>,
+    artifact_reads: Arc<AtomicUsize>,
+    catalog_override: Option<ProtocolPackageRelease>,
+    cached_override: Option<ProtocolAdmission>,
+    record_override: Option<ProtocolAdmission>,
     fail_store: bool,
 }
 impl ProtocolPackageCatalog for Memory {
@@ -47,9 +63,14 @@ impl ProtocolPackageCatalog for Memory {
         tenant: &TenantId,
         package: &ProtocolPackageRef,
     ) -> impl Future<Output = Result<Option<ProtocolPackageRelease>, Self::Error>> + Send {
-        ready(Ok(self.release.lock().unwrap().clone().filter(|r| {
-            r.tenant_id() == tenant && r.package() == package
-        })))
+        let release = self.catalog_override.clone().or_else(|| {
+            self.release
+                .lock()
+                .unwrap()
+                .clone()
+                .filter(|release| release.tenant_id() == tenant && release.package() == package)
+        });
+        ready(Ok(release))
     }
 }
 impl ProtocolArtifactStore for Memory {
@@ -69,6 +90,7 @@ impl ProtocolArtifactStore for Memory {
         &self,
         _: &ProtocolPackageRelease,
     ) -> impl Future<Output = Result<Option<ProtocolArtifact>, Self::Error>> + Send {
+        self.artifact_reads.fetch_add(1, Ordering::SeqCst);
         ready(Ok(self.bytes.lock().unwrap().clone()))
     }
     fn admission(
@@ -76,19 +98,23 @@ impl ProtocolArtifactStore for Memory {
         _: &ProtocolPackageRelease,
         world: ProtocolAdmissionWorld,
     ) -> impl Future<Output = Result<Option<ProtocolAdmission>, Self::Error>> + Send {
-        ready(Ok(self
-            .receipt
-            .lock()
-            .unwrap()
-            .clone()
-            .filter(|r| r.world == world)))
+        let receipt = self.cached_override.clone().or_else(|| {
+            self.receipt
+                .lock()
+                .unwrap()
+                .clone()
+                .filter(|receipt| receipt.world == world)
+        });
+        ready(Ok(receipt))
     }
     fn record(
         &self,
         r: &ProtocolAdmission,
     ) -> impl Future<Output = Result<ProtocolAdmission, Self::Error>> + Send {
         let mut value = self.receipt.lock().unwrap();
-        ready(Ok(value.get_or_insert_with(|| r.clone()).clone()))
+        let recorded =
+            value.get_or_insert_with(|| self.record_override.as_ref().unwrap_or(r).clone());
+        ready(Ok(recorded.clone()))
     }
 }
 struct Compiler(Memory, Option<ProtocolCompilerError>);
@@ -113,9 +139,13 @@ impl TenantAccessPolicy for Allow {
     }
 }
 async fn grant(tenant: &str) -> AuthorizedTenant<ManageProtocols> {
+    grant_for_actor(tenant, "operator-a").await
+}
+
+async fn grant_for_actor(tenant: &str, actor: &str) -> AuthorizedTenant<ManageProtocols> {
     TenantAuthorizationService::new(Allow)
         .authorize::<ManageProtocols>(
-            authentication::authenticated_actor(ActorId::new("operator-a").unwrap()).await,
+            authentication::authenticated_actor(ActorId::new(actor).unwrap()).await,
             TenantId::new(tenant).unwrap(),
         )
         .await
@@ -218,10 +248,12 @@ async fn admission_is_exact_and_retries_preserve_first_time_without_recompiling(
         )
         .await
         .unwrap();
+    assert_eq!(receipt.actor_id, ActorId::new("operator-a").unwrap());
+    assert_eq!(receipt.admitted_at, UnixTimeMillis::new(10));
     assert_eq!(
         receipt,
         s.admit(
-            grant("tenant-a").await,
+            grant_for_actor("tenant-a", "operator-b").await,
             &package(),
             ProtocolAdmissionWorld::Runtime,
             UnixTimeMillis::new(99)

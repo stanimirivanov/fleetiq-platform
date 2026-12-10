@@ -290,3 +290,23 @@ fn problem_statuses_are_explicit() {
         );
     }
 }
+
+#[tokio::test]
+async fn inconsistent_adapter_result_uses_the_sanitized_internal_error() {
+    let response = super::handlers::failure(
+        &fleetiq_ingestion::ProtocolPackageServiceError::AdapterContractViolation,
+    );
+    assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(
+        response.headers()["content-type"],
+        "application/problem+json"
+    );
+    assert_eq!(
+        json_response(response).await,
+        serde_json::json!({
+            "type": "urn:fleetiq:problem:internal-error",
+            "title": "Internal server error",
+            "status": 500,
+        })
+    );
+}
