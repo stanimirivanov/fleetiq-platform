@@ -31,7 +31,7 @@ impl PostgresHotRetention {
         revision: i64,
         actor: &str,
     ) -> Result<(), RetentionFailure> {
-        let rows = sqlx::query(indoc::indoc! {r#"
+        let rows = sqlx::query(indoc::indoc! {r"
             INSERT INTO history.retention_controls (
                 tenant_id,
                 policy_revision,
@@ -56,7 +56,7 @@ impl PostgresHotRetention {
                 DO UPDATE SET
                     policy_revision = EXCLUDED.policy_revision,
                     actor_id = EXCLUDED.actor_id
-        "#})
+        "})
         .bind(tenant.as_str())
         .bind(revision)
         .bind(actor)
@@ -80,6 +80,10 @@ impl PostgresHotRetention {
             .map_err(|_| RetentionFailure)?;
         Ok(())
     }
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Keep inline SQL beside its locks, writes, and commit"
+    )]
     async fn complete(
         &self,
         target: &RetentionTarget,
@@ -87,25 +91,25 @@ impl PostgresHotRetention {
         reservation: i64,
     ) -> Result<RetentionTick, sqlx::Error> {
         let mut tx = self.0.begin().await?;
-        sqlx::raw_sql(indoc::indoc! {r#"
+        sqlx::raw_sql(indoc::indoc! {r"
             SET TRANSACTION ISOLATION LEVEL READ COMMITTED;
 
             SET LOCAL statement_timeout = '2s';
 
             SET LOCAL lock_timeout = '2s';
-        "#})
+        "})
         .execute(&mut *tx)
         .await?;
         sqlx::query("SELECT history.lock_retention_dependencies()")
             .execute(&mut *tx)
             .await?;
-        let done: Option<i32> = sqlx::query_scalar(indoc::indoc! {r#"
+        let done: Option<i32> = sqlx::query_scalar(indoc::indoc! {r"
             SELECT records
             FROM history.retention_receipts
             WHERE tenant_id = $1
                 AND manifest_id = $2
                 AND policy_revision = $3
-        "#})
+        "})
         .bind(target.tenant().as_str())
         .bind(target.manifest())
         .bind(target.revision())
@@ -114,7 +118,7 @@ impl PostgresHotRetention {
         if let Some(n) = done {
             return Ok(RetentionTick::AlreadyReclaimed(n.cast_unsigned()));
         }
-        let live: Option<i64> = sqlx::query_scalar(indoc::indoc! {r#"
+        let live: Option<i64> = sqlx::query_scalar(indoc::indoc! {r"
                 SELECT reservation_id
                 FROM history.work_reservations
                 WHERE tenant_id = $1
@@ -123,7 +127,7 @@ impl PostgresHotRetention {
                     AND reserved_bytes >= 2097152
                     AND expires_at > clock_timestamp()
                 FOR UPDATE
-            "#})
+            "})
         .bind(target.tenant().as_str())
         .bind(reservation)
         .bind(target.revision())
@@ -143,7 +147,7 @@ impl PostgresHotRetention {
         }
         // Fresh provider read must match the immutable manifest's WHOLE file, not its
         // logical digest.
-        let matches: bool = sqlx::query_scalar(indoc::indoc! {r#"
+        let matches: bool = sqlx::query_scalar(indoc::indoc! {r"
             SELECT EXISTS (
                     SELECT 1
                     FROM history.archive_jobs
@@ -151,7 +155,7 @@ impl PostgresHotRetention {
                         AND job_id = $2
                         AND object_sha256 = sha256 ($3::bytea)
                         AND object_bytes = octet_length($3::bytea))
-        "#})
+        "})
         .bind(target.tenant().as_str())
         .bind(target.manifest())
         .bind(segment.bytes())
@@ -183,7 +187,7 @@ impl PostgresHotRetention {
         }
         let count = i32::try_from(originals.len())
             .map_err(|_| sqlx::Error::Protocol("selection limit".into()))?;
-        sqlx::query(indoc::indoc! {r#"
+        sqlx::query(indoc::indoc! {r"
             INSERT INTO history.retention_receipts (
                 tenant_id,
                 manifest_id,
@@ -200,7 +204,7 @@ impl PostgresHotRetention {
             FROM history.retention_controls
             WHERE tenant_id = $1
                 AND policy_revision = $3
-        "#})
+        "})
         .bind(target.tenant().as_str())
         .bind(target.manifest())
         .bind(target.revision())
@@ -208,7 +212,7 @@ impl PostgresHotRetention {
         .bind(reservation)
         .execute(&mut *tx)
         .await?;
-        let changed = sqlx::query(indoc::indoc! {r#"
+        let changed = sqlx::query(indoc::indoc! {r"
             UPDATE
                 history.asset_property_changes h
             SET event_at_ms = NULL,
@@ -232,7 +236,7 @@ impl PostgresHotRetention {
                     m.binding_id,
                     m.binding_revision,
                     m.event_time_basis)
-        "#})
+        "})
         .bind(target.tenant().as_str())
         .bind(target.manifest())
         .execute(&mut *tx)
@@ -249,21 +253,21 @@ impl PostgresHotRetention {
         target: &RetentionTarget,
     ) -> Result<RetentionPreflight, RetentionFailure> {
         let mut tx = self.0.begin().await.map_err(|_| RetentionFailure)?;
-        sqlx::raw_sql(indoc::indoc! {r#"
+        sqlx::raw_sql(indoc::indoc! {r"
             SET TRANSACTION ISOLATION LEVEL READ COMMITTED;
 
             SET LOCAL statement_timeout = '2s';
-        "#})
+        "})
         .execute(&mut *tx)
         .await
         .map_err(|_| RetentionFailure)?;
-        let n: Option<i32> = sqlx::query_scalar(indoc::indoc! {r#"
+        let n: Option<i32> = sqlx::query_scalar(indoc::indoc! {r"
             SELECT records
             FROM history.retention_receipts
             WHERE tenant_id = $1
                 AND manifest_id = $2
                 AND policy_revision = $3
-        "#})
+        "})
         .bind(target.tenant().as_str())
         .bind(target.manifest())
         .bind(target.revision())
@@ -275,7 +279,7 @@ impl PostgresHotRetention {
                 RetentionTick::AlreadyReclaimed(u32::try_from(n).map_err(|_| RetentionFailure)?),
             ));
         }
-        let row = sqlx::query(indoc::indoc! {r#"
+        let row = sqlx::query(indoc::indoc! {r"
             SELECT c.policy_revision,
                 t.is_active tenant_active,
                 a.is_active actor_active,
@@ -291,7 +295,7 @@ impl PostgresHotRetention {
                 LEFT JOIN history.archive_jobs j ON j.tenant_id = c.tenant_id
                     AND j.job_id = $2
             WHERE c.tenant_id = $1
-        "#})
+        "})
         .bind(target.tenant().as_str())
         .bind(target.manifest())
         .fetch_optional(&mut *tx)
