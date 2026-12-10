@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE history.export_jobs SET status = 'ready', lease_until = NULL WHERE job_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0ab43927dced1656b855aba73bdce4d6ca9bf0a68c37d4d8358187531b2302f9"
+}

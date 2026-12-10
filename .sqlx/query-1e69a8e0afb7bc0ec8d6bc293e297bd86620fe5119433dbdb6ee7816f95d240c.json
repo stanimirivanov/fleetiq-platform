@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO history.asset_property_changes\n        SELECT tenant_id,\n            message_id,\n            protocol_package_id,\n            protocol_package_version,\n            output_index,\n            binding_id,\n            2,\n            event_time_basis,\n            event_at_ms,\n            resolution_effective_at_ms,\n            250\n        FROM history.asset_property_changes\n        WHERE binding_id = 'binding-1'\n            AND event_time_basis = 'device_recorded'\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "1e69a8e0afb7bc0ec8d6bc293e297bd86620fe5119433dbdb6ee7816f95d240c"
+}

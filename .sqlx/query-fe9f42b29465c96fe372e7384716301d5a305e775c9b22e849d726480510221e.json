@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO analytics.alert_notification_delivery (\n                destination,\n                tenant_id,\n                rule_id,\n                revision,\n                firing_version,\n                target_version)\n            SELECT $1,\n                i.tenant_id,\n                i.rule_id,\n                i.revision,\n                i.transition_version,\n                i.transition_version\n            FROM analytics.alert_notification_intents i\n                JOIN analytics.alert_transitions t ON (t.tenant_id,\n                    t.rule_id,\n                    t.revision,\n                    t.version) = (i.tenant_id,\n                    i.rule_id,\n                    i.revision,\n                    i.transition_version)\n                JOIN metadata.tenants tenant ON tenant.tenant_id = i.tenant_id\n            WHERE tenant.is_active\n                AND NOT EXISTS (\n                    SELECT 1\n                    FROM analytics.work_controls control\n                    WHERE control.tenant_id = i.tenant_id\n                        AND control.kind = 'notification'\n                        AND control.paused)\n                AND t.phase = 'firing'\n                AND NOT EXISTS (\n                    SELECT 1\n                    FROM analytics.alert_notification_delivery d\n                    WHERE d.destination = $1\n                        AND (d.tenant_id,\n                            d.rule_id,\n                            d.revision,\n                            d.firing_version) = (i.tenant_id,\n                            i.rule_id,\n                            i.revision,\n                            i.transition_version))\n            ORDER BY i.recorded_at,\n                i.tenant_id,\n                i.rule_id,\n                i.revision,\n                i.transition_version\n            LIMIT 32\n            ON CONFLICT\n                DO NOTHING\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fe9f42b29465c96fe372e7384716301d5a305e775c9b22e849d726480510221e"
+}

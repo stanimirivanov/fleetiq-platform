@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT action\n        FROM identity.tenant_action_grants\n        WHERE tenant_id = $1\n            AND actor_id = $2\n        ORDER BY action\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "action",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "identity.tenant_action_grants",
+            "name": "action"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "3705da07984f77e9f4160b104874efee62603ad7e88cb6e2482342b4bb1439f6"
+}

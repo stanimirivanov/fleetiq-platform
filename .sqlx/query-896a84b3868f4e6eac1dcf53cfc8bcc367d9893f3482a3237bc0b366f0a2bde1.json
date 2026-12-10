@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO history.retention_controls (\n                tenant_id,\n                policy_revision,\n                actor_id)\n            SELECT t.tenant_id,\n                p.revision,\n                a.actor_id\n            FROM metadata.tenants t\n                JOIN history.lifecycle_policies p USING (tenant_id)\n                CROSS JOIN identity.actors a\n            WHERE t.tenant_id = $1\n                AND t.is_active\n                AND a.actor_id = $3\n                AND a.is_active\n                AND p.revision = $2\n                AND p.hot_days IS NOT NULL\n                AND p.revision = (\n                    SELECT max(revision)\n                    FROM history.lifecycle_policies\n                    WHERE tenant_id = $1)\n            ON CONFLICT (tenant_id)\n                DO UPDATE SET\n                    policy_revision = EXCLUDED.policy_revision,\n                    actor_id = EXCLUDED.actor_id\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "896a84b3868f4e6eac1dcf53cfc8bcc367d9893f3482a3237bc0b366f0a2bde1"
+}

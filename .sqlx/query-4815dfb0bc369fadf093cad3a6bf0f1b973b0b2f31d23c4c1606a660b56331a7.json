@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO identity.platform_bootstrap (\n                singleton,\n                actor_id,\n                authority_id,\n                subject,\n                recorded_at_ms)\n            VALUES (\n                TRUE,\n                $1,\n                $2,\n                $3,\n                $4)\n            ON CONFLICT\n                DO NOTHING\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4815dfb0bc369fadf093cad3a6bf0f1b973b0b2f31d23c4c1606a660b56331a7"
+}

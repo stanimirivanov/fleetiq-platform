@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO ingestion.decoded_observations (\n                tenant_id,\n                message_id,\n                protocol_package_id,\n                protocol_package_version,\n                output_index,\n                endpoint_id,\n                signal_id,\n                device_recorded_at_ms,\n                value_kind,\n                value_boolean,\n                value_integer,\n                value_decimal,\n                value_text,\n                source_unit,\n                quality)\n            SELECT $1,\n                $2,\n                $3,\n                $4,\n                observation.*\n            FROM UNNEST($5::bigint[], $6::text[], $7::text[], $8::bigint[], $9::text[], $10::boolean[], $11::bigint[], $12::numeric[], $13::text[], $14::text[], $15::text[]) AS observation (output_index,\n                    endpoint_id,\n                    signal_id,\n                    device_recorded_at_ms,\n                    value_kind,\n                    value_boolean,\n                    value_integer,\n                    value_decimal,\n                    value_text,\n                    source_unit,\n                    quality)\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Int8Array",
+        "TextArray",
+        "TextArray",
+        "Int8Array",
+        "TextArray",
+        "BoolArray",
+        "Int8Array",
+        "NumericArray",
+        "TextArray",
+        "TextArray",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9b11ad442876fe07872cfdfaf66298be5154649c1660996e850f4238b5bb5664"
+}

@@ -81,9 +81,29 @@ async fn append(pool: &PgPool, v: &MetadataRevision) -> Result<RevisionOutcome> 
 }
 async fn counts(pool: &PgPool, binding: bool) -> Result<(i64, i64, i64)> {
     let query = if binding {
-        "SELECT (SELECT count(*) FROM metadata.signal_bindings),(SELECT count(*) FROM metadata.signal_binding_revisions),(SELECT count(*) FROM metadata.signal_binding_revision_records)"
+        indoc::indoc! { r"
+            SELECT (
+                    SELECT count(*)
+                    FROM metadata.signal_bindings),
+                (
+                    SELECT count(*)
+                    FROM metadata.signal_binding_revisions),
+                (
+                    SELECT count(*)
+                    FROM metadata.signal_binding_revision_records)
+            " }
     } else {
-        "SELECT (SELECT count(*) FROM metadata.asset_relationships),(SELECT count(*) FROM metadata.asset_relationship_revisions),(SELECT count(*) FROM metadata.relationship_revision_records)"
+        indoc::indoc! { r"
+            SELECT (
+                    SELECT count(*)
+                    FROM metadata.asset_relationships),
+                (
+                    SELECT count(*)
+                    FROM metadata.asset_relationship_revisions),
+                (
+                    SELECT count(*)
+                    FROM metadata.relationship_revision_records)
+            " }
     };
     Ok(sqlx::query_as(query).fetch_one(pool).await?)
 }

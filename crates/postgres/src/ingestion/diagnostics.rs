@@ -20,6 +20,10 @@ impl PostgresIngestionDiagnostics {
 }
 impl IngestionDiagnosticsRepository for PostgresIngestionDiagnostics {
     type Error = PostgresRepositoryError;
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Keep the statements and Rust steps of the database operation together."
+    )]
     async fn snapshot(
         &self,
         tenant: &TenantId,
@@ -29,19 +33,22 @@ impl IngestionDiagnosticsRepository for PostgresIngestionDiagnostics {
         // consistent while ingestion commits concurrently. Fixed-size queries
         // avoid N+1 lookups and never read payload, state or measurement values.
         let mut tx = self.pool.begin().await.map_err(classify_database_error)?;
-        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        sqlx::query!("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
             .execute(&mut *tx)
             .await
             .map_err(classify_database_error)?;
-        sqlx::query("SET LOCAL statement_timeout = '2s'")
+        sqlx::query!("SET LOCAL statement_timeout = '2s'")
             .execute(&mut *tx)
             .await
             .map_err(classify_database_error)?;
         let scope = sqlx::query!(
             r#"
-            SELECT EXISTS(SELECT 1 FROM metadata.communication_devices
-                WHERE tenant_id=$1 AND device_asset_id=$2) AS "present!",
-                floor(extract(epoch FROM transaction_timestamp())*1000)::bigint AS "now!"
+            SELECT EXISTS (
+                    SELECT 1
+                    FROM metadata.communication_devices
+                    WHERE tenant_id = $1
+                        AND device_asset_id = $2) AS "present!",
+                floor(extract(epoch FROM transaction_timestamp()) * 1000)::bigint AS "now!"
             "#,
             tenant.as_str(),
             device.as_str()
@@ -55,20 +62,41 @@ impl IngestionDiagnosticsRepository for PostgresIngestionDiagnostics {
         }
         // LIMIT precedes exact-key joins. The extra receipt is only a coverage
         // sentinel and is never used for source discovery or returned to callers.
-        let mut rows = sqlx::query!(r#"
+        let mut rows = sqlx::query!(
+            r"
             WITH recent AS MATERIALIZED (
-                SELECT tenant_id,message_id,protocol_package_id,protocol_package_version,received_at_ms
-                FROM ingestion.accepted_messages WHERE tenant_id=$1 AND device_asset_id=$2
-                ORDER BY received_at_ms DESC,message_id DESC LIMIT $3
+                SELECT tenant_id,
+                    message_id,
+                    protocol_package_id,
+                    protocol_package_version,
+                    received_at_ms
+                FROM ingestion.accepted_messages
+                WHERE tenant_id = $1
+                    AND device_asset_id = $2
+                ORDER BY received_at_ms DESC,
+                    message_id DESC
+                LIMIT $3
             )
-            SELECT m.message_id,m.protocol_package_id,m.protocol_package_version,m.received_at_ms,
-                   d.observation_count,w.status,w.lease_until_ms
-            FROM recent m LEFT JOIN ingestion.decoded_message_results d
-                USING(tenant_id,message_id,protocol_package_id,protocol_package_version)
-            LEFT JOIN ingestion.replay_work w USING(tenant_id,message_id)
-            ORDER BY m.received_at_ms DESC,m.message_id DESC
-            "#, tenant.as_str(),device.as_str(), i64::try_from(DIAGNOSTIC_FRAME_LIMIT+1).unwrap_or(65))
-            .fetch_all(&mut *tx).await.map_err(classify_database_error)?;
+            SELECT m.message_id,
+                m.protocol_package_id,
+                m.protocol_package_version,
+                m.received_at_ms,
+                d.observation_count,
+                w.status,
+                w.lease_until_ms
+            FROM recent m
+                LEFT JOIN ingestion.decoded_message_results d USING (tenant_id, message_id, protocol_package_id, protocol_package_version)
+                LEFT JOIN ingestion.replay_work w USING (tenant_id, message_id)
+            ORDER BY m.received_at_ms DESC,
+                m.message_id DESC
+            ",
+            tenant.as_str(),
+            device.as_str(),
+            i64::try_from(DIAGNOSTIC_FRAME_LIMIT+1).unwrap_or(65)
+        )
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(classify_database_error)?;
         let frames_truncated = rows.len() > DIAGNOSTIC_FRAME_LIMIT;
         rows.truncate(DIAGNOSTIC_FRAME_LIMIT);
         let observations_truncated = rows
@@ -77,24 +105,50 @@ impl IngestionDiagnosticsRepository for PostgresIngestionDiagnostics {
         // At most 64 receipts x 64 positions enter DISTINCT. The per-message
         // primary key supports each lateral seek; the final sentinel detects
         // distinct-source truncation without materializing arbitrary history.
-        let mut sources = sqlx::query!(r#"
+        let mut sources = sqlx::query!(
+            r"
             WITH recent AS MATERIALIZED (
-                SELECT tenant_id,message_id,protocol_package_id,protocol_package_version
-                FROM ingestion.accepted_messages WHERE tenant_id=$1 AND device_asset_id=$2
-                ORDER BY received_at_ms DESC,message_id DESC LIMIT $3
+                SELECT tenant_id,
+                    message_id,
+                    protocol_package_id,
+                    protocol_package_version
+                FROM ingestion.accepted_messages
+                WHERE tenant_id = $1
+                    AND device_asset_id = $2
+                ORDER BY received_at_ms DESC,
+                    message_id DESC
+                LIMIT $3
             )
-            SELECT DISTINCT m.protocol_package_id,m.protocol_package_version,o.endpoint_id,o.signal_id
-            FROM recent m CROSS JOIN LATERAL (
-                SELECT endpoint_id,signal_id FROM ingestion.decoded_observations o
-                WHERE o.tenant_id=m.tenant_id AND o.message_id=m.message_id
-                  AND o.protocol_package_id=m.protocol_package_id
-                  AND o.protocol_package_version=m.protocol_package_version
-                ORDER BY output_index LIMIT $4
-            ) o
-            ORDER BY m.protocol_package_id,m.protocol_package_version,o.endpoint_id,o.signal_id LIMIT $5
-            "#,tenant.as_str(),device.as_str(), i64::try_from(DIAGNOSTIC_FRAME_LIMIT).unwrap_or(64),
-            i64::try_from(DIAGNOSTIC_OUTPUT_LIMIT).unwrap_or(64),i64::try_from(DIAGNOSTIC_SOURCE_LIMIT+1).unwrap_or(129))
-            .fetch_all(&mut *tx).await.map_err(classify_database_error)?;
+            SELECT DISTINCT m.protocol_package_id,
+                m.protocol_package_version,
+                o.endpoint_id,
+                o.signal_id
+            FROM recent m
+                CROSS JOIN LATERAL (
+                    SELECT endpoint_id,
+                        signal_id
+                    FROM ingestion.decoded_observations o
+                    WHERE o.tenant_id = m.tenant_id
+                        AND o.message_id = m.message_id
+                        AND o.protocol_package_id = m.protocol_package_id
+                        AND o.protocol_package_version = m.protocol_package_version
+                    ORDER BY output_index
+                    LIMIT $4) o
+            ORDER BY m.protocol_package_id,
+                m.protocol_package_version,
+                o.endpoint_id,
+                o.signal_id
+            LIMIT $5
+            ",
+            tenant.as_str(),
+            device.as_str(),
+            i64::try_from(DIAGNOSTIC_FRAME_LIMIT).unwrap_or(64),
+            i64::try_from(DIAGNOSTIC_OUTPUT_LIMIT).unwrap_or(64),
+            i64::try_from(DIAGNOSTIC_SOURCE_LIMIT + 1).unwrap_or(129)
+        )
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(classify_database_error)?;
         let sources_truncated = sources.len() > DIAGNOSTIC_SOURCE_LIMIT;
         sources.truncate(DIAGNOSTIC_SOURCE_LIMIT);
         tx.commit().await.map_err(classify_database_error)?;

@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT event_time_basis FROM history.semantic_work WHERE message_id = 'old-1'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "event_time_basis",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "history.semantic_work",
+            "name": "event_time_basis"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "098704d0b0b640cf17d20d7dd06204e8b896cea934b2446421abb9fe1a27f52f"
+}

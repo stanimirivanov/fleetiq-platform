@@ -20,7 +20,28 @@ async fn restore_rejects_corruption_and_recovers_exact_evidence(
     ))
     .execute(&pool)
     .await?;
-    sqlx::query("INSERT INTO history.lifecycle_policies (tenant_id,revision,actor_id,hot_days,archive_days,max_jobs,max_bytes) VALUES ('tenant-a',1,'operator-a',7,30,2,4194304)").execute(&pool).await?;
+    sqlx::query!(
+        r"
+        INSERT INTO history.lifecycle_policies (
+            tenant_id,
+            revision,
+            actor_id,
+            hot_days,
+            archive_days,
+            max_jobs,
+            max_bytes)
+        VALUES (
+            'tenant-a',
+            1,
+            'operator-a',
+            7,
+            30,
+            2,
+            4194304)
+        "
+    )
+    .execute(&pool)
+    .await?;
     let fixture = provider::Provider::start().await;
     let tenant = TenantId::new("tenant-a")?;
     let archive = PostgresArchiveWork::new(pool.clone());
@@ -90,9 +111,11 @@ async fn restore_rejects_corruption_and_recovers_exact_evidence(
             .await?
             .is_none()
     );
-    sqlx::query("UPDATE history.restore_jobs SET expires_at=clock_timestamp()-interval '1 second'")
-        .execute(&pool)
-        .await?;
+    sqlx::query!(
+        "UPDATE history.restore_jobs SET expires_at = clock_timestamp() - interval '1 second'"
+    )
+    .execute(&pool)
+    .await?;
     assert_eq!(
         restores.status(&tenant, &ticket).await?,
         RestoreStatus::Expired
@@ -122,13 +145,13 @@ async fn interrupt_restore(
     .await;
     fixture.resume();
     assert!(interrupted.is_err());
-    sqlx::query(
-        "UPDATE history.restore_jobs SET lease_until=clock_timestamp()-interval '1 second'",
+    sqlx::query!(
+        "UPDATE history.restore_jobs SET lease_until = clock_timestamp() - interval '1 second'"
     )
     .execute(pool)
     .await?;
-    sqlx::query(
-        "UPDATE history.work_reservations SET expires_at=clock_timestamp()-interval '1 second'",
+    sqlx::query!(
+        "UPDATE history.work_reservations SET expires_at = clock_timestamp() - interval '1 second'"
     )
     .execute(pool)
     .await?;

@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE analytics.alert_lifecycles SET live_from_ms = 0",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "17eda659687b7c8891ad72c743f27b9c71d3844a6212ee2b28385dfe9658e1e3"
+}

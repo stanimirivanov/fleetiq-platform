@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE\n            metadata.asset_external_identifiers\n        SET identifier_value = 'Changed'\n        WHERE tenant_id = 'tenant-a'\n            AND authority IS NULL\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "7efbf89084ce54725ee9a0bafa425cd968fa097aaf73aedba47939808119c9ca"
+}

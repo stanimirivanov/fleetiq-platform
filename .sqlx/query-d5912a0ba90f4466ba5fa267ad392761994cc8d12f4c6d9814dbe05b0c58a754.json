@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT r.scope_asset_id\n        FROM analytics.alert_lifecycles a\n            JOIN analytics.alert_rule_revisions r USING (tenant_id, rule_id, revision)\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "scope_asset_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "analytics.alert_rule_revisions",
+            "name": "scope_asset_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "d5912a0ba90f4466ba5fa267ad392761994cc8d12f4c6d9814dbe05b0c58a754"
+}

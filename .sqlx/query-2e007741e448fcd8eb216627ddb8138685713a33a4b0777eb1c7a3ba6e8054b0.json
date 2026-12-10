@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO identity.browser_sessions\n        VALUES (\n            encode(\n                sha256 (\n                    convert_to(\n                        $1, 'UTF8')), 'hex'),\n            encode(\n                sha256 (\n                    convert_to(\n                        $2, 'UTF8')), 'hex'),\n            'workload',\n            'operator',\n            'operator-a',\n            floor(\n                extract(\n                    epoch FROM clock_timestamp()) * 1000) ::bigint + 60000)\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2e007741e448fcd8eb216627ddb8138685713a33a4b0777eb1c7a3ba6e8054b0"
+}

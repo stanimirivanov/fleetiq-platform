@@ -17,32 +17,76 @@ impl PostgresSemanticWorkRepository {
     ) -> Result<Option<SemanticLease>, PostgresSemanticWorkError> {
         let mut tx = self.pool.begin().await.map_err(classify_database_error)?;
         // Exhaustion is bounded too; retain evidence instead of spinning forever.
-        sqlx::query!(r#"
-            UPDATE history.semantic_work w SET status='exhausted'
-            FROM (SELECT tenant_id,message_id,protocol_package_id,protocol_package_version,output_index
-                FROM history.semantic_work WHERE status='pending' AND generation=3
-                AND lease_until_ms<=floor(extract(epoch FROM clock_timestamp())*1000)::bigint
-                ORDER BY tenant_id,message_id,protocol_package_id,protocol_package_version,output_index
-                FOR UPDATE SKIP LOCKED LIMIT 32) x
-            WHERE (w.tenant_id,w.message_id,w.protocol_package_id,w.protocol_package_version,w.output_index)
-                = (x.tenant_id,x.message_id,x.protocol_package_id,x.protocol_package_version,x.output_index)
-        "#).execute(&mut *tx).await.map_err(classify_database_error)?;
-        let row = sqlx::query_as!(WorkRow, r#"
+        sqlx::query!(
+            r"
+            UPDATE
+                history.semantic_work w
+            SET status = 'exhausted'
+            FROM (
+                SELECT tenant_id,
+                    message_id,
+                    protocol_package_id,
+                    protocol_package_version,
+                    output_index
+                FROM history.semantic_work
+                WHERE status = 'pending'
+                    AND generation = 3
+                    AND lease_until_ms <= floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint
+                ORDER BY tenant_id,
+                    message_id,
+                    protocol_package_id,
+                    protocol_package_version,
+                    output_index
+                FOR UPDATE
+                    SKIP LOCKED
+                LIMIT 32) x
+            WHERE (w.tenant_id, w.message_id, w.protocol_package_id, w.protocol_package_version, w.output_index) = (x.tenant_id, x.message_id, x.protocol_package_id, x.protocol_package_version, x.output_index)
+            "
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(classify_database_error)?;
+        let row = sqlx::query_as!(
+            WorkRow,
+            r"
             WITH candidate AS (
-                SELECT w.tenant_id,w.message_id,w.protocol_package_id,w.protocol_package_version,w.output_index
-                FROM history.semantic_work w JOIN metadata.tenants t USING(tenant_id)
-                WHERE w.status='pending' AND w.generation<3 AND t.is_active
-                  AND (w.lease_until_ms IS NULL OR w.lease_until_ms<=floor(extract(epoch FROM clock_timestamp())*1000)::bigint)
-                ORDER BY w.tenant_id,w.message_id,w.protocol_package_id,w.protocol_package_version,w.output_index
-                FOR UPDATE OF w SKIP LOCKED LIMIT 1
-            ) UPDATE history.semantic_work w SET generation=generation+1,
-                lease_until_ms=floor(extract(epoch FROM clock_timestamp())*1000)::bigint+30000
-            FROM candidate c WHERE
-                (w.tenant_id,w.message_id,w.protocol_package_id,w.protocol_package_version,w.output_index)
-                = (c.tenant_id,c.message_id,c.protocol_package_id,c.protocol_package_version,c.output_index)
-            RETURNING w.tenant_id,w.message_id,w.protocol_package_id,w.protocol_package_version,
-                w.output_index,w.event_time_basis,w.known_at_ms,w.generation,w.binding_id,w.binding_revision
-        "#).fetch_optional(&mut *tx).await.map_err(classify_database_error)?;
+                SELECT w.tenant_id,
+                    w.message_id,
+                    w.protocol_package_id,
+                    w.protocol_package_version,
+                    w.output_index
+                FROM history.semantic_work w
+                    JOIN metadata.tenants t USING (tenant_id)
+                WHERE w.status = 'pending'
+                    AND w.generation < 3
+                    AND t.is_active
+                    AND (w.lease_until_ms IS NULL
+                        OR w.lease_until_ms <= floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint)
+                ORDER BY w.tenant_id, w.message_id, w.protocol_package_id, w.protocol_package_version, w.output_index
+                FOR UPDATE
+                    OF w SKIP LOCKED
+                LIMIT 1)
+            UPDATE
+                history.semantic_work w
+            SET generation = generation + 1,
+                lease_until_ms = floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint + 30000
+            FROM candidate c
+            WHERE (w.tenant_id, w.message_id, w.protocol_package_id, w.protocol_package_version, w.output_index) = (c.tenant_id, c.message_id, c.protocol_package_id, c.protocol_package_version, c.output_index)
+            RETURNING w.tenant_id,
+                w.message_id,
+                w.protocol_package_id,
+                w.protocol_package_version,
+                w.output_index,
+                w.event_time_basis,
+                w.known_at_ms,
+                w.generation,
+                w.binding_id,
+                w.binding_revision
+            "
+        )
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(classify_database_error)?;
         tx.commit().await.map_err(classify_database_error)?;
         let Some(row) = row else {
             return Ok(None);

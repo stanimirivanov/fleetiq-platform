@@ -70,5 +70,16 @@ async fn decode(response: Response, status: StatusCode) -> Value {
     serde_json::from_slice(&to_bytes(response.into_body(), 65_536).await.unwrap()).unwrap()
 }
 async fn count(pool: &PgPool) -> i64 {
-    sqlx::query_scalar("SELECT (SELECT count(*) FROM metadata.relationship_revision_records)+(SELECT count(*) FROM metadata.signal_binding_revision_records)").fetch_one(pool).await.unwrap()
+    sqlx::query_scalar!(
+        r#"
+        SELECT (
+                SELECT count(*)
+                FROM metadata.relationship_revision_records) + (
+                SELECT count(*)
+                FROM metadata.signal_binding_revision_records) AS "count!"
+        "#
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap()
 }

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE history.numeric_summary_series SET revision = $3 WHERE tenant_id = $1 AND series_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "bef5d0d9c724d71ee99f3e381e43160ff6a8f4cef54f6fe8919354374b653375"
+}

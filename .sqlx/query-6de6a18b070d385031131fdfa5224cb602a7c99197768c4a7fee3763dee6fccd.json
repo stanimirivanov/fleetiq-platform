@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT CURRENT_USER::text AS \"current_user!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "current_user!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "6de6a18b070d385031131fdfa5224cb602a7c99197768c4a7fee3763dee6fccd"
+}

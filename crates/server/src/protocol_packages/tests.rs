@@ -43,7 +43,46 @@ async fn setup(
     error: Option<ProtocolCompilerError>,
     mutation: MutationGuard,
 ) -> Router {
-    sqlx::raw_sql("INSERT INTO metadata.tenants(tenant_id) VALUES ('tenant-a'),('tenant-b'); INSERT INTO identity.actors(actor_id) VALUES ('operator-a'); INSERT INTO identity.external_actor_identities(authority_id,subject,actor_id) VALUES ('workload','operator','operator-a'); INSERT INTO identity.tenant_action_grants(tenant_id,actor_id,action) VALUES ('tenant-a','operator-a','protocol.manage'),('tenant-b','operator-a','metadata.manage');").execute(pool).await.unwrap();
+    sqlx::raw_sql(indoc::indoc! { r"
+        INSERT INTO metadata.tenants (
+            tenant_id)
+        VALUES
+            (
+                'tenant-a'),
+            (
+                'tenant-b');
+
+        INSERT INTO identity.actors (
+            actor_id)
+        VALUES (
+            'operator-a');
+
+        INSERT INTO identity.external_actor_identities (
+            authority_id,
+            subject,
+            actor_id)
+        VALUES (
+            'workload',
+            'operator',
+            'operator-a');
+
+        INSERT INTO identity.tenant_action_grants (
+            tenant_id,
+            actor_id,
+            action)
+        VALUES
+            (
+                'tenant-a',
+                'operator-a',
+                'protocol.manage'),
+            (
+                'tenant-b',
+                'operator-a',
+                'metadata.manage');
+        " })
+    .execute(pool)
+    .await
+    .unwrap();
     let config = crate::ServerConfig::from_values("postgres://localhost/test", "127.0.0.1:0")
         .unwrap()
         .with_bearer_identity(TOKEN, "workload", "operator")
@@ -143,7 +182,16 @@ async fn protected_upload_admission_and_exact_retries_preserve_identity(pool: Pg
             .status(),
         StatusCode::FORBIDDEN
     );
-    sqlx::query("DELETE FROM identity.tenant_action_grants WHERE tenant_id='tenant-a' AND action='protocol.manage'").execute(&pool).await.unwrap();
+    sqlx::query!(
+        r"
+        DELETE FROM identity.tenant_action_grants
+        WHERE tenant_id = 'tenant-a'
+            AND action = 'protocol.manage'
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     assert_eq!(
         app.oneshot(request("GET", ROOT, vec![], "application/json"))
             .await
@@ -221,10 +269,11 @@ async fn binary_digest_collision_oversize_and_worker_failures_are_not_success(po
         .status(),
         StatusCode::UNPROCESSABLE_ENTITY
     );
-    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM ingestion.protocol_admissions")
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+    let count: i64 =
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM ingestion.protocol_admissions")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert_eq!(count, 0);
 }
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]

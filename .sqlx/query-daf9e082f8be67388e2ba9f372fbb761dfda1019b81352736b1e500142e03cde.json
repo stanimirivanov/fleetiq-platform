@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO ingestion.replay_sessions (\n            tenant_id,\n            session_id,\n            device_asset_id,\n            protocol_package_id,\n            protocol_package_version,\n            artifact_sha256,\n            wit_world,\n            admission_policy,\n            execution_policy,\n            execution_sha256)\n        VALUES (\n            'tenant-a',\n            'session-1',\n            'device-a',\n            'fixture.custom',\n            '1',\n            $1,\n            'identity-v1',\n            1,\n            1,\n            $2)\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "daf9e082f8be67388e2ba9f372fbb761dfda1019b81352736b1e500142e03cde"
+}

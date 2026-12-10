@@ -398,7 +398,7 @@ pub(crate) static CHECKS: &[Check] = &[
         program: "cargo",
         args: &["xtask", "sql-style"],
         command: "cargo xtask sql-style",
-        outcome: "Pinned SQL formatting and inline query bounds for hot retention",
+        outcome: "Pinned PostgreSQL and Rust chain layout across tracked Rust source",
         prerequisites: &[],
         tools: &[Tool::Rust, Tool::PgFormatter],
         acceptance: true,

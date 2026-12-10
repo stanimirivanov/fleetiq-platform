@@ -36,22 +36,29 @@ impl TenantAccessAuditRepository for PostgresTenantAccessAuditRepository {
         let fetch_limit = requested + 1;
 
         let rows = sqlx::query!(
-            r#"
-            SELECT change_id, tenant_id, administrator_actor_id, target_actor_id,
-                   action, change_kind, recorded_at_ms, state_changed
+            r"
+            SELECT change_id,
+                tenant_id,
+                administrator_actor_id,
+                target_actor_id,
+                action,
+                change_kind,
+                recorded_at_ms,
+                state_changed
             FROM identity.tenant_access_changes
             WHERE tenant_id = $1
-              AND (
-                    $2::bigint IS NULL
-                    OR (recorded_at_ms, change_id) < ($2, $3)
-                  )
-            ORDER BY recorded_at_ms DESC, change_id DESC
+                AND ($2::bigint IS NULL
+                    OR (recorded_at_ms,
+                        change_id) < ($2,
+                        $3))
+            ORDER BY recorded_at_ms DESC,
+                change_id DESC
             LIMIT $4
-            "#,
+            ",
             tenant_id.as_str(),
             after_recorded_at,
             after_change_id,
-            fetch_limit,
+            fetch_limit
         )
         .fetch_all(&self.pool)
         .await

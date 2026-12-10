@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO metadata.signal_binding_revisions (\n            tenant_id,\n            binding_id,\n            revision,\n            recorded_at_ms,\n            source_device_asset_id,\n            source_endpoint_id,\n            source_signal_id,\n            target_asset_id,\n            target_property_id,\n            target_property_version,\n            effective_start_ms,\n            effective_end_ms)\n        VALUES (\n            $1,\n            'binding-gap',\n            2,\n            2_000,\n            'gateway-1',\n            'can-primary',\n            'bus.voltage',\n            'power-system-1',\n            'electrical.voltage',\n            1,\n            1_000,\n            NULL)\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "237a2f8fcbb57259ff4624dad1992875928509876ce916254762a7c8c6039ce0"
+}

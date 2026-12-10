@@ -17,10 +17,12 @@ use fleetiq_telemetry::{
 use sqlx::PgPool;
 
 async fn seed_tenant(pool: &PgPool, tenant_id: &str) -> sqlx::Result<()> {
-    sqlx::query("INSERT INTO metadata.tenants (tenant_id) VALUES ($1)")
-        .bind(tenant_id)
-        .execute(pool)
-        .await?;
+    sqlx::query!(
+        "INSERT INTO metadata.tenants ( tenant_id) VALUES ( $1)",
+        tenant_id
+    )
+    .execute(pool)
+    .await?;
     Ok(())
 }
 

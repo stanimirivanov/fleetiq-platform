@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        ALTER TABLE identity.platform_access_changes\n            ADD CONSTRAINT test_reject_audit CHECK (change_id <> 'reject-audit')\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "b082b9af43c7c35009368dfb8b9891d3c8122fbf11d00df669ad1527c2fcdeee"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE identity.actors SET is_active = FALSE WHERE actor_id = 'actor-a'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "c0784e33cec28446ad27e11e78787d93526a4346deb01c9aa0cde73616b3f97d"
+}

@@ -4,7 +4,7 @@ async fn exact_live_authority_precedes_input_validation_and_read_permission_is_i
     pool: PgPool,
 ) {
     let app = setup(&pool).await;
-    sqlx::query("DELETE FROM identity.tenant_action_grants WHERE action='metadata.manage'")
+    sqlx::query!("DELETE FROM identity.tenant_action_grants WHERE action = 'metadata.manage'")
         .execute(&pool)
         .await
         .unwrap();
@@ -25,8 +25,22 @@ async fn exact_live_authority_precedes_input_validation_and_read_permission_is_i
         )
         .await;
     }
-    sqlx::query("INSERT INTO identity.tenant_action_grants (tenant_id,actor_id,action) VALUES ('tenant-a','operator-a','metadata.manage')").execute(&pool).await.unwrap();
-    sqlx::query("DELETE FROM identity.tenant_action_grants WHERE action='metadata.read'")
+    sqlx::query!(
+        r"
+        INSERT INTO identity.tenant_action_grants (
+            tenant_id,
+            actor_id,
+            action)
+        VALUES (
+            'tenant-a',
+            'operator-a',
+            'metadata.manage')
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query!("DELETE FROM identity.tenant_action_grants WHERE action = 'metadata.read'")
         .execute(&pool)
         .await
         .unwrap();
@@ -56,7 +70,7 @@ async fn exact_live_authority_precedes_input_validation_and_read_permission_is_i
         )
         .await;
     }
-    sqlx::query("UPDATE metadata.tenants SET is_active=false WHERE tenant_id='tenant-a'")
+    sqlx::query!("UPDATE metadata.tenants SET is_active = FALSE WHERE tenant_id = 'tenant-a'")
         .execute(&pool)
         .await
         .unwrap();
@@ -116,8 +130,44 @@ async fn foreign_only_targets_and_wrong_property_membership_cannot_satisfy_refer
     pool: PgPool,
 ) {
     let app = setup(&pool).await;
-    sqlx::query("INSERT INTO metadata.assets (tenant_id,asset_id,type_id,type_version,display_name) VALUES ('tenant-b','foreign-only','equipment',1,'Foreign')").execute(&pool).await.unwrap();
-    sqlx::query("INSERT INTO metadata.property_definitions (tenant_id,property_id,version,display_name,value_kind) VALUES ('tenant-a','unsupported',1,'Unsupported','decimal')").execute(&pool).await.unwrap();
+    sqlx::query!(
+        r"
+        INSERT INTO metadata.assets (
+            tenant_id,
+            asset_id,
+            type_id,
+            type_version,
+            display_name)
+        VALUES (
+            'tenant-b',
+            'foreign-only',
+            'equipment',
+            1,
+            'Foreign')
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query!(
+        r"
+        INSERT INTO metadata.property_definitions (
+            tenant_id,
+            property_id,
+            version,
+            display_name,
+            value_kind)
+        VALUES (
+            'tenant-a',
+            'unsupported',
+            1,
+            'Unsupported',
+            'decimal')
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     for binding in [false, true] {
         let mut bad = payload(binding);
         if binding {

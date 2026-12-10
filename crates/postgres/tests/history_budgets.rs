@@ -7,7 +7,20 @@ use sqlx::PgPool;
 async fn concurrent_reservations_cannot_oversubscribe_and_release_is_scoped(
     pool: PgPool,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    sqlx::raw_sql("INSERT INTO metadata.tenants VALUES ('tenant-a'),('tenant-b'); INSERT INTO identity.actors VALUES ('operator-a');").execute(&pool).await?;
+    sqlx::raw_sql(indoc::indoc! { r"
+        INSERT INTO metadata.tenants
+        VALUES
+            (
+                'tenant-a'),
+            (
+                'tenant-b');
+
+        INSERT INTO identity.actors
+        VALUES (
+            'operator-a');
+        " })
+    .execute(&pool)
+    .await?;
     let tenant = TenantId::new("tenant-a")?;
     let other = TenantId::new("tenant-b")?;
     let budgets = PostgresHistoryBudgets::new(pool.clone());
@@ -45,7 +58,17 @@ async fn concurrent_reservations_cannot_oversubscribe_and_release_is_scoped(
 async fn byte_totals_policy_changes_and_expiry_are_reconciled(
     pool: PgPool,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    sqlx::raw_sql("INSERT INTO metadata.tenants VALUES ('tenant-a'); INSERT INTO identity.actors VALUES ('operator-a');").execute(&pool).await?;
+    sqlx::raw_sql(indoc::indoc! { r"
+        INSERT INTO metadata.tenants
+        VALUES (
+            'tenant-a');
+
+        INSERT INTO identity.actors
+        VALUES (
+            'operator-a');
+        " })
+    .execute(&pool)
+    .await?;
     let tenant = TenantId::new("tenant-a")?;
     let actor = ActorId::new("operator-a")?;
     let policies = PostgresLifecyclePolicyRepository::new(pool.clone());
@@ -73,13 +96,17 @@ async fn byte_totals_policy_changes_and_expiry_are_reconciled(
         )
         .await?;
     assert_eq!(budgets.reserve(&tenant, 1).await?, BudgetAdmission::Denied);
-    sqlx::query("UPDATE history.work_reservations SET expires_at=clock_timestamp() WHERE tenant_id='tenant-a'").execute(&pool).await?;
+    sqlx::query!(
+        "UPDATE history.work_reservations SET expires_at = clock_timestamp() WHERE tenant_id = 'tenant-a'",
+    )
+    .execute(&pool)
+    .await?;
     assert!(matches!(
         budgets.reserve(&tenant, 5).await?,
         BudgetAdmission::Reserved(_)
     ));
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM history.work_reservations")
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM history.work_reservations")
             .fetch_one(&pool)
             .await?,
         1

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                UPDATE\n                    metadata.asset_relationships\n                SET latest_revision = $3\n                WHERE tenant_id = $1\n                    AND relationship_id = $2\n                ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Numeric"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "805cf370200cfbd5a5213c79b606b1d4ba4fb2bd0b3da7af59452f589ec0f6d5"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DROP TRIGGER tr_registration_commit_fixture ON metadata.registration_records",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "e250b8db89211c5f2aed56696f38b0d8625f4b620e82835a82b09aec01ae71a2"
+}

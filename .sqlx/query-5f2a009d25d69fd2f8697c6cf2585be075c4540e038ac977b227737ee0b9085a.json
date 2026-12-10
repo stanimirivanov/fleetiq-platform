@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE history.archive_jobs SET lease_until = clock_timestamp() WHERE tenant_id = $1 AND job_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5f2a009d25d69fd2f8697c6cf2585be075c4540e038ac977b227737ee0b9085a"
+}

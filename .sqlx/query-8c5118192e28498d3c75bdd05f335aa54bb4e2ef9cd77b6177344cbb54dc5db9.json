@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE metadata.protocol_package_releases SET artifact_size_bytes = 11",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "8c5118192e28498d3c75bdd05f335aa54bb4e2ef9cd77b6177344cbb54dc5db9"
+}

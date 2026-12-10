@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "ALTER TABLE history.asset_property_changes RENAME TO unavailable_history",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "afb4464b7fdd78e3cddd0638b7df393a126cfee82a4728c4f8cb406efbf28cd7"
+}

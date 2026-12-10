@@ -49,19 +49,31 @@ impl PlatformAccessAdministrationRepository for PostgresPlatformAccessAdministra
         let state_changed = mutate_current_grant(&mut transaction, change).await?;
 
         sqlx::query!(
-            r#"
-            INSERT INTO identity.platform_access_changes
-                (change_id, administrator_actor_id, target_actor_id, action,
-                 change_kind, recorded_at_ms, state_changed)
-            VALUES ($1, $2, $3, $4, $5, $6, $7)
-            "#,
+            r"
+            INSERT INTO identity.platform_access_changes (
+                change_id,
+                administrator_actor_id,
+                target_actor_id,
+                action,
+                change_kind,
+                recorded_at_ms,
+                state_changed)
+            VALUES (
+                $1,
+                $2,
+                $3,
+                $4,
+                $5,
+                $6,
+                $7)
+            ",
             change.change_id().as_str(),
             change.administrator_actor_id().as_str(),
             change.target_actor_id().as_str(),
             platform_action_name(change.action()),
             kind_name(change.kind()),
             change.recorded_at().get(),
-            state_changed,
+            state_changed
         )
         .execute(&mut *transaction)
         .await
@@ -76,12 +88,7 @@ async fn lock_platform_scope(
     transaction: &mut Transaction<'_, Postgres>,
 ) -> Result<(), PostgresPlatformAccessAdministrationError> {
     sqlx::query!(
-        r#"
-        SELECT singleton
-        FROM identity.platform_bootstrap
-        WHERE singleton = TRUE
-        FOR UPDATE
-        "#,
+        "SELECT singleton FROM identity.platform_bootstrap WHERE singleton = TRUE FOR UPDATE"
     )
     .fetch_one(&mut **transaction)
     .await
@@ -94,13 +101,17 @@ async fn resolve_existing(
     change: &PlatformAccessChange,
 ) -> Result<Option<PlatformAccessChangeOutcome>, PostgresPlatformAccessAdministrationError> {
     let Some(existing) = sqlx::query!(
-        r#"
-        SELECT administrator_actor_id, target_actor_id, action, change_kind,
-               recorded_at_ms, state_changed
+        r"
+        SELECT administrator_actor_id,
+            target_actor_id,
+            action,
+            change_kind,
+            recorded_at_ms,
+            state_changed
         FROM identity.platform_access_changes
         WHERE change_id = $1
-        "#,
-        change.change_id().as_str(),
+        ",
+        change.change_id().as_str()
     )
     .fetch_optional(&mut **transaction)
     .await
@@ -131,34 +142,35 @@ async fn mutate_current_grant(
     transaction: &mut Transaction<'_, Postgres>,
     change: &PlatformAccessChange,
 ) -> Result<bool, PostgresPlatformAccessAdministrationError> {
-    let result = match change.kind() {
-        PlatformAccessChangeKind::Grant => {
-            sqlx::query!(
-                r#"
-                INSERT INTO identity.platform_action_grants (actor_id, action)
-                VALUES ($1, $2)
-                ON CONFLICT DO NOTHING
-                "#,
+    let result =
+        match change.kind() {
+            PlatformAccessChangeKind::Grant => {
+                sqlx::query!(
+                    r"
+                INSERT INTO identity.platform_action_grants (
+                    actor_id,
+                    action)
+                VALUES (
+                    $1,
+                    $2)
+                ON CONFLICT
+                    DO NOTHING
+                ",
+                    change.target_actor_id().as_str(),
+                    platform_action_name(change.action())
+                )
+                .execute(&mut **transaction)
+                .await
+            }
+            PlatformAccessChangeKind::Revoke => sqlx::query!(
+                "DELETE FROM identity.platform_action_grants WHERE actor_id = $1 AND action = $2",
                 change.target_actor_id().as_str(),
-                platform_action_name(change.action()),
+                platform_action_name(change.action())
             )
             .execute(&mut **transaction)
-            .await
+            .await,
         }
-        PlatformAccessChangeKind::Revoke => {
-            sqlx::query!(
-                r#"
-                DELETE FROM identity.platform_action_grants
-                WHERE actor_id = $1 AND action = $2
-                "#,
-                change.target_actor_id().as_str(),
-                platform_action_name(change.action()),
-            )
-            .execute(&mut **transaction)
-            .await
-        }
-    }
-    .map_err(repository_error)?;
+        .map_err(repository_error)?;
 
     let state_changed = result.rows_affected() == 1;
     if state_changed
@@ -180,11 +192,10 @@ async fn preserve_final_administrator(
         r#"
         SELECT COUNT(*) AS "count!"
         FROM identity.platform_action_grants AS grant_state
-        INNER JOIN identity.actors AS actor_state
-            ON actor_state.actor_id = grant_state.actor_id
+            INNER JOIN identity.actors AS actor_state ON actor_state.actor_id = grant_state.actor_id
         WHERE grant_state.action = 'platform.access.manage'
-          AND actor_state.is_active
-        "#,
+            AND actor_state.is_active
+        "#
     )
     .fetch_one(&mut **transaction)
     .await

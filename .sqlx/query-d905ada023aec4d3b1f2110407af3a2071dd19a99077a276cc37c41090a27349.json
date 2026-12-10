@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT jsonb_build_array(message_id, protocol_package_id, protocol_package_version, output_index, binding_id, trunc(binding_revision)::text, event_time_basis) AS \"member!\"\n        FROM history.archive_members\n        WHERE tenant_id = $1\n            AND job_id = $2\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "member!",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "d905ada023aec4d3b1f2110407af3a2071dd19a99077a276cc37c41090a27349"
+}

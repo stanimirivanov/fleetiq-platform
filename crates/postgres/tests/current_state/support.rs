@@ -5,7 +5,34 @@ use fleetiq_postgres::PostgresCurrentStateRepository;
 use fleetiq_projection::{ProjectionMaintenance, ProjectionTick};
 use sqlx::PgPool;
 use std::error::Error;
-pub(super) const INSERT: &str = "INSERT INTO history.asset_property_changes (tenant_id,message_id,protocol_package_id,protocol_package_version,output_index,binding_id,binding_revision,event_time_basis,event_at_ms,resolution_effective_at_ms,resolution_known_at_ms) VALUES ('tenant-a','message-1','vendor.protocol','1',$1,'binding-1',1,$2,$3,1000,150) ON CONFLICT DO NOTHING";
+pub(super) const INSERT: &str = indoc::indoc! { r"
+    INSERT INTO history.asset_property_changes (
+        tenant_id,
+        message_id,
+        protocol_package_id,
+        protocol_package_version,
+        output_index,
+        binding_id,
+        binding_revision,
+        event_time_basis,
+        event_at_ms,
+        resolution_effective_at_ms,
+        resolution_known_at_ms)
+    VALUES (
+        'tenant-a',
+        'message-1',
+        'vendor.protocol',
+        '1',
+        $1,
+        'binding-1',
+        1,
+        $2,
+        $3,
+        1000,
+        150)
+    ON CONFLICT
+        DO NOTHING
+    " };
 pub(super) async fn setup(pool: &PgPool) -> Result<(), sqlx::Error> {
     sqlx::raw_sql(include_str!("../property_history/topology.sql"))
         .execute(pool)

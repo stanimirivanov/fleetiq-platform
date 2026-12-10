@@ -104,9 +104,10 @@ async fn exact_durable_observation_processes_without_cross_tenant_or_release_fal
             ..
         })
     ));
-    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM history.asset_property_changes")
-        .fetch_one(&pool)
-        .await?;
+    let count: i64 =
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM history.asset_property_changes")
+            .fetch_one(&pool)
+            .await?;
     assert_eq!(count, 1);
     Ok(())
 }
@@ -162,9 +163,10 @@ async fn processor_resolves_appends_and_retries_the_durable_interpretation(
             ..
         }
     ));
-    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM history.asset_property_changes")
-        .fetch_one(&pool)
-        .await?;
+    let count: i64 =
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM history.asset_property_changes")
+            .fetch_one(&pool)
+            .await?;
     assert_eq!(count, 1);
     Ok(())
 }
@@ -231,9 +233,10 @@ async fn correction_and_event_time_basis_create_distinct_interpretations(
         log.append(&corrected).await?,
         PropertyChangeAppendOutcome::Appended
     );
-    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM history.asset_property_changes")
-        .fetch_one(&pool)
-        .await?;
+    let count: i64 =
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM history.asset_property_changes")
+            .fetch_one(&pool)
+            .await?;
     assert_eq!(count, 3);
     Ok(())
 }
@@ -259,9 +262,10 @@ async fn forged_value_and_missing_durable_observation_are_rejected(
         log.append(&candidate).await,
         Err(PostgresAssetPropertyChangeLogError::SourceMismatch)
     ));
-    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM history.asset_property_changes")
-        .fetch_one(&pool)
-        .await?;
+    let count: i64 =
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM history.asset_property_changes")
+            .fetch_one(&pool)
+            .await?;
     assert_eq!(count, 0);
     Ok(())
 }
@@ -295,18 +299,36 @@ async fn direct_sql_cannot_forge_lineage_or_mutate_history(
     pool: PgPool,
 ) -> Result<(), Box<dyn Error>> {
     let observation = setup(&pool).await?;
-    sqlx::query("INSERT INTO metadata.tenants (tenant_id) VALUES ('tenant-b')")
+    sqlx::query!("INSERT INTO metadata.tenants ( tenant_id) VALUES ( 'tenant-b')")
         .execute(&pool)
         .await?;
-    let cross_tenant = sqlx::query(
+    let cross_tenant = sqlx::query!(
         r"
-        INSERT INTO history.asset_property_changes
-            (tenant_id, message_id, protocol_package_id, protocol_package_version,
-             output_index, binding_id, binding_revision, event_time_basis,
-             event_at_ms, resolution_effective_at_ms, resolution_known_at_ms)
-        VALUES ('tenant-b', 'message-1', 'vendor.protocol', '1', 0,
-                'binding-1', 1, 'device_recorded', 1000, 1000, 150)
-        ",
+        INSERT INTO history.asset_property_changes (
+            tenant_id,
+            message_id,
+            protocol_package_id,
+            protocol_package_version,
+            output_index,
+            binding_id,
+            binding_revision,
+            event_time_basis,
+            event_at_ms,
+            resolution_effective_at_ms,
+            resolution_known_at_ms)
+        VALUES (
+            'tenant-b',
+            'message-1',
+            'vendor.protocol',
+            '1',
+            0,
+            'binding-1',
+            1,
+            'device_recorded',
+            1000,
+            1000,
+            150)
+        "
     )
     .execute(&pool)
     .await
@@ -318,15 +340,33 @@ async fn direct_sql_cannot_forge_lineage_or_mutate_history(
             .as_deref(),
         Some("23503" | "23514")
     ));
-    let bad = sqlx::query(
+    let bad = sqlx::query!(
         r"
-        INSERT INTO history.asset_property_changes
-            (tenant_id, message_id, protocol_package_id, protocol_package_version,
-             output_index, binding_id, binding_revision, event_time_basis,
-             event_at_ms, resolution_effective_at_ms, resolution_known_at_ms)
-        VALUES ('tenant-a', 'message-1', 'vendor.protocol', '1', 0,
-                'binding-1', 1, 'device_recorded', 999, 100, 150)
-        ",
+        INSERT INTO history.asset_property_changes (
+            tenant_id,
+            message_id,
+            protocol_package_id,
+            protocol_package_version,
+            output_index,
+            binding_id,
+            binding_revision,
+            event_time_basis,
+            event_at_ms,
+            resolution_effective_at_ms,
+            resolution_known_at_ms)
+        VALUES (
+            'tenant-a',
+            'message-1',
+            'vendor.protocol',
+            '1',
+            0,
+            'binding-1',
+            1,
+            'device_recorded',
+            999,
+            100,
+            150)
+        "
     )
     .execute(&pool)
     .await
@@ -341,7 +381,7 @@ async fn direct_sql_cannot_forge_lineage_or_mutate_history(
     PostgresAssetPropertyChangeLog::new(pool.clone())
         .append(&candidate)
         .await?;
-    let update = sqlx::query("UPDATE history.asset_property_changes SET event_at_ms = 999")
+    let update = sqlx::query!("UPDATE history.asset_property_changes SET event_at_ms = 999")
         .execute(&pool)
         .await
         .expect_err("history must be immutable");
@@ -352,7 +392,7 @@ async fn direct_sql_cannot_forge_lineage_or_mutate_history(
             .as_deref(),
         Some("55000")
     );
-    let deletion = sqlx::query("DELETE FROM history.asset_property_changes")
+    let deletion = sqlx::query!("DELETE FROM history.asset_property_changes")
         .execute(&pool)
         .await
         .expect_err("history must not be deleted row by row");
@@ -602,77 +642,216 @@ async fn observation_interpretation_page_is_bounded_and_exact(
     }
     Ok(())
 }
+#[expect(
+    clippy::too_many_lines,
+    reason = "Keep the setup SQL beside the assertions that exercise the fixture."
+)]
 async fn setup(pool: &PgPool) -> Result<DecodedObservation, Box<dyn Error>> {
-    sqlx::query("INSERT INTO metadata.tenants (tenant_id) VALUES ('tenant-a')")
+    sqlx::query!("INSERT INTO metadata.tenants ( tenant_id) VALUES ( 'tenant-a')")
         .execute(pool)
         .await?;
     let mut definitions = pool.begin().await?;
-    sqlx::query(
-        r"INSERT INTO metadata.property_definitions
-           (tenant_id, property_id, version, display_name, value_kind, canonical_unit)
-           VALUES ('tenant-a', 'electrical.voltage', 1, 'Voltage', 'integer', 'volt')",
+    sqlx::query!(
+        r"
+        INSERT INTO metadata.property_definitions (
+            tenant_id,
+            property_id,
+            version,
+            display_name,
+            value_kind,
+            canonical_unit)
+        VALUES (
+            'tenant-a',
+            'electrical.voltage',
+            1,
+            'Voltage',
+            'integer',
+            'volt')
+        "
     )
     .execute(&mut *definitions)
     .await?;
-    sqlx::query(
-        r"INSERT INTO metadata.asset_type_definitions
-           (tenant_id, type_id, version, display_name, property_count)
-           VALUES ('tenant-a', 'communication.gateway', 1, 'Gateway', 0),
-                  ('tenant-a', 'generic.power-system', 1, 'Power system', 1)",
+    sqlx::query!(
+        r"
+        INSERT INTO metadata.asset_type_definitions (
+            tenant_id,
+            type_id,
+            version,
+            display_name,
+            property_count)
+        VALUES
+            (
+                'tenant-a',
+                'communication.gateway',
+                1,
+                'Gateway',
+                0),
+            (
+                'tenant-a',
+                'generic.power-system',
+                1,
+                'Power system',
+                1)
+        "
     )
     .execute(&mut *definitions)
     .await?;
-    sqlx::query(
-        r"INSERT INTO metadata.asset_type_properties
-           (tenant_id, type_id, type_version, property_id, property_version, property_ordinal)
-           VALUES ('tenant-a', 'generic.power-system', 1, 'electrical.voltage', 1, 1)",
+    sqlx::query!(
+        r"
+        INSERT INTO metadata.asset_type_properties (
+            tenant_id,
+            type_id,
+            type_version,
+            property_id,
+            property_version,
+            property_ordinal)
+        VALUES (
+            'tenant-a',
+            'generic.power-system',
+            1,
+            'electrical.voltage',
+            1,
+            1)
+        "
     )
     .execute(&mut *definitions)
     .await?;
     definitions.commit().await?;
-    sqlx::query(
-        r"INSERT INTO metadata.assets
-           (tenant_id, asset_id, type_id, type_version, display_name)
-           VALUES ('tenant-a', 'gateway-1', 'communication.gateway', 1, 'Gateway'),
-                  ('tenant-a', 'power-system-1', 'generic.power-system', 1, 'Power system one'),
-                  ('tenant-a', 'power-system-2', 'generic.power-system', 1, 'Power system two')",
+    sqlx::query!(
+        r"
+        INSERT INTO metadata.assets (
+            tenant_id,
+            asset_id,
+            type_id,
+            type_version,
+            display_name)
+        VALUES
+            (
+                'tenant-a',
+                'gateway-1',
+                'communication.gateway',
+                1,
+                'Gateway'),
+            (
+                'tenant-a',
+                'power-system-1',
+                'generic.power-system',
+                1,
+                'Power system one'),
+            (
+                'tenant-a',
+                'power-system-2',
+                'generic.power-system',
+                1,
+                'Power system two')
+        "
     )
     .execute(pool)
     .await?;
-    sqlx::query("INSERT INTO metadata.communication_devices (tenant_id, device_asset_id) VALUES ('tenant-a', 'gateway-1')")
-        .execute(pool).await?;
-    sqlx::query(
-        r"INSERT INTO metadata.device_endpoints
-           (tenant_id, device_asset_id, endpoint_id, endpoint_kind_id, display_name, endpoint_ordinal)
-           VALUES ('tenant-a', 'gateway-1', 'can-primary', 'can', 'Primary CAN', 1)",
+    sqlx::query!(
+        r"
+        INSERT INTO metadata.communication_devices (
+            tenant_id,
+            device_asset_id)
+        VALUES (
+            'tenant-a',
+            'gateway-1')
+        "
     )
-    .execute(pool).await?;
+    .execute(pool)
+    .await?;
+    sqlx::query!(
+        r"
+        INSERT INTO metadata.device_endpoints (
+            tenant_id,
+            device_asset_id,
+            endpoint_id,
+            endpoint_kind_id,
+            display_name,
+            endpoint_ordinal)
+        VALUES (
+            'tenant-a',
+            'gateway-1',
+            'can-primary',
+            'can',
+            'Primary CAN',
+            1)
+        "
+    )
+    .execute(pool)
+    .await?;
     PostgresSignalBindingRepository::new(pool.clone())
         .insert_revision(&binding(1, 100, "power-system-1")?)
         .await?;
-    sqlx::query(
-        r"INSERT INTO ingestion.accepted_messages
-           (tenant_id, message_id, device_asset_id, protocol_package_id,
-            protocol_package_version, received_at_ms, payload)
-           VALUES ('tenant-a', 'message-1', 'gateway-1', 'vendor.protocol', '1',
-                   1100, '\x01'::bytea)",
+    sqlx::query!(
+        r"
+        INSERT INTO ingestion.accepted_messages (
+            tenant_id,
+            message_id,
+            device_asset_id,
+            protocol_package_id,
+            protocol_package_version,
+            received_at_ms,
+            payload)
+        VALUES (
+            'tenant-a',
+            'message-1',
+            'gateway-1',
+            'vendor.protocol',
+            '1',
+            1100,
+            '\x01' ::bytea)
+        "
     )
     .execute(pool)
     .await?;
-    sqlx::query(
-        r"INSERT INTO ingestion.decoded_message_results
-           (tenant_id, message_id, protocol_package_id, protocol_package_version, observation_count)
-           VALUES ('tenant-a', 'message-1', 'vendor.protocol', '1', 1)",
+    sqlx::query!(
+        r"
+        INSERT INTO ingestion.decoded_message_results (
+            tenant_id,
+            message_id,
+            protocol_package_id,
+            protocol_package_version,
+            observation_count)
+        VALUES (
+            'tenant-a',
+            'message-1',
+            'vendor.protocol',
+            '1',
+            1)
+        "
     )
     .execute(pool)
     .await?;
-    sqlx::query(
-        r"INSERT INTO ingestion.decoded_observations
-           (tenant_id, message_id, protocol_package_id, protocol_package_version,
-            output_index, endpoint_id, signal_id, device_recorded_at_ms,
-            value_kind, value_integer, source_unit, quality)
-           VALUES ('tenant-a', 'message-1', 'vendor.protocol', '1', 0,
-                   'can-primary', 'bus.voltage', 1000, 'integer', 48, 'volt', 'good')",
+    sqlx::query!(
+        r"
+        INSERT INTO ingestion.decoded_observations (
+            tenant_id,
+            message_id,
+            protocol_package_id,
+            protocol_package_version,
+            output_index,
+            endpoint_id,
+            signal_id,
+            device_recorded_at_ms,
+            value_kind,
+            value_integer,
+            source_unit,
+            quality)
+        VALUES (
+            'tenant-a',
+            'message-1',
+            'vendor.protocol',
+            '1',
+            0,
+            'can-primary',
+            'bus.voltage',
+            1000,
+            'integer',
+            48,
+            'volt',
+            'good')
+        "
     )
     .execute(pool)
     .await?;

@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE\n            ingestion.replay_work\n        SET generation = 3,\n            attempts = 3,\n            status = 'poisoned',\n            lease_until_ms = 0\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "8454701d63307d31a609f1dbd6fb94f6286e0b137854fc0a63e086931be805b6"
+}

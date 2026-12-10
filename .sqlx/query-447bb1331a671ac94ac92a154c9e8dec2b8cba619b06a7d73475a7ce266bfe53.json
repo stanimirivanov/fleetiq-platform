@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT action\n            FROM identity.platform_action_grants\n            WHERE actor_id = $1\n                AND ($2::text IS NULL\n                    OR action > $2)\n            ORDER BY action ASC\n            LIMIT $3\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "action",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "identity.platform_action_grants",
+            "name": "action"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "447bb1331a671ac94ac92a154c9e8dec2b8cba619b06a7d73475a7ce266bfe53"
+}

@@ -123,18 +123,18 @@ async fn current_authority_revocation_suspension_and_storage_failure_are_safe(po
             .0,
         StatusCode::BAD_REQUEST
     );
-    sqlx::query("ALTER TABLE projection.tenant_heads RENAME TO unavailable_heads")
+    sqlx::query!("ALTER TABLE projection.tenant_heads RENAME TO unavailable_heads")
         .execute(&pool)
         .await
         .unwrap();
     let (status, body) = response(&app, ROOT, true).await;
     assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
     assert!(!body.to_string().contains("unavailable_heads"));
-    sqlx::query("ALTER TABLE projection.unavailable_heads RENAME TO tenant_heads")
+    sqlx::query!("ALTER TABLE projection.unavailable_heads RENAME TO tenant_heads")
         .execute(&pool)
         .await
         .unwrap();
-    sqlx::query("DELETE FROM identity.tenant_action_grants WHERE action='telemetry.read'")
+    sqlx::query!("DELETE FROM identity.tenant_action_grants WHERE action = 'telemetry.read'")
         .execute(&pool)
         .await
         .unwrap();
@@ -144,8 +144,22 @@ async fn current_authority_revocation_suspension_and_storage_failure_are_safe(po
             .0,
         StatusCode::FORBIDDEN
     );
-    sqlx::query("INSERT INTO identity.tenant_action_grants (tenant_id,actor_id,action) VALUES ('tenant-a','operator-a','telemetry.read')").execute(&pool).await.unwrap();
-    sqlx::query("UPDATE metadata.tenants SET is_active=false WHERE tenant_id='tenant-a'")
+    sqlx::query!(
+        r"
+        INSERT INTO identity.tenant_action_grants (
+            tenant_id,
+            actor_id,
+            action)
+        VALUES (
+            'tenant-a',
+            'operator-a',
+            'telemetry.read')
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query!("UPDATE metadata.tenants SET is_active = FALSE WHERE tenant_id = 'tenant-a'")
         .execute(&pool)
         .await
         .unwrap();

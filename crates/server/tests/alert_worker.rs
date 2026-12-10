@@ -30,8 +30,12 @@ async fn analytics_worker_consumes_selected_rules_without_starting_delivery(
                 child.try_wait()?.is_none(),
                 "worker exited before consuming evidence"
             );
-            let ready: bool = sqlx::query_scalar(
-                "SELECT EXISTS(SELECT 1 FROM analytics.alert_notification_intents)",
+            let ready: bool = sqlx::query_scalar!(
+                r#"
+                SELECT EXISTS (
+                        SELECT 1
+                        FROM analytics.alert_notification_intents) AS "exists!"
+                "#
             )
             .fetch_one(&pool)
             .await?;
@@ -53,9 +57,18 @@ async fn analytics_worker_consumes_selected_rules_without_starting_delivery(
     );
     let status = tokio::time::timeout(Duration::from_secs(5), child.wait()).await??;
     assert!(status.success());
-    let state: (String, i64, i64) = sqlx::query_as("SELECT phase,(SELECT count(*) FROM analytics.alert_transitions),(SELECT count(*) FROM analytics.alert_notification_intents) FROM analytics.alert_lifecycles")
-        .fetch_one(&pool)
-        .await?;
+    let state: (String, i64, i64) = sqlx::query_as(indoc::indoc! { r"
+        SELECT phase,
+            (
+                SELECT count(*)
+                FROM analytics.alert_transitions),
+            (
+                SELECT count(*)
+                FROM analytics.alert_notification_intents)
+        FROM analytics.alert_lifecycles
+        " })
+    .fetch_one(&pool)
+    .await?;
     assert_eq!(state, ("firing".into(), 1, 1));
     Ok(())
 }

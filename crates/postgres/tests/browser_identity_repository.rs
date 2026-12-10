@@ -384,17 +384,17 @@ async fn persisted_subject_is_revalidated_even_if_database_constraints_are_bypas
 
     // Only this isolated test database permits damage simulation. Production
     // callers cannot replace identity evidence or bypass these constraints.
-    sqlx::query(
-        "ALTER TABLE identity.browser_sessions DROP CONSTRAINT ck_browser_sessions_subject",
+    sqlx::query!(
+        "ALTER TABLE identity.browser_sessions DROP CONSTRAINT ck_browser_sessions_subject"
     )
     .execute(&pool)
     .await?;
-    sqlx::query(
-        "ALTER TABLE identity.browser_sessions DISABLE TRIGGER trg_browser_sessions_immutable",
+    sqlx::query!(
+        "ALTER TABLE identity.browser_sessions DISABLE TRIGGER trg_browser_sessions_immutable"
     )
     .execute(&pool)
     .await?;
-    sqlx::query("UPDATE identity.browser_sessions SET subject = ''")
+    sqlx::query!("UPDATE identity.browser_sessions SET subject = ''")
         .execute(&pool)
         .await?;
     assert!(matches!(
@@ -468,7 +468,7 @@ fn session(character: char, expires_at_ms: i64) -> BrowserSession {
 }
 
 async fn seed_actor(pool: &PgPool) -> sqlx::Result<()> {
-    sqlx::query("INSERT INTO identity.actors (actor_id) VALUES ('operator-a')")
+    sqlx::query!("INSERT INTO identity.actors ( actor_id) VALUES ( 'operator-a')")
         .execute(pool)
         .await?;
     Ok(())
@@ -480,15 +480,20 @@ enum EvidenceTable {
 }
 
 async fn row_count(pool: &PgPool, table: EvidenceTable) -> sqlx::Result<i64> {
-    let query = match table {
+    match table {
         EvidenceTable::LoginAttempts => {
-            sqlx::query_scalar("SELECT count(*) FROM identity.browser_login_attempts")
+            sqlx::query_scalar!(
+                r#"SELECT count(*) AS "count!" FROM identity.browser_login_attempts"#
+            )
+            .fetch_one(pool)
+            .await
         }
         EvidenceTable::Sessions => {
-            sqlx::query_scalar("SELECT count(*) FROM identity.browser_sessions")
+            sqlx::query_scalar!(r#"SELECT count(*) AS "count!" FROM identity.browser_sessions"#)
+                .fetch_one(pool)
+                .await
         }
-    };
-    query.fetch_one(pool).await
+    }
 }
 
 fn assert_invariant(error: &PostgresRepositoryError, expected: &str) {

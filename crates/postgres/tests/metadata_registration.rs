@@ -24,11 +24,45 @@ use std::error::Error;
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
 
 async fn seed(pool: &PgPool) -> Result {
-    sqlx::raw_sql("INSERT INTO metadata.tenants (tenant_id) VALUES ('tenant-a'),('tenant-b');
-        INSERT INTO identity.actors (actor_id) VALUES ('operator-a'),('operator-b');
-        INSERT INTO metadata.asset_type_definitions (tenant_id,type_id,version,display_name,property_count)
-        VALUES ('tenant-a','equipment',1,'Equipment',0),('tenant-b','equipment',1,'Equipment',0);")
-        .execute(pool).await?;
+    sqlx::raw_sql(indoc::indoc! { r"
+        INSERT INTO metadata.tenants (
+            tenant_id)
+        VALUES
+            (
+                'tenant-a'),
+            (
+                'tenant-b');
+
+        INSERT INTO identity.actors (
+            actor_id)
+        VALUES
+            (
+                'operator-a'),
+            (
+                'operator-b');
+
+        INSERT INTO metadata.asset_type_definitions (
+            tenant_id,
+            type_id,
+            version,
+            display_name,
+            property_count)
+        VALUES
+            (
+                'tenant-a',
+                'equipment',
+                1,
+                'Equipment',
+                0),
+            (
+                'tenant-b',
+                'equipment',
+                1,
+                'Equipment',
+                0);
+        " })
+    .execute(pool)
+    .await?;
     Ok(())
 }
 fn asset(tenant: &str, id: &str) -> Asset {
@@ -75,13 +109,23 @@ async fn register(pool: &PgPool, value: &MetadataRegistration) -> Result<Registr
         .await?)
 }
 async fn counts(pool: &PgPool) -> Result<(i64, i64, i64, i64, i64)> {
-    Ok(sqlx::query_as(
-        "SELECT (SELECT count(*) FROM metadata.assets),
-        (SELECT count(*) FROM metadata.asset_external_identifiers),
-        (SELECT count(*) FROM metadata.communication_devices),
-        (SELECT count(*) FROM metadata.device_endpoints),
-        (SELECT count(*) FROM metadata.registration_records)",
-    )
+    Ok(sqlx::query_as(indoc::indoc! { r"
+        SELECT (
+                SELECT count(*)
+                FROM metadata.assets),
+            (
+                SELECT count(*)
+                FROM metadata.asset_external_identifiers),
+            (
+                SELECT count(*)
+                FROM metadata.communication_devices),
+            (
+                SELECT count(*)
+                FROM metadata.device_endpoints),
+            (
+                SELECT count(*)
+                FROM metadata.registration_records)
+        " })
     .fetch_one(pool)
     .await?)
 }

@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE history.export_jobs SET expires_at = clock_timestamp() - interval '1 second'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "244e0678d2d5202ea82df44840aeee61a1985f409ea5782bf678b3350d0f2180"
+}

@@ -92,7 +92,7 @@ fn continuation(path: &str, pairs: &[(&str, &str)]) -> String {
     )
 }
 async fn audit_count(pool: &PgPool) -> i64 {
-    sqlx::query_scalar("SELECT count(*) FROM identity.external_identity_changes")
+    sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM identity.external_identity_changes")
         .fetch_one(pool)
         .await
         .unwrap()

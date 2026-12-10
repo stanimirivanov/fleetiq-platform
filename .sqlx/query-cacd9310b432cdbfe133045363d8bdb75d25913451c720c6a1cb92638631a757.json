@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        ALTER TABLE metadata.property_definitions\n            ADD CONSTRAINT test_reject_publication CHECK (display_name <> 'Temperature')\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "cacd9310b432cdbfe133045363d8bdb75d25913451c720c6a1cb92638631a757"
+}

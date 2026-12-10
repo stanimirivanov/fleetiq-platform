@@ -9,39 +9,56 @@ async fn seed_communication_device(
     tenant_id: &str,
     device_asset_id: &str,
 ) -> sqlx::Result<()> {
-    sqlx::query("INSERT INTO metadata.tenants (tenant_id) VALUES ($1)")
-        .bind(tenant_id)
-        .execute(pool)
-        .await?;
-    sqlx::query(
-        r"
-        INSERT INTO metadata.asset_type_definitions
-            (tenant_id, type_id, version, display_name, property_count)
-        VALUES ($1, 'communication.gateway', 1, 'Communication gateway', 0)
-        ",
+    sqlx::query!(
+        "INSERT INTO metadata.tenants ( tenant_id) VALUES ( $1)",
+        tenant_id
     )
-    .bind(tenant_id)
     .execute(pool)
     .await?;
-    sqlx::query(
+    sqlx::query!(
         r"
-        INSERT INTO metadata.assets
-            (tenant_id, asset_id, type_id, type_version, display_name)
-        VALUES ($1, $2, 'communication.gateway', 1, 'Test gateway')
+        INSERT INTO metadata.asset_type_definitions (
+            tenant_id,
+            type_id,
+            version,
+            display_name,
+            property_count)
+        VALUES (
+            $1,
+            'communication.gateway',
+            1,
+            'Communication gateway',
+            0)
         ",
+        tenant_id
     )
-    .bind(tenant_id)
-    .bind(device_asset_id)
     .execute(pool)
     .await?;
-    sqlx::query(
+    sqlx::query!(
         r"
-        INSERT INTO metadata.communication_devices (tenant_id, device_asset_id)
-        VALUES ($1, $2)
+        INSERT INTO metadata.assets (
+            tenant_id,
+            asset_id,
+            type_id,
+            type_version,
+            display_name)
+        VALUES (
+            $1,
+            $2,
+            'communication.gateway',
+            1,
+            'Test gateway')
         ",
+        tenant_id,
+        device_asset_id
     )
-    .bind(tenant_id)
-    .bind(device_asset_id)
+    .execute(pool)
+    .await?;
+    sqlx::query!(
+        "INSERT INTO metadata.communication_devices ( tenant_id, device_asset_id) VALUES ( $1, $2)",
+        tenant_id,
+        device_asset_id
+    )
     .execute(pool)
     .await?;
     Ok(())
@@ -54,18 +71,30 @@ async fn insert_message(
     device_asset_id: &str,
     payload: &[u8],
 ) -> sqlx::Result<()> {
-    sqlx::query(
+    sqlx::query!(
         r"
-        INSERT INTO ingestion.accepted_messages
-            (tenant_id, message_id, device_asset_id, protocol_package_id,
-             protocol_package_version, received_at_ms, payload)
-        VALUES ($1, $2, $3, 'vendor.protocol', '2026.09.1', 1000, $4)
+        INSERT INTO ingestion.accepted_messages (
+            tenant_id,
+            message_id,
+            device_asset_id,
+            protocol_package_id,
+            protocol_package_version,
+            received_at_ms,
+            payload)
+        VALUES (
+            $1,
+            $2,
+            $3,
+            'vendor.protocol',
+            '2026.09.1',
+            1000,
+            $4)
         ",
+        tenant_id,
+        message_id,
+        device_asset_id,
+        payload
     )
-    .bind(tenant_id)
-    .bind(message_id)
-    .bind(device_asset_id)
-    .bind(payload)
     .execute(pool)
     .await?;
     Ok(())
@@ -78,14 +107,18 @@ async fn accepted_message_preserves_exact_replay_fields(
     seed_communication_device(&pool, "tenant-a", "device-a").await?;
     insert_message(&pool, "tenant-a", "message-1", "device-a", b"\0wire\xff").await?;
 
-    let row = sqlx::query(
-        r"
-        SELECT tenant_id, message_id, device_asset_id, protocol_package_id,
-               protocol_package_version, received_at_ms, payload
+    let row = sqlx::query(indoc::indoc! { r"
+        SELECT tenant_id,
+            message_id,
+            device_asset_id,
+            protocol_package_id,
+            protocol_package_version,
+            received_at_ms,
+            payload
         FROM ingestion.accepted_messages
-        WHERE tenant_id = 'tenant-a' AND message_id = 'message-1'
-        ",
-    )
+        WHERE tenant_id = 'tenant-a'
+            AND message_id = 'message-1'
+        " })
     .fetch_one(&pool)
     .await?;
 
@@ -113,8 +146,8 @@ async fn message_identity_is_tenant_scoped(pool: PgPool) -> Result<(), Box<dyn E
     insert_message(&pool, "tenant-a", "shared-message", "device-a", b"a").await?;
     insert_message(&pool, "tenant-b", "shared-message", "device-b", b"b").await?;
 
-    let count: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM ingestion.accepted_messages WHERE message_id = 'shared-message'",
+    let count: i64 = sqlx::query_scalar!(
+        "SELECT count(*) AS \"count!\" FROM ingestion.accepted_messages WHERE message_id = 'shared-message'"
     )
     .fetch_one(&pool)
     .await?;
@@ -125,7 +158,7 @@ async fn message_identity_is_tenant_scoped(pool: PgPool) -> Result<(), Box<dyn E
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
 async fn message_requires_a_device_in_the_same_tenant(pool: PgPool) -> Result<(), Box<dyn Error>> {
     seed_communication_device(&pool, "tenant-b", "device-a").await?;
-    sqlx::query("INSERT INTO metadata.tenants (tenant_id) VALUES ('tenant-a')")
+    sqlx::query!("INSERT INTO metadata.tenants ( tenant_id) VALUES ( 'tenant-a')")
         .execute(&pool)
         .await?;
 
@@ -183,9 +216,10 @@ async fn accepted_messages_cannot_be_updated_or_deleted(
         );
     }
 
-    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM ingestion.accepted_messages")
-        .fetch_one(&pool)
-        .await?;
+    let count: i64 =
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM ingestion.accepted_messages")
+            .fetch_one(&pool)
+            .await?;
     assert_eq!(count, 1);
     Ok(())
 }

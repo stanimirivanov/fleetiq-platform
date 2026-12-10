@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO ingestion.protocol_artifacts (\n                tenant_id,\n                artifact_sha256,\n                artifact_bytes)\n            SELECT tenant_id,\n                artifact_sha256,\n                $4\n            FROM metadata.protocol_package_releases\n            WHERE tenant_id = $1\n                AND protocol_package_id = $2\n                AND protocol_package_version = $3\n                AND artifact_sha256 = $5\n                AND artifact_size_bytes = $6\n            ON CONFLICT (tenant_id,\n                artifact_sha256)\n                DO NOTHING\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Bytea",
+        "Bytea",
+        "Numeric"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4d747b4dc3df2ec946883b5304bf1df9c872847ef0a2f366a6ba6d3b34987f5a"
+}

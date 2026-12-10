@@ -156,7 +156,26 @@ async fn a_supported_axis_cannot_hide_the_other_axis_null_unit(
     pool: PgPool,
 ) -> Result<(), Box<dyn Error>> {
     let repository = setup(&pool, false).await?;
-    sqlx::query("INSERT INTO metadata.property_definitions (tenant_id,property_id,version,display_name,value_kind,canonical_unit) VALUES ('tenant-a','position.longitude',2,'Longitude degrees','integer','deg')").execute(&pool).await?;
+    sqlx::query!(
+        r"
+        INSERT INTO metadata.property_definitions (
+            tenant_id,
+            property_id,
+            version,
+            display_name,
+            value_kind,
+            canonical_unit)
+        VALUES (
+            'tenant-a',
+            'position.longitude',
+            2,
+            'Longitude degrees',
+            'integer',
+            'deg')
+        "
+    )
+    .execute(&pool)
+    .await?;
     let property = |id, version| {
         PropertyDefinitionRef::new(
             PropertyDefinitionId::new(id).unwrap(),

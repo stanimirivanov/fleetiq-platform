@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT recorded_at_ms\n            FROM identity.tenant_access_changes\n            WHERE tenant_id = 'tenant-a'\n                AND change_id = 'delivery'\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "recorded_at_ms",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "identity.tenant_access_changes",
+            "name": "recorded_at_ms"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "dc0f22fd0b7bca558c707ebdb47fe015dc8fa857ee055b8ee08d741b5c07d4f3"
+}

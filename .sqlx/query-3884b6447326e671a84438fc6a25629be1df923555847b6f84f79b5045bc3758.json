@@ -1,0 +1,61 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT COALESCE($3, c.generation) AS generation,\n                r.revision,\n                r.actor_id,\n                r.recorded_at_ms\n            FROM analytics.calculator_configurations c\n                LEFT JOIN analytics.calculator_activation_changes r ON r.tenant_id = c.tenant_id\n                    AND r.configuration_id = c.configuration_id\n                    AND r.generation = COALESCE($3, c.generation)\n            WHERE c.tenant_id = $1\n                AND c.configuration_id = $2\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "generation",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "revision",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "analytics.calculator_activation_changes",
+            "name": "revision"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "actor_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "analytics.calculator_activation_changes",
+            "name": "actor_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "recorded_at_ms",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "analytics.calculator_activation_changes",
+            "name": "recorded_at_ms"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "3884b6447326e671a84438fc6a25629be1df923555847b6f84f79b5045bc3758"
+}

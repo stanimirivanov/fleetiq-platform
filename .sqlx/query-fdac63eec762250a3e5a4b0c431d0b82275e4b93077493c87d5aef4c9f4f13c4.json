@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT actor_id FROM history.lifecycle_policies WHERE tenant_id = 'tenant-a' AND revision = 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "actor_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "history.lifecycle_policies",
+            "name": "actor_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "fdac63eec762250a3e5a4b0c431d0b82275e4b93077493c87d5aef4c9f4f13c4"
+}

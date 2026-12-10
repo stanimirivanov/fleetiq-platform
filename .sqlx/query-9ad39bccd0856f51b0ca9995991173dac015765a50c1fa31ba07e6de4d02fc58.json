@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO identity.tenant_action_grants\n        VALUES\n            (\n                'tenant-a',\n                'operator-a',\n                'operations.read'),\n            (\n                'tenant-a',\n                'operator-a',\n                'operations.manage')\n        ON CONFLICT\n            DO NOTHING\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "9ad39bccd0856f51b0ca9995991173dac015765a50c1fa31ba07e6de4d02fc58"
+}

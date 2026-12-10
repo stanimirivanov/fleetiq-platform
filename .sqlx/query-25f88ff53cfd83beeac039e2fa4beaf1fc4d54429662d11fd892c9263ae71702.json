@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT recorded_at_ms FROM identity.tenant_provisionings WHERE provisioning_id = 'delivery-a'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "recorded_at_ms",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "identity.tenant_provisionings",
+            "name": "recorded_at_ms"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "25f88ff53cfd83beeac039e2fa4beaf1fc4d54429662d11fd892c9263ae71702"
+}

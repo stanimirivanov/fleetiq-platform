@@ -198,9 +198,13 @@ statements in a multiline
 raw string inside `indoc::indoc!`, starting the SQL on the next line.
 Continue each bind, execution or fetch, await, and error mapping on its own
 line after the SQL block. Keep bind positions, result column names, and
-transaction order intact. SQLx's compile-time query macros take raw literals
-directly. Keep existing file-backed queries at their current call sites.
-The [harness pilot](harness.md#sql-formatting) documents the check and its scope.
+transaction order intact. Prefer `query!`, `query_as!`, or `query_scalar!`
+when the migrated schema can describe the static statement and the macro can
+preserve its existing result and execution behavior. Pass multiline raw
+literals directly to these macros and list parameters in PostgreSQL placeholder
+order. Keep existing file-backed queries at their current call sites. The
+[harness guide](harness.md#sql-formatting) documents the audited scope and
+runtime exceptions.
 
 ## Contracts and compatibility
 

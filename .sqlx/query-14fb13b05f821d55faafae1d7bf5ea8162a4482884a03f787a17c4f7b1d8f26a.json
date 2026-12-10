@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT applied_count AS \"applied_count!\" FROM projection.project_next ()",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "applied_count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "14fb13b05f821d55faafae1d7bf5ea8162a4482884a03f787a17c4f7b1d8f26a"
+}

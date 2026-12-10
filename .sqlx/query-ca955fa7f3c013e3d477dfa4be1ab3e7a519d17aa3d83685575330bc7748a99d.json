@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO metadata.asset_relationship_revisions (\n            tenant_id,\n            relationship_id,\n            revision,\n            recorded_at_ms,\n            relationship_type_id,\n            relationship_type_version,\n            source_asset_id,\n            target_asset_id,\n            effective_start_ms,\n            effective_end_ms)\n        VALUES (\n            $1,\n            'relationship-gap',\n            2,\n            2_000,\n            'physical.contains',\n            1,\n            'assembly-a',\n            'component-b',\n            1_000,\n            NULL)\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ca955fa7f3c013e3d477dfa4be1ab3e7a519d17aa3d83685575330bc7748a99d"
+}

@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT EXISTS (\n                    SELECT 1\n                    FROM history.archive_jobs\n                    WHERE tenant_id = $1\n                        AND job_id = $2\n                        AND object_sha256 IS NOT NULL)\n                AND COALESCE((\n                    SELECT max_jobs IS NOT NULL\n                    FROM history.lifecycle_policies\n                    WHERE tenant_id = $1 ORDER BY revision DESC LIMIT 1), FALSE) AS \"valid!\"\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "valid!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "f28898d1eed798e30667ae69457ec233458552aa9d39048fd3f960089a8c7171"
+}

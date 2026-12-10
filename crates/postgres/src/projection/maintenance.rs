@@ -7,7 +7,7 @@ impl ProjectionMaintenance for PostgresCurrentStateRepository {
     type Error = PostgresRepositoryError;
     async fn tick(&self) -> Result<ProjectionTick, Self::Error> {
         let mut tx = self.pool.begin().await.map_err(classify_database_error)?;
-        sqlx::query("SET LOCAL statement_timeout = '5s'")
+        sqlx::query!("SET LOCAL statement_timeout = '5s'")
             .execute(&mut *tx)
             .await
             .map_err(classify_database_error)?;
@@ -29,9 +29,11 @@ impl ProjectionMaintenance for PostgresCurrentStateRepository {
         let mut tx = self.pool.begin().await.map_err(classify_database_error)?;
         // Establish the view before any read. A conflicting head update may
         // abort with serialization failure; no half-built generation is visible.
-        sqlx::raw_sql(
-            "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ; SET LOCAL statement_timeout = '5s';",
-        )
+        sqlx::raw_sql(indoc::indoc! { r"
+            SET TRANSACTION ISOLATION LEVEL REPEATABLE READ;
+
+            SET LOCAL statement_timeout = '5s';
+            " })
         .execute(&mut *tx)
         .await
         .map_err(classify_database_error)?;

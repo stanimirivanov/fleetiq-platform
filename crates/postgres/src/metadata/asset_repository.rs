@@ -55,22 +55,35 @@ impl PostgresAssetRepository {
         sqlx::query!(
             r"
             WITH inserted_asset AS (
-                INSERT INTO metadata.assets
-                    (tenant_id, asset_id, type_id, type_version, display_name)
-                VALUES ($1, $2, $3, $4, $5)
-                RETURNING tenant_id, asset_id
-            )
-            INSERT INTO metadata.asset_external_identifiers
-                (tenant_id, asset_id, identifier_kind, authority, identifier_value)
-            SELECT
-                inserted_asset.tenant_id,
+                INSERT INTO metadata.assets (
+                    tenant_id,
+                    asset_id,
+                    type_id,
+                    type_version,
+                    display_name)
+                VALUES (
+                    $1,
+                    $2,
+                    $3,
+                    $4,
+                    $5)
+            RETURNING tenant_id,
+                asset_id)
+            INSERT INTO metadata.asset_external_identifiers (
+                tenant_id,
+                asset_id,
+                identifier_kind,
+                authority,
+                identifier_value)
+            SELECT inserted_asset.tenant_id,
                 inserted_asset.asset_id,
                 identifier.identifier_kind,
                 identifier.authority,
                 identifier.identifier_value
             FROM inserted_asset
-            CROSS JOIN UNNEST($6::text[], $7::text[], $8::text[])
-                AS identifier(identifier_kind, authority, identifier_value)
+                CROSS JOIN UNNEST($6::text[], $7::text[], $8::text[]) AS identifier (identifier_kind,
+                    authority,
+                    identifier_value)
             ",
             tenant_id,
             asset_id,
@@ -103,9 +116,14 @@ impl PostgresAssetRepository {
         let row = sqlx::query_as!(
             AssetRow,
             r"
-            SELECT tenant_id, asset_id, type_id, type_version, display_name
+            SELECT tenant_id,
+                asset_id,
+                type_id,
+                type_version,
+                display_name
             FROM metadata.assets
-            WHERE tenant_id = $1 AND asset_id = $2
+            WHERE tenant_id = $1
+                AND asset_id = $2
             ",
             tenant_id,
             asset_id
@@ -121,10 +139,15 @@ impl PostgresAssetRepository {
         let identifier_rows = sqlx::query_as!(
             ExternalIdentifierRow,
             r"
-            SELECT identifier_kind, authority, identifier_value
+            SELECT identifier_kind,
+                authority,
+                identifier_value
             FROM metadata.asset_external_identifiers
-            WHERE tenant_id = $1 AND asset_id = $2
-            ORDER BY identifier_kind, authority NULLS FIRST, identifier_value
+            WHERE tenant_id = $1
+                AND asset_id = $2
+            ORDER BY identifier_kind,
+                authority NULLS FIRST,
+                identifier_value
             ",
             tenant_id,
             asset_id
@@ -148,16 +171,21 @@ impl PostgresAssetRepository {
         let mut rows = sqlx::query_as!(
             AssetRow,
             r"
-            SELECT tenant_id, asset_id, type_id, type_version, display_name
+            SELECT tenant_id,
+                asset_id,
+                type_id,
+                type_version,
+                display_name
             FROM metadata.assets
             WHERE tenant_id = $1
-              AND ($2::text IS NULL OR asset_id > $2)
+                AND ($2::text IS NULL
+                    OR asset_id > $2)
             ORDER BY asset_id
             LIMIT $3
             ",
             tenant_id.as_str(),
             query.after().map(AssetId::as_str),
-            i64::from(query.limit()) + 1,
+            i64::from(query.limit()) + 1
         )
         .fetch_all(&self.pool)
         .await

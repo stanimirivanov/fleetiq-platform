@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO analytics.calculator_schedules (\n            tenant_id,\n            schedule_id,\n            calculator_id,\n            calculator_version,\n            configuration_id,\n            scope_asset_id,\n            target_asset_id,\n            first_start_ms,\n            window_ms,\n            lateness_ms,\n            minimum_samples,\n            next_start_ms)\n        VALUES (\n            'tenant-a',\n            $1,\n            'mean',\n            '1',\n            $1,\n            'asset-a',\n            'result',\n            $2,\n            1000,\n            0,\n            1,\n            $2)\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "278f11c50dfda71fad0b45d61bf6339639fbe8c62707e65b8bc570fe701817cd"
+}

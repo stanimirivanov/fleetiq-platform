@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            UPDATE\n                history.archive_jobs\n            SET generation = generation + 1,\n                lease_until = clock_timestamp() + interval '30 seconds',\n                reservation_id = $3\n            WHERE tenant_id = $1\n                AND job_id = $2\n            RETURNING generation\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "generation",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "history.archive_jobs",
+            "name": "generation"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "35b0aa7a17b77a1090699ed9b7ffdddef807eb9c4499f9cca8ce6cf40c9f5afe"
+}

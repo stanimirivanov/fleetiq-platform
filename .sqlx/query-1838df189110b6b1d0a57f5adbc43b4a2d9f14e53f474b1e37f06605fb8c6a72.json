@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT recorded_at_ms FROM identity.actor_lifecycle_changes WHERE change_id = 'delivery-a'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "recorded_at_ms",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "identity.actor_lifecycle_changes",
+            "name": "recorded_at_ms"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "1838df189110b6b1d0a57f5adbc43b4a2d9f14e53f474b1e37f06605fb8c6a72"
+}

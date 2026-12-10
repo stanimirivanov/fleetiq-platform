@@ -45,8 +45,16 @@ impl SemanticGraphRepository for PostgresSemanticGraphRepository {
         let mut transaction = self.pool.begin().await.map_err(classify_database_error)?;
         // Settings are transaction-local: no pooled-session policy survives a
         // successful request, early return, timeout or cancellation.
-        sqlx::raw_sql("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY; SET LOCAL statement_timeout = '2s'; SET LOCAL idle_in_transaction_session_timeout = '8s';")
-            .execute(&mut *transaction).await.map_err(classify_database_error)?;
+        sqlx::raw_sql(indoc::indoc! { r"
+            SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY;
+
+            SET LOCAL statement_timeout = '2s';
+
+            SET LOCAL idle_in_transaction_session_timeout = '8s';
+            " })
+        .execute(&mut *transaction)
+        .await
+        .map_err(classify_database_error)?;
         Ok(PostgresSemanticGraphRead {
             transaction,
             tenant: tenant.clone(),

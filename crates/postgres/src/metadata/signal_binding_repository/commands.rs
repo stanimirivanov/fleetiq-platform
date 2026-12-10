@@ -34,10 +34,18 @@ impl PostgresSignalBindingRepository {
 
         let identity_insert = sqlx::query!(
             r"
-            INSERT INTO metadata.signal_bindings
-                (tenant_id, binding_id, latest_revision)
-            VALUES ($1, $2, $3)
-            ON CONFLICT (tenant_id, binding_id) DO NOTHING
+            INSERT INTO metadata.signal_bindings (
+                tenant_id,
+                binding_id,
+                latest_revision)
+            VALUES (
+                $1,
+                $2,
+                $3)
+            ON CONFLICT (
+                tenant_id,
+                binding_id)
+                DO NOTHING
             ",
             tenant_id,
             binding_id,
@@ -64,9 +72,9 @@ impl PostgresSignalBindingRepository {
                 SignalBindingHeadRow,
                 r"
                 SELECT identity.latest_revision
-                FROM metadata.signal_bindings AS identity
+                FROM metadata.signal_bindings AS IDENTITY
                 WHERE identity.tenant_id = $1
-                  AND identity.binding_id = $2
+                    AND identity.binding_id = $2
                 FOR UPDATE
                 ",
                 tenant_id,
@@ -96,8 +104,8 @@ impl PostgresSignalBindingRepository {
                 SELECT recorded_at_ms
                 FROM metadata.signal_binding_revisions
                 WHERE tenant_id = $1
-                  AND binding_id = $2
-                  AND revision = $3
+                    AND binding_id = $2
+                    AND revision = $3
                 ",
                 tenant_id,
                 binding_id,
@@ -118,16 +126,7 @@ impl PostgresSignalBindingRepository {
         insert_revision_row(transaction, binding, &revision).await?;
 
         if !is_first_revision {
-            sqlx::query!(
-                r"
-                UPDATE metadata.signal_bindings
-                SET latest_revision = $3
-                WHERE tenant_id = $1 AND binding_id = $2
-                ",
-                tenant_id,
-                binding_id,
-                revision
-            )
+            sqlx::query!("UPDATE metadata.signal_bindings SET latest_revision = $3 WHERE tenant_id = $1 AND binding_id = $2", tenant_id, binding_id, revision)
             .execute(&mut **transaction)
             .await
             .map_err(classify_database_error)?;
@@ -150,12 +149,32 @@ async fn insert_revision_row(
 
     sqlx::query!(
         r"
-        INSERT INTO metadata.signal_binding_revisions
-            (tenant_id, binding_id, revision, recorded_at_ms,
-             source_device_asset_id, source_endpoint_id, source_signal_id,
-             target_asset_id, target_property_id, target_property_version,
-             effective_start_ms, effective_end_ms)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+        INSERT INTO metadata.signal_binding_revisions (
+            tenant_id,
+            binding_id,
+            revision,
+            recorded_at_ms,
+            source_device_asset_id,
+            source_endpoint_id,
+            source_signal_id,
+            target_asset_id,
+            target_property_id,
+            target_property_version,
+            effective_start_ms,
+            effective_end_ms)
+        VALUES (
+            $1,
+            $2,
+            $3,
+            $4,
+            $5,
+            $6,
+            $7,
+            $8,
+            $9,
+            $10,
+            $11,
+            $12)
         ",
         binding.tenant_id().as_str(),
         binding.id().as_str(),

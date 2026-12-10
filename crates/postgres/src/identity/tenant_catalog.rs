@@ -31,15 +31,17 @@ impl TenantCatalogRepository for PostgresTenantCatalogRepository {
         let fetch_limit = requested + 1;
 
         let rows = sqlx::query!(
-            r#"
-            SELECT tenant_id, is_active
+            r"
+            SELECT tenant_id,
+                is_active
             FROM metadata.tenants
-            WHERE $1::text IS NULL OR tenant_id > $1
+            WHERE $1::text IS NULL
+                OR tenant_id > $1
             ORDER BY tenant_id ASC
             LIMIT $2
-            "#,
+            ",
             after_tenant_id,
-            fetch_limit,
+            fetch_limit
         )
         .fetch_all(&self.pool)
         .await

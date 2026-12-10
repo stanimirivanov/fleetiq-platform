@@ -1,0 +1,27 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT lease_until_ms <= floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint AS \"expired!\"\n        FROM ingestion.replay_work\n        WHERE tenant_id = $1\n            AND message_id = $2\n            AND session_id = $3\n            AND SEQUENCE =\n                $4\n                AND generation = $5\n                AND status = 'pending'\n                AND lease_until_ms IS NOT NULL\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "expired!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "f3f0d532fb514c49a3933f429a1f7e25064eb4315fe23ac98ddc007dd75d42ae"
+}

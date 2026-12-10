@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT count(*) AS \"count!\"\n            FROM ingestion.accepted_messages\n            WHERE tenant_id = 'tenant-a'\n                AND device_asset_id = 'device-a'\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "7d11fc9658e0cca37c1c54c8f7557051bce6e6c165b0252e4f7670fc9879f169"
+}

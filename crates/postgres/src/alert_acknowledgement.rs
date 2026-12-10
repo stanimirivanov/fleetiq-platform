@@ -38,12 +38,12 @@ impl PostgresAlertAcknowledgement {
         }
         let revision = i64::from(revision);
         let mut tx = self.0.begin().await.map_err(classify)?;
-        sqlx::query("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
+        sqlx::query!("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
             .execute(&mut *tx)
             .await
             .map_err(classify)?;
         sqlx::query!(
-            "SELECT analytics.acknowledge_alert($1,$2,$3,$4,$5)",
+            "SELECT analytics.acknowledge_alert ($1, $2, $3, $4, $5)",
             auth.tenant_id().as_str(),
             rule.as_str(),
             revision,
@@ -53,10 +53,24 @@ impl PostgresAlertAcknowledgement {
         .execute(&mut *tx)
         .await
         .map_err(classify)?;
-        let row=sqlx::query!(r#"
-            SELECT actor_id,(floor(extract(epoch FROM recorded_at)*1000)::bigint) AS "recorded_at_ms!"
-            FROM analytics.alert_acknowledgements WHERE tenant_id=$1 AND rule_id=$2 AND revision=$3 AND version=$4
-        "#,auth.tenant_id().as_str(),rule.as_str(),revision,version).fetch_one(&mut *tx).await.map_err(classify)?;
+        let row = sqlx::query!(
+            r#"
+            SELECT actor_id,
+                (floor(extract(epoch FROM recorded_at) * 1000)::bigint) AS "recorded_at_ms!"
+            FROM analytics.alert_acknowledgements
+            WHERE tenant_id = $1
+                AND rule_id = $2
+                AND revision = $3
+                AND version = $4
+            "#,
+            auth.tenant_id().as_str(),
+            rule.as_str(),
+            revision,
+            version
+        )
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(classify)?;
         let receipt = AlertAcknowledgement {
             version,
             actor: ActorId::new(row.actor_id)

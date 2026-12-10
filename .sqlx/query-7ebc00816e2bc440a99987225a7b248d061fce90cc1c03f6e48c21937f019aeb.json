@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM history.asset_property_changes",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "7ebc00816e2bc440a99987225a7b248d061fce90cc1c03f6e48c21937f019aeb"
+}

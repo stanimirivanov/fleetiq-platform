@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT COALESCE((\n                    SELECT generation\n                    FROM analytics.work_controls\n                    WHERE tenant_id = $1\n                        AND kind = $2), 0) AS \"generation!\",\n                COALESCE((\n                    SELECT paused\n                    FROM analytics.work_controls\n                    WHERE tenant_id = $1\n                        AND kind = $2), FALSE) AS \"paused!\"\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "generation!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "paused!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "098942d459b64dcf2f292dc21f473cef8eec887415ef81921b9e2ff62de2d5ef"
+}

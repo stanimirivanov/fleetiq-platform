@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT CASE WHEN expires_at <= clock_timestamp() THEN\n                    'expired'\n                ELSE\n                    status\n                END AS \"state!\"\n            FROM history.export_jobs j\n                JOIN metadata.tenants t USING (tenant_id)\n            WHERE j.tenant_id = $1\n                AND job_id = $2\n                AND t.is_active\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "state!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "34482d8500a43f7ed8a7976e4cb70ca343db2647dc5cb50828028f3798b12019"
+}

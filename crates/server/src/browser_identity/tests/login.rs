@@ -156,7 +156,7 @@ async fn unregistered_identity_cannot_self_provision_and_failed_exchange_is_one_
         ))
         .await?;
     assert_eq!(unregistered.status(), StatusCode::UNAUTHORIZED);
-    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM identity.actors")
+    let count: i64 = sqlx::query_scalar!("SELECT COUNT(*) AS \"count!\" FROM identity.actors")
         .fetch_one(&pool)
         .await?;
     assert_eq!(count, 0);

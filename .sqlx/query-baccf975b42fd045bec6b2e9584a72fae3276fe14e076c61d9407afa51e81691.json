@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT GREATEST (max(recorded_at_ms), 9007199254740993::bigint) AS \"recorded_at_ms!\"\n        FROM analytics.alert_rule_activation_changes\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "recorded_at_ms!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "baccf975b42fd045bec6b2e9584a72fae3276fe14e076c61d9407afa51e81691"
+}

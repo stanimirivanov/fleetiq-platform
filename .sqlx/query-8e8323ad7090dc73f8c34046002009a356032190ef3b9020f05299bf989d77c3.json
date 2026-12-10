@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT j.job_id\n            FROM history.archive_jobs j\n                JOIN history.work_reservations r ON r.tenant_id = j.tenant_id\n                    AND r.reservation_id = j.reservation_id\n            WHERE j.tenant_id = $1\n                AND j.job_id = $2\n                AND j.generation = $3\n                AND j.reservation_id = $4\n                AND j.object_sha256 IS NULL\n                AND j.lease_until > clock_timestamp()\n                AND r.expires_at > clock_timestamp()\n                AND r.policy_revision = (\n                    SELECT max(revision)\n                    FROM history.lifecycle_policies\n                    WHERE tenant_id = j.tenant_id)\n            FOR UPDATE\n                OF j\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "job_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "history.archive_jobs",
+            "name": "job_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "8e8323ad7090dc73f8c34046002009a356032190ef3b9020f05299bf989d77c3"
+}

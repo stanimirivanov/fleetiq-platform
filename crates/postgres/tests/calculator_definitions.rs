@@ -32,12 +32,55 @@ async fn registration_is_tenant_owned_immutable_and_retry_safe(
     pool: PgPool,
 ) -> Result<(), Box<dyn Error>> {
     for tenant in ["a", "b"] {
-        sqlx::query("INSERT INTO metadata.tenants (tenant_id) VALUES ($1)")
-            .bind(tenant)
-            .execute(&pool)
-            .await?;
+        sqlx::query!(
+            "INSERT INTO metadata.tenants ( tenant_id) VALUES ( $1)",
+            tenant
+        )
+        .execute(&pool)
+        .await?;
     }
-    sqlx::query("INSERT INTO metadata.property_definitions (tenant_id,property_id,version,display_name,value_kind,canonical_unit) VALUES ('a','input',1,'Input','integer','deg'),('a','output',1,'Output','decimal','deg'),('a','other',1,'Other','decimal','deg'),('a','bad',1,'Bad','decimal','volt')").execute(&pool).await?;
+    sqlx::query!(
+        r"
+        INSERT INTO metadata.property_definitions (
+            tenant_id,
+            property_id,
+            version,
+            display_name,
+            value_kind,
+            canonical_unit)
+        VALUES
+            (
+                'a',
+                'input',
+                1,
+                'Input',
+                'integer',
+                'deg'),
+            (
+                'a',
+                'output',
+                1,
+                'Output',
+                'decimal',
+                'deg'),
+            (
+                'a',
+                'other',
+                1,
+                'Other',
+                'decimal',
+                'deg'),
+            (
+                'a',
+                'bad',
+                1,
+                'Bad',
+                'decimal',
+                'volt')
+        "
+    )
+    .execute(&pool)
+    .await?;
     let registry = PostgresCalculatorRegistry::new(pool.clone());
     let d = declaration("a");
     let (a, b) = tokio::join!(registry.register(&d), registry.register(&d));
@@ -73,11 +116,29 @@ async fn registration_is_tenant_owned_immutable_and_retry_safe(
         Err(CalculatorRegistryError::InvalidReferences)
     );
     for sql in [
-        "UPDATE analytics.calculator_definitions SET implementation='window-mean-v1'",
+        "UPDATE analytics.calculator_definitions SET implementation = 'window-mean-v1'",
         "DELETE FROM analytics.calculator_definitions",
     ] {
         assert!(sqlx::query(sql).execute(&pool).await.is_err());
     }
-    assert!(sqlx::query("INSERT INTO analytics.calculator_definitions VALUES ('b','x','1','window-mean-v1','input',1,'output',1)").execute(&pool).await.is_err());
+    assert!(
+        sqlx::query!(
+            r"
+            INSERT INTO analytics.calculator_definitions
+            VALUES (
+                'b',
+                'x',
+                '1',
+                'window-mean-v1',
+                'input',
+                1,
+                'output',
+                1)
+            "
+        )
+        .execute(&pool)
+        .await
+        .is_err()
+    );
     Ok(())
 }

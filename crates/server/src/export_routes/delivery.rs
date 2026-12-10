@@ -478,7 +478,35 @@ mod drop_tests {
     use futures_util::StreamExt;
     #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
     async fn dropped_final_frame_cancels_its_blocked_release_owner(pool: sqlx::PgPool) {
-        sqlx::raw_sql("INSERT INTO metadata.tenants VALUES('tenant-a'); INSERT INTO identity.actors VALUES('operator-a'); INSERT INTO history.lifecycle_policies(tenant_id,revision,actor_id,hot_days,archive_days,max_jobs,max_bytes) VALUES('tenant-a',1,'operator-a',7,30,2,4194304)").execute(&pool).await.unwrap();
+        sqlx::raw_sql(indoc::indoc! { r"
+            INSERT INTO metadata.tenants
+            VALUES (
+                'tenant-a');
+
+            INSERT INTO identity.actors
+            VALUES (
+                'operator-a');
+
+            INSERT INTO history.lifecycle_policies (
+                tenant_id,
+                revision,
+                actor_id,
+                hot_days,
+                archive_days,
+                max_jobs,
+                max_bytes)
+            VALUES (
+                'tenant-a',
+                1,
+                'operator-a',
+                7,
+                30,
+                2,
+                4194304)
+            " })
+        .execute(&pool)
+        .await
+        .unwrap();
         let tenant = TenantId::new("tenant-a").unwrap();
         let BudgetAdmission::Reserved(reservation) = PostgresHistoryBudgets::new(pool.clone())
             .reserve(&tenant, 2_097_152)
@@ -488,7 +516,13 @@ mod drop_tests {
             panic!("reserve")
         };
         let mut blocker = pool.begin().await.unwrap();
-        sqlx::query("SELECT reservation_id FROM history.work_reservations WHERE reservation_id=$1 FOR UPDATE").bind(reservation).fetch_one(&mut *blocker).await.unwrap();
+        sqlx::query(
+            "SELECT reservation_id FROM history.work_reservations WHERE reservation_id = $1 FOR UPDATE",
+        )
+        .bind(reservation)
+        .fetch_one(&mut *blocker)
+        .await
+        .unwrap();
         let capacity = Arc::new(tokio::sync::Semaphore::new(1));
         let body = stream(Transfer {
             pool: pool.clone(),
@@ -503,12 +537,21 @@ mod drop_tests {
         assert!(futures_util::poll!(next.as_mut()).is_pending());
         tokio::time::timeout(Duration::from_secs(3), async {
             loop {
-                let waiting: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE 'DELETE FROM history.work_reservations%')")
-                    .fetch_one(&pool)
-                    .await
-                    .unwrap();
+                let waiting: bool = sqlx::query_scalar!(
+                    r#"
+                    SELECT EXISTS (
+                            SELECT 1
+                            FROM pg_stat_activity
+                            WHERE datname = current_database()
+                                AND wait_event_type = 'Lock'
+                                AND query LIKE 'DELETE FROM history.work_reservations%') AS "exists!"
+                    "#
+                )
+                .fetch_one(&pool)
+                .await
+                .unwrap();
                 if waiting {
-                    break
+                    break;
                 }
                 tokio::task::yield_now().await;
             }
@@ -519,7 +562,13 @@ mod drop_tests {
         drop(data);
         blocker.commit().await.unwrap();
         let mut barrier = pool.begin().await.unwrap();
-        let retained=sqlx::query_scalar::<_,i64>("SELECT reservation_id FROM history.work_reservations WHERE reservation_id=$1 FOR UPDATE").bind(reservation).fetch_optional(&mut *barrier).await.unwrap();
+        let retained = sqlx::query_scalar!(
+            "SELECT reservation_id FROM history.work_reservations WHERE reservation_id = $1 FOR UPDATE",
+            reservation,
+        )
+        .fetch_optional(&mut *barrier)
+        .await
+        .unwrap();
         assert_eq!(retained, Some(reservation));
         barrier.rollback().await.unwrap();
     }

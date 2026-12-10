@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            UPDATE\n                history.asset_property_changes h\n            SET event_at_ms = NULL,\n                resolution_effective_at_ms = NULL,\n                resolution_known_at_ms = NULL\n            FROM history.archive_members m\n            WHERE m.tenant_id = $1\n                AND m.job_id = $2\n                AND (h.tenant_id,\n                    h.message_id,\n                    h.protocol_package_id,\n                    h.protocol_package_version,\n                    h.output_index,\n                    h.binding_id,\n                    h.binding_revision,\n                    h.event_time_basis) = (m.tenant_id,\n                    m.message_id,\n                    m.protocol_package_id,\n                    m.protocol_package_version,\n                    m.output_index,\n                    m.binding_id,\n                    m.binding_revision,\n                    m.event_time_basis)\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5309b3fe67120a9bbb70954f7aeaf716bc9180fbbd758ad129160c2ae62f6446"
+}

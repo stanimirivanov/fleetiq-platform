@@ -33,23 +33,38 @@ impl DefinitionCatalogueRepository for PostgresDefinitionRepository {
         let fetch_limit = i64::from(query.limit()) + 1;
         let rows = sqlx::query!(
             r#"
-            SELECT id AS "id!", version AS "version!", display_name AS "name!"
+            SELECT id AS "id!",
+                version AS "version!",
+                display_name AS "name!"
             FROM (
-                SELECT type_id AS id, version, display_name
+                SELECT type_id AS id,
+                    version,
+                    display_name
                 FROM metadata.asset_type_definitions
-                WHERE tenant_id = $1 AND $2::text = 'asset_type'
+                WHERE tenant_id = $1
+                    AND $2::text = 'asset_type'
                 UNION ALL
-                SELECT property_id AS id, version, display_name
+                SELECT property_id AS id,
+                    version,
+                    display_name
                 FROM metadata.property_definitions
-                WHERE tenant_id = $1 AND $2::text = 'property'
+                WHERE tenant_id = $1
+                    AND $2::text = 'property'
                 UNION ALL
-                SELECT relationship_type_id AS id, version, display_name
+                SELECT relationship_type_id AS id,
+                    version,
+                    display_name
                 FROM metadata.relationship_type_definitions
-                WHERE tenant_id = $1 AND $2::text = 'relationship_type'
-            ) AS definitions
-            WHERE ($3::text IS NULL OR id = $3)
-              AND ($4::text IS NULL OR (id, version) > ($4, $5::bigint))
-            ORDER BY id ASC, version ASC
+                WHERE tenant_id = $1
+                    AND $2::text = 'relationship_type') AS definitions
+            WHERE ($3::text IS NULL
+                OR id = $3)
+            AND ($4::text IS NULL
+                OR (id,
+                    version) > ($4,
+                    $5::bigint))
+            ORDER BY id ASC,
+                version ASC
             LIMIT $6
             "#,
             tenant.as_str(),
@@ -57,7 +72,7 @@ impl DefinitionCatalogueRepository for PostgresDefinitionRepository {
             identity,
             after_id,
             after_version,
-            fetch_limit,
+            fetch_limit
         )
         .fetch_all(&self.pool)
         .await

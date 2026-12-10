@@ -39,27 +39,31 @@ impl PostgresDecodedObservationView {
         let row = sqlx::query_as!(
             StoredObservationRow,
             r"
-            SELECT message.device_asset_id, message.received_at_ms,
-                   observation.endpoint_id, observation.signal_id,
-                   observation.device_recorded_at_ms, observation.value_kind,
-                   observation.value_boolean, observation.value_integer,
-                   observation.value_decimal, observation.value_text,
-                   observation.source_unit, observation.quality
+            SELECT message.device_asset_id,
+                message.received_at_ms,
+                observation.endpoint_id,
+                observation.signal_id,
+                observation.device_recorded_at_ms,
+                observation.value_kind,
+                observation.value_boolean,
+                observation.value_integer,
+                observation.value_decimal,
+                observation.value_text,
+                observation.source_unit,
+                observation.quality
             FROM ingestion.decoded_observations AS observation
-            JOIN ingestion.accepted_messages AS message
-              USING (tenant_id, message_id, protocol_package_id,
-                     protocol_package_version)
+                JOIN ingestion.accepted_messages AS message USING (tenant_id, message_id, protocol_package_id, protocol_package_version)
             WHERE observation.tenant_id = $1
-              AND observation.message_id = $2
-              AND observation.protocol_package_id = $3
-              AND observation.protocol_package_version = $4
-              AND observation.output_index = $5
+                AND observation.message_id = $2
+                AND observation.protocol_package_id = $3
+                AND observation.protocol_package_version = $4
+                AND observation.output_index = $5
             ",
             tenant_id.as_str(),
             id.message_id().as_str(),
             package.id().as_str(),
             package.version().as_str(),
-            i64::from(id.output_index()),
+            i64::from(id.output_index())
         )
         .fetch_optional(&self.pool)
         .await

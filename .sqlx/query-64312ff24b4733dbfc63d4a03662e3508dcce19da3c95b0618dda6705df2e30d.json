@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO metadata.registration_records (\n                tenant_id,\n                asset_id,\n                registration_kind,\n                actor_id,\n                recorded_at_ms)\n            VALUES (\n                $1,\n                $2,\n                $3,\n                $4,\n                $5)\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "64312ff24b4733dbfc63d4a03662e3508dcce19da3c95b0618dda6705df2e30d"
+}

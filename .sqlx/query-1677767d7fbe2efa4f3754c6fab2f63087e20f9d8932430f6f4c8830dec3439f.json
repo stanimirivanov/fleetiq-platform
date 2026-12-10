@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "ALTER TABLE ingestion.decoded_observations ENABLE TRIGGER enqueue_semantic_observation",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "1677767d7fbe2efa4f3754c6fab2f63087e20f9d8932430f6f4c8830dec3439f"
+}

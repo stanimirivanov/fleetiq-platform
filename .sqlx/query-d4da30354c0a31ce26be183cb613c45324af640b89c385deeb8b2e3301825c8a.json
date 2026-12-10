@@ -1,0 +1,42 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT property_id,\n                property_version\n            FROM metadata.asset_type_properties\n            WHERE tenant_id = $1\n                AND type_id = $2\n                AND type_version = $3\n            ORDER BY property_ordinal\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "property_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "metadata.asset_type_properties",
+            "name": "property_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "property_version",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "metadata.asset_type_properties",
+            "name": "property_version"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "d4da30354c0a31ce26be183cb613c45324af640b89c385deeb8b2e3301825c8a"
+}

@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO identity.tenant_access_changes (\n                tenant_id,\n                change_id,\n                administrator_actor_id,\n                target_actor_id,\n                action,\n                change_kind,\n                recorded_at_ms,\n                state_changed)\n            VALUES (\n                $1,\n                $2,\n                $3,\n                $4,\n                $5,\n                $6,\n                $7,\n                $8)\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Int8",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "95f93136f8c83c32a0f8bf5beea1c33d9fc46e715eb705fe09e28ccd4248110d"
+}

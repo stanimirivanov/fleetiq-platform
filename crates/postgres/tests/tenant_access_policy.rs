@@ -53,13 +53,7 @@ async fn exact_grant_authorizes_only_its_tuple_and_revocation_is_immediate(
         .expect_err("a read grant must not authorize metadata management");
     assert!(matches!(wrong_action, TenantAuthorizationError::Denied));
 
-    sqlx::query(
-        "DELETE FROM identity.tenant_action_grants \
-         WHERE tenant_id = $1 AND actor_id = $2 AND action = $3",
-    )
-    .bind("tenant-a")
-    .bind("actor-a")
-    .bind("metadata.read")
+    sqlx::query!("DELETE FROM identity.tenant_action_grants WHERE tenant_id = $1 AND actor_id = $2 AND action = $3", "tenant-a", "actor-a", "metadata.read")
     .execute(&pool)
     .await?;
 
@@ -112,11 +106,13 @@ async fn grants_require_valid_existing_actors_tenants_and_actions(
     seed_tenant(&pool, "tenant-a").await?;
     seed_actor(&pool, "actor-a").await?;
 
-    let invalid_actor = sqlx::query("INSERT INTO identity.actors (actor_id) VALUES ($1)")
-        .bind(" actor-b")
-        .execute(&pool)
-        .await
-        .expect_err("actor IDs must satisfy the shared identifier invariant");
+    let invalid_actor = sqlx::query!(
+        "INSERT INTO identity.actors ( actor_id) VALUES ( $1)",
+        " actor-b"
+    )
+    .execute(&pool)
+    .await
+    .expect_err("actor IDs must satisfy the shared identifier invariant");
     assert_constraint(&invalid_actor, "ck_actors_id");
 
     let missing_tenant = seed_grant(&pool, "tenant-missing", "actor-a", "metadata.read")
@@ -143,18 +139,22 @@ async fn grants_require_valid_existing_actors_tenants_and_actions(
 }
 
 async fn seed_tenant(pool: &PgPool, tenant_id: &str) -> sqlx::Result<()> {
-    sqlx::query("INSERT INTO metadata.tenants (tenant_id) VALUES ($1)")
-        .bind(tenant_id)
-        .execute(pool)
-        .await?;
+    sqlx::query!(
+        "INSERT INTO metadata.tenants ( tenant_id) VALUES ( $1)",
+        tenant_id
+    )
+    .execute(pool)
+    .await?;
     Ok(())
 }
 
 async fn seed_actor(pool: &PgPool, actor_id: &str) -> sqlx::Result<()> {
-    sqlx::query("INSERT INTO identity.actors (actor_id) VALUES ($1)")
-        .bind(actor_id)
-        .execute(pool)
-        .await?;
+    sqlx::query!(
+        "INSERT INTO identity.actors ( actor_id) VALUES ( $1)",
+        actor_id
+    )
+    .execute(pool)
+    .await?;
     Ok(())
 }
 
@@ -164,13 +164,7 @@ async fn seed_grant(
     actor_id: &str,
     action: &str,
 ) -> sqlx::Result<()> {
-    sqlx::query(
-        "INSERT INTO identity.tenant_action_grants (tenant_id, actor_id, action) \
-         VALUES ($1, $2, $3)",
-    )
-    .bind(tenant_id)
-    .bind(actor_id)
-    .bind(action)
+    sqlx::query!("INSERT INTO identity.tenant_action_grants ( tenant_id, actor_id, action) VALUES ( $1, $2, $3)", tenant_id, actor_id, action)
     .execute(pool)
     .await?;
     Ok(())

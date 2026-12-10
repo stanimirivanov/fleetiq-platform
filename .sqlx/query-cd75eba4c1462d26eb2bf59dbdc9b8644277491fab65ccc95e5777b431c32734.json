@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT singleton FROM identity.platform_bootstrap WHERE singleton = TRUE FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "singleton",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "identity.platform_bootstrap",
+            "name": "singleton"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "cd75eba4c1462d26eb2bf59dbdc9b8644277491fab65ccc95e5777b431c32734"
+}

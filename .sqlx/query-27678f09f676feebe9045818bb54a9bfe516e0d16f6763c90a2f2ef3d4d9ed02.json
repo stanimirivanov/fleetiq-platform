@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO analytics.alert_evaluation_receipts (\n                tenant_id,\n                rule_id,\n                revision,\n                evaluation_id,\n                activation_generation,\n                disposition)\n            VALUES (\n                $1,\n                $2,\n                $3,\n                $4,\n                $5,\n                $6)\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int8",
+        "Text",
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "27678f09f676feebe9045818bb54a9bfe516e0d16f6763c90a2f2ef3d4d9ed02"
+}

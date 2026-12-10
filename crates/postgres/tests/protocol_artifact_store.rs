@@ -22,7 +22,26 @@ fn release(tenant: &str, artifact: &ProtocolArtifact) -> ProtocolPackageRelease 
     )
 }
 async fn seed(pool: &PgPool) {
-    sqlx::raw_sql("INSERT INTO metadata.tenants(tenant_id) VALUES ('tenant-a'),('tenant-b'); INSERT INTO identity.actors(actor_id) VALUES ('operator-a'),('operator-b');").execute(pool).await.unwrap();
+    sqlx::raw_sql(indoc::indoc! { r"
+        INSERT INTO metadata.tenants (
+            tenant_id)
+        VALUES
+            (
+                'tenant-a'),
+            (
+                'tenant-b');
+
+        INSERT INTO identity.actors (
+            actor_id)
+        VALUES
+            (
+                'operator-a'),
+            (
+                'operator-b');
+        " })
+    .execute(pool)
+    .await
+    .unwrap();
 }
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
 async fn concurrent_storage_and_admission_retain_one_exact_first_receipt(
@@ -47,8 +66,8 @@ async fn concurrent_storage_and_admission_retain_one_exact_first_receipt(
     );
     catalog.register(&another).await?;
     store.put(&another, &artifact).await?;
-    let tenant_count: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM ingestion.protocol_artifacts WHERE tenant_id='tenant-a'",
+    let tenant_count: i64 = sqlx::query_scalar!(
+        "SELECT count(*) AS \"count!\" FROM ingestion.protocol_artifacts WHERE tenant_id = 'tenant-a'"
     )
     .fetch_one(&pool)
     .await?;
@@ -59,9 +78,10 @@ async fn concurrent_storage_and_admission_retain_one_exact_first_receipt(
     let foreign = release("tenant-b", &artifact);
     catalog.register(&foreign).await?;
     store.put(&foreign, &artifact).await?;
-    let total: i64 = sqlx::query_scalar("SELECT count(*) FROM ingestion.protocol_artifacts")
-        .fetch_one(&pool)
-        .await?;
+    let total: i64 =
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM ingestion.protocol_artifacts")
+            .fetch_one(&pool)
+            .await?;
     assert_eq!(
         total, 2,
         "content identity does not imply cross-tenant ownership"
@@ -87,7 +107,7 @@ async fn concurrent_storage_and_admission_retain_one_exact_first_receipt(
             .is_none()
     );
     for sql in [
-        "UPDATE ingestion.protocol_artifacts SET artifact_bytes='bad'::bytea",
+        "UPDATE ingestion.protocol_artifacts SET artifact_bytes = 'bad'::bytea",
         "DELETE FROM ingestion.protocol_admissions",
     ] {
         assert!(sqlx::query(sql).execute(&pool).await.is_err());
@@ -121,9 +141,10 @@ async fn missing_catalogue_and_wrong_content_cannot_become_stored_or_admitted(
         admitted_at: UnixTimeMillis::new(1),
     };
     assert!(store.record(&receipt).await.is_err());
-    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM ingestion.protocol_admissions")
-        .fetch_one(&pool)
-        .await?;
+    let count: i64 =
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM ingestion.protocol_admissions")
+            .fetch_one(&pool)
+            .await?;
     assert_eq!(count, 0);
     Ok(())
 }

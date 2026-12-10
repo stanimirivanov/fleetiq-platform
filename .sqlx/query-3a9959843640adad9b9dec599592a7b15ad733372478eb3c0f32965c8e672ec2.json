@@ -1,0 +1,78 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT property_id,\n                version,\n                display_name,\n                value_kind,\n                canonical_unit\n            FROM metadata.property_definitions\n            WHERE tenant_id = $1\n                AND property_id = $2\n                AND version = $3\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "property_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "metadata.property_definitions",
+            "name": "property_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "version",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "metadata.property_definitions",
+            "name": "version"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "display_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "metadata.property_definitions",
+            "name": "display_name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "value_kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "metadata.property_definitions",
+            "name": "value_kind"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "canonical_unit",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "metadata.property_definitions",
+            "name": "canonical_unit"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "3a9959843640adad9b9dec599592a7b15ad733372478eb3c0f32965c8e672ec2"
+}

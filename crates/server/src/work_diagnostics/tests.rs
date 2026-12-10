@@ -36,7 +36,12 @@ async fn read(app: &Router, path: &str, token: bool) -> (StatusCode, Value) {
     (status, body)
 }
 async fn grant(pool: &PgPool) {
-    sqlx::query("INSERT INTO identity.tenant_action_grants VALUES('tenant-a','operator-a','operations.read')").execute(pool).await.unwrap();
+    sqlx::query!(
+        "INSERT INTO identity.tenant_action_grants VALUES ( 'tenant-a', 'operator-a', 'operations.read')",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
 }
 fn queue<'a>(body: &'a Value, kind: &str) -> &'a Value {
     body["queues"]
@@ -49,7 +54,20 @@ fn queue<'a>(body: &'a Value, kind: &str) -> &'a Value {
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
 async fn authority_is_independent_current_and_precedes_discovery(pool: PgPool) {
     let app = setup(&pool).await;
-    sqlx::query("INSERT INTO identity.tenant_action_grants SELECT 'tenant-a','operator-a',a FROM unnest(ARRAY['metadata.manage','access.manage','protocol.manage','analytics.manage','alerts.acknowledge']) a ON CONFLICT DO NOTHING").execute(&pool).await.unwrap();
+    sqlx::query!(
+        r"
+        INSERT INTO identity.tenant_action_grants
+        SELECT 'tenant-a',
+            'operator-a',
+            a
+        FROM unnest(ARRAY['metadata.manage', 'access.manage', 'protocol.manage', 'analytics.manage', 'alerts.acknowledge']) a
+        ON CONFLICT
+            DO NOTHING
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     assert_eq!(read(&app, ROOT, false).await.0, StatusCode::UNAUTHORIZED);
     assert_eq!(read(&app, ROOT, true).await.0, StatusCode::FORBIDDEN);
     grant(&pool).await;
@@ -69,13 +87,13 @@ async fn authority_is_independent_current_and_precedes_discovery(pool: PgPool) {
             .0,
         StatusCode::FORBIDDEN
     );
-    sqlx::query("DELETE FROM identity.tenant_action_grants WHERE action='operations.read'")
+    sqlx::query!("DELETE FROM identity.tenant_action_grants WHERE action = 'operations.read'")
         .execute(&pool)
         .await
         .unwrap();
     assert_eq!(read(&app, ROOT, true).await.0, StatusCode::FORBIDDEN);
     grant(&pool).await;
-    sqlx::query("UPDATE metadata.tenants SET is_active=false WHERE tenant_id='tenant-a'")
+    sqlx::query!("UPDATE metadata.tenants SET is_active = FALSE WHERE tenant_id = 'tenant-a'")
         .execute(&pool)
         .await
         .unwrap();
@@ -113,16 +131,57 @@ async fn lifecycle_and_delivery_samples_preserve_source_truth_and_closed_failure
         queue(&deferred, "notification")["failure_categories"],
         json!(["transport"])
     );
-    sqlx::query("UPDATE analytics.alert_notification_delivery SET attempts=5,next_attempt_at=transaction_timestamp()-interval '1 day'").execute(&pool).await.unwrap();
+    sqlx::query!(
+        r"
+        UPDATE
+            analytics.alert_notification_delivery
+        SET attempts = 5,
+            next_attempt_at = transaction_timestamp() - interval '1 day'
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     let (_, failed) = read(&app, ROOT, true).await;
     assert_eq!(queue(&failed, "notification")["failed"], 1);
     // Existing schedule fixture permits additional pending positions without rewriting done work.
-    sqlx::query("INSERT INTO analytics.calculator_work(tenant_id,evaluation_id,schedule_id,start_ms,request) SELECT 'tenant-a','pending-'||g,'e',$1+g,'{}' FROM generate_series(1,65) g").bind(base).execute(&pool).await.unwrap();
+    sqlx::query!(
+        r"
+        INSERT INTO analytics.calculator_work (
+            tenant_id,
+            evaluation_id,
+            schedule_id,
+            start_ms,
+            request)
+        SELECT 'tenant-a',
+            'pending-' || g,
+            'e',
+            $1 + g,
+            '{}'
+        FROM generate_series(1, 65) g
+        ",
+        base as _
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     let (_, sample) = read(&app, ROOT, true).await;
     assert_eq!(queue(&sample, "calculator")["sampled"], 64);
     assert_eq!(queue(&sample, "calculator")["truncated"], true);
     assert_eq!(queue(&sample, "calculator")["blocked"], 64); // completed work is excluded
-    sqlx::query("UPDATE analytics.calculator_work SET generation=3,attempts=3,lease_until_ms=0 WHERE evaluation_id='pending-1'").execute(&pool).await.unwrap();
+    sqlx::query!(
+        r"
+        UPDATE
+            analytics.calculator_work
+        SET generation = 3,
+            attempts = 3,
+            lease_until_ms = 0
+        WHERE evaluation_id = 'pending-1'
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     let (_, expired) = read(&app, ROOT, true).await;
     assert_eq!(queue(&expired, "calculator")["failed"], 1);
     let serialized = expired.to_string();
@@ -135,10 +194,17 @@ async fn lifecycle_and_delivery_samples_preserve_source_truth_and_closed_failure
     ] {
         assert!(!serialized.contains(forbidden), "{forbidden}");
     }
-    let counts: (i64, i64) = sqlx::query_as("SELECT (SELECT count(*) FROM analytics.alert_notification_intents),(SELECT count(*) FROM analytics.alert_transitions)")
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+    let counts: (i64, i64) = sqlx::query_as(indoc::indoc! { r"
+        SELECT (
+                SELECT count(*)
+                FROM analytics.alert_notification_intents),
+            (
+                SELECT count(*)
+                FROM analytics.alert_transitions)
+        " })
+    .fetch_one(&pool)
+    .await
+    .unwrap();
     assert_eq!(counts, (1, 1));
 }
 
@@ -150,7 +216,26 @@ async fn upgrade_expands_authority_without_delegating_or_rewriting_grants(pool: 
             .await
             .unwrap();
     }
-    sqlx::raw_sql("INSERT INTO metadata.tenants(tenant_id) VALUES('tenant-a'); INSERT INTO identity.actors(actor_id) VALUES('operator-a'); INSERT INTO identity.tenant_action_grants VALUES('tenant-a','operator-a','metadata.read');").execute(&pool).await.unwrap();
+    sqlx::raw_sql(indoc::indoc! { r"
+        INSERT INTO metadata.tenants (
+            tenant_id)
+        VALUES (
+            'tenant-a');
+
+        INSERT INTO identity.actors (
+            actor_id)
+        VALUES (
+            'operator-a');
+
+        INSERT INTO identity.tenant_action_grants
+        VALUES (
+            'tenant-a',
+            'operator-a',
+            'metadata.read');
+        " })
+    .execute(&pool)
+    .await
+    .unwrap();
     sqlx::raw_sql(include_str!(
         "../../../../migrations/0050_operational_read.sql"
     ))
@@ -158,7 +243,7 @@ async fn upgrade_expands_authority_without_delegating_or_rewriting_grants(pool: 
     .await
     .unwrap();
     let before: Vec<String> =
-        sqlx::query_scalar("SELECT action FROM identity.tenant_action_grants")
+        sqlx::query_scalar!("SELECT action FROM identity.tenant_action_grants")
             .fetch_all(&pool)
             .await
             .unwrap();
@@ -171,7 +256,7 @@ async fn blocked_storage_times_out_redacted_and_returns_pool_to_service(pool: Pg
     let app = setup(&pool).await;
     grant(&pool).await;
     let mut lock = pool.begin().await.unwrap();
-    sqlx::query("LOCK TABLE analytics.calculator_work IN ACCESS EXCLUSIVE MODE")
+    sqlx::query!("LOCK TABLE analytics.calculator_work IN ACCESS EXCLUSIVE MODE")
         .execute(&mut *lock)
         .await
         .unwrap();
@@ -198,11 +283,27 @@ async fn resolved_notification_history(pool: &PgPool) -> Router {
     append_evidence(pool, "resolved", base + 1000, Some("0")).await;
     assert!(lifecycle.advance_one().await.unwrap());
     // Completed reconciliation histories sort before the live positions below.
-    sqlx::query(
-        "INSERT INTO analytics.alert_notification_delivery
-         (destination,tenant_id,rule_id,revision,firing_version,target_version,accepted_version,resolved_until)
-         SELECT decode(lpad(to_hex(g),64,'0'),'hex'),'tenant-a','high',1,1,2,2,
-         transaction_timestamp()-interval '1 day' FROM generate_series(1,70) g",
+    sqlx::query!(
+        r"
+        INSERT INTO analytics.alert_notification_delivery (
+            destination,
+            tenant_id,
+            rule_id,
+            revision,
+            firing_version,
+            target_version,
+            accepted_version,
+            resolved_until)
+        SELECT decode(lpad(to_hex(g), 64, '0'), 'hex'),
+            'tenant-a',
+            'high',
+            1,
+            1,
+            2,
+            2,
+            transaction_timestamp() - interval '1 day'
+        FROM generate_series(1, 70) g
+        "
     )
     .execute(pool)
     .await
@@ -217,22 +318,61 @@ async fn completed_history_does_not_hide_actionable_notification_states(pool: Pg
     assert_eq!(queue(&completed, "notification")["sampled"], 0);
     assert_eq!(queue(&completed, "notification")["truncated"], false);
 
-    sqlx::query(
-        "INSERT INTO analytics.alert_notification_delivery
-         (destination,tenant_id,rule_id,revision,firing_version,target_version,attempts,lease_until,next_attempt_at,last_failure)
-         SELECT decode(repeat('ff',31)||lpad(to_hex(g),2,'0'),'hex'),'tenant-a','high',1,1,
-         CASE WHEN g=5 THEN 1 ELSE 2 END,
-         CASE WHEN g IN (1,5) THEN 5 ELSE 1 END,
-         CASE WHEN g=3 THEN transaction_timestamp()+interval '1 day' ELSE NULL END,
-         CASE WHEN g=4 THEN transaction_timestamp()+interval '1 day' ELSE transaction_timestamp()-interval '1 day' END,
-         CASE WHEN g=1 THEN 'transport' ELSE NULL END
-         FROM generate_series(1,5) g",
+    sqlx::query!(
+        r"
+        INSERT INTO analytics.alert_notification_delivery (
+            destination,
+            tenant_id,
+            rule_id,
+            revision,
+            firing_version,
+            target_version,
+            attempts,
+            lease_until,
+            next_attempt_at,
+            last_failure)
+        SELECT decode(repeat('ff', 31) || lpad(to_hex(g), 2, '0'), 'hex'),
+            'tenant-a',
+            'high',
+            1,
+            1,
+            CASE WHEN g = 5 THEN
+                1
+            ELSE
+                2
+            END,
+            CASE WHEN g IN (1, 5) THEN
+                5
+            ELSE
+                1
+            END,
+            CASE WHEN g = 3 THEN
+                transaction_timestamp() + interval '1 day'
+            ELSE
+                NULL
+            END,
+            CASE WHEN g = 4 THEN
+                transaction_timestamp() + interval '1 day'
+            ELSE
+                transaction_timestamp() - interval '1 day'
+            END,
+            CASE WHEN g = 1 THEN
+                'transport'
+            ELSE
+                NULL
+            END
+        FROM generate_series(1, 5) g
+        "
     )
     .execute(&pool)
     .await
     .unwrap();
-    let before: Value = sqlx::query_scalar(
-        "SELECT jsonb_agg(to_jsonb(d) ORDER BY destination) FROM analytics.alert_notification_delivery d",
+    let before: Value = sqlx::query_scalar!(
+        r#"
+        SELECT jsonb_agg(to_jsonb (d)
+            ORDER BY destination) AS "snapshot!"
+        FROM analytics.alert_notification_delivery d
+        "#
     )
     .fetch_one(&pool)
     .await
@@ -251,7 +391,7 @@ async fn completed_history_does_not_hide_actionable_notification_states(pool: Pg
     let (_, repeated) = read(&app, ROOT, true).await;
     assert_eq!(queue(&repeated, "notification"), notification);
 
-    sqlx::query("INSERT INTO identity.tenant_action_grants VALUES('tenant-a','operator-a','operations.manage')")
+    sqlx::query!("INSERT INTO identity.tenant_action_grants VALUES ( 'tenant-a', 'operator-a', 'operations.manage')")
         .execute(&pool).await.unwrap();
     let paused = crate::work_recovery::tests::send(
         &app,
@@ -265,8 +405,12 @@ async fn completed_history_does_not_hide_actionable_notification_states(pool: Pg
     assert_eq!(queue(&paused, "notification")["blocked"], 3);
     assert_eq!(queue(&paused, "notification")["failed"], 1);
     assert_eq!(queue(&paused, "notification")["leased"], 1);
-    let after: Value = sqlx::query_scalar(
-        "SELECT jsonb_agg(to_jsonb(d) ORDER BY destination) FROM analytics.alert_notification_delivery d",
+    let after: Value = sqlx::query_scalar!(
+        r#"
+        SELECT jsonb_agg(to_jsonb (d)
+            ORDER BY destination) AS "snapshot!"
+        FROM analytics.alert_notification_delivery d
+        "#
     )
     .fetch_one(&pool)
     .await
@@ -277,14 +421,41 @@ async fn completed_history_does_not_hide_actionable_notification_states(pool: Pg
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
 async fn notification_sample_prioritizes_failures_and_due_work_before_backoff(pool: PgPool) {
     let app = resolved_notification_history(&pool).await;
-    sqlx::query(
-        "INSERT INTO analytics.alert_notification_delivery
-         (destination,tenant_id,rule_id,revision,firing_version,target_version,attempts,next_attempt_at,last_failure)
-         SELECT decode(lpad(to_hex(g),64,'f'),'hex'),'tenant-a','high',1,1,2,
-         CASE WHEN g=72 THEN 5 ELSE 1 END,
-         CASE WHEN g<=70 THEN transaction_timestamp()+interval '1 day' ELSE transaction_timestamp()-interval '1 day' END,
-         CASE WHEN g=72 THEN 'rejected' ELSE NULL END
-         FROM generate_series(1,72) g",
+    sqlx::query!(
+        r"
+        INSERT INTO analytics.alert_notification_delivery (
+            destination,
+            tenant_id,
+            rule_id,
+            revision,
+            firing_version,
+            target_version,
+            attempts,
+            next_attempt_at,
+            last_failure)
+        SELECT decode(lpad(to_hex(g), 64, 'f'), 'hex'),
+            'tenant-a',
+            'high',
+            1,
+            1,
+            2,
+            CASE WHEN g = 72 THEN
+                5
+            ELSE
+                1
+            END,
+            CASE WHEN g <= 70 THEN
+                transaction_timestamp() + interval '1 day'
+            ELSE
+                transaction_timestamp() - interval '1 day'
+            END,
+            CASE WHEN g = 72 THEN
+                'rejected'
+            ELSE
+                NULL
+            END
+        FROM generate_series(1, 72) g
+        "
     )
     .execute(&pool)
     .await
@@ -299,11 +470,16 @@ async fn notification_sample_prioritizes_failures_and_due_work_before_backoff(po
     assert_eq!(notification["deferred"], 62);
     assert_eq!(notification["failure_categories"], json!(["rejected"]));
     // Exactly 64 remaining candidates must not mistake completed history for a sentinel.
-    sqlx::query(
-        "UPDATE analytics.alert_notification_delivery SET accepted_version=2,
-         resolved_until=transaction_timestamp()-interval '1 day'
-         WHERE destination IN (
-           SELECT decode(lpad(to_hex(g),64,'f'),'hex') FROM generate_series(1,8) g)",
+    sqlx::query!(
+        r"
+        UPDATE
+            analytics.alert_notification_delivery
+        SET accepted_version = 2,
+            resolved_until = transaction_timestamp() - interval '1 day'
+        WHERE destination IN (
+                SELECT decode(lpad(to_hex(g), 64, 'f'), 'hex')
+                FROM generate_series(1, 8) g)
+        "
     )
     .execute(&pool)
     .await

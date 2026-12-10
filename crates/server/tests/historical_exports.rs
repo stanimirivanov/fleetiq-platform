@@ -33,7 +33,29 @@ async fn setup(pool: &PgPool) {
     .execute(pool)
     .await
     .unwrap();
-    sqlx::query("INSERT INTO history.lifecycle_policies(tenant_id,revision,actor_id,hot_days,archive_days,max_jobs,max_bytes) VALUES('tenant-a',1,'operator-a',7,30,2,16777216)").execute(pool).await.unwrap();
+    sqlx::query!(
+        r"
+        INSERT INTO history.lifecycle_policies (
+            tenant_id,
+            revision,
+            actor_id,
+            hot_days,
+            archive_days,
+            max_jobs,
+            max_bytes)
+        VALUES (
+            'tenant-a',
+            1,
+            'operator-a',
+            7,
+            30,
+            2,
+            16777216)
+        "
+    )
+    .execute(pool)
+    .await
+    .unwrap();
 }
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
 async fn restart_and_exact_retry_preserve_selection_and_original_values(pool: PgPool) {
@@ -51,8 +73,38 @@ async fn restart_and_exact_retry_preserve_selection_and_original_values(pool: Pg
     let ExportClaim::Claimed(old) = repo.claim(req.tenant(), ticket).await.unwrap() else {
         panic!("claim")
     };
-    sqlx::query("UPDATE history.export_jobs SET lease_until=clock_timestamp()-interval '1 second' WHERE job_id=$1").bind(ticket.id()).execute(&pool).await.unwrap();
-    sqlx::query("INSERT INTO history.asset_property_changes VALUES('tenant-a','message-1','vendor.protocol','1',1,'binding-1',1,'device_recorded',500,500,150)").execute(&pool).await.unwrap();
+    sqlx::query!(
+        r"
+        UPDATE
+            history.export_jobs
+        SET lease_until = clock_timestamp() - interval '1 second'
+        WHERE job_id = $1
+        ",
+        ticket.id()
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query!(
+        r"
+        INSERT INTO history.asset_property_changes
+        VALUES (
+            'tenant-a',
+            'message-1',
+            'vendor.protocol',
+            '1',
+            1,
+            'binding-1',
+            1,
+            'device_recorded',
+            500,
+            500,
+            150)
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     assert_eq!(
         fleetiq_server::request_export(pool.clone(), &key, &req)
             .await
@@ -124,10 +176,26 @@ async fn pending_export_from_parquet_60_1_publishes_original_bytes_after_upgrade
     assert_eq!(usize::try_from(pending.file_bytes).unwrap(), FROZEN.len());
     assert!(repo.artifact(tenant, ticket).await.unwrap().is_none());
 
-    sqlx::query("INSERT INTO history.asset_property_changes VALUES('tenant-a','message-1','vendor.protocol','1',1,'binding-1',1,'device_recorded',500,500,150)")
-        .execute(&pool)
-        .await
-        .unwrap();
+    sqlx::query!(
+        r"
+        INSERT INTO history.asset_property_changes
+        VALUES (
+            'tenant-a',
+            'message-1',
+            'vendor.protocol',
+            '1',
+            1,
+            'binding-1',
+            1,
+            'device_recorded',
+            500,
+            500,
+            150)
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     assert_eq!(
         fleetiq_server::request_export(pool.clone(), &key, &request).await,
         Ok(ticket)
@@ -155,7 +223,29 @@ async fn pending_export_from_parquet_60_1_publishes_original_bytes_after_upgrade
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
 async fn concurrent_jobs_cancellation_and_expiry_keep_capacity_conservative(pool: PgPool) {
     setup(&pool).await;
-    sqlx::query("INSERT INTO history.lifecycle_policies(tenant_id,revision,actor_id,hot_days,archive_days,max_jobs,max_bytes) VALUES('tenant-a',2,'operator-a',7,30,1,4194304)").execute(&pool).await.unwrap();
+    sqlx::query!(
+        r"
+        INSERT INTO history.lifecycle_policies (
+            tenant_id,
+            revision,
+            actor_id,
+            hot_days,
+            archive_days,
+            max_jobs,
+            max_bytes)
+        VALUES (
+            'tenant-a',
+            2,
+            'operator-a',
+            7,
+            30,
+            1,
+            4194304)
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     let req = request();
     let key = ExportKey::new("first").unwrap();
     let other = ExportKey::new("second").unwrap();
@@ -187,7 +277,18 @@ async fn concurrent_jobs_cancellation_and_expiry_keep_capacity_conservative(pool
             .unwrap(),
         ExportTick::Ready
     );
-    sqlx::query("UPDATE history.export_jobs SET expires_at=clock_timestamp()-interval '1 second' WHERE job_id=$1").bind(next.id()).execute(&pool).await.unwrap();
+    sqlx::query!(
+        r"
+        UPDATE
+            history.export_jobs
+        SET expires_at = clock_timestamp() - interval '1 second'
+        WHERE job_id = $1
+        ",
+        next.id()
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     assert!(repo.artifact(req.tenant(), next).await.unwrap().is_none());
     repo.expire(req.tenant()).await.unwrap();
     assert_eq!(
@@ -195,8 +296,8 @@ async fn concurrent_jobs_cancellation_and_expiry_keep_capacity_conservative(pool
         ExportStatus::Expired
     );
     assert_eq!(
-        sqlx::query_scalar::<_, i64>(
-            "SELECT count(*) FROM history.export_jobs WHERE payload IS NOT NULL"
+        sqlx::query_scalar!(
+            "SELECT count(*) AS \"count!\" FROM history.export_jobs WHERE payload IS NOT NULL"
         )
         .fetch_one(&pool)
         .await
@@ -209,20 +310,44 @@ async fn overflow_and_disabled_policy_never_publish_partial_exports(pool: PgPool
     setup(&pool).await;
     let req = request();
     let key = ExportKey::new("overflow").unwrap();
-    sqlx::query("INSERT INTO history.asset_property_changes SELECT tenant_id,message_id,protocol_package_id,protocol_package_version,n,'binding-1',1,'device_recorded',CASE WHEN n=1 THEN 500 ELSE 1000 END,1000,150 FROM ingestion.accepted_messages CROSS JOIN generate_series(1,15) n").execute(&pool).await.unwrap();
+    sqlx::query!(
+        r"
+        INSERT INTO history.asset_property_changes
+        SELECT tenant_id,
+            message_id,
+            protocol_package_id,
+            protocol_package_version,
+            n,
+            'binding-1',
+            1,
+            'device_recorded',
+            CASE WHEN n = 1 THEN
+                500
+            ELSE
+                1000
+            END,
+            1000,
+            150
+        FROM ingestion.accepted_messages
+            CROSS JOIN generate_series(1, 15) n
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     assert!(matches!(
         fleetiq_server::request_export(pool.clone(), &key, &req).await,
         Err(ExportFailure::Limit)
     ));
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM history.export_jobs")
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM history.export_jobs")
             .fetch_one(&pool)
             .await
             .unwrap(),
         0
     );
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM history.work_reservations")
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM history.work_reservations")
             .fetch_one(&pool)
             .await
             .unwrap(),
@@ -252,23 +377,41 @@ async fn request_identity_terminal_state_and_current_policy_are_fenced(pool: PgP
         Err(ExportFailure::Conflict)
     );
     assert!(
-        sqlx::query("UPDATE history.export_jobs SET start_ms=1 WHERE job_id=$1")
-            .bind(ticket.id())
-            .execute(&pool)
-            .await
-            .is_err()
+        sqlx::query!(
+            "UPDATE history.export_jobs SET start_ms = 1 WHERE job_id = $1",
+            ticket.id()
+        )
+        .execute(&pool)
+        .await
+        .is_err()
     );
     assert!(
-        sqlx::query("UPDATE history.export_jobs SET payload='forged'::bytea WHERE job_id=$1")
-            .bind(ticket.id())
-            .execute(&pool)
-            .await
-            .is_err()
+        sqlx::query!(
+            "UPDATE history.export_jobs SET payload = 'forged'::bytea WHERE job_id = $1",
+            ticket.id()
+        )
+        .execute(&pool)
+        .await
+        .is_err()
     );
     let ExportClaim::Claimed(lease) = repo.claim(req.tenant(), ticket).await.unwrap() else {
         panic!("claim")
     };
-    sqlx::query("INSERT INTO history.lifecycle_policies(tenant_id,revision,actor_id) VALUES('tenant-a',2,'operator-a')").execute(&pool).await.unwrap();
+    sqlx::query!(
+        r"
+        INSERT INTO history.lifecycle_policies (
+            tenant_id,
+            revision,
+            actor_id)
+        VALUES (
+            'tenant-a',
+            2,
+            'operator-a')
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     assert!(!repo.complete(&lease, &lease.payload).await.unwrap());
     repo.abandon(&lease).await.unwrap();
     repo.cancel(req.tenant(), ticket).await.unwrap();
@@ -284,11 +427,13 @@ async fn request_identity_terminal_state_and_current_policy_are_fenced(pool: PgP
     );
     assert!(repo.artifact(req.tenant(), ticket).await.unwrap().is_none());
     assert!(
-        sqlx::query("UPDATE history.export_jobs SET status='pending' WHERE job_id=$1")
-            .bind(ticket.id())
-            .execute(&pool)
-            .await
-            .is_err()
+        sqlx::query!(
+            "UPDATE history.export_jobs SET status = 'pending' WHERE job_id = $1",
+            ticket.id()
+        )
+        .execute(&pool)
+        .await
+        .is_err()
     );
 }
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
@@ -320,19 +465,33 @@ async fn byte_overflow_and_default_off_admission_leave_no_partial_job(pool: PgPo
         Err(ExportFailure::Limit)
     );
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM history.work_reservations")
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM history.work_reservations")
             .fetch_one(&pool)
             .await
             .unwrap(),
         0
     );
-    sqlx::query("INSERT INTO history.lifecycle_policies(tenant_id,revision,actor_id) VALUES('tenant-a',2,'operator-a')").execute(&pool).await.unwrap();
+    sqlx::query!(
+        r"
+        INSERT INTO history.lifecycle_policies (
+            tenant_id,
+            revision,
+            actor_id)
+        VALUES (
+            'tenant-a',
+            2,
+            'operator-a')
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     assert_eq!(
         fleetiq_server::request_export(pool.clone(), &key, &req).await,
         Err(ExportFailure::Disabled)
     );
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM history.export_jobs")
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM history.export_jobs")
             .fetch_one(&pool)
             .await
             .unwrap(),
@@ -383,19 +542,65 @@ async fn selected_restored_membership_survives_staging_expiry_and_deduplicates_h
         panic!("restore")
     };
     assert!(restores.complete(&attempt, &segment).await.unwrap());
-    sqlx::query("INSERT INTO history.lifecycle_policies(tenant_id,revision,actor_id,hot_days,archive_days,max_jobs,max_bytes) VALUES('tenant-a',2,'operator-a',7,30,10,4194304)").execute(&pool).await.unwrap();
+    sqlx::query!(
+        r"
+        INSERT INTO history.lifecycle_policies (
+            tenant_id,
+            revision,
+            actor_id,
+            hot_days,
+            archive_days,
+            max_jobs,
+            max_bytes)
+        VALUES (
+            'tenant-a',
+            2,
+            'operator-a',
+            7,
+            30,
+            10,
+            4194304)
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     assert_eq!(
         fleetiq_server::request_export(pool.clone(), &key, &selected).await,
         Err(ExportFailure::Denied)
     );
-    sqlx::query("INSERT INTO history.lifecycle_policies(tenant_id,revision,actor_id,hot_days,archive_days,max_jobs,max_bytes) VALUES('tenant-a',3,'operator-a',7,30,10,16777216)").execute(&pool).await.unwrap();
+    sqlx::query!(
+        r"
+        INSERT INTO history.lifecycle_policies (
+            tenant_id,
+            revision,
+            actor_id,
+            hot_days,
+            archive_days,
+            max_jobs,
+            max_bytes)
+        VALUES (
+            'tenant-a',
+            3,
+            'operator-a',
+            7,
+            30,
+            10,
+            16777216)
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     let ticket = fleetiq_server::request_export(pool.clone(), &key, &selected)
         .await
         .unwrap();
-    sqlx::query("UPDATE history.restore_jobs SET expires_at=clock_timestamp()-interval '1 second'")
-        .execute(&pool)
-        .await
-        .unwrap();
+    sqlx::query!(
+        "UPDATE history.restore_jobs SET expires_at = clock_timestamp() - interval '1 second'"
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     assert_eq!(
         fleetiq_server::export_once(pool.clone(), req.tenant(), ticket)
             .await
@@ -439,7 +644,22 @@ async fn cancellation_cannot_clear_a_running_lease_in_the_same_transition(pool: 
     let ExportClaim::Claimed(_) = repo.claim(req.tenant(), ticket).await.unwrap() else {
         panic!("claim")
     };
-    assert!(sqlx::query("UPDATE history.export_jobs SET status='cancelled',payload=NULL,lease_until=NULL WHERE job_id=$1").bind(ticket.id()).execute(&pool).await.is_err());
+    assert!(
+        sqlx::query!(
+            r"
+            UPDATE
+                history.export_jobs
+            SET status = 'cancelled',
+                payload = NULL,
+                lease_until = NULL
+            WHERE job_id = $1
+            ",
+            ticket.id()
+        )
+        .execute(&pool)
+        .await
+        .is_err()
+    );
 }
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
 async fn publication_cannot_commit_after_its_attempt_deadline(pool: PgPool) {
@@ -454,23 +674,33 @@ async fn publication_cannot_commit_after_its_attempt_deadline(pool: PgPool) {
         panic!("claim")
     };
     let mut tx = pool.begin().await.unwrap();
-    let deadline: i64 = sqlx::query_scalar("UPDATE history.export_jobs SET lease_until=clock_timestamp()+interval '3 seconds' WHERE job_id=$1 RETURNING floor(extract(epoch FROM lease_until)*1000)::bigint")
-        .bind(ticket.id())
-        .fetch_one(&mut *tx)
-        .await
-        .unwrap();
-    sqlx::query("UPDATE history.export_jobs SET status='ready',lease_until=NULL WHERE job_id=$1")
-        .bind(ticket.id())
-        .execute(&mut *tx)
-        .await
-        .unwrap();
+    let deadline: i64 = sqlx::query_scalar!(
+        r#"
+        UPDATE
+            history.export_jobs
+        SET lease_until = clock_timestamp() + interval '3 seconds'
+        WHERE job_id = $1
+        RETURNING floor(extract(epoch FROM lease_until) * 1000)::bigint AS "lease_until_ms!"
+        "#,
+        ticket.id()
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query!(
+        "UPDATE history.export_jobs SET status = 'ready', lease_until = NULL WHERE job_id = $1",
+        ticket.id()
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
     // Observe the database deadline rather than assuming a wall-clock sleep elapsed.
     tokio::time::timeout(std::time::Duration::from_secs(5), async {
         loop {
-            let expired: bool = sqlx::query_scalar(
-                "SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint > $1",
+            let expired: bool = sqlx::query_scalar!(
+                "SELECT floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint > $1 AS \"recorded_at_ms!\"",
+                deadline
             )
-            .bind(deadline)
             .fetch_one(&mut *tx)
             .await
             .unwrap();
@@ -493,7 +723,29 @@ async fn each_creation_consumes_one_distinct_preflight_reservation(pool: PgPool)
         fleetiq_server::request_export(pool.clone(), &ExportKey::new("template").unwrap(), &req)
             .await
             .unwrap();
-    sqlx::query("INSERT INTO history.lifecycle_policies(tenant_id,revision,actor_id,hot_days,archive_days,max_jobs,max_bytes) VALUES('tenant-a',2,'operator-a',7,30,10,67108864)").execute(&pool).await.unwrap();
+    sqlx::query!(
+        r"
+        INSERT INTO history.lifecycle_policies (
+            tenant_id,
+            revision,
+            actor_id,
+            hot_days,
+            archive_days,
+            max_jobs,
+            max_bytes)
+        VALUES (
+            'tenant-a',
+            2,
+            'operator-a',
+            7,
+            30,
+            10,
+            67108864)
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     let budgets = fleetiq_postgres::PostgresHistoryBudgets::new(pool.clone());
     let mut rejected = Vec::new();
     for (consume, copies) in [(false, 1), (true, 2)] {
@@ -506,7 +758,47 @@ async fn each_creation_consumes_one_distinct_preflight_reservation(pool: PgPool)
         let mut failed = false;
         for n in 0..copies {
             let key = format!("direct-{consume}-{n}");
-            failed=sqlx::query("INSERT INTO history.export_jobs(tenant_id,request_key,asset_id,property_id,property_version,start_ms,end_ms,manifest_id,restore_generation,row_count,payload,fingerprint,file_bytes,admitted_by) SELECT tenant_id,$2,asset_id,property_id,property_version,start_ms,end_ms,manifest_id,restore_generation,row_count,payload,fingerprint,file_bytes,$3 FROM history.export_jobs WHERE job_id=$1").bind(ticket.id()).bind(key).bind(res).execute(&mut *tx).await.is_err();
+            failed = sqlx::query!(
+                r"
+                INSERT INTO history.export_jobs (
+                    tenant_id,
+                    request_key,
+                    asset_id,
+                    property_id,
+                    property_version,
+                    start_ms,
+                    end_ms,
+                    manifest_id,
+                    restore_generation,
+                    row_count,
+                    payload,
+                    fingerprint,
+                    file_bytes,
+                    admitted_by)
+                SELECT tenant_id,
+                    $2,
+                    asset_id,
+                    property_id,
+                    property_version,
+                    start_ms,
+                    end_ms,
+                    manifest_id,
+                    restore_generation,
+                    row_count,
+                    payload,
+                    fingerprint,
+                    file_bytes,
+                    $3
+                FROM history.export_jobs
+                WHERE job_id = $1
+                ",
+                ticket.id(),
+                key,
+                res
+            )
+            .execute(&mut *tx)
+            .await
+            .is_err();
             if failed {
                 break;
             }
@@ -515,7 +807,13 @@ async fn each_creation_consumes_one_distinct_preflight_reservation(pool: PgPool)
             tx.rollback().await.unwrap();
         } else {
             if consume {
-                sqlx::query("DELETE FROM history.work_reservations WHERE tenant_id='tenant-a' AND reservation_id=$1").bind(res).execute(&mut *tx).await.unwrap();
+                sqlx::query!(
+                    "DELETE FROM history.work_reservations WHERE tenant_id = 'tenant-a' AND reservation_id = $1",
+                    res,
+                )
+                .execute(&mut *tx)
+                .await
+                .unwrap();
             }
             failed = tx.commit().await.is_err();
         }
@@ -532,7 +830,29 @@ async fn exports_and_other_history_work_share_independent_slot_and_byte_limits(p
     let req = request();
     let budgets = fleetiq_postgres::PostgresHistoryBudgets::new(pool.clone());
     let repo = PostgresExports::new(pool.clone());
-    sqlx::query("INSERT INTO history.lifecycle_policies(tenant_id,revision,actor_id,hot_days,archive_days,max_jobs,max_bytes) VALUES('tenant-a',2,'operator-a',7,30,1,16777216)").execute(&pool).await.unwrap();
+    sqlx::query!(
+        r"
+        INSERT INTO history.lifecycle_policies (
+            tenant_id,
+            revision,
+            actor_id,
+            hot_days,
+            archive_days,
+            max_jobs,
+            max_bytes)
+        VALUES (
+            'tenant-a',
+            2,
+            'operator-a',
+            7,
+            30,
+            1,
+            16777216)
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     let key = ExportKey::new("slot-first").unwrap();
     let ticket = fleetiq_server::request_export(pool.clone(), &key, &req)
         .await
@@ -561,7 +881,29 @@ async fn exports_and_other_history_work_share_independent_slot_and_byte_limits(p
         Err(ExportFailure::Denied)
     );
     budgets.release(req.tenant(), res).await.unwrap();
-    sqlx::query("INSERT INTO history.lifecycle_policies(tenant_id,revision,actor_id,hot_days,archive_days,max_jobs,max_bytes) VALUES('tenant-a',3,'operator-a',7,30,10,4194304)").execute(&pool).await.unwrap();
+    sqlx::query!(
+        r"
+        INSERT INTO history.lifecycle_policies (
+            tenant_id,
+            revision,
+            actor_id,
+            hot_days,
+            archive_days,
+            max_jobs,
+            max_bytes)
+        VALUES (
+            'tenant-a',
+            3,
+            'operator-a',
+            7,
+            30,
+            10,
+            4194304)
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     let ticket =
         fleetiq_server::request_export(pool.clone(), &ExportKey::new("byte-first").unwrap(), &req)
             .await
@@ -604,14 +946,14 @@ async fn simultaneous_identical_requests_converge_on_one_frozen_generation(pool:
     );
     assert_eq!(a.unwrap(), b.unwrap());
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM history.export_jobs")
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM history.export_jobs")
             .fetch_one(&pool)
             .await
             .unwrap(),
         1
     );
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM history.work_reservations")
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM history.work_reservations")
             .fetch_one(&pool)
             .await
             .unwrap(),
@@ -681,7 +1023,7 @@ async fn failed_capture_returns_a_same_key_winner_that_committed_during_capture(
     release.send(()).unwrap();
     assert_eq!(losing.await.unwrap().unwrap(), winning);
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM history.export_jobs")
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM history.export_jobs")
             .fetch_one(&pool)
             .await
             .unwrap(),

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM history.work_reservations WHERE tenant_id = $1 AND expires_at <= clock_timestamp()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e758861c3ab1a40785f54ae668c9fcd1c9b71c24d52f71ff85345481098527b5"
+}

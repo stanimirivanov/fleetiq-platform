@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE history.work_reservations SET expires_at = clock_timestamp() WHERE tenant_id = 'tenant-a'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "9540dc86fc1a506bdcddbe0de425b330e029146385325d2abbd602e22455ce14"
+}

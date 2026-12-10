@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "ALTER TABLE projection.unavailable_heads RENAME TO tenant_heads",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "f18acb459493d50d406b48be795428c2e6011aa6875ae402c60bdc0188a95e83"
+}

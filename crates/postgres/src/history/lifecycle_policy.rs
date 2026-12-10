@@ -28,14 +28,18 @@ impl PostgresLifecyclePolicyRepository {
             .filter(|_| expected >= 0)
             .ok_or(sqlx::Error::Protocol("invalid lifecycle revision".into()))?;
         let mut tx = self.pool.begin().await?;
-        sqlx::query("SELECT tenant_id FROM metadata.tenants WHERE tenant_id=$1 FOR UPDATE")
+        sqlx::query("SELECT tenant_id FROM metadata.tenants WHERE tenant_id = $1 FOR UPDATE")
             .bind(tenant.as_str())
             .fetch_one(&mut *tx)
             .await?;
-        let current: i64 = sqlx::query_scalar(
-            "SELECT COALESCE(MAX(revision),0) FROM history.lifecycle_policies WHERE tenant_id=$1",
+        let current: i64 = sqlx::query_scalar!(
+            r#"
+            SELECT COALESCE(MAX(revision), 0) AS "revision!"
+            FROM history.lifecycle_policies
+            WHERE tenant_id = $1
+            "#,
+            tenant.as_str()
         )
-        .bind(tenant.as_str())
         .fetch_one(&mut *tx)
         .await?;
         if current != expected {
@@ -50,15 +54,55 @@ impl PostgresLifecyclePolicyRepository {
                 Some(p.max_bytes()),
             ),
         };
-        sqlx::query("INSERT INTO history.lifecycle_policies (tenant_id,revision,actor_id,hot_days,archive_days,max_jobs,max_bytes) VALUES ($1,$2,$3,$4,$5,$6,$7)")
-            .bind(tenant.as_str()).bind(next).bind(actor.as_str()).bind(hot).bind(archive).bind(jobs).bind(bytes).execute(&mut *tx).await?;
+        sqlx::query!(
+            r"
+            INSERT INTO history.lifecycle_policies (
+                tenant_id,
+                revision,
+                actor_id,
+                hot_days,
+                archive_days,
+                max_jobs,
+                max_bytes)
+            VALUES (
+                $1,
+                $2,
+                $3,
+                $4,
+                $5,
+                $6,
+                $7)
+            ",
+            tenant.as_str(),
+            next,
+            actor.as_str(),
+            hot,
+            archive,
+            jobs,
+            bytes
+        )
+        .execute(&mut *tx)
+        .await?;
         tx.commit().await
     }
     /// Reads the latest policy, returning disabled revision zero for absent policy.
     /// # Errors
     /// Returns storage failures or invalid durable policy values.
     pub async fn latest(&self, tenant: &TenantId) -> Result<(i64, LifecycleSettings), sqlx::Error> {
-        let row = sqlx::query("SELECT revision,hot_days,archive_days,max_jobs,max_bytes FROM history.lifecycle_policies WHERE tenant_id=$1 ORDER BY revision DESC LIMIT 1").bind(tenant.as_str()).fetch_optional(&self.pool).await?;
+        let row = sqlx::query(indoc::indoc! { r"
+            SELECT revision,
+                hot_days,
+                archive_days,
+                max_jobs,
+                max_bytes
+            FROM history.lifecycle_policies
+            WHERE tenant_id = $1
+            ORDER BY revision DESC
+            LIMIT 1
+            " })
+        .bind(tenant.as_str())
+        .fetch_optional(&self.pool)
+        .await?;
         let Some(row) = row else {
             return Ok((0, LifecycleSettings::Disabled));
         };

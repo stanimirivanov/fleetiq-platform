@@ -9,6 +9,10 @@ use crate::{
 };
 use fleetiq_ingestion::{ProtocolArtifactStore, ProtocolPackageCatalog};
 impl PostgresProtocolRoutingRepository {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Keep the statements and Rust steps of the database operation together."
+    )]
     pub(super) async fn replace(
         &self,
         command: &ProtocolRouteCommand,
@@ -40,7 +44,7 @@ impl PostgresProtocolRoutingRepository {
         }
         let mut transaction = self.pool.begin().await.map_err(classify_database_error)?;
         let active = sqlx::query_scalar!(
-            "SELECT is_active FROM metadata.tenants WHERE tenant_id=$1 FOR SHARE",
+            "SELECT is_active FROM metadata.tenants WHERE tenant_id = $1 FOR SHARE",
             command.tenant_id.as_str()
         )
         .fetch_optional(&mut *transaction)
@@ -49,13 +53,41 @@ impl PostgresProtocolRoutingRepository {
         if active != Some(true) {
             return Ok(ProtocolRouteWrite::Unavailable);
         }
-        sqlx::query!(r"INSERT INTO ingestion.protocol_route_heads (tenant_id,device_asset_id,channel_id,revision)
-            SELECT tenant_id,device_asset_id,$3,0 FROM metadata.communication_devices WHERE tenant_id=$1 AND device_asset_id=$2
-            ON CONFLICT (tenant_id,device_asset_id,channel_id) DO NOTHING",command.tenant_id.as_str(),command.device_asset_id.as_str(),command.channel_id.as_str())
-            .execute(&mut *transaction).await.map_err(classify_database_error)?;
+        sqlx::query!(
+            r"
+            INSERT INTO ingestion.protocol_route_heads (
+                tenant_id,
+                device_asset_id,
+                channel_id,
+                revision)
+            SELECT tenant_id,
+                device_asset_id,
+                $3,
+                0
+            FROM metadata.communication_devices
+            WHERE tenant_id = $1
+                AND device_asset_id = $2
+            ON CONFLICT (tenant_id,
+                device_asset_id,
+                channel_id)
+                DO NOTHING
+            ",
+            command.tenant_id.as_str(),
+            command.device_asset_id.as_str(),
+            command.channel_id.as_str()
+        )
+        .execute(&mut *transaction)
+        .await
+        .map_err(classify_database_error)?;
         let current = sqlx::query_scalar!(
-            r"SELECT revision FROM ingestion.protocol_route_heads
-            WHERE tenant_id=$1 AND device_asset_id=$2 AND channel_id=$3 FOR UPDATE",
+            r"
+            SELECT revision
+            FROM ingestion.protocol_route_heads
+            WHERE tenant_id = $1
+                AND device_asset_id = $2
+                AND channel_id = $3
+            FOR UPDATE
+            ",
             command.tenant_id.as_str(),
             command.device_asset_id.as_str(),
             command.channel_id.as_str()
@@ -136,15 +168,63 @@ async fn append_generation(
     let next = i64::from(next);
     // The head is private until commit. Deferred referential integrity binds
     // its final value to the appended immutable generation, including on retry.
-    sqlx::query!(r"UPDATE ingestion.protocol_route_heads SET revision=$4 WHERE tenant_id=$1 AND device_asset_id=$2 AND channel_id=$3",
-            command.tenant_id.as_str(),command.device_asset_id.as_str(),command.channel_id.as_str(),next)
-            .execute(&mut *connection).await.map_err(classify_database_error)?;
+    sqlx::query!(
+        r"
+        UPDATE
+            ingestion.protocol_route_heads
+        SET revision = $4
+        WHERE tenant_id = $1
+            AND device_asset_id = $2
+            AND channel_id = $3
+        ",
+        command.tenant_id.as_str(),
+        command.device_asset_id.as_str(),
+        command.channel_id.as_str(),
+        next
+    )
+    .execute(&mut *connection)
+    .await
+    .map_err(classify_database_error)?;
     let time = command.recorded_at.get();
-    sqlx::query!(r"INSERT INTO ingestion.protocol_route_revisions
-            (tenant_id,device_asset_id,channel_id,revision,protocol_package_id,protocol_package_version,wit_world,policy_version,actor_id,recorded_at_ms)
-            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",command.tenant_id.as_str(),command.device_asset_id.as_str(),command.channel_id.as_str(),next,
-            package,version,world,policy,command.actor_id.as_str(),time)
-            .execute(&mut *connection).await.map_err(classify_database_error)?;
+    sqlx::query!(
+        r"
+        INSERT INTO ingestion.protocol_route_revisions (
+            tenant_id,
+            device_asset_id,
+            channel_id,
+            revision,
+            protocol_package_id,
+            protocol_package_version,
+            wit_world,
+            policy_version,
+            actor_id,
+            recorded_at_ms)
+        VALUES (
+            $1,
+            $2,
+            $3,
+            $4,
+            $5,
+            $6,
+            $7,
+            $8,
+            $9,
+            $10)
+        ",
+        command.tenant_id.as_str(),
+        command.device_asset_id.as_str(),
+        command.channel_id.as_str(),
+        next,
+        package,
+        version,
+        world,
+        policy,
+        command.actor_id.as_str(),
+        time
+    )
+    .execute(&mut *connection)
+    .await
+    .map_err(classify_database_error)?;
     let route = read::find(
         connection,
         &command.tenant_id,

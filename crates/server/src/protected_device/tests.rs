@@ -259,39 +259,77 @@ async fn device_path_rejects_other_methods() {
 async fn configured_device_query_uses_current_postgres_grant(
     pool: PgPool,
 ) -> Result<(), Box<dyn Error>> {
-    sqlx::query("INSERT INTO metadata.tenants (tenant_id) VALUES ('tenant-a'), ('tenant-b')")
+    sqlx::query!("INSERT INTO metadata.tenants ( tenant_id) VALUES ( 'tenant-a'), ( 'tenant-b')")
         .execute(&pool)
         .await?;
-    sqlx::query("INSERT INTO identity.actors (actor_id) VALUES ('actor-a')")
+    sqlx::query!("INSERT INTO identity.actors ( actor_id) VALUES ( 'actor-a')")
         .execute(&pool)
         .await?;
-    sqlx::query(
-        "INSERT INTO identity.external_actor_identities \
-         (authority_id, subject, actor_id) VALUES ('workload', 'reader', 'actor-a')",
+    sqlx::query!(
+        r"
+        INSERT INTO identity.external_actor_identities (
+            authority_id,
+            subject,
+            actor_id)
+        VALUES (
+            'workload',
+            'reader',
+            'actor-a')
+        "
     )
     .execute(&pool)
     .await?;
-    sqlx::query(
-        "INSERT INTO identity.tenant_action_grants \
-         (tenant_id, actor_id, action) VALUES ('tenant-a', 'actor-a', 'metadata.read')",
+    sqlx::query!(
+        r"
+        INSERT INTO identity.tenant_action_grants (
+            tenant_id,
+            actor_id,
+            action)
+        VALUES (
+            'tenant-a',
+            'actor-a',
+            'metadata.read')
+        "
     )
     .execute(&pool)
     .await?;
     for tenant in ["tenant-a", "tenant-b"] {
-        sqlx::query(
-            "INSERT INTO metadata.asset_type_definitions \
-             (tenant_id, type_id, version, display_name, property_count) \
-             VALUES ($1, 'communication.gateway', 1, 'Communication gateway', 0)",
+        sqlx::query!(
+            r"
+            INSERT INTO metadata.asset_type_definitions (
+                tenant_id,
+                type_id,
+                version,
+                display_name,
+                property_count)
+            VALUES (
+                $1,
+                'communication.gateway',
+                1,
+                'Communication gateway',
+                0)
+            ",
+            tenant
         )
-        .bind(tenant)
         .execute(&pool)
         .await?;
-        sqlx::query(
-            "INSERT INTO metadata.assets \
-             (tenant_id, asset_id, type_id, type_version, display_name) \
-             VALUES ($1, 'gateway-1', 'communication.gateway', 1, 'Gateway')",
+        sqlx::query!(
+            r"
+            INSERT INTO metadata.assets (
+                tenant_id,
+                asset_id,
+                type_id,
+                type_version,
+                display_name)
+            VALUES (
+                $1,
+                'gateway-1',
+                'communication.gateway',
+                1,
+                'Gateway')
+            ",
+            tenant
         )
-        .bind(tenant)
         .execute(&pool)
         .await?;
     }
@@ -329,9 +367,13 @@ async fn configured_device_query_uses_current_postgres_grant(
         StatusCode::FORBIDDEN
     );
 
-    sqlx::query(
-        "DELETE FROM identity.tenant_action_grants \
-         WHERE tenant_id = 'tenant-a' AND actor_id = 'actor-a' AND action = 'metadata.read'",
+    sqlx::query!(
+        r"
+        DELETE FROM identity.tenant_action_grants
+        WHERE tenant_id = 'tenant-a'
+            AND actor_id = 'actor-a'
+            AND action = 'metadata.read'
+        "
     )
     .execute(&pool)
     .await?;

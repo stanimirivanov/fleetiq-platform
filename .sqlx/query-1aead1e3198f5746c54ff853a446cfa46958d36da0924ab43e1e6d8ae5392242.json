@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE\n            history.archive_jobs\n        SET generation = 1,\n            lease_until = clock_timestamp(),\n            reservation_id = 1,\n            object_sha256 = sha256 ('historical'::bytea),\n            object_bytes = 10\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "1aead1e3198f5746c54ff853a446cfa46958d36da0924ab43e1e6d8ae5392242"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "ALTER TABLE ingestion.decoded_observations RENAME TO unavailable_fixture",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "8243f6704037a6ea8af1e6c42e879d6c97185f5898fc66575246bf9a8b65d38e"
+}

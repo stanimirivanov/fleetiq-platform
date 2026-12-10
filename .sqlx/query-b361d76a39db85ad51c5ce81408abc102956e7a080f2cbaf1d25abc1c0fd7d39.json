@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT EXISTS (\n                    SELECT 1\n                    FROM identity.platform_action_grants AS grant_state\n                        INNER JOIN identity.actors AS actor_state ON actor_state.actor_id = grant_state.actor_id\n                    WHERE grant_state.actor_id = $1\n                        AND grant_state.action = $2\n                        AND actor_state.is_active) AS \"allowed!\"\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "allowed!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "b361d76a39db85ad51c5ce81408abc102956e7a080f2cbaf1d25abc1c0fd7d39"
+}

@@ -1,0 +1,44 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT r.generation AS \"generation!\",\n                r.actor_id AS \"actor!\",\n                floor(extract(epoch FROM r.recorded_at) * 1000)::bigint AS \"recorded!\"\n            FROM analytics.recover_work ($1, $2, $3, $4, $5, $6, $7, $8) r\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "generation!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "actor!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "recorded!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Jsonb",
+        "Int8",
+        "Bytea"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "489b410cf20cf84fcecec50893ed51cfaea18456b8ee12ce75692ad42a6561d2"
+}

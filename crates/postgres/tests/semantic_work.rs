@@ -28,17 +28,17 @@ fn worker(pool: &PgPool) -> TestWorker {
     )
 }
 async fn status(pool: &PgPool) -> Result<String, sqlx::Error> {
-    sqlx::query_scalar("SELECT status FROM history.semantic_work ORDER BY message_id LIMIT 1")
+    sqlx::query_scalar!("SELECT status FROM history.semantic_work ORDER BY message_id LIMIT 1")
         .fetch_one(pool)
         .await
 }
 async fn count(pool: &PgPool) -> Result<i64, sqlx::Error> {
-    sqlx::query_scalar("SELECT count(*) FROM history.asset_property_changes")
+    sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM history.asset_property_changes")
         .fetch_one(pool)
         .await
 }
 async fn expire(pool: &PgPool) -> Result<(), sqlx::Error> {
-    sqlx::query("UPDATE history.semantic_work SET lease_until_ms=0 WHERE status='pending'")
+    sqlx::query!("UPDATE history.semantic_work SET lease_until_ms = 0 WHERE status = 'pending'")
         .execute(pool)
         .await?;
     Ok(())
@@ -50,7 +50,7 @@ async fn committed_source_is_processed_once_with_explicit_time_choices(
 ) -> Result<(), Box<dyn Error>> {
     setup(&pool, true).await?;
     let (basis, known): (String, i64) =
-        sqlx::query_as("SELECT event_time_basis,known_at_ms FROM history.semantic_work")
+        sqlx::query_as("SELECT event_time_basis, known_at_ms FROM history.semantic_work")
             .fetch_one(&pool)
             .await?;
     assert_eq!(basis, "device_recorded");
@@ -60,7 +60,7 @@ async fn committed_source_is_processed_once_with_explicit_time_choices(
     assert_eq!(count(&pool).await?, 1);
     assert_eq!(status(&pool).await?, "completed");
     let (event, cutoff): (i64, i64) = sqlx::query_as(
-        "SELECT event_at_ms,resolution_known_at_ms FROM history.asset_property_changes",
+        "SELECT event_at_ms, resolution_known_at_ms FROM history.asset_property_changes",
     )
     .fetch_one(&pool)
     .await?;
@@ -93,7 +93,7 @@ async fn selected_revision_survives_restart_and_later_correction(
         )?)
         .await?;
     assert!(
-        sqlx::query("UPDATE history.semantic_work SET binding_revision=2")
+        sqlx::query!("UPDATE history.semantic_work SET binding_revision = 2")
             .execute(&pool)
             .await
             .is_err()
@@ -104,7 +104,7 @@ async fn selected_revision_survives_restart_and_later_correction(
     assert_eq!(worker(&pool).run_once().await?, SemanticTick::Completed);
     assert_eq!(count(&pool).await?, 1);
     let revision: bigdecimal::BigDecimal =
-        sqlx::query_scalar("SELECT binding_revision FROM history.asset_property_changes")
+        sqlx::query_scalar!("SELECT binding_revision FROM history.asset_property_changes")
             .fetch_one(&pool)
             .await?;
     assert_eq!(revision, bigdecimal::BigDecimal::from(1));
@@ -160,12 +160,27 @@ async fn append_failure_rolls_back_terminal_progress_and_retries_saved_selection
     )
     .await?;
     assert!(repo.pin(&lease, &candidate).await?);
-    sqlx::raw_sql("CREATE FUNCTION public.fail_semantic_append() RETURNS TRIGGER LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic failure'; END; $$; CREATE TRIGGER fail_append AFTER INSERT ON history.asset_property_changes FOR EACH ROW EXECUTE FUNCTION public.fail_semantic_append();")
-        .execute(&pool).await?;
+    sqlx::raw_sql(indoc::indoc! { r"
+        CREATE FUNCTION public.fail_semantic_append ()
+            RETURNS TRIGGER
+            LANGUAGE plpgsql
+            AS $$
+        BEGIN
+            RAISE EXCEPTION 'synthetic failure';
+        END;
+        $$;
+
+        CREATE TRIGGER fail_append
+            AFTER INSERT ON history.asset_property_changes
+            FOR EACH ROW
+            EXECUTE FUNCTION public.fail_semantic_append ();
+        " })
+    .execute(&pool)
+    .await?;
     assert!(repo.complete(&lease, &candidate).await.is_err());
     assert_eq!(count(&pool).await?, 0);
     assert_eq!(status(&pool).await?, "pending");
-    sqlx::query("DROP TRIGGER fail_append ON history.asset_property_changes")
+    sqlx::query!("DROP TRIGGER fail_append ON history.asset_property_changes")
         .execute(&pool)
         .await?;
     expire(&pool).await?;
@@ -189,14 +204,14 @@ async fn suspension_blocks_claim_and_inflight_completion_until_reactivation(
     )
     .await?;
     assert!(repo.pin(&lease, &candidate).await?);
-    sqlx::query("UPDATE metadata.tenants SET is_active=FALSE")
+    sqlx::query!("UPDATE metadata.tenants SET is_active = FALSE")
         .execute(&pool)
         .await?;
     assert!(!repo.complete(&lease, &candidate).await?);
     assert_eq!(count(&pool).await?, 0);
     expire(&pool).await?;
     assert!(repo.claim().await?.is_none());
-    sqlx::query("UPDATE metadata.tenants SET is_active=TRUE")
+    sqlx::query!("UPDATE metadata.tenants SET is_active = TRUE")
         .execute(&pool)
         .await?;
     assert_eq!(worker(&pool).run_once().await?, SemanticTick::Completed);
@@ -235,9 +250,9 @@ async fn abandoned_final_attempt_is_retained_and_time_policy_cannot_change(
     setup(&pool, true).await?;
     let repo = PostgresSemanticWorkRepository::new(pool.clone());
     for sql in [
-        "UPDATE history.semantic_work SET known_at_ms=known_at_ms+1",
-        "UPDATE history.semantic_work SET event_time_basis='received_at'",
-        "UPDATE history.semantic_work SET status='unresolved'",
+        "UPDATE history.semantic_work SET known_at_ms = known_at_ms + 1",
+        "UPDATE history.semantic_work SET event_time_basis = 'received_at'",
+        "UPDATE history.semantic_work SET status = 'unresolved'",
     ] {
         assert!(sqlx::query(sql).execute(&pool).await.is_err());
     }
@@ -248,9 +263,9 @@ async fn abandoned_final_attempt_is_retained_and_time_policy_cannot_change(
     assert!(repo.claim().await?.is_none());
     assert_eq!(status(&pool).await?, "exhausted");
     for sql in [
-        "UPDATE history.semantic_work SET known_at_ms=known_at_ms+1",
-        "UPDATE history.semantic_work SET event_time_basis='received_at'",
-        "UPDATE history.semantic_work SET status='pending'",
+        "UPDATE history.semantic_work SET known_at_ms = known_at_ms + 1",
+        "UPDATE history.semantic_work SET event_time_basis = 'received_at'",
+        "UPDATE history.semantic_work SET status = 'pending'",
         "DELETE FROM history.semantic_work",
     ] {
         assert!(sqlx::query(sql).execute(&pool).await.is_err());
@@ -264,19 +279,66 @@ async fn source_rollback_rolls_back_handoff_and_foreign_source_is_rejected(
 ) -> Result<(), Box<dyn Error>> {
     setup(&pool, true).await?;
     let mut tx = pool.begin().await?;
-    sqlx::query("INSERT INTO ingestion.decoded_observations SELECT tenant_id,message_id,protocol_package_id,protocol_package_version,1,endpoint_id,signal_id,device_recorded_at_ms,value_kind,value_boolean,value_integer,value_decimal,value_text,source_unit,quality FROM ingestion.decoded_observations WHERE output_index=0")
-        .execute(&mut *tx).await?;
-    let pending: i64 = sqlx::query_scalar("SELECT count(*) FROM history.semantic_work")
-        .fetch_one(&mut *tx)
-        .await?;
+    sqlx::query!(
+        r"
+        INSERT INTO ingestion.decoded_observations
+        SELECT tenant_id,
+            message_id,
+            protocol_package_id,
+            protocol_package_version,
+            1,
+            endpoint_id,
+            signal_id,
+            device_recorded_at_ms,
+            value_kind,
+            value_boolean,
+            value_integer,
+            value_decimal,
+            value_text,
+            source_unit,
+            quality
+        FROM ingestion.decoded_observations
+        WHERE output_index = 0
+        "
+    )
+    .execute(&mut *tx)
+    .await?;
+    let pending: i64 =
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM history.semantic_work")
+            .fetch_one(&mut *tx)
+            .await?;
     assert_eq!(pending, 2);
     tx.rollback().await?;
-    let pending: i64 = sqlx::query_scalar("SELECT count(*) FROM history.semantic_work")
-        .fetch_one(&pool)
-        .await?;
+    let pending: i64 =
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM history.semantic_work")
+            .fetch_one(&pool)
+            .await?;
     assert_eq!(pending, 1);
-    assert!(sqlx::query("INSERT INTO history.semantic_work (tenant_id,message_id,protocol_package_id,protocol_package_version,output_index,event_time_basis,known_at_ms) VALUES ('tenant-b','message-1','vendor.protocol','1',0,'received_at',0)")
-        .execute(&pool).await.is_err());
+    assert!(
+        sqlx::query!(
+            r"
+            INSERT INTO history.semantic_work (
+                tenant_id,
+                message_id,
+                protocol_package_id,
+                protocol_package_version,
+                output_index,
+                event_time_basis,
+                known_at_ms)
+            VALUES (
+                'tenant-b',
+                'message-1',
+                'vendor.protocol',
+                '1',
+                0,
+                'received_at',
+                0)
+            "
+        )
+        .execute(&pool)
+        .await
+        .is_err()
+    );
     Ok(())
 }
 
@@ -286,33 +348,81 @@ async fn pre_migration_discovery_has_bounded_checkpoint_and_receipt_fallback(
 ) -> Result<(), Box<dyn Error>> {
     // Model legacy source rows with only the new handoff trigger disabled;
     // all historical source constraints and immutable facts remain active.
-    sqlx::query(
-        "ALTER TABLE ingestion.decoded_observations DISABLE TRIGGER enqueue_semantic_observation",
+    sqlx::query!(
+        "ALTER TABLE ingestion.decoded_observations DISABLE TRIGGER enqueue_semantic_observation"
     )
     .execute(&pool)
     .await?;
     setup(&pool, true).await?;
-    sqlx::raw_sql("INSERT INTO ingestion.accepted_messages SELECT tenant_id, 'old-'||n, device_asset_id,protocol_package_id,protocol_package_version,received_at_ms,payload FROM ingestion.accepted_messages CROSS JOIN generate_series(1,65) n; INSERT INTO ingestion.decoded_message_results SELECT tenant_id,message_id,protocol_package_id,protocol_package_version,1 FROM ingestion.accepted_messages WHERE message_id<>'message-1'; INSERT INTO ingestion.decoded_observations (tenant_id,message_id,protocol_package_id,protocol_package_version,output_index,endpoint_id,signal_id,value_kind,value_integer,source_unit,quality) SELECT tenant_id,message_id,protocol_package_id,protocol_package_version,0,'can-primary','bus.voltage','integer',48,'volt','good' FROM ingestion.accepted_messages WHERE message_id<>'message-1';")
-        .execute(&pool).await?;
-    sqlx::query(
-        "ALTER TABLE ingestion.decoded_observations ENABLE TRIGGER enqueue_semantic_observation",
+    sqlx::raw_sql(indoc::indoc! { r"
+        INSERT INTO ingestion.accepted_messages
+        SELECT tenant_id,
+            'old-' || n,
+            device_asset_id,
+            protocol_package_id,
+            protocol_package_version,
+            received_at_ms,
+            payload
+        FROM ingestion.accepted_messages
+            CROSS JOIN generate_series(1, 65) n;
+
+        INSERT INTO ingestion.decoded_message_results
+        SELECT tenant_id,
+            message_id,
+            protocol_package_id,
+            protocol_package_version,
+            1
+        FROM ingestion.accepted_messages
+        WHERE message_id <> 'message-1';
+
+        INSERT INTO ingestion.decoded_observations (
+            tenant_id,
+            message_id,
+            protocol_package_id,
+            protocol_package_version,
+            output_index,
+            endpoint_id,
+            signal_id,
+            value_kind,
+            value_integer,
+            source_unit,
+            quality)
+        SELECT tenant_id,
+            message_id,
+            protocol_package_id,
+            protocol_package_version,
+            0,
+            'can-primary',
+            'bus.voltage',
+            'integer',
+            48,
+            'volt',
+            'good'
+        FROM ingestion.accepted_messages
+        WHERE message_id <> 'message-1';
+        " })
+    .execute(&pool)
+    .await?;
+    sqlx::query!(
+        "ALTER TABLE ingestion.decoded_observations ENABLE TRIGGER enqueue_semantic_observation"
     )
     .execute(&pool)
     .await?;
     let repo = PostgresSemanticWorkRepository::new(pool.clone());
     for expected in [32_i64, 64, 66, 66] {
         repo.seed().await?;
-        let actual: i64 = sqlx::query_scalar("SELECT count(*) FROM history.semantic_work")
-            .fetch_one(&pool)
-            .await?;
+        let actual: i64 =
+            sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM history.semantic_work")
+                .fetch_one(&pool)
+                .await?;
         assert_eq!(actual, expected);
     }
-    let complete: bool = sqlx::query_scalar("SELECT completed FROM history.semantic_backfill")
+    let complete: bool = sqlx::query_scalar!("SELECT completed FROM history.semantic_backfill")
         .fetch_one(&pool)
         .await?;
     assert!(complete);
-    let basis: String = sqlx::query_scalar(
-        "SELECT event_time_basis FROM history.semantic_work WHERE message_id='old-1'",
+    let basis: String = sqlx::query_scalar!(
+        "SELECT event_time_basis FROM history.semantic_work WHERE message_id = 'old-1'"
     )
     .fetch_one(&pool)
     .await?;
@@ -320,7 +430,7 @@ async fn pre_migration_discovery_has_bounded_checkpoint_and_receipt_fallback(
     assert_eq!(worker(&pool).run_once().await?, SemanticTick::Completed);
     assert_eq!(worker(&pool).run_once().await?, SemanticTick::Completed);
     let fallback: i64 = sqlx::query_scalar(
-        "SELECT event_at_ms FROM history.asset_property_changes WHERE message_id='old-1'",
+        "SELECT event_at_ms FROM history.asset_property_changes WHERE message_id = 'old-1'",
     )
     .fetch_one(&pool)
     .await?;
@@ -397,7 +507,7 @@ async fn saved_selection_does_not_repeat_candidate_discovery_after_restart(
     assert_eq!(worker(&pool).run_once().await?, SemanticTick::Completed);
     assert_eq!(count(&pool).await?, 1);
     let selected: String =
-        sqlx::query_scalar("SELECT binding_id FROM history.asset_property_changes")
+        sqlx::query_scalar!("SELECT binding_id FROM history.asset_property_changes")
             .fetch_one(&pool)
             .await?;
     assert_eq!(selected, "binding-1");

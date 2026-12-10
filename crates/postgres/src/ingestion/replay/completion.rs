@@ -20,13 +20,30 @@ impl PostgresReplayRepository {
         let t = lease.work.message.tenant_id().as_str();
         let id = lease.work.message.id().as_str();
         let mut tx = self.pool.begin().await.map_err(classify_database_error)?;
-        sqlx::query!("SELECT current_sequence FROM ingestion.replay_sessions WHERE tenant_id=$1 AND session_id=$2 FOR UPDATE",t,&lease.work.session).fetch_one(&mut *tx).await.map_err(classify_database_error)?;
+        sqlx::query!(
+            r"
+            SELECT current_sequence
+            FROM ingestion.replay_sessions
+            WHERE tenant_id = $1
+                AND session_id = $2
+            FOR UPDATE
+            ",
+            t,
+            &lease.work.session
+        )
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(classify_database_error)?;
         let Some(row) = sqlx::query!(
             r#"
-            SELECT status,generation,next_state,(lease_until_ms>floor(extract(epoch FROM clock_timestamp())*1000)::bigint) AS "valid"
+            SELECT status,
+                generation,
+                next_state,
+                (lease_until_ms > floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint) AS "valid"
             FROM ingestion.replay_work
-            WHERE tenant_id=$1
-            AND message_id=$2 FOR UPDATE
+            WHERE tenant_id = $1
+                AND message_id = $2
+            FOR UPDATE
             "#,
             t,
             id
@@ -55,8 +72,39 @@ impl PostgresReplayRepository {
         }
         PostgresDecodedObservationLog::append_in_transaction(batch, &mut tx).await?;
         if !complete {
-            sqlx::query!("UPDATE ingestion.replay_work SET status='completed',next_state=$3 WHERE tenant_id=$1 AND message_id=$2",t,id,state).execute(&mut *tx).await.map_err(classify_database_error)?;
-            sqlx::query!("UPDATE ingestion.replay_sessions SET current_sequence=$3,state=$4 WHERE tenant_id=$1 AND session_id=$2",t,&lease.work.session,i64::from(lease.work.sequence),state).execute(&mut *tx).await.map_err(classify_database_error)?;
+            sqlx::query!(
+                r"
+                UPDATE
+                    ingestion.replay_work
+                SET status = 'completed',
+                    next_state = $3
+                WHERE tenant_id = $1
+                    AND message_id = $2
+                ",
+                t,
+                id,
+                state
+            )
+            .execute(&mut *tx)
+            .await
+            .map_err(classify_database_error)?;
+            sqlx::query!(
+                r"
+                UPDATE
+                    ingestion.replay_sessions
+                SET current_sequence = $3,
+                    state = $4
+                WHERE tenant_id = $1
+                    AND session_id = $2
+                ",
+                t,
+                &lease.work.session,
+                i64::from(lease.work.sequence),
+                state
+            )
+            .execute(&mut *tx)
+            .await
+            .map_err(classify_database_error)?;
         }
         tx.commit().await.map_err(classify_database_error)?;
         Ok(true)

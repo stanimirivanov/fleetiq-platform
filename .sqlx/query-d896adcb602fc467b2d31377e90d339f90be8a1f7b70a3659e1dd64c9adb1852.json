@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO analytics.prepared_evaluations VALUES ( 'tenant-a', 'stale-preparation', '{}', '{}')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "d896adcb602fc467b2d31377e90d339f90be8a1f7b70a3659e1dd64c9adb1852"
+}

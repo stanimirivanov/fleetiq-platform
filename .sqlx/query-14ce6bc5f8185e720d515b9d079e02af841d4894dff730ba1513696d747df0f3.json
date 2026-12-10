@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DROP TRIGGER reject_test_intent ON analytics.alert_notification_intents",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "14ce6bc5f8185e720d515b9d079e02af841d4894dff730ba1513696d747df0f3"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        ALTER TABLE identity.tenant_action_grants\n            ADD CONSTRAINT private_fixture CHECK (actor_id <> 'admin-a')\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "a6ebe3dbb173f2aceca924b525378bde6f2da52febf366a0a698a105b969a55c"
+}

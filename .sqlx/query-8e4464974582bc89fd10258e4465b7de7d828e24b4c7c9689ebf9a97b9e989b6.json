@@ -1,0 +1,27 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                    SELECT EXISTS (\n                            SELECT 1\n                            FROM history.archive_jobs\n                            WHERE tenant_id = $1\n                                AND job_id = $2\n                                AND generation = $3\n                                AND object_sha256 = $4\n                                AND object_bytes = $5) AS \"exact!\"\n                    ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "exact!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8",
+        "Int8",
+        "Bytea",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "8e4464974582bc89fd10258e4465b7de7d828e24b4c7c9689ebf9a97b9e989b6"
+}

@@ -65,18 +65,20 @@ fn collect_nodes(node: &Value, nodes: &mut Vec<Value>) {
 async fn observe(pool: &PgPool, expected: Option<&str>) -> Result<Value, Box<dyn Error>> {
     use std::time::Instant;
     let mut tx = pool.begin().await?;
-    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+    sqlx::query!("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         .execute(&mut *tx)
         .await?;
-    sqlx::query("SET LOCAL statement_timeout = '2s'")
+    sqlx::query!("SET LOCAL statement_timeout = '2s'")
         .execute(&mut *tx)
         .await?;
     let mut latency = Vec::new();
     for _ in 0..5 {
         let started = Instant::now();
         let selected: Option<(String, bool)> = sqlx::query_as(
-            "SELECT evaluation_id,scheduled FROM analytics.next_alert_evidence('tenant-a','high',1)",
-        ).fetch_optional(&mut *tx).await?;
+            "SELECT evaluation_id, scheduled FROM analytics.next_alert_evidence ('tenant-a', 'high', 1)",
+        )
+        .fetch_optional(&mut *tx)
+        .await?;
         latency.push(started.elapsed().as_micros());
         assert_eq!(selected.as_ref().map(|row| row.0.as_str()), expected);
         if let Some((_, scheduled)) = selected {
@@ -86,10 +88,13 @@ async fn observe(pool: &PgPool, expected: Option<&str>) -> Result<Value, Box<dyn
             );
         }
     }
-    let plan: Value = sqlx::query_scalar(
-        "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)
-         SELECT * FROM analytics.next_alert_evidence('tenant-a','high',1)",
-    )
+    let plan: Value = sqlx::query_scalar(indoc::indoc! { r"
+        EXPLAIN (ANALYZE,
+            BUFFERS,
+            FORMAT JSON)
+        SELECT *
+        FROM analytics.next_alert_evidence ('tenant-a', 'high', 1)
+        " })
     .fetch_one(&mut *tx)
     .await?;
     tx.commit().await?;
@@ -110,37 +115,71 @@ async fn retain_history(
 ) -> Result<(), Box<dyn Error>> {
     // Bulk-load valid immutable historical envelopes and their historical receipts.
     // A different scope contributes unconsumed noise without changing the rule.
-    sqlx::query(
-        "WITH source AS (
-           SELECT 'retained-'||g AS id,jsonb_build_object(
-             'scope','asset-a','calculator','mean','version','1','configuration','history',
-             'start',$3::bigint-g*1000-1000,'end',$3::bigint-g*1000,
-             'finalize',$3::bigint-g*1000,'known',$3::bigint-g*1000,'inputs','[]'::jsonb) AS k
-           FROM generate_series($1::bigint,$2::bigint) g
-           UNION ALL
-           SELECT 'noise-'||g,jsonb_build_object(
-             'scope','other','calculator','mean','version','1','configuration','noise',
-             'start',$3::bigint-g*1000-1000,'end',$3::bigint-g*1000,
-             'finalize',$3::bigint-g*1000,'known',$3::bigint-g*1000,'inputs','[]'::jsonb)
-           FROM generate_series($1::bigint,$2::bigint) g
-         )
-         INSERT INTO analytics.evaluations
-           (tenant_id,evaluation_id,replay_key,key_digest,minimum_samples,evaluated_at_ms,outcome,outputs)
-         SELECT 'tenant-a',id,k,sha256(convert_to(k::text,'UTF8')),1,(k->>'known')::bigint,'insufficient','[]'
-         FROM source",
-    ).bind(from).bind(through).bind(base).execute(pool).await?;
-    sqlx::query(
-        "INSERT INTO analytics.alert_evaluation_receipts
-         (tenant_id,rule_id,revision,evaluation_id,activation_generation,disposition)
-         SELECT 'tenant-a','high',1,'retained-'||g,1,'historical'
-         FROM generate_series($1::bigint,$2::bigint) g",
+    sqlx::query!(
+        r"
+        WITH source AS (
+            SELECT 'retained-' || g AS id,
+                jsonb_build_object('scope', 'asset-a', 'calculator', 'mean', 'version', '1', 'configuration', 'history', 'start', $3::bigint - g * 1000 - 1000, 'end', $3::bigint - g * 1000, 'finalize', $3::bigint - g * 1000, 'known', $3::bigint - g * 1000, 'inputs', '[]'::jsonb) AS k
+            FROM generate_series($1::bigint, $2::bigint) g
+            UNION ALL
+            SELECT 'noise-' || g,
+                jsonb_build_object('scope', 'other', 'calculator', 'mean', 'version', '1', 'configuration', 'noise', 'start', $3::bigint - g * 1000 - 1000, 'end', $3::bigint - g * 1000, 'finalize', $3::bigint - g * 1000, 'known', $3::bigint - g * 1000, 'inputs', '[]'::jsonb)
+            FROM generate_series($1::bigint, $2::bigint) g)
+        INSERT INTO analytics.evaluations (
+            tenant_id,
+            evaluation_id,
+            replay_key,
+            key_digest,
+            minimum_samples,
+            evaluated_at_ms,
+            outcome,
+            outputs)
+        SELECT 'tenant-a',
+            id,
+            k,
+            sha256 (convert_to(k::text, 'UTF8')),
+            1, (k ->> 'known')::bigint,
+            'insufficient',
+            '[]'
+        FROM source
+        ",
+        from,
+        through,
+        base
     )
-    .bind(from)
-    .bind(through)
     .execute(pool)
     .await?;
-    sqlx::raw_sql("ANALYZE analytics.evaluations; ANALYZE analytics.alert_evaluation_receipts; ANALYZE analytics.calculator_work;")
-        .execute(pool).await?;
+    sqlx::query!(
+        r"
+        INSERT INTO analytics.alert_evaluation_receipts (
+            tenant_id,
+            rule_id,
+            revision,
+            evaluation_id,
+            activation_generation,
+            disposition)
+        SELECT 'tenant-a',
+            'high',
+            1,
+            'retained-' || g,
+            1,
+            'historical'
+        FROM generate_series($1::bigint, $2::bigint) g
+        ",
+        from,
+        through
+    )
+    .execute(pool)
+    .await?;
+    sqlx::raw_sql(indoc::indoc! { r"
+        ANALYZE analytics.evaluations;
+
+        ANALYZE analytics.alert_evaluation_receipts;
+
+        ANALYZE analytics.calculator_work;
+        " })
+    .execute(pool)
+    .await?;
     Ok(())
 }
 
@@ -190,10 +229,10 @@ async fn measured_retained_history_selection(pool: PgPool) -> Result<(), Box<dyn
     for id in ["late-a", "late-z"] {
         observe(&pool, Some(id)).await?;
         assert!(worker.advance_one().await?);
-        let disposition: String = sqlx::query_scalar(
-            "SELECT disposition FROM analytics.alert_evaluation_receipts WHERE evaluation_id=$1",
+        let disposition: String = sqlx::query_scalar!(
+            "SELECT disposition FROM analytics.alert_evaluation_receipts WHERE evaluation_id = $1",
+            id
         )
-        .bind(id)
         .fetch_one(&pool)
         .await?;
         assert_eq!(disposition, "out_of_order");

@@ -58,19 +58,24 @@ impl PostgresAssetPropertyChangeView {
         let row = sqlx::query_as!(
             StoredChangeRow,
             r"
-            SELECT change.event_at_ms, change.resolution_effective_at_ms,
-                   change.resolution_known_at_ms, binding.target_asset_id,
-                   binding.target_property_id, binding.target_property_version
+            SELECT change.event_at_ms,
+                change.resolution_effective_at_ms,
+                change.resolution_known_at_ms,
+                binding.target_asset_id,
+                binding.target_property_id,
+                binding.target_property_version
             FROM history.asset_property_changes AS change
-            JOIN metadata.signal_binding_revisions AS binding
-              ON binding.tenant_id = change.tenant_id
-             AND binding.binding_id = change.binding_id
-             AND binding.revision = change.binding_revision
-            WHERE change.tenant_id = $1 AND change.message_id = $2
-              AND change.protocol_package_id = $3
-              AND change.protocol_package_version = $4
-              AND change.output_index = $5 AND change.binding_id = $6
-              AND change.binding_revision = $7 AND change.event_time_basis = $8
+                JOIN metadata.signal_binding_revisions AS binding ON binding.tenant_id = change.tenant_id
+                    AND binding.binding_id = change.binding_id
+                    AND binding.revision = change.binding_revision
+            WHERE change.tenant_id = $1
+                AND change.message_id = $2
+                AND change.protocol_package_id = $3
+                AND change.protocol_package_version = $4
+                AND change.output_index = $5
+                AND change.binding_id = $6
+                AND change.binding_revision = $7
+                AND change.event_time_basis = $8
             ",
             tenant_id.as_str(),
             observation_id.message_id().as_str(),
@@ -79,7 +84,7 @@ impl PostgresAssetPropertyChangeView {
             i64::from(observation_id.output_index()),
             id.binding_id().as_str(),
             BigDecimal::from(id.binding_revision().get()),
-            basis_name(id.event_time_basis()),
+            basis_name(id.event_time_basis())
         )
         .fetch_optional(&self.pool)
         .await

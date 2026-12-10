@@ -120,7 +120,12 @@ async fn current_metadata_authority_precedes_query_validation_and_tenant_discove
             .0,
         StatusCode::NOT_FOUND
     );
-    sqlx::query("DELETE FROM identity.tenant_action_grants WHERE tenant_id='tenant-a' AND action='metadata.read'").execute(&pool).await.unwrap();
+    sqlx::query!(
+        "DELETE FROM identity.tenant_action_grants WHERE tenant_id = 'tenant-a' AND action = 'metadata.read'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     assert_eq!(response(&app, &url).await.0, StatusCode::FORBIDDEN);
     assert_eq!(response(&app, ROOT).await.0, StatusCode::FORBIDDEN);
 }
@@ -128,17 +133,17 @@ async fn current_metadata_authority_precedes_query_validation_and_tenant_discove
 async fn tenant_suspension_and_storage_failure_never_become_empty_complete_graphs(pool: PgPool) {
     let app = setup(&pool).await;
     let url = format!("{ROOT}?effective_at_ms=50&known_at_ms=50");
-    sqlx::query("UPDATE metadata.tenants SET is_active=false WHERE tenant_id='tenant-a'")
+    sqlx::query!("UPDATE metadata.tenants SET is_active = FALSE WHERE tenant_id = 'tenant-a'")
         .execute(&pool)
         .await
         .unwrap();
     assert_eq!(response(&app, &url).await.0, StatusCode::FORBIDDEN);
-    sqlx::query("UPDATE metadata.tenants SET is_active=true WHERE tenant_id='tenant-a'")
+    sqlx::query!("UPDATE metadata.tenants SET is_active = TRUE WHERE tenant_id = 'tenant-a'")
         .execute(&pool)
         .await
         .unwrap();
-    sqlx::query(
-        "ALTER TABLE metadata.asset_relationship_revisions RENAME TO unavailable_graph_fixture",
+    sqlx::query!(
+        "ALTER TABLE metadata.asset_relationship_revisions RENAME TO unavailable_graph_fixture"
     )
     .execute(&pool)
     .await

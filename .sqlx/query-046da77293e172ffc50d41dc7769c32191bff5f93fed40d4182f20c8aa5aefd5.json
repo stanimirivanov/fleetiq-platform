@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM history.retention_receipts",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "046da77293e172ffc50d41dc7769c32191bff5f93fed40d4182f20c8aa5aefd5"
+}

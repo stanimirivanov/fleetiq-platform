@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO ingestion.decoded_observations\n        SELECT tenant_id,\n            message_id,\n            protocol_package_id,\n            protocol_package_version,\n            1,\n            endpoint_id,\n            signal_id,\n            device_recorded_at_ms,\n            value_kind,\n            value_boolean,\n            value_integer,\n            value_decimal,\n            value_text,\n            source_unit,\n            quality\n        FROM ingestion.decoded_observations\n        WHERE output_index = 0\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "8caf3f5366edb7be819735e5cf8cc7b5dc8cf8cca285c14758e2ef72db64f4d2"
+}

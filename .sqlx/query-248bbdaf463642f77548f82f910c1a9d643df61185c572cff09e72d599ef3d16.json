@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT count(*) AS \"count!\"\n            FROM history.export_jobs\n            WHERE tenant_id = 'tenant-a'\n                AND request_key IN ('cleanup-0', 'cleanup-1')\n                AND attempt = 1\n                AND lease_until IS NOT NULL\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "248bbdaf463642f77548f82f910c1a9d643df61185c572cff09e72d599ef3d16"
+}

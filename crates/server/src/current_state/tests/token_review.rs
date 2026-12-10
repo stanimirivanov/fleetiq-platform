@@ -209,12 +209,23 @@ async fn process_router(pool: &PgPool, peer: &ReviewPeer) -> Router {
     .execute(pool)
     .await
     .unwrap();
-    sqlx::query("INSERT INTO identity.external_actor_identities (authority_id, subject, actor_id) VALUES ($1, $2, 'operator-a')")
-        .bind(AUTHORITY)
-        .bind(UID)
-        .execute(pool)
-        .await
-        .unwrap();
+    sqlx::query!(
+        r"
+        INSERT INTO identity.external_actor_identities (
+            authority_id,
+            subject,
+            actor_id)
+        VALUES (
+            $1,
+            $2,
+            'operator-a')
+        ",
+        AUTHORITY,
+        UID
+    )
+    .execute(pool)
+    .await
+    .unwrap();
     crate::application_router(pool.clone(), &peer.config())
         .await
         .unwrap()
@@ -337,19 +348,36 @@ async fn reviewed_credentials_require_current_actor_mapping_and_tenant_grant(poo
 
     for (sql, status) in [
         (
-            "DELETE FROM identity.tenant_action_grants WHERE tenant_id='tenant-a' AND actor_id='operator-a' AND action='telemetry.read'",
+            indoc::indoc! { r"
+                DELETE FROM identity.tenant_action_grants
+                WHERE tenant_id = 'tenant-a'
+                    AND actor_id = 'operator-a'
+                    AND action = 'telemetry.read'
+                " },
             StatusCode::FORBIDDEN,
         ),
         (
-            "UPDATE identity.actors SET is_active=false WHERE actor_id='operator-a'",
+            "UPDATE identity.actors SET is_active = FALSE WHERE actor_id = 'operator-a'",
             StatusCode::UNAUTHORIZED,
         ),
         (
-            "UPDATE identity.actors SET is_active=true WHERE actor_id='operator-a'; DELETE FROM identity.external_actor_identities WHERE authority_id='reviewed-cluster'",
+            indoc::indoc! { r"
+                UPDATE
+                    identity.actors
+                SET is_active = TRUE
+                WHERE actor_id = 'operator-a';
+
+                DELETE FROM identity.external_actor_identities
+                WHERE authority_id = 'reviewed-cluster'
+                " },
             StatusCode::UNAUTHORIZED,
         ),
     ] {
-        sqlx::raw_sql(sql).execute(&pool).await.unwrap();
+        sqlx::raw_sql(sql)
+            // The review status must reflect the completed database change.
+            .execute(&pool)
+            .await
+            .unwrap();
         assert_eq!(observer_get(&app).await.0, status);
         peer.assert_reviewed(REVIEWER);
     }

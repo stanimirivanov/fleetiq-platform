@@ -11,14 +11,66 @@ use tower::ServiceExt;
 const TOKEN: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const ROOT: &str = "/api/v1/tenants/tenant-a/assets";
 async fn setup(pool: &PgPool) -> Router {
-    sqlx::raw_sql("INSERT INTO metadata.tenants (tenant_id) VALUES ('tenant-a'),('tenant-b');
-        INSERT INTO identity.actors (actor_id) VALUES ('operator-a');
-        INSERT INTO identity.external_actor_identities (authority_id,subject,actor_id) VALUES ('workload','operator','operator-a');
-        INSERT INTO identity.tenant_action_grants (tenant_id,actor_id,action) VALUES
-            ('tenant-a','operator-a','metadata.read'),('tenant-a','operator-a','metadata.manage');
-        INSERT INTO metadata.asset_type_definitions (tenant_id,type_id,version,display_name,property_count)
-            VALUES ('tenant-a','equipment',1,'Equipment',0),('tenant-b','equipment',1,'Equipment',0);")
-        .execute(pool).await.unwrap();
+    sqlx::raw_sql(indoc::indoc! { r"
+        INSERT INTO metadata.tenants (
+            tenant_id)
+        VALUES
+            (
+                'tenant-a'),
+            (
+                'tenant-b');
+
+        INSERT INTO identity.actors (
+            actor_id)
+        VALUES (
+            'operator-a');
+
+        INSERT INTO identity.external_actor_identities (
+            authority_id,
+            subject,
+            actor_id)
+        VALUES (
+            'workload',
+            'operator',
+            'operator-a');
+
+        INSERT INTO identity.tenant_action_grants (
+            tenant_id,
+            actor_id,
+            action)
+        VALUES
+            (
+                'tenant-a',
+                'operator-a',
+                'metadata.read'),
+            (
+                'tenant-a',
+                'operator-a',
+                'metadata.manage');
+
+        INSERT INTO metadata.asset_type_definitions (
+            tenant_id,
+            type_id,
+            version,
+            display_name,
+            property_count)
+        VALUES
+            (
+                'tenant-a',
+                'equipment',
+                1,
+                'Equipment',
+                0),
+            (
+                'tenant-b',
+                'equipment',
+                1,
+                'Equipment',
+                0);
+        " })
+    .execute(pool)
+    .await
+    .unwrap();
     let config = crate::ServerConfig::from_values("postgres://localhost/test", "127.0.0.1:0")
         .unwrap()
         .with_bearer_identity(TOKEN, "workload", "operator")
@@ -67,7 +119,7 @@ async fn send(
     body(response).await
 }
 async fn audit_count(pool: &PgPool) -> i64 {
-    sqlx::query_scalar("SELECT count(*) FROM metadata.registration_records")
+    sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM metadata.registration_records")
         .fetch_one(pool)
         .await
         .unwrap()

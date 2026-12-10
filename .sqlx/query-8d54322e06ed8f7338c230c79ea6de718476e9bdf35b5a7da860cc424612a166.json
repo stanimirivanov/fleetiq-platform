@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO identity.platform_bootstrap (\n            singleton,\n            actor_id,\n            authority_id,\n            subject,\n            recorded_at_ms)\n        VALUES (\n            TRUE,\n            'operator-a',\n            'workforce-oidc',\n            'subject-b',\n            1)\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "8d54322e06ed8f7338c230c79ea6de718476e9bdf35b5a7da860cc424612a166"
+}

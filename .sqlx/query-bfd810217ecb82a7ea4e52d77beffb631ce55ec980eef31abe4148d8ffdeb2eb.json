@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO history.asset_property_changes\n        SELECT tenant_id,\n            message_id,\n            protocol_package_id,\n            protocol_package_version,\n            n,\n            'binding-1',\n            1,\n            'device_recorded',\n            CASE WHEN n = 1 THEN\n                500\n            ELSE\n                1000\n            END,\n            1000,\n            150\n        FROM ingestion.accepted_messages\n            CROSS JOIN generate_series(1, 100) n\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "bfd810217ecb82a7ea4e52d77beffb631ce55ec980eef31abe4148d8ffdeb2eb"
+}

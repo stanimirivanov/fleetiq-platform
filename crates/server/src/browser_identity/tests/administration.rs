@@ -30,7 +30,7 @@ async fn administration_requires_exact_browser_mutation_headers_and_current_sess
         UnixTimeMillis::new(100),
     ))
     .await?;
-    sqlx::query("INSERT INTO identity.actors (actor_id) VALUES ('actor-b')")
+    sqlx::query!("INSERT INTO identity.actors ( actor_id) VALUES ( 'actor-b')")
         .execute(&pool)
         .await?;
     seed_session(
@@ -38,7 +38,22 @@ async fn administration_requires_exact_browser_mutation_headers_and_current_sess
         UnixTimeMillis::new(now().expect("test clock").get() + 60_000),
     )
     .await?;
-    sqlx::query("INSERT INTO identity.platform_action_grants (actor_id,action) VALUES ('actor-b','identity.manage'),('actor-b','platform.access.manage')").execute(&pool).await?;
+    sqlx::query!(
+        r"
+        INSERT INTO identity.platform_action_grants (
+            actor_id,
+            action)
+        VALUES
+            (
+                'actor-b',
+                'identity.manage'),
+            (
+                'actor-b',
+                'platform.access.manage')
+        "
+    )
+    .execute(&pool)
+    .await?;
     let app = postgres_actor_administration_router(
         pool.clone(),
         BrowserRequestAuthenticator::new(pool.clone(), &config()),
@@ -81,7 +96,7 @@ async fn administration_requires_exact_browser_mutation_headers_and_current_sess
         StatusCode::UNAUTHORIZED
     );
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM identity.actor_lifecycle_changes")
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM identity.actor_lifecycle_changes")
             .fetch_one(&pool)
             .await?,
         0

@@ -35,15 +35,16 @@ impl ReplayRepository for PostgresReplayRepository {
     }
     async fn poison(&self, lease: &ReplayLease) -> Result<bool, Self::Error> {
         let result = sqlx::query!(
-            r#"
-            UPDATE ingestion.replay_work
-            SET status='poisoned'
-            WHERE tenant_id=$1
-            AND message_id=$2
-            AND generation=$3
-            AND status='pending'
-            AND lease_until_ms>floor(extract(epoch FROM clock_timestamp())*1000)::bigint
-            "#,
+            r"
+            UPDATE
+                ingestion.replay_work
+            SET status = 'poisoned'
+            WHERE tenant_id = $1
+                AND message_id = $2
+                AND generation = $3
+                AND status = 'pending'
+                AND lease_until_ms > floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint
+            ",
             lease.work.message.tenant_id().as_str(),
             lease.work.message.id().as_str(),
             lease.generation

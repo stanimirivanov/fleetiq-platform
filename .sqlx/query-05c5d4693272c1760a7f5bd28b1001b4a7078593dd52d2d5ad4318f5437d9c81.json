@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                INSERT INTO history.export_jobs (\n                    tenant_id,\n                    request_key,\n                    asset_id,\n                    property_id,\n                    property_version,\n                    start_ms,\n                    end_ms,\n                    manifest_id,\n                    restore_generation,\n                    row_count,\n                    payload,\n                    fingerprint,\n                    file_bytes,\n                    admitted_by)\n                SELECT tenant_id,\n                    $2,\n                    asset_id,\n                    property_id,\n                    property_version,\n                    start_ms,\n                    end_ms,\n                    manifest_id,\n                    restore_generation,\n                    row_count,\n                    payload,\n                    fingerprint,\n                    file_bytes,\n                    $3\n                FROM history.export_jobs\n                WHERE job_id = $1\n                ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "05c5d4693272c1760a7f5bd28b1001b4a7078593dd52d2d5ad4318f5437d9c81"
+}

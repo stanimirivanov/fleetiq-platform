@@ -1,0 +1,54 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT current_sequence,\n                state,\n                (device_asset_id = $3\n                    AND protocol_package_id = $4\n                    AND protocol_package_version = $5\n                    AND artifact_sha256 = $6\n                    AND wit_world = $7\n                    AND admission_policy = 1\n                    AND execution_policy = 1\n                    AND execution_sha256 = $8) AS \"matches!\"\n            FROM ingestion.replay_sessions\n            WHERE tenant_id = $1\n                AND session_id = $2\n            FOR UPDATE\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "current_sequence",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.replay_sessions",
+            "name": "current_sequence"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "state",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "ingestion.replay_sessions",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "matches!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Bytea",
+        "Text",
+        "Bytea"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "d3935a1a3e7564ea6e3122acb4a027959e7058d48d4ce3ce4cc56cdf64d6baf9"
+}

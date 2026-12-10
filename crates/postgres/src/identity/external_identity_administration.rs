@@ -47,13 +47,26 @@ impl ExternalIdentityAdministrationRepository for PostgresExternalIdentityAdmini
         let identity = change.external_identity();
 
         sqlx::query!(
-            r#"
-            INSERT INTO identity.external_identity_changes
-                (change_id, administrator_actor_id, target_actor_id,
-                 authority_id, subject, change_kind, recorded_at_ms,
-                 state_changed)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-            "#,
+            r"
+            INSERT INTO identity.external_identity_changes (
+                change_id,
+                administrator_actor_id,
+                target_actor_id,
+                authority_id,
+                subject,
+                change_kind,
+                recorded_at_ms,
+                state_changed)
+            VALUES (
+                $1,
+                $2,
+                $3,
+                $4,
+                $5,
+                $6,
+                $7,
+                $8)
+            ",
             change.change_id().as_str(),
             change.administrator_actor_id().as_str(),
             change.target_actor_id().as_str(),
@@ -61,7 +74,7 @@ impl ExternalIdentityAdministrationRepository for PostgresExternalIdentityAdmini
             identity.subject().as_str(),
             kind_name(change.kind()),
             change.recorded_at().get(),
-            state_changed,
+            state_changed
         )
         .execute(&mut *transaction)
         .await
@@ -78,12 +91,7 @@ async fn lock_identity_scope(
     transaction: &mut Transaction<'_, Postgres>,
 ) -> Result<(), PostgresExternalIdentityAdministrationError> {
     sqlx::query!(
-        r#"
-        SELECT singleton
-        FROM identity.platform_bootstrap
-        WHERE singleton = TRUE
-        FOR UPDATE
-        "#,
+        "SELECT singleton FROM identity.platform_bootstrap WHERE singleton = TRUE FOR UPDATE"
     )
     .fetch_one(&mut **transaction)
     .await
@@ -96,13 +104,18 @@ async fn resolve_existing(
     change: &ExternalIdentityChange,
 ) -> Result<Option<ExternalIdentityChangeOutcome>, PostgresExternalIdentityAdministrationError> {
     let Some(existing) = sqlx::query!(
-        r#"
-        SELECT administrator_actor_id, target_actor_id, authority_id, subject,
-               change_kind, recorded_at_ms, state_changed
+        r"
+        SELECT administrator_actor_id,
+            target_actor_id,
+            authority_id,
+            subject,
+            change_kind,
+            recorded_at_ms,
+            state_changed
         FROM identity.external_identity_changes
         WHERE change_id = $1
-        "#,
-        change.change_id().as_str(),
+        ",
+        change.change_id().as_str()
     )
     .fetch_optional(&mut **transaction)
     .await
@@ -147,15 +160,21 @@ async fn attach_mapping(
 ) -> Result<bool, PostgresExternalIdentityAdministrationError> {
     let identity = change.external_identity();
     let result = sqlx::query!(
-        r#"
-        INSERT INTO identity.external_actor_identities
-            (authority_id, subject, actor_id)
-        VALUES ($1, $2, $3)
-        ON CONFLICT DO NOTHING
-        "#,
+        r"
+        INSERT INTO identity.external_actor_identities (
+            authority_id,
+            subject,
+            actor_id)
+        VALUES (
+            $1,
+            $2,
+            $3)
+        ON CONFLICT
+            DO NOTHING
+        ",
         identity.authority_id().as_str(),
         identity.subject().as_str(),
-        change.target_actor_id().as_str(),
+        change.target_actor_id().as_str()
     )
     .execute(&mut **transaction)
     .await
@@ -188,13 +207,15 @@ async fn detach_mapping(
 
     let identity = change.external_identity();
     sqlx::query!(
-        r#"
+        r"
         DELETE FROM identity.external_actor_identities
-        WHERE authority_id = $1 AND subject = $2 AND actor_id = $3
-        "#,
+        WHERE authority_id = $1
+            AND subject = $2
+            AND actor_id = $3
+        ",
         identity.authority_id().as_str(),
         identity.subject().as_str(),
-        change.target_actor_id().as_str(),
+        change.target_actor_id().as_str()
     )
     .execute(&mut **transaction)
     .await
@@ -209,15 +230,7 @@ async fn find_assigned_actor(
     change: &ExternalIdentityChange,
 ) -> Result<Option<String>, PostgresExternalIdentityAdministrationError> {
     let identity = change.external_identity();
-    sqlx::query_scalar!(
-        r#"
-        SELECT actor_id
-        FROM identity.external_actor_identities
-        WHERE authority_id = $1 AND subject = $2
-        "#,
-        identity.authority_id().as_str(),
-        identity.subject().as_str(),
-    )
+    sqlx::query_scalar!("SELECT actor_id FROM identity.external_actor_identities WHERE authority_id = $1 AND subject = $2", identity.authority_id().as_str(), identity.subject().as_str())
     .fetch_optional(&mut **transaction)
     .await
     .map_err(repository_error)
@@ -228,12 +241,8 @@ async fn preserve_final_identity(
     target_actor_id: &ActorId,
 ) -> Result<(), PostgresExternalIdentityAdministrationError> {
     let remaining_identities = sqlx::query_scalar!(
-        r#"
-        SELECT COUNT(*) AS "count!"
-        FROM identity.external_actor_identities
-        WHERE actor_id = $1
-        "#,
-        target_actor_id.as_str(),
+        "SELECT COUNT(*) AS \"count!\" FROM identity.external_actor_identities WHERE actor_id = $1",
+        target_actor_id.as_str()
     )
     .fetch_one(&mut **transaction)
     .await

@@ -95,7 +95,16 @@ async fn catalogue_and_audit_use_bounded_deterministic_pages(pool: PgPool) {
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
 async fn all_operations_require_exact_current_identity_management_before_validation(pool: PgPool) {
     let app = setup(&pool).await;
-    sqlx::query("DELETE FROM identity.platform_action_grants WHERE actor_id='operator-a' AND action='identity.manage'").execute(&pool).await.unwrap();
+    sqlx::query!(
+        r"
+        DELETE FROM identity.platform_action_grants
+        WHERE actor_id = 'operator-a'
+            AND action = 'identity.manage'
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     // Bootstrap still has the other three platform actions: none substitutes for identity.manage.
     for (method, path, payload) in [
         ("GET", format!("{ACTORS}?limit=0"), Value::Null),

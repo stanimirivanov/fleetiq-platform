@@ -31,15 +31,17 @@ impl ActorCatalogRepository for PostgresActorCatalogRepository {
         let fetch_limit = requested + 1;
 
         let rows = sqlx::query!(
-            r#"
-            SELECT actor_id, is_active
+            r"
+            SELECT actor_id,
+                is_active
             FROM identity.actors
-            WHERE $1::text IS NULL OR actor_id > $1
+            WHERE $1::text IS NULL
+                OR actor_id > $1
             ORDER BY actor_id ASC
             LIMIT $2
-            "#,
+            ",
             after_actor_id,
-            fetch_limit,
+            fetch_limit
         )
         .fetch_all(&self.pool)
         .await

@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM metadata.protocol_package_releases",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "ad916f164ccf0b6978b0c064c9625e5eed4ea4e93fba4fa40b59a868b0e64ebd"
+}

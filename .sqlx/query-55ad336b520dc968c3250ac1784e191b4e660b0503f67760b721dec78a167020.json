@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO identity.external_actor_identities (\n            authority_id,\n            subject,\n            actor_id)\n        VALUES (\n            'workload',\n            'reader',\n            'actor-a')\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "55ad336b520dc968c3250ac1784e191b4e660b0503f67760b721dec78a167020"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "ALTER TABLE identity.browser_sessions DISABLE TRIGGER trg_browser_sessions_immutable",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "e554c313623a103ed6c080de23f4c0b48447d2e55f63ec06012ea5ab308bac9f"
+}

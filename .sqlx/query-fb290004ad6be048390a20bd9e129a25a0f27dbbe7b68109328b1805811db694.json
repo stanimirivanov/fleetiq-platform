@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE history.work_reservations SET expires_at = clock_timestamp() - interval '1 second'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "fb290004ad6be048390a20bd9e129a25a0f27dbbe7b68109328b1805811db694"
+}

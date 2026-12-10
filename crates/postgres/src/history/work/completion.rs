@@ -15,7 +15,7 @@ impl PostgresSemanticWorkRepository {
         lease: &SemanticLease,
     ) -> Result<bool, PostgresSemanticWorkError> {
         let active = sqlx::query_scalar!(
-            "SELECT is_active FROM metadata.tenants WHERE tenant_id=$1 FOR SHARE",
+            "SELECT is_active FROM metadata.tenants WHERE tenant_id = $1 FOR SHARE",
             lease.request.tenant_id().as_str()
         )
         .fetch_optional(&mut **tx)
@@ -27,13 +27,20 @@ impl PostgresSemanticWorkRepository {
         let id = lease.request.id();
         let valid = sqlx::query_scalar!(
             r#"
-            SELECT TRUE AS "valid!" FROM history.semantic_work
-            WHERE tenant_id=$1 AND message_id=$2 AND protocol_package_id=$3
-            AND protocol_package_version=$4 AND output_index=$5
-            AND status='pending' AND generation=$6 AND known_at_ms=$7 AND event_time_basis=$8
-            AND lease_until_ms>floor(extract(epoch FROM clock_timestamp())*1000)::bigint
+            SELECT TRUE AS "valid!"
+            FROM history.semantic_work
+            WHERE tenant_id = $1
+                AND message_id = $2
+                AND protocol_package_id = $3
+                AND protocol_package_version = $4
+                AND output_index = $5
+                AND status = 'pending'
+                AND generation = $6
+                AND known_at_ms = $7
+                AND event_time_basis = $8
+                AND lease_until_ms > floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint
             FOR UPDATE
-        "#,
+            "#,
             lease.request.tenant_id().as_str(),
             id.message_id().as_str(),
             id.decoded_by().id().as_str(),
@@ -63,12 +70,20 @@ impl PostgresSemanticWorkRepository {
         }
         let id = lease.request.id();
         let changed = sqlx::query!(
-            r#"
-            UPDATE history.semantic_work SET binding_id=$6,binding_revision=$7
-            WHERE tenant_id=$1 AND message_id=$2 AND protocol_package_id=$3
-              AND protocol_package_version=$4 AND output_index=$5
-              AND (binding_id IS NULL OR (binding_id=$6 AND binding_revision=$7))
-        "#,
+            r"
+            UPDATE
+                history.semantic_work
+            SET binding_id = $6,
+                binding_revision = $7
+            WHERE tenant_id = $1
+                AND message_id = $2
+                AND protocol_package_id = $3
+                AND protocol_package_version = $4
+                AND output_index = $5
+                AND (binding_id IS NULL
+                    OR (binding_id = $6
+                        AND binding_revision = $7))
+            ",
             lease.request.tenant_id().as_str(),
             id.message_id().as_str(),
             id.decoded_by().id().as_str(),
@@ -97,12 +112,18 @@ impl PostgresSemanticWorkRepository {
         // Update first in this transaction, verifying the durable selection; an
         // append failure rolls the terminal marker back too. No pool escape.
         let changed = sqlx::query!(
-            r#"
-            UPDATE history.semantic_work SET status='completed'
-            WHERE tenant_id=$1 AND message_id=$2 AND protocol_package_id=$3
-              AND protocol_package_version=$4 AND output_index=$5
-              AND binding_id=$6 AND binding_revision=$7
-        "#,
+            r"
+            UPDATE
+                history.semantic_work
+            SET status = 'completed'
+            WHERE tenant_id = $1
+                AND message_id = $2
+                AND protocol_package_id = $3
+                AND protocol_package_version = $4
+                AND output_index = $5
+                AND binding_id = $6
+                AND binding_revision = $7
+            ",
             lease.request.tenant_id().as_str(),
             id.message_id().as_str(),
             id.decoded_by().id().as_str(),
@@ -139,11 +160,18 @@ impl PostgresSemanticWorkRepository {
             SemanticUnresolved::Unit => "unit",
         };
         let changed = sqlx::query!(
-            r#"
-            UPDATE history.semantic_work SET status='unresolved',reason=$6
-            WHERE tenant_id=$1 AND message_id=$2 AND protocol_package_id=$3
-              AND protocol_package_version=$4 AND output_index=$5 AND binding_id IS NULL
-        "#,
+            r"
+            UPDATE
+                history.semantic_work
+            SET status = 'unresolved',
+                reason = $6
+            WHERE tenant_id = $1
+                AND message_id = $2
+                AND protocol_package_id = $3
+                AND protocol_package_version = $4
+                AND output_index = $5
+                AND binding_id IS NULL
+            ",
             lease.request.tenant_id().as_str(),
             id.message_id().as_str(),
             id.decoded_by().id().as_str(),

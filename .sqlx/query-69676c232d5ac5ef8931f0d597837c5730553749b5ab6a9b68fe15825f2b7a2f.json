@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO ingestion.protocol_admissions (\n                tenant_id,\n                protocol_package_id,\n                protocol_package_version,\n                wit_world,\n                policy_version,\n                actor_id,\n                admitted_at_ms,\n                artifact_sha256)\n            VALUES (\n                $1,\n                $2,\n                $3,\n                $4,\n                $5,\n                $6,\n                $7,\n                $8)\n            ON CONFLICT (\n                tenant_id,\n                protocol_package_id,\n                protocol_package_version,\n                wit_world,\n                policy_version)\n                DO NOTHING\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Int4",
+        "Text",
+        "Int8",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "69676c232d5ac5ef8931f0d597837c5730553749b5ab6a9b68fe15825f2b7a2f"
+}

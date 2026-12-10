@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT jsonb_agg(to_jsonb (d)\n            ORDER BY destination) AS \"snapshot!\"\n        FROM analytics.alert_notification_delivery d\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "snapshot!",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "9fe8adb168933b19883d1d35704a5851596eae7a28bc07ad28b38b940e2ac693"
+}

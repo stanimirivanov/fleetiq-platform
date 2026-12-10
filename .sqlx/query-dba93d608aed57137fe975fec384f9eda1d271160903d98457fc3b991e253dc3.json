@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE history.archive_jobs SET lease_until = clock_timestamp() - interval '1 second'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "dba93d608aed57137fe975fec384f9eda1d271160903d98457fc3b991e253dc3"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            UPDATE\n                analytics.calculator_work w\n            SET status = 'exhausted'\n            FROM (\n                SELECT tenant_id,\n                    evaluation_id\n                FROM analytics.calculator_work\n                WHERE status = 'pending'\n                    AND attempts = 3\n                    AND lease_until_ms <= floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint\n                ORDER BY tenant_id,\n                    evaluation_id\n                FOR UPDATE\n                    SKIP LOCKED\n                LIMIT 32) expired\n            WHERE w.tenant_id = expired.tenant_id\n                AND w.evaluation_id = expired.evaluation_id\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "7393ac19ca7734cc90ddafcebb37a9503ec49b82c3ce063a2eedaaa519885737"
+}

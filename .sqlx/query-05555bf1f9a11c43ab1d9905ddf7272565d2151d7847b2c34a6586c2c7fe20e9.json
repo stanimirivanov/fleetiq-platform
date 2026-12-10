@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE analytics.calculator_schedules SET minimum_samples = 2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "05555bf1f9a11c43ab1d9905ddf7272565d2151d7847b2c34a6586c2c7fe20e9"
+}

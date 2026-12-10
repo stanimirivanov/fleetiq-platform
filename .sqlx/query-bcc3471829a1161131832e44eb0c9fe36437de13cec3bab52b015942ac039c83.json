@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO history.archive_jobs ( tenant_id) VALUES ( 'tenant-a'), ( 'tenant-b')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "bcc3471829a1161131832e44eb0c9fe36437de13cec3bab52b015942ac039c83"
+}

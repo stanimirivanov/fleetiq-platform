@@ -1,0 +1,197 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT a.rule_id,\n                a.revision,\n                a.phase,\n                t.phase AS transition_phase,\n                a.version,\n                a.candidate_since_ms,\n                a.last_event_at_ms,\n                COALESCE(h.active_revision = a.revision, FALSE) AS \"selected!\",\n                r.definition,\n                t.event_at_ms,\n                (floor(extract(epoch FROM t.recorded_at) * 1000)::bigint) AS \"recorded_at_ms!\",\n                p.activation_generation,\n                t.evaluation_id,\n                p.disposition,\n                k.actor_id AS \"ack_actor_id?\",\n                (floor(extract(epoch FROM k.recorded_at) * 1000)::bigint) AS \"ack_recorded_at_ms?\"\n            FROM analytics.alert_lifecycles a\n                JOIN analytics.alert_rules h USING (tenant_id, rule_id)\n                JOIN analytics.alert_rule_revisions r ON r.tenant_id = a.tenant_id\n                    AND r.rule_id = a.rule_id\n                    AND r.revision = a.revision\n                JOIN analytics.alert_transitions t ON t.tenant_id = a.tenant_id\n                    AND t.rule_id = a.rule_id\n                    AND t.revision = a.revision\n                    AND t.version = a.version\n                JOIN analytics.alert_evaluation_receipts p ON p.tenant_id = t.tenant_id\n                    AND p.rule_id = t.rule_id\n                    AND p.revision = t.revision\n                    AND p.evaluation_id = t.evaluation_id\n                LEFT JOIN analytics.alert_acknowledgements k ON k.tenant_id = t.tenant_id\n                    AND k.rule_id = t.rule_id\n                    AND k.revision = t.revision\n                    AND k.version = t.version\n            WHERE a.tenant_id = $1\n                AND a.version > 0\n                AND (($2::text IS NULL\n                        AND a.phase IN ('pending', 'firing'))\n                    OR a.phase = $2)\n                AND ($3::text IS NULL\n                    OR (a.rule_id COLLATE \"C\",\n                        a.revision) > ($3 COLLATE \"C\",\n                        $4))\n            ORDER BY a.rule_id COLLATE \"C\",\n                a.revision\n            LIMIT $5\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "rule_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "analytics.alert_lifecycles",
+            "name": "rule_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "revision",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "analytics.alert_lifecycles",
+            "name": "revision"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "phase",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "analytics.alert_lifecycles",
+            "name": "phase"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "transition_phase",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "analytics.alert_transitions",
+            "name": "phase"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "version",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "analytics.alert_lifecycles",
+            "name": "version"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "candidate_since_ms",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "analytics.alert_lifecycles",
+            "name": "candidate_since_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "last_event_at_ms",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "analytics.alert_lifecycles",
+            "name": "last_event_at_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "selected!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "definition",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "analytics.alert_rule_revisions",
+            "name": "definition"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "event_at_ms",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "analytics.alert_transitions",
+            "name": "event_at_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "recorded_at_ms!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 11,
+        "name": "activation_generation",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "analytics.alert_evaluation_receipts",
+            "name": "activation_generation"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "evaluation_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "analytics.alert_transitions",
+            "name": "evaluation_id"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "disposition",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "analytics.alert_evaluation_receipts",
+            "name": "disposition"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "ack_actor_id?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "analytics.alert_acknowledgements",
+            "name": "actor_id"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "ack_recorded_at_ms?",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      null,
+      false,
+      false,
+      null,
+      false,
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "940bdac3ec70e39a400306286ff7b122621a8750f28485b7aa4d364dd4f3750c"
+}

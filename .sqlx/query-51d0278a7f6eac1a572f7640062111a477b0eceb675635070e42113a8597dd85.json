@@ -1,0 +1,88 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT administrator_actor_id,\n            target_actor_id,\n            action,\n            change_kind,\n            recorded_at_ms,\n            state_changed\n        FROM identity.platform_access_changes\n        WHERE change_id = $1\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "administrator_actor_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "identity.platform_access_changes",
+            "name": "administrator_actor_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "target_actor_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "identity.platform_access_changes",
+            "name": "target_actor_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "action",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "identity.platform_access_changes",
+            "name": "action"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "change_kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "identity.platform_access_changes",
+            "name": "change_kind"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "recorded_at_ms",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "identity.platform_access_changes",
+            "name": "recorded_at_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "state_changed",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "identity.platform_access_changes",
+            "name": "state_changed"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "51d0278a7f6eac1a572f7640062111a477b0eceb675635070e42113a8597dd85"
+}

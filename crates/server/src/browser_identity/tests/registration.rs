@@ -20,9 +20,36 @@ async fn both_registrations_require_exact_origin_csrf_and_current_manage_grant(
 ) -> Result<(), Box<dyn Error>> {
     seed_identity(&pool).await?;
     seed_session(&pool, UnixTimeMillis::new(now().unwrap().get() + 60_000)).await?;
-    sqlx::raw_sql("INSERT INTO metadata.tenants (tenant_id) VALUES ('tenant-a');
-        INSERT INTO identity.tenant_action_grants (tenant_id,actor_id,action) VALUES ('tenant-a','actor-a','metadata.manage');
-        INSERT INTO metadata.asset_type_definitions (tenant_id,type_id,version,display_name,property_count) VALUES ('tenant-a','equipment',1,'Equipment',0);").execute(&pool).await?;
+    sqlx::raw_sql(indoc::indoc! { r"
+        INSERT INTO metadata.tenants (
+            tenant_id)
+        VALUES (
+            'tenant-a');
+
+        INSERT INTO identity.tenant_action_grants (
+            tenant_id,
+            actor_id,
+            action)
+        VALUES (
+            'tenant-a',
+            'actor-a',
+            'metadata.manage');
+
+        INSERT INTO metadata.asset_type_definitions (
+            tenant_id,
+            type_id,
+            version,
+            display_name,
+            property_count)
+        VALUES (
+            'tenant-a',
+            'equipment',
+            1,
+            'Equipment',
+            0);
+        " })
+    .execute(&pool)
+    .await?;
     let app = crate::protected_application_router(
         pool.clone(),
         BrowserRequestAuthenticator::new(pool.clone(), &config()),
@@ -81,7 +108,7 @@ async fn both_registrations_require_exact_origin_csrf_and_current_manage_grant(
             StatusCode::OK
         );
     }
-    sqlx::query("DELETE FROM identity.tenant_action_grants WHERE action='metadata.manage'")
+    sqlx::query!("DELETE FROM identity.tenant_action_grants WHERE action = 'metadata.manage'")
         .execute(&pool)
         .await?;
     let denied = app
@@ -94,7 +121,7 @@ async fn both_registrations_require_exact_origin_csrf_and_current_manage_grant(
     assert!(!denied.headers().contains_key(header::WWW_AUTHENTICATE));
     assert_eq!(denied.headers()[header::CACHE_CONTROL], "no-store");
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM metadata.registration_records")
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM metadata.registration_records")
             .fetch_one(&pool)
             .await?,
         2

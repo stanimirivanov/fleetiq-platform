@@ -62,20 +62,48 @@ async fn sessions_recheck_expiry_activation_and_original_actor_mapping(
             .await
             .is_ok()
     );
-    sqlx::query("UPDATE identity.actors SET is_active = false WHERE actor_id = 'actor-a'")
+    sqlx::query!("UPDATE identity.actors SET is_active = FALSE WHERE actor_id = 'actor-a'")
         .execute(&pool)
         .await?;
     assert!(authentication.authenticate(&headers).await.is_err());
-    sqlx::query("UPDATE identity.actors SET is_active = true WHERE actor_id = 'actor-a'")
+    sqlx::query!("UPDATE identity.actors SET is_active = TRUE WHERE actor_id = 'actor-a'")
         .execute(&pool)
         .await?;
-    sqlx::query("UPDATE identity.external_actor_identities SET actor_id = 'actor-b' WHERE authority_id = 'workforce' AND subject = 'operator-1'").execute(&pool).await?;
+    sqlx::query!(
+        r"
+        UPDATE
+            identity.external_actor_identities
+        SET actor_id = 'actor-b'
+        WHERE authority_id = 'workforce'
+            AND subject = 'operator-1'
+        "
+    )
+    .execute(&pool)
+    .await?;
     assert!(authentication.authenticate(&headers).await.is_err());
-    sqlx::query("UPDATE identity.external_actor_identities SET actor_id = 'actor-a' WHERE authority_id = 'workforce' AND subject = 'operator-1'").execute(&pool).await?;
+    sqlx::query!(
+        r"
+        UPDATE
+            identity.external_actor_identities
+        SET actor_id = 'actor-a'
+        WHERE authority_id = 'workforce'
+            AND subject = 'operator-1'
+        "
+    )
+    .execute(&pool)
+    .await?;
     let mut ambiguous = headers.clone();
     ambiguous.insert(header::AUTHORIZATION, "Bearer workload".parse()?);
     assert!(authentication.authenticate(&ambiguous).await.is_err());
-    sqlx::query("DELETE FROM identity.external_actor_identities WHERE authority_id = 'workforce' AND subject = 'operator-1'").execute(&pool).await?;
+    sqlx::query!(
+        r"
+        DELETE FROM identity.external_actor_identities
+        WHERE authority_id = 'workforce'
+            AND subject = 'operator-1'
+        "
+    )
+    .execute(&pool)
+    .await?;
     assert!(authentication.authenticate(&headers).await.is_err());
     Ok(())
 }
@@ -179,8 +207,20 @@ async fn live_delivery_reauthenticates_a_revoked_browser_session(
     ))
     .execute(&pool)
     .await?;
-    sqlx::query("INSERT INTO identity.tenant_action_grants (tenant_id, actor_id, action) VALUES ('tenant-a', 'actor-a', 'telemetry.read')")
-        .execute(&pool).await?;
+    sqlx::query!(
+        r"
+        INSERT INTO identity.tenant_action_grants (
+            tenant_id,
+            actor_id,
+            action)
+        VALUES (
+            'tenant-a',
+            'actor-a',
+            'telemetry.read')
+        "
+    )
+    .execute(&pool)
+    .await?;
     seed_session(
         &pool,
         UnixTimeMillis::new(now().expect("test clock").get() + 60_000),

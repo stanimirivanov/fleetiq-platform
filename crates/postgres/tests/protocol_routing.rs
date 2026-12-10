@@ -47,10 +47,12 @@ async fn revision_races_and_exact_retries_preserve_history(pool: PgPool) {
             .count(),
         1
     );
-    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM ingestion.protocol_route_revisions")
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+    let count: i64 = sqlx::query_scalar!(
+        "SELECT count(*) AS \"count!\" FROM ingestion.protocol_route_revisions"
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
     assert_eq!(count, 2);
     assert_eq!(
         committed(repository.change(&retry).await.unwrap()),
@@ -82,15 +84,45 @@ async fn database_rejects_forged_heads_future_history_and_mutation(pool: PgPool)
             .unwrap(),
     );
     for statement in [
-        "UPDATE ingestion.protocol_route_heads SET revision=0",
-        "UPDATE ingestion.protocol_route_heads SET revision=3",
-        "UPDATE ingestion.protocol_route_revisions SET actor_id='operator-b'",
+        "UPDATE ingestion.protocol_route_heads SET revision = 0",
+        "UPDATE ingestion.protocol_route_heads SET revision = 3",
+        "UPDATE ingestion.protocol_route_revisions SET actor_id = 'operator-b'",
         "DELETE FROM ingestion.protocol_route_revisions",
-        "INSERT INTO ingestion.protocol_route_revisions(tenant_id,device_asset_id,channel_id,revision,actor_id,recorded_at_ms) VALUES ('tenant-a','device-a','tcp-a',2,'operator-a',100)",
-        "INSERT INTO ingestion.protocol_route_heads(tenant_id,device_asset_id,channel_id,revision) VALUES ('tenant-a','device-b','tcp-a',0)",
+        indoc::indoc! { r"
+            INSERT INTO ingestion.protocol_route_revisions (
+                tenant_id,
+                device_asset_id,
+                channel_id,
+                revision,
+                actor_id,
+                recorded_at_ms)
+            VALUES (
+                'tenant-a',
+                'device-a',
+                'tcp-a',
+                2,
+                'operator-a',
+                100)
+            " },
+        indoc::indoc! { r"
+            INSERT INTO ingestion.protocol_route_heads (
+                tenant_id,
+                device_asset_id,
+                channel_id,
+                revision)
+            VALUES (
+                'tenant-a',
+                'device-b',
+                'tcp-a',
+                0)
+            " },
     ] {
         assert!(
-            sqlx::query(statement).execute(&pool).await.is_err(),
+            sqlx::query(statement)
+                // Every probe must be rejected before it changes the routes.
+                .execute(&pool)
+                .await
+                .is_err(),
             "{statement}"
         );
     }
@@ -261,7 +293,7 @@ async fn session_revalidation_observes_changes_retirement_identifiers_and_suspen
         .await
         .unwrap()
         .unwrap();
-    sqlx::query("UPDATE metadata.tenants SET is_active=false WHERE tenant_id='tenant-a'")
+    sqlx::query!("UPDATE metadata.tenants SET is_active = FALSE WHERE tenant_id = 'tenant-a'")
         .execute(&pool)
         .await
         .unwrap();
@@ -270,7 +302,7 @@ async fn session_revalidation_observes_changes_retirement_identifiers_and_suspen
         repository.change(&command(2, None)).await.unwrap(),
         ProtocolRouteWrite::Unavailable
     );
-    sqlx::query("UPDATE metadata.tenants SET is_active=true WHERE tenant_id='tenant-a'")
+    sqlx::query!("UPDATE metadata.tenants SET is_active = TRUE WHERE tenant_id = 'tenant-a'")
         .execute(&pool)
         .await
         .unwrap();
@@ -279,10 +311,32 @@ async fn session_revalidation_observes_changes_retirement_identifiers_and_suspen
         .await
         .unwrap()
         .unwrap();
-    sqlx::query("UPDATE metadata.asset_external_identifiers SET identifier_value='Changed' WHERE tenant_id='tenant-a' AND authority IS NULL").execute(&pool).await.unwrap();
+    sqlx::query!(
+        r"
+        UPDATE
+            metadata.asset_external_identifiers
+        SET identifier_value = 'Changed'
+        WHERE tenant_id = 'tenant-a'
+            AND authority IS NULL
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     assert!(!service.revalidate(&resumed).await.unwrap());
     committed(repository.change(&command(2, None)).await.unwrap());
-    sqlx::query("UPDATE metadata.asset_external_identifiers SET identifier_value='Device-001' WHERE tenant_id='tenant-a' AND authority IS NULL").execute(&pool).await.unwrap();
+    sqlx::query!(
+        r"
+        UPDATE
+            metadata.asset_external_identifiers
+        SET identifier_value = 'Device-001'
+        WHERE tenant_id = 'tenant-a'
+            AND authority IS NULL
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     assert!(
         service.resolve(context, claim()).await.unwrap().is_none(),
         "retirement denies even after the registered identifier is restored"
@@ -324,8 +378,32 @@ async fn stored_content_and_another_policy_receipt_do_not_imply_current_admissio
         if stored {
             store.put(&release, &artifact).await.unwrap();
             let digest = artifact.digest();
-            sqlx::query("INSERT INTO ingestion.protocol_admissions(tenant_id,protocol_package_id,protocol_package_version,artifact_sha256,wit_world,policy_version,actor_id,admitted_at_ms) VALUES ('tenant-a','custom.binary','2',$1,'identity-v1',2,'operator-a',1)")
-                .bind(digest.as_bytes().as_slice()).execute(&pool).await.unwrap();
+            sqlx::query!(
+                r"
+                INSERT INTO ingestion.protocol_admissions (
+                    tenant_id,
+                    protocol_package_id,
+                    protocol_package_version,
+                    artifact_sha256,
+                    wit_world,
+                    policy_version,
+                    actor_id,
+                    admitted_at_ms)
+                VALUES (
+                    'tenant-a',
+                    'custom.binary',
+                    '2',
+                    $1,
+                    'identity-v1',
+                    2,
+                    'operator-a',
+                    1)
+                ",
+                digest.as_bytes().as_slice()
+            )
+            .execute(&pool)
+            .await
+            .unwrap();
         }
         let request = command(
             0,

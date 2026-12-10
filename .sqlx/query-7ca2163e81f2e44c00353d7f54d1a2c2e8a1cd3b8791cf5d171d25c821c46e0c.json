@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO ingestion.replay_work (\n            tenant_id,\n            message_id,\n            session_id,\n            SEQUENCE,\n            pre_state)\n        VALUES ('tenant-a',\n            'message-1',\n            'session-1',\n            1,\n            ''::bytea)\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "7ca2163e81f2e44c00353d7f54d1a2c2e8a1cd3b8791cf5d171d25c821c46e0c"
+}

@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO identity.tenant_provisionings (\n                provisioning_id,\n                tenant_id,\n                provisioner_actor_id,\n                initial_administrator_actor_id,\n                recorded_at_ms)\n            VALUES (\n                $1,\n                $2,\n                $3,\n                $4,\n                $5)\n            ON CONFLICT\n                DO NOTHING\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f421e1bdb8eb441b9b2c993178c3e75b3210fe16f6e8d837caf55077bb9557e1"
+}

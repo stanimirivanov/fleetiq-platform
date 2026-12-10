@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO identity.external_identity_changes (\n                change_id,\n                administrator_actor_id,\n                target_actor_id,\n                authority_id,\n                subject,\n                change_kind,\n                recorded_at_ms,\n                state_changed)\n            VALUES (\n                $1,\n                $2,\n                $3,\n                $4,\n                $5,\n                $6,\n                $7,\n                $8)\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Int8",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "abca01cfd240130496b257f3719d3b2a7ff30a286b4224801c28150a7a833997"
+}

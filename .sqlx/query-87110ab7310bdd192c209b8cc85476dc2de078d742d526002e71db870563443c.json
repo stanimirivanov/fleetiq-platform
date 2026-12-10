@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "CREATE TABLE identity.forbidden_ddl ( id integer)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "87110ab7310bdd192c209b8cc85476dc2de078d742d526002e71db870563443c"
+}

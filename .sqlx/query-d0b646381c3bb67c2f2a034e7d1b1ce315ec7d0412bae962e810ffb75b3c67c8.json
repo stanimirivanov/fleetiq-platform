@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO analytics.alert_notification_delivery (\n                destination,\n                tenant_id,\n                rule_id,\n                revision,\n                firing_version,\n                target_version)\n            SELECT destination,\n                'tenant-b',\n                rule_id,\n                revision,\n                firing_version,\n                target_version\n            FROM analytics.alert_notification_delivery\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "d0b646381c3bb67c2f2a034e7d1b1ce315ec7d0412bae962e810ffb75b3c67c8"
+}

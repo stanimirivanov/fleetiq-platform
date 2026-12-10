@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DROP TRIGGER reject_ack_test ON analytics.alert_acknowledgements",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "c3b8914ab5e6d8f37c345fc1dca1e7b82f398fa1d7fcd412cc9331f40eff19fd"
+}

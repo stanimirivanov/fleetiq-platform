@@ -1280,6 +1280,7 @@ dependencies = [
  "fleetiq-telemetry",
  "futures-util",
  "getrandom 0.4.3",
+ "indoc",
  "jsonschema",
  "object_store",
  "openidconnect",

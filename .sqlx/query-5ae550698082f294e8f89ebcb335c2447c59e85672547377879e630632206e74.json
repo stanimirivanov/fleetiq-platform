@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            UPDATE\n                history.restore_jobs\n            SET status = 'cancelled',\n                payload = NULL\n            WHERE tenant_id = $1\n                AND manifest_id = $2\n                AND request_generation = $3\n                AND expires_at > clock_timestamp()\n                AND status IN ('pending', 'ready', 'cancelled')\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5ae550698082f294e8f89ebcb335c2447c59e85672547377879e630632206e74"
+}

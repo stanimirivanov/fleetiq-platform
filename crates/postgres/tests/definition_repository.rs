@@ -54,10 +54,12 @@ fn relationship_type_reference(version_number: u32) -> RelationshipTypeRef {
 }
 
 async fn seed_tenant(pool: &PgPool, tenant: &TenantId) -> sqlx::Result<()> {
-    sqlx::query("INSERT INTO metadata.tenants (tenant_id) VALUES ($1)")
-        .bind(tenant.as_str())
-        .execute(pool)
-        .await?;
+    sqlx::query!(
+        "INSERT INTO metadata.tenants ( tenant_id) VALUES ( $1)",
+        tenant.as_str()
+    )
+    .execute(pool)
+    .await?;
     Ok(())
 }
 
@@ -270,10 +272,10 @@ async fn published_definitions_cannot_be_updated(pool: PgPool) -> Result<(), Box
     let definition = property_definition("electrical.voltage", "Voltage", Some("V"));
     repository.insert_property(&tenant, &definition).await?;
 
-    let error = sqlx::query(
+    let error = sqlx::query!(
         "UPDATE metadata.property_definitions SET display_name = 'Changed' WHERE tenant_id = $1",
+        tenant.as_str()
     )
-    .bind(tenant.as_str())
     .execute(&pool)
     .await
     .expect_err("published definition update should be rejected");
@@ -302,15 +304,25 @@ async fn published_asset_type_cannot_gain_another_property(
     );
     repository.insert_asset_type(&tenant, &asset_type).await?;
 
-    let error = sqlx::query(
+    let error = sqlx::query!(
         r"
-        INSERT INTO metadata.asset_type_properties
-            (tenant_id, type_id, type_version, property_id,
-             property_version, property_ordinal)
-        VALUES ($1, 'generic.power-system', 1, 'electrical.voltage', 1, 1)
+        INSERT INTO metadata.asset_type_properties (
+            tenant_id,
+            type_id,
+            type_version,
+            property_id,
+            property_version,
+            property_ordinal)
+        VALUES (
+            $1,
+            'generic.power-system',
+            1,
+            'electrical.voltage',
+            1,
+            1)
         ",
+        tenant.as_str()
     )
-    .bind(tenant.as_str())
     .execute(&pool)
     .await
     .expect_err("a published asset type must retain its complete property set");

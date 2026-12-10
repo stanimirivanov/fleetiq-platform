@@ -22,11 +22,17 @@ async fn invalid_frames_are_rejected_before_durable_acceptance(pool: PgPool) {
         );
     }
 
-    let rows: (i64, i64, i64) = sqlx::query_as(
-        "SELECT (SELECT count(*) FROM ingestion.accepted_messages),
-                (SELECT count(*) FROM ingestion.replay_work),
-                (SELECT count(*) FROM ingestion.replay_sessions)",
-    )
+    let rows: (i64, i64, i64) = sqlx::query_as(indoc::indoc! { r"
+        SELECT (
+                SELECT count(*)
+                FROM ingestion.accepted_messages),
+            (
+                SELECT count(*)
+                FROM ingestion.replay_work),
+            (
+                SELECT count(*)
+                FROM ingestion.replay_sessions)
+        " })
     .fetch_one(&pool)
     .await
     .unwrap();
@@ -106,31 +112,56 @@ async fn insert_legacy_input(pool: &PgPool, work: &ReplayWork) {
     let id = message.id().as_str();
     let mut tx = pool.begin().await.unwrap();
     // Populate the historical row directly while leaving storage guards enabled.
-    sqlx::query(
-        "INSERT INTO ingestion.accepted_messages
-            (tenant_id, message_id, device_asset_id, protocol_package_id,
-             protocol_package_version, received_at_ms, payload)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)",
+    sqlx::query!(
+        r"
+        INSERT INTO ingestion.accepted_messages (
+            tenant_id,
+            message_id,
+            device_asset_id,
+            protocol_package_id,
+            protocol_package_version,
+            received_at_ms,
+            payload)
+        VALUES (
+            $1,
+            $2,
+            $3,
+            $4,
+            $5,
+            $6,
+            $7)
+        ",
+        tenant,
+        id,
+        message.device_asset_id().as_str(),
+        message.protocol_package().id().as_str(),
+        message.protocol_package().version().as_str(),
+        message.received_at().get(),
+        message.payload().as_bytes()
     )
-    .bind(tenant)
-    .bind(id)
-    .bind(message.device_asset_id().as_str())
-    .bind(message.protocol_package().id().as_str())
-    .bind(message.protocol_package().version().as_str())
-    .bind(message.received_at().get())
-    .bind(message.payload().as_bytes())
     .execute(&mut *tx)
     .await
     .unwrap();
-    sqlx::query(
-        "INSERT INTO ingestion.replay_work (tenant_id, message_id, session_id, sequence, pre_state)
-         VALUES ($1, $2, $3, $4, $5)",
+    sqlx::query!(
+        r"
+        INSERT INTO ingestion.replay_work (
+            tenant_id,
+            message_id,
+            session_id,
+            SEQUENCE,
+            pre_state)
+        VALUES ($1,
+            $2,
+            $3,
+            $4,
+            $5)
+        ",
+        tenant,
+        id,
+        &work.session,
+        i64::from(work.sequence),
+        &work.pre_state
     )
-    .bind(tenant)
-    .bind(id)
-    .bind(&work.session)
-    .bind(i64::from(work.sequence))
-    .bind(&work.pre_state)
     .execute(&mut *tx)
     .await
     .unwrap();

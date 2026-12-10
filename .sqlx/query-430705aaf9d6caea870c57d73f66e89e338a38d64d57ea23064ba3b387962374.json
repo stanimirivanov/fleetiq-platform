@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE analytics.work_recovery_audit SET actor_id = actor_id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "430705aaf9d6caea870c57d73f66e89e338a38d64d57ea23064ba3b387962374"
+}

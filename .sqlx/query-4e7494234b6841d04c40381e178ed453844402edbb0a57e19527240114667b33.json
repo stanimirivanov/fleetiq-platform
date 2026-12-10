@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT reservation_id FROM history.work_reservations WHERE reservation_id = $1 FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "reservation_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "history.work_reservations",
+            "name": "reservation_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "4e7494234b6841d04c40381e178ed453844402edbb0a57e19527240114667b33"
+}

@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                SELECT identity.latest_revision\n                FROM metadata.asset_relationships AS IDENTITY\n                WHERE identity.tenant_id = $1\n                    AND identity.relationship_id = $2\n                FOR UPDATE\n                ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "latest_revision",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "metadata.asset_relationships",
+            "name": "latest_revision"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "0882db67a003d0daa48c927ad55af24439be379e69af5399477e3c0bb094abff"
+}

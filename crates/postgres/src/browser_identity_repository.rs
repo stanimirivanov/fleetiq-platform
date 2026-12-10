@@ -105,17 +105,28 @@ impl PostgresBrowserIdentityRepository {
         attempt: &BrowserLoginAttempt,
     ) -> Result<(), PostgresRepositoryError> {
         sqlx::query!(
-            r#"
-            INSERT INTO identity.browser_login_attempts
-                (state_digest, provider_digest, browser_digest, pkce_verifier, nonce, expires_at_ms)
-            VALUES ($1, $2, $3, $4, $5, $6)
-            "#,
+            r"
+            INSERT INTO identity.browser_login_attempts (
+                state_digest,
+                provider_digest,
+                browser_digest,
+                pkce_verifier,
+                nonce,
+                expires_at_ms)
+            VALUES (
+                $1,
+                $2,
+                $3,
+                $4,
+                $5,
+                $6)
+            ",
             attempt.state_digest,
             attempt.provider_digest,
             attempt.browser_digest,
             attempt.pkce_verifier,
             attempt.nonce,
-            attempt.expires_at.get(),
+            attempt.expires_at.get()
         )
         .execute(&self.pool)
         .await
@@ -142,14 +153,21 @@ impl PostgresBrowserIdentityRepository {
     ) -> Result<Option<BrowserLoginAttempt>, PostgresRepositoryError> {
         let row = sqlx::query_as!(
             LoginAttemptRow,
-            r#"
+            r"
             DELETE FROM identity.browser_login_attempts
-            WHERE state_digest = $1 AND browser_digest = $2 AND expires_at_ms > $3
-            RETURNING state_digest, provider_digest, browser_digest, pkce_verifier, nonce, expires_at_ms
-            "#,
+            WHERE state_digest = $1
+                AND browser_digest = $2
+                AND expires_at_ms > $3
+            RETURNING state_digest,
+                provider_digest,
+                browser_digest,
+                pkce_verifier,
+                nonce,
+                expires_at_ms
+            ",
             state_digest,
             browser_digest,
-            now.get(),
+            now.get()
         )
         .fetch_optional(&self.pool)
         .await
@@ -172,17 +190,28 @@ impl PostgresBrowserIdentityRepository {
         session: &BrowserSession,
     ) -> Result<(), PostgresRepositoryError> {
         sqlx::query!(
-            r#"
-            INSERT INTO identity.browser_sessions
-                (credential_digest, provider_digest, authority_id, subject, actor_id, expires_at_ms)
-            VALUES ($1, $2, $3, $4, $5, $6)
-            "#,
+            r"
+            INSERT INTO identity.browser_sessions (
+                credential_digest,
+                provider_digest,
+                authority_id,
+                subject,
+                actor_id,
+                expires_at_ms)
+            VALUES (
+                $1,
+                $2,
+                $3,
+                $4,
+                $5,
+                $6)
+            ",
             session.credential_digest,
             session.provider_digest,
             session.identity.authority_id().as_str(),
             session.identity.subject().as_str(),
             session.actor_id.as_str(),
-            session.expires_at.get(),
+            session.expires_at.get()
         )
         .execute(&self.pool)
         .await
@@ -206,13 +235,19 @@ impl PostgresBrowserIdentityRepository {
     ) -> Result<Option<BrowserSession>, PostgresRepositoryError> {
         sqlx::query_as!(
             SessionRow,
-            r#"
-            SELECT credential_digest, provider_digest, authority_id, subject, actor_id, expires_at_ms
+            r"
+            SELECT credential_digest,
+                provider_digest,
+                authority_id,
+                subject,
+                actor_id,
+                expires_at_ms
             FROM identity.browser_sessions
-            WHERE credential_digest = $1 AND expires_at_ms > $2
-            "#,
+            WHERE credential_digest = $1
+                AND expires_at_ms > $2
+            ",
             credential_digest,
-            now.get(),
+            now.get()
         )
         .fetch_optional(&self.pool)
         .await
@@ -232,7 +267,7 @@ impl PostgresBrowserIdentityRepository {
     ) -> Result<(), PostgresRepositoryError> {
         sqlx::query!(
             "DELETE FROM identity.browser_sessions WHERE credential_digest = $1",
-            credential_digest,
+            credential_digest
         )
         .execute(&self.pool)
         .await
@@ -256,7 +291,7 @@ impl PostgresBrowserIdentityRepository {
     ) -> Result<(), PostgresRepositoryError> {
         sqlx::query!(
             "DELETE FROM identity.browser_login_attempts WHERE browser_digest = $1",
-            browser_digest,
+            browser_digest
         )
         .execute(&self.pool)
         .await
@@ -273,13 +308,14 @@ impl PostgresBrowserIdentityRepository {
     /// Returns a database failure when cleanup cannot be completed.
     pub async fn delete_expired(&self, now: UnixTimeMillis) -> Result<(), PostgresRepositoryError> {
         sqlx::query!(
-            r#"
+            r"
             WITH expired_attempts AS (
-                DELETE FROM identity.browser_login_attempts WHERE expires_at_ms <= $1
-            )
-            DELETE FROM identity.browser_sessions WHERE expires_at_ms <= $1
-            "#,
-            now.get(),
+                DELETE FROM identity.browser_login_attempts
+                WHERE expires_at_ms <= $1)
+            DELETE FROM identity.browser_sessions
+            WHERE expires_at_ms <= $1
+            ",
+            now.get()
         )
         .execute(&self.pool)
         .await

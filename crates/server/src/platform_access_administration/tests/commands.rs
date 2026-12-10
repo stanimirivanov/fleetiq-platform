@@ -73,7 +73,7 @@ async fn concurrent_http_retries_keep_one_fact_and_never_restore_a_revoked_grant
 async fn final_active_administrator_survives_then_authority_can_be_delegated(pool: PgPool) {
     let app = setup(&pool).await;
     let own = "/api/v1/admin/actors/operator-a/platform-access-changes";
-    sqlx::query("UPDATE identity.actors SET is_active=false WHERE actor_id='actor-b'")
+    sqlx::query!("UPDATE identity.actors SET is_active = FALSE WHERE actor_id = 'actor-b'")
         .execute(&pool)
         .await
         .unwrap();
@@ -92,7 +92,7 @@ async fn final_active_administrator_survives_then_authority_can_be_delegated(poo
         .unwrap();
     assert_eq!(response.status(), StatusCode::CONFLICT);
     assert_eq!(audit_count(&pool).await, 1);
-    sqlx::query("UPDATE identity.actors SET is_active=true WHERE actor_id='actor-b'")
+    sqlx::query!("UPDATE identity.actors SET is_active = TRUE WHERE actor_id = 'actor-b'")
         .execute(&pool)
         .await
         .unwrap();
@@ -172,7 +172,15 @@ async fn missing_targets_invalid_bodies_and_audit_failures_are_atomic_and_redact
         assert_eq!(response.status(), StatusCode::BAD_REQUEST);
         body(response).await;
     }
-    sqlx::query("ALTER TABLE identity.platform_access_changes ADD CONSTRAINT test_reject_audit CHECK (change_id <> 'reject-audit')").execute(&pool).await.unwrap();
+    sqlx::query!(
+        r"
+        ALTER TABLE identity.platform_access_changes
+            ADD CONSTRAINT test_reject_audit CHECK (change_id <> 'reject-audit')
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     let response = app
         .clone()
         .oneshot(request("POST", COMMANDS, &valid))

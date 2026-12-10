@@ -75,7 +75,7 @@ impl PostgresAlertRules {
         let p = definition_json(definition);
         let revision = i64::from(revision);
         sqlx::query!(
-            "SELECT analytics.create_alert_rule_revision($1,$2,$3,$4,$5)",
+            "SELECT analytics.create_alert_rule_revision ($1, $2, $3, $4, $5)",
             auth.tenant_id().as_str(),
             id.as_str(),
             revision,
@@ -98,7 +98,15 @@ impl PostgresAlertRules {
     ) -> Result<Option<AlertRuleRevision>, AlertRuleError> {
         let revision = i64::from(revision);
         let row = sqlx::query!(
-            "SELECT definition,actor_id,recorded_at_ms FROM analytics.alert_rule_revisions WHERE tenant_id=$1 AND rule_id=$2 AND revision=$3",
+            r"
+            SELECT definition,
+                actor_id,
+                recorded_at_ms
+            FROM analytics.alert_rule_revisions
+            WHERE tenant_id = $1
+                AND rule_id = $2
+                AND revision = $3
+            ",
             auth.tenant_id().as_str(),
             id.as_str(),
             revision
@@ -125,7 +133,19 @@ impl PostgresAlertRules {
         id: &AlertRuleId,
     ) -> Result<Option<AlertRuleHead>, AlertRuleError> {
         let row = sqlx::query!(
-            "SELECT h.latest_revision,h.generation,a.revision,a.actor_id,a.recorded_at_ms FROM analytics.alert_rules h LEFT JOIN analytics.alert_rule_activation_changes a ON a.tenant_id=h.tenant_id AND a.rule_id=h.rule_id AND a.generation=h.generation WHERE h.tenant_id=$1 AND h.rule_id=$2",
+            r"
+            SELECT h.latest_revision,
+                h.generation,
+                a.revision,
+                a.actor_id,
+                a.recorded_at_ms
+            FROM analytics.alert_rules h
+                LEFT JOIN analytics.alert_rule_activation_changes a ON a.tenant_id = h.tenant_id
+                    AND a.rule_id = h.rule_id
+                    AND a.generation = h.generation
+            WHERE h.tenant_id = $1
+                AND h.rule_id = $2
+            ",
             auth.tenant_id().as_str(),
             id.as_str()
         )
@@ -164,7 +184,7 @@ impl PostgresAlertRules {
         let expected = i64::from(expected);
         let revision = revision.map(i64::from);
         let generation = sqlx::query_scalar!(
-            r#"SELECT analytics.change_alert_rule_activation($1,$2,$3,$4,$5) AS "generation!""#,
+            "SELECT analytics.change_alert_rule_activation ($1, $2, $3, $4, $5) AS \"generation!\"",
             auth.tenant_id().as_str(),
             id.as_str(),
             expected,
@@ -185,7 +205,18 @@ impl PostgresAlertRules {
         generation: Option<i64>,
     ) -> Result<Option<AlertRuleActivationRecord>, AlertRuleError> {
         let row = sqlx::query!(
-            "SELECT COALESCE($3,c.generation) AS generation,r.revision,r.actor_id,r.recorded_at_ms FROM analytics.alert_rules c LEFT JOIN analytics.alert_rule_activation_changes r ON r.tenant_id=c.tenant_id AND r.rule_id=c.rule_id AND r.generation=COALESCE($3,c.generation) WHERE c.tenant_id=$1 AND c.rule_id=$2",
+            r"
+            SELECT COALESCE($3, c.generation) AS generation,
+                r.revision,
+                r.actor_id,
+                r.recorded_at_ms
+            FROM analytics.alert_rules c
+                LEFT JOIN analytics.alert_rule_activation_changes r ON r.tenant_id = c.tenant_id
+                    AND r.rule_id = c.rule_id
+                    AND r.generation = COALESCE($3, c.generation)
+            WHERE c.tenant_id = $1
+                AND c.rule_id = $2
+            ",
             tenant.as_str(),
             id.as_str(),
             generation

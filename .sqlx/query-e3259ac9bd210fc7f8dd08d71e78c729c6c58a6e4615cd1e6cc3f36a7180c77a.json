@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO history.archive_members\n        SELECT tenant_id,\n            $1,\n            message_id,\n            protocol_package_id,\n            protocol_package_version,\n            output_index,\n            binding_id,\n            binding_revision,\n            event_time_basis\n        FROM history.asset_property_changes\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e3259ac9bd210fc7f8dd08d71e78c729c6c58a6e4615cd1e6cc3f36a7180c77a"
+}

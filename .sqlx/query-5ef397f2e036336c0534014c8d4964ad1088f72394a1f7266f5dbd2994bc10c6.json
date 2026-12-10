@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DROP TRIGGER fail_append ON history.asset_property_changes",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "5ef397f2e036336c0534014c8d4964ad1088f72394a1f7266f5dbd2994bc10c6"
+}

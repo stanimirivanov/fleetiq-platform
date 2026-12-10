@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                    SELECT accepted_version = target_version\n                        AND lease_until IS NULL AS \"settled!\"\n                    FROM analytics.alert_notification_delivery\n                    ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "settled!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "1ec68506b637f4a665818375334df3a12960c0964331b5812dd233f0909da786"
+}

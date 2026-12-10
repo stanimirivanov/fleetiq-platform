@@ -37,7 +37,12 @@ async fn storage_usage_reconciles_rows_and_requires_current_independent_authorit
         StatusCode::UNAUTHORIZED
     );
     assert_eq!(read(&app, "tenant-a", true).await.0, StatusCode::FORBIDDEN);
-    sqlx::query("INSERT INTO identity.tenant_action_grants VALUES ('tenant-a','operator-a','operations.read')").execute(&pool).await.unwrap();
+    sqlx::query!(
+        "INSERT INTO identity.tenant_action_grants VALUES ( 'tenant-a', 'operator-a', 'operations.read')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     let (status, body) = read(&app, "tenant-a", true).await;
     assert_eq!(status, StatusCode::OK);
     let spec: Value =
@@ -50,8 +55,8 @@ async fn storage_usage_reconciles_rows_and_requires_current_independent_authorit
     assert!(jsonschema::validator_for(&schema).unwrap().is_valid(&body));
     assert_eq!(body["physical_allocation"], "not_measured");
     assert_eq!(body["archive"], "not_measured");
-    let payloads: Vec<Vec<u8>> = sqlx::query_scalar(
-        "SELECT payload FROM ingestion.accepted_messages WHERE tenant_id='tenant-a'",
+    let payloads: Vec<Vec<u8>> = sqlx::query_scalar!(
+        "SELECT payload FROM ingestion.accepted_messages WHERE tenant_id = 'tenant-a'"
     )
     .fetch_all(&pool)
     .await
@@ -64,11 +69,11 @@ async fn storage_usage_reconciles_rows_and_requires_current_independent_authorit
     for (index, sql) in [
         (
             1,
-            "SELECT row_to_json(r)::text FROM ingestion.decoded_observations r WHERE tenant_id='tenant-a'",
+            "SELECT row_to_json(r)::text FROM ingestion.decoded_observations r WHERE tenant_id = 'tenant-a'",
         ),
         (
             2,
-            "SELECT row_to_json(r)::text FROM history.asset_property_changes r WHERE tenant_id='tenant-a'",
+            "SELECT row_to_json(r)::text FROM history.asset_property_changes r WHERE tenant_id = 'tenant-a'",
         ),
     ] {
         let rows: Vec<String> = sqlx::query_scalar(sql).fetch_all(&pool).await.unwrap();
@@ -79,7 +84,12 @@ async fn storage_usage_reconciles_rows_and_requires_current_independent_authorit
         );
     }
     assert_eq!(read(&app, "tenant-b", true).await.0, StatusCode::FORBIDDEN);
-    sqlx::query("INSERT INTO identity.tenant_action_grants VALUES ('tenant-b','operator-a','operations.read')").execute(&pool).await.unwrap();
+    sqlx::query!(
+        "INSERT INTO identity.tenant_action_grants VALUES ( 'tenant-b', 'operator-a', 'operations.read')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     let (status, empty) = read(&app, "tenant-b", true).await;
     assert_eq!(status, StatusCode::OK);
     assert!(
@@ -90,7 +100,7 @@ async fn storage_usage_reconciles_rows_and_requires_current_independent_authorit
             .all(|m| m["records"] == "0" && m["bytes"] == "0")
     );
     let mut lock = pool.begin().await.unwrap();
-    sqlx::query("LOCK TABLE ingestion.decoded_observations IN ACCESS EXCLUSIVE MODE")
+    sqlx::query!("LOCK TABLE ingestion.decoded_observations IN ACCESS EXCLUSIVE MODE")
         .execute(&mut *lock)
         .await
         .unwrap();
@@ -99,10 +109,23 @@ async fn storage_usage_reconciles_rows_and_requires_current_independent_authorit
         StatusCode::INTERNAL_SERVER_ERROR
     );
     lock.rollback().await.unwrap();
-    sqlx::query("DELETE FROM identity.tenant_action_grants WHERE tenant_id='tenant-a' AND action='operations.read'").execute(&pool).await.unwrap();
+    sqlx::query!(
+        r"
+        DELETE FROM identity.tenant_action_grants
+        WHERE tenant_id = 'tenant-a'
+            AND action = 'operations.read'
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     assert_eq!(read(&app, "tenant-a", true).await.0, StatusCode::FORBIDDEN);
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "Keep the setup SQL beside the assertions that exercise the fixture."
+)]
 async fn lifecycle_fixture(pool: &PgPool) -> (i64, Vec<i64>) {
     use fleetiq_domain::{
         AssetId, DefinitionVersion, PropertyDefinitionId, PropertyDefinitionRef, SignalTarget,
@@ -115,7 +138,29 @@ async fn lifecycle_fixture(pool: &PgPool) -> (i64, Vec<i64>) {
     use fleetiq_postgres::{PostgresArchiveWork, PostgresExports};
     use sha2::{Digest, Sha256};
 
-    sqlx::query("INSERT INTO history.lifecycle_policies (tenant_id,revision,actor_id,hot_days,archive_days,max_jobs,max_bytes) VALUES ('tenant-a',1,'operator-a',7,30,8,33554432)").execute(pool).await.unwrap();
+    sqlx::query!(
+        r"
+        INSERT INTO history.lifecycle_policies (
+            tenant_id,
+            revision,
+            actor_id,
+            hot_days,
+            archive_days,
+            max_jobs,
+            max_bytes)
+        VALUES (
+            'tenant-a',
+            1,
+            'operator-a',
+            7,
+            30,
+            8,
+            33554432)
+        "
+    )
+    .execute(pool)
+    .await
+    .unwrap();
     let tenant = TenantId::new("tenant-a").unwrap();
     let archive = PostgresArchiveWork::new(pool.clone());
     let ArchiveClaim::Claimed(lease) = archive.claim(&tenant).await.unwrap() else {
@@ -131,10 +176,12 @@ async fn lifecycle_fixture(pool: &PgPool) -> (i64, Vec<i64>) {
     for _ in 0..2 {
         assert!(archive.complete(&lease, object).await.unwrap());
     }
-    sqlx::query("INSERT INTO history.archive_jobs (tenant_id) VALUES ('tenant-a'),('tenant-b')")
-        .execute(pool)
-        .await
-        .unwrap();
+    sqlx::query!(
+        "INSERT INTO history.archive_jobs ( tenant_id) VALUES ( 'tenant-a'), ( 'tenant-b')"
+    )
+    .execute(pool)
+    .await
+    .unwrap();
 
     let request = ExportRequest::new(
         tenant.clone(),
@@ -177,7 +224,18 @@ async fn lifecycle_fixture(pool: &PgPool) -> (i64, Vec<i64>) {
             exports.cancel(&tenant, ticket).await.unwrap();
         }
     }
-    sqlx::query("UPDATE history.export_jobs SET expires_at=clock_timestamp() WHERE tenant_id='tenant-a' AND request_key='expired'").execute(pool).await.unwrap();
+    sqlx::query!(
+        r"
+        UPDATE
+            history.export_jobs
+        SET expires_at = clock_timestamp()
+        WHERE tenant_id = 'tenant-a'
+            AND request_key = 'expired'
+        "
+    )
+    .execute(pool)
+    .await
+    .unwrap();
     (len, sizes)
 }
 
@@ -187,7 +245,12 @@ async fn lifecycle_storage_reconciles_committed_and_retained_artifacts(pool: PgP
     let read = |tenant, auth| read_at(&app, tenant, auth, "/lifecycle");
     assert_eq!(read("tenant-a", false).await.0, StatusCode::UNAUTHORIZED);
     assert_eq!(read("tenant-a", true).await.0, StatusCode::FORBIDDEN);
-    sqlx::query("INSERT INTO identity.tenant_action_grants VALUES ('tenant-a','operator-a','operations.read')").execute(&pool).await.unwrap();
+    sqlx::query!(
+        "INSERT INTO identity.tenant_action_grants VALUES ( 'tenant-a', 'operator-a', 'operations.read')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     let (archive_size, sizes) = lifecycle_fixture(&pool).await;
     let (status, body) = read("tenant-a", true).await;
     assert_eq!(status, StatusCode::OK);
@@ -217,7 +280,12 @@ async fn lifecycle_storage_reconciles_committed_and_retained_artifacts(pool: PgP
         );
     }
     assert_eq!(read("tenant-b", true).await.0, StatusCode::FORBIDDEN);
-    sqlx::query("INSERT INTO identity.tenant_action_grants VALUES ('tenant-b','operator-a','operations.read')").execute(&pool).await.unwrap();
+    sqlx::query!(
+        "INSERT INTO identity.tenant_action_grants VALUES ( 'tenant-b', 'operator-a', 'operations.read')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     let (status, empty) = read("tenant-b", true).await;
     assert_eq!(status, StatusCode::OK);
     let zero = serde_json::json!({"records":"0","bytes":"0"});
@@ -234,7 +302,7 @@ async fn lifecycle_storage_reconciles_committed_and_retained_artifacts(pool: PgP
         zero
     );
     let mut lock = pool.begin().await.unwrap();
-    sqlx::query("LOCK TABLE history.export_jobs IN ACCESS EXCLUSIVE MODE")
+    sqlx::query!("LOCK TABLE history.export_jobs IN ACCESS EXCLUSIVE MODE")
         .execute(&mut *lock)
         .await
         .unwrap();
@@ -243,7 +311,16 @@ async fn lifecycle_storage_reconciles_committed_and_retained_artifacts(pool: PgP
         StatusCode::INTERNAL_SERVER_ERROR
     );
     lock.rollback().await.unwrap();
-    sqlx::query("DELETE FROM identity.tenant_action_grants WHERE tenant_id='tenant-a' AND action='operations.read'").execute(&pool).await.unwrap();
+    sqlx::query!(
+        r"
+        DELETE FROM identity.tenant_action_grants
+        WHERE tenant_id = 'tenant-a'
+            AND action = 'operations.read'
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     assert_eq!(read("tenant-a", true).await.0, StatusCode::FORBIDDEN);
 }
 

@@ -23,9 +23,20 @@ impl PostgresDefinitionRepository {
 
         sqlx::query!(
             r"
-            INSERT INTO metadata.property_definitions
-                (tenant_id, property_id, version, display_name, value_kind, canonical_unit)
-            VALUES ($1, $2, $3, $4, $5, $6)
+            INSERT INTO metadata.property_definitions (
+                tenant_id,
+                property_id,
+                version,
+                display_name,
+                value_kind,
+                canonical_unit)
+            VALUES (
+                $1,
+                $2,
+                $3,
+                $4,
+                $5,
+                $6)
             ",
             tenant_id,
             property_id,
@@ -50,9 +61,15 @@ impl PostgresDefinitionRepository {
         let row = sqlx::query_as!(
             PropertyDefinitionRow,
             r"
-            SELECT property_id, version, display_name, value_kind, canonical_unit
+            SELECT property_id,
+                version,
+                display_name,
+                value_kind,
+                canonical_unit
             FROM metadata.property_definitions
-            WHERE tenant_id = $1 AND property_id = $2 AND version = $3
+            WHERE tenant_id = $1
+                AND property_id = $2
+                AND version = $3
             ",
             tenant_id.as_str(),
             reference.id().as_str(),

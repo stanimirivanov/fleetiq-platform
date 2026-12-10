@@ -2,7 +2,16 @@ use super::*;
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
 async fn provisioning_and_lifecycle_permissions_are_distinct_and_current(pool: PgPool) {
     let app = setup(&pool).await;
-    sqlx::query("DELETE FROM identity.platform_action_grants WHERE actor_id='operator-a' AND action='tenant.provision'").execute(&pool).await.unwrap();
+    sqlx::query!(
+        r"
+        DELETE FROM identity.platform_action_grants
+        WHERE actor_id = 'operator-a'
+            AND action = 'tenant.provision'
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     assert_eq!(
         app.clone()
             .oneshot(request("POST", TENANTS, &json!({})))
@@ -19,8 +28,29 @@ async fn provisioning_and_lifecycle_permissions_are_distinct_and_current(pool: P
             .status(),
         StatusCode::OK
     );
-    sqlx::query("INSERT INTO identity.platform_action_grants (actor_id,action) VALUES ('operator-a','tenant.provision')").execute(&pool).await.unwrap();
-    sqlx::query("DELETE FROM identity.platform_action_grants WHERE actor_id='operator-a' AND action='tenant.lifecycle.manage'").execute(&pool).await.unwrap();
+    sqlx::query!(
+        r"
+        INSERT INTO identity.platform_action_grants (
+            actor_id,
+            action)
+        VALUES (
+            'operator-a',
+            'tenant.provision')
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query!(
+        r"
+        DELETE FROM identity.platform_action_grants
+        WHERE actor_id = 'operator-a'
+            AND action = 'tenant.lifecycle.manage'
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     create(&app, "tenant-a").await;
     for (method, path) in [("GET", TENANTS), ("GET", AUDIT), ("POST", LIFECYCLE)] {
         assert_eq!(

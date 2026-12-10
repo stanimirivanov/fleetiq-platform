@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE history.numeric_summary_series SET revision = 1 WHERE series_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ec7beedc0eeba613bd89d9a27892ffe710092ffcb9c84f0876cd00a2344790b0"
+}

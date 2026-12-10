@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DROP TABLE metadata.registration_records",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "46ae62a8e3a0f9eba654b2cd990a9bbbbd5d6598ece3ee46a73bbc0f9f78fc67"
+}

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            UPDATE\n                history.export_jobs\n            SET lease_until = NULL\n            WHERE tenant_id = $1\n                AND job_id IN (\n                    SELECT job_id\n                    FROM history.export_jobs\n                    WHERE tenant_id = $1\n                        AND lease_until <= statement_timestamp()\n                    ORDER BY lease_until,\n                        job_id\n                    LIMIT 16)\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e47aac713f2ff2b46fbad12ad95ed4e59acb769f8a757ca1f87e28fe710f44cd"
+}

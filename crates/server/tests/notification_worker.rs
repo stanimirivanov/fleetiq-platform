@@ -75,9 +75,15 @@ async fn explicit_process_delivers_and_refreshes_after_restart_without_ddl(
         tokio::time::timeout(Duration::from_secs(10), received.notified()).await?;
         tokio::time::timeout(Duration::from_secs(5), async {
             loop {
-                let done: bool = sqlx::query_scalar("SELECT accepted_version=target_version AND lease_until IS NULL FROM analytics.alert_notification_delivery")
-                    .fetch_one(&pool)
-                    .await?;
+                let done: bool = sqlx::query_scalar!(
+                    r#"
+                    SELECT accepted_version = target_version
+                        AND lease_until IS NULL AS "settled!"
+                    FROM analytics.alert_notification_delivery
+                    "#
+                )
+                .fetch_one(&pool)
+                .await?;
                 if done {
                     break;
                 }
@@ -87,7 +93,15 @@ async fn explicit_process_delivers_and_refreshes_after_restart_without_ddl(
         })
         .await??;
         stop(&mut child).await?;
-        sqlx::query("UPDATE analytics.alert_notification_delivery SET next_attempt_at=clock_timestamp()-interval '1 second'").execute(&pool).await?;
+        sqlx::query!(
+            r"
+            UPDATE
+                analytics.alert_notification_delivery
+            SET next_attempt_at = clock_timestamp() - interval '1 second'
+            "
+        )
+        .execute(&pool)
+        .await?;
     }
     {
         let seen = payloads.lock().unwrap();
@@ -95,10 +109,11 @@ async fn explicit_process_delivers_and_refreshes_after_restart_without_ddl(
         assert_eq!(seen[0][0]["labels"], seen[1][0]["labels"]);
         assert_eq!(seen[0][0]["startsAt"], seen[1][0]["startsAt"]);
     }
-    let intents: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM analytics.alert_notification_intents")
-            .fetch_one(&pool)
-            .await?;
+    let intents: i64 = sqlx::query_scalar!(
+        "SELECT count(*) AS \"count!\" FROM analytics.alert_notification_intents"
+    )
+    .fetch_one(&pool)
+    .await?;
     assert_eq!(intents, 1);
     receiver.abort();
     Ok(())

@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM analytics.alert_notification_delivery",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "b7aeca974cbbf08b19c46e4f320cfbd04d8b9458e17cb44daa2d062593e0c589"
+}

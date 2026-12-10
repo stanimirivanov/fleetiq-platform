@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT (o.ordinality - 1)::int AS \"index!\",\n                o.value AS \"output!\"\n            FROM analytics.evaluations e\n                CROSS JOIN LATERAL jsonb_array_elements(e.outputs)\n                WITH ORDINALITY o\n            WHERE e.tenant_id = $1\n                AND e.scope_asset_id = $2\n                AND e.evaluation_id = $3\n                AND o.ordinality > $4::bigint + 1\n            ORDER BY o.ordinality\n            LIMIT $5\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "index!",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "output!",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "63f2fb57f6521d90b204a7b88e3f44e1d09d0565de3d8af640e6ba6b49598afb"
+}

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM history.work_reservations WHERE tenant_id = $1 AND reservation_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d0a86f0923c2cfbc15087f68a526dc9e58942938965f29a79bff2807c0654597"
+}

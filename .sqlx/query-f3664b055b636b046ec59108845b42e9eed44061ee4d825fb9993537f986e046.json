@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO metadata.communication_devices (\n            tenant_id,\n            device_asset_id)\n        VALUES (\n            'tenant-a',\n            'gateway-1')\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "f3664b055b636b046ec59108845b42e9eed44061ee4d825fb9993537f986e046"
+}

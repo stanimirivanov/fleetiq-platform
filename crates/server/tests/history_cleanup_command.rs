@@ -54,10 +54,12 @@ async fn stage_restore(pool: &PgPool, tenant: &TenantId) -> Result<i64, Box<dyn 
     };
     let segment = RestoredSegment::new(bytes, selection.changes)?;
     assert!(restores.complete(&lease, &segment).await?);
-    sqlx::query("UPDATE history.restore_jobs SET expires_at=clock_timestamp() WHERE tenant_id=$1")
-        .bind(tenant.as_str())
-        .execute(pool)
-        .await?;
+    sqlx::query!(
+        "UPDATE history.restore_jobs SET expires_at = clock_timestamp() WHERE tenant_id = $1",
+        tenant.as_str()
+    )
+    .execute(pool)
+    .await?;
     Ok(selection.job_id)
 }
 
@@ -86,12 +88,30 @@ async fn stage_exports(pool: &PgPool, tenant: &TenantId) -> Result<(), Box<dyn E
             ));
         }
     }
-    sqlx::query("UPDATE history.export_jobs SET lease_until=clock_timestamp() WHERE tenant_id=$1 AND request_key='cleanup-2'")
-        .bind(tenant.as_str())
-        .execute(pool)
-        .await?;
-    sqlx::query("UPDATE history.export_jobs SET expires_at=clock_timestamp() WHERE tenant_id=$1 AND request_key<>'cleanup-0'")
-        .bind(tenant.as_str()).execute(pool).await?;
+    sqlx::query!(
+        r"
+        UPDATE
+            history.export_jobs
+        SET lease_until = clock_timestamp()
+        WHERE tenant_id = $1
+            AND request_key = 'cleanup-2'
+        ",
+        tenant.as_str()
+    )
+    .execute(pool)
+    .await?;
+    sqlx::query!(
+        r"
+        UPDATE
+            history.export_jobs
+        SET expires_at = clock_timestamp()
+        WHERE tenant_id = $1
+            AND request_key <> 'cleanup-0'
+        ",
+        tenant.as_str()
+    )
+    .execute(pool)
+    .await?;
     Ok(())
 }
 
@@ -102,7 +122,28 @@ async fn cleanup_drains_quiet_tenant_in_bounded_turns(pool: PgPool) -> Result<()
     ))
     .execute(&pool)
     .await?;
-    sqlx::query("INSERT INTO history.lifecycle_policies (tenant_id,revision,actor_id,hot_days,archive_days,max_jobs,max_bytes) VALUES ('tenant-a',1,'operator-a',7,30,24,134217728)").execute(&pool).await?;
+    sqlx::query!(
+        r"
+        INSERT INTO history.lifecycle_policies (
+            tenant_id,
+            revision,
+            actor_id,
+            hot_days,
+            archive_days,
+            max_jobs,
+            max_bytes)
+        VALUES (
+            'tenant-a',
+            1,
+            'operator-a',
+            7,
+            30,
+            24,
+            134217728)
+        "
+    )
+    .execute(&pool)
+    .await?;
     let tenant = TenantId::new("tenant-a")?;
     let manifest = stage_restore(&pool, &tenant).await?;
     stage_exports(&pool, &tenant).await?;
@@ -123,17 +164,61 @@ async fn cleanup_drains_quiet_tenant_in_bounded_turns(pool: PgPool) -> Result<()
         assert!(output.status.success(), "cleanup must succeed");
         assert_eq!(output.stderr.len(), 0);
         assert_eq!(std::str::from_utf8(&output.stdout)?.trim(), receipt);
-        let retained: i64 = sqlx::query_scalar("SELECT count(*) FROM history.export_jobs WHERE tenant_id='tenant-a' AND payload IS NOT NULL").fetch_one(&pool).await?;
+        let retained: i64 = sqlx::query_scalar!(
+            r#"
+            SELECT count(*) AS "count!"
+            FROM history.export_jobs
+            WHERE tenant_id = 'tenant-a'
+                AND payload IS NOT NULL
+            "#
+        )
+        .fetch_one(&pool)
+        .await?;
         assert_eq!(retained, remaining);
     }
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM history.export_jobs WHERE tenant_id='tenant-a' AND status='expired' AND payload IS NULL").fetch_one(&pool).await?, 17
+        sqlx::query_scalar!(
+            r#"
+            SELECT count(*) AS "count!"
+            FROM history.export_jobs
+            WHERE tenant_id = 'tenant-a'
+                AND status = 'expired'
+                AND payload IS NULL
+            "#
+        )
+        .fetch_one(&pool)
+        .await?,
+        17
     );
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM history.export_jobs WHERE tenant_id='tenant-a' AND request_key IN ('cleanup-0','cleanup-1') AND attempt=1 AND lease_until IS NOT NULL").fetch_one(&pool).await?, 2
+        sqlx::query_scalar!(
+            r#"
+            SELECT count(*) AS "count!"
+            FROM history.export_jobs
+            WHERE tenant_id = 'tenant-a'
+                AND request_key IN ('cleanup-0', 'cleanup-1')
+                AND attempt = 1
+                AND lease_until IS NOT NULL
+            "#
+        )
+        .fetch_one(&pool)
+        .await?,
+        2
     );
     assert!(
-        sqlx::query_scalar::<_, bool>("SELECT status='expired' AND request_generation=1 AND payload IS NULL FROM history.restore_jobs WHERE tenant_id='tenant-a' AND manifest_id=$1").bind(manifest).fetch_one(&pool).await?
+        sqlx::query_scalar!(
+            r#"
+            SELECT status = 'expired'
+                AND request_generation = 1
+                AND payload IS NULL AS "expired!"
+            FROM history.restore_jobs
+            WHERE tenant_id = 'tenant-a'
+                AND manifest_id = $1
+            "#,
+            manifest
+        )
+        .fetch_one(&pool)
+        .await?
     );
     assert!(
         PostgresArchiveWork::new(pool)

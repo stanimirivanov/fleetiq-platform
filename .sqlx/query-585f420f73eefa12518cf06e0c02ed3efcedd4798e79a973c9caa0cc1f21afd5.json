@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT (\n                SELECT count(*)\n                FROM metadata.relationship_revision_records) + (\n                SELECT count(*)\n                FROM metadata.signal_binding_revision_records) AS \"count!\"\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "585f420f73eefa12518cf06e0c02ed3efcedd4798e79a973c9caa0cc1f21afd5"
+}

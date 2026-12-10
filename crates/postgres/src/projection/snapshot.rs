@@ -14,8 +14,16 @@ impl CurrentStateRepository for PostgresCurrentStateRepository {
         target: &SignalTarget,
     ) -> Result<Option<CurrentPropertySnapshot>, Self::Error> {
         let mut tx = self.pool.begin().await.map_err(classify_database_error)?;
-        sqlx::raw_sql("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY; SET LOCAL statement_timeout = '2s'; SET LOCAL idle_in_transaction_session_timeout = '8s';")
-            .execute(&mut *tx).await.map_err(classify_database_error)?;
+        sqlx::raw_sql(indoc::indoc! { r"
+            SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY;
+
+            SET LOCAL statement_timeout = '2s';
+
+            SET LOCAL idle_in_transaction_session_timeout = '8s';
+            " })
+        .execute(&mut *tx)
+        .await
+        .map_err(classify_database_error)?;
         let version = i64::from(target.property().version().get());
         let exists = sqlx::query_file!(
             "src/projection/scope.sql",

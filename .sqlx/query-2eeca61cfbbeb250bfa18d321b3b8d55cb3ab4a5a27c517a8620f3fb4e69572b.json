@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "ALTER TABLE metadata.asset_relationship_revisions RENAME TO unavailable_graph_fixture",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "2eeca61cfbbeb250bfa18d321b3b8d55cb3ab4a5a27c517a8620f3fb4e69572b"
+}

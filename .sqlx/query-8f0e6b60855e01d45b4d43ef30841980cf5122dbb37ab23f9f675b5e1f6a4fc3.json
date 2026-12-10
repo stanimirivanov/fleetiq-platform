@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO identity.browser_login_attempts (\n                state_digest,\n                provider_digest,\n                browser_digest,\n                pkce_verifier,\n                nonce,\n                expires_at_ms)\n            VALUES (\n                $1,\n                $2,\n                $3,\n                $4,\n                $5,\n                $6)\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8f0e6b60855e01d45b4d43ef30841980cf5122dbb37ab23f9f675b5e1f6a4fc3"
+}

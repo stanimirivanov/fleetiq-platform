@@ -31,6 +31,10 @@ impl ActorProvisioningRepository for PostgresActorProvisioning {
     /// committed snapshot and distinguishes an exact retry from a collision.
     /// Deferred foreign keys let immutable evidence be the transaction's first
     /// write while preserving all-or-nothing commit semantics.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Keep the statements and Rust steps of the database operation together."
+    )]
     async fn provision(
         &self,
         command: &ActorProvisioningCommand,
@@ -39,19 +43,30 @@ impl ActorProvisioningRepository for PostgresActorProvisioning {
         let identity = command.external_identity();
 
         let insert = sqlx::query!(
-            r#"
-            INSERT INTO identity.actor_provisionings
-                (provisioning_id, actor_id, authority_id, subject,
-                 provisioner_actor_id, recorded_at_ms)
-            VALUES ($1, $2, $3, $4, $5, $6)
-            ON CONFLICT DO NOTHING
-            "#,
+            r"
+            INSERT INTO identity.actor_provisionings (
+                provisioning_id,
+                actor_id,
+                authority_id,
+                subject,
+                provisioner_actor_id,
+                recorded_at_ms)
+            VALUES (
+                $1,
+                $2,
+                $3,
+                $4,
+                $5,
+                $6)
+            ON CONFLICT
+                DO NOTHING
+            ",
             command.provisioning_id().as_str(),
             command.actor_id().as_str(),
             identity.authority_id().as_str(),
             identity.subject().as_str(),
             command.provisioner_actor_id().as_str(),
-            command.recorded_at().get(),
+            command.recorded_at().get()
         )
         .execute(&mut *transaction)
         .await
@@ -59,18 +74,23 @@ impl ActorProvisioningRepository for PostgresActorProvisioning {
 
         if insert.rows_affected() == 0 {
             let existing = sqlx::query!(
-                r#"
-                SELECT provisioning_id, actor_id, authority_id, subject,
-                       provisioner_actor_id, recorded_at_ms
+                r"
+                SELECT provisioning_id,
+                    actor_id,
+                    authority_id,
+                    subject,
+                    provisioner_actor_id,
+                    recorded_at_ms
                 FROM identity.actor_provisionings
                 WHERE provisioning_id = $1
-                   OR actor_id = $2
-                   OR (authority_id = $3 AND subject = $4)
-                "#,
+                    OR actor_id = $2
+                    OR (authority_id = $3
+                        AND subject = $4)
+                ",
                 command.provisioning_id().as_str(),
                 command.actor_id().as_str(),
                 identity.authority_id().as_str(),
-                identity.subject().as_str(),
+                identity.subject().as_str()
             )
             .fetch_all(&mut *transaction)
             .await
@@ -97,22 +117,27 @@ impl ActorProvisioningRepository for PostgresActorProvisioning {
         }
 
         sqlx::query!(
-            "INSERT INTO identity.actors (actor_id) VALUES ($1)",
-            command.actor_id().as_str(),
+            "INSERT INTO identity.actors ( actor_id) VALUES ( $1)",
+            command.actor_id().as_str()
         )
         .execute(&mut *transaction)
         .await
         .map_err(repository_error)?;
 
         sqlx::query!(
-            r#"
-            INSERT INTO identity.external_actor_identities
-                (authority_id, subject, actor_id)
-            VALUES ($1, $2, $3)
-            "#,
+            r"
+            INSERT INTO identity.external_actor_identities (
+                authority_id,
+                subject,
+                actor_id)
+            VALUES (
+                $1,
+                $2,
+                $3)
+            ",
             identity.authority_id().as_str(),
             identity.subject().as_str(),
-            command.actor_id().as_str(),
+            command.actor_id().as_str()
         )
         .execute(&mut *transaction)
         .await

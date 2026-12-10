@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO metadata.signal_bindings (\n            tenant_id,\n            binding_id,\n            latest_revision)\n        VALUES (\n            $1,\n            'binding-gap',\n            2)\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fb17349e35445fb92d73432352f87c7106a8ab2878e91f98d488554b07fb2c91"
+}

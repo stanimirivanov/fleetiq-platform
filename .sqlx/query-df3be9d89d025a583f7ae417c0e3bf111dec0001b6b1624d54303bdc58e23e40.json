@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT disposition FROM analytics.alert_evaluation_receipts ORDER BY evaluation_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "disposition",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "analytics.alert_evaluation_receipts",
+            "name": "disposition"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "df3be9d89d025a583f7ae417c0e3bf111dec0001b6b1624d54303bdc58e23e40"
+}

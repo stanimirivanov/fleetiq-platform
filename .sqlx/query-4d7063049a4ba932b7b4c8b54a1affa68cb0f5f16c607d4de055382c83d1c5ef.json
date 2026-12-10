@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO metadata.asset_type_properties (\n            tenant_id,\n            type_id,\n            type_version,\n            property_id,\n            property_version,\n            property_ordinal)\n        VALUES (\n            $1,\n            'generic.power-system',\n            1,\n            'electrical.voltage',\n            1,\n            1)\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4d7063049a4ba932b7b4c8b54a1affa68cb0f5f16c607d4de055382c83d1c5ef"
+}

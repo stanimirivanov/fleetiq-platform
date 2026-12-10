@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO metadata.property_definitions (\n            tenant_id,\n            property_id,\n            version,\n            display_name,\n            value_kind,\n            canonical_unit)\n        VALUES\n            (\n                $1,\n                'electrical.voltage',\n                1,\n                'Electrical voltage',\n                'decimal',\n                'volt'),\n            (\n                $1,\n                'thermal.temperature',\n                1,\n                'Temperature',\n                'decimal',\n                'celsius')\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ee15926ac350605b78da399a8691ceb935786496db3309de8f12383490eb1170"
+}

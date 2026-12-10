@@ -58,7 +58,35 @@ mod tests {
     use sqlx::PgPool;
     #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
     async fn errors_release_but_cancelled_owners_hold_capacity_until_expiry(pool: PgPool) {
-        sqlx::raw_sql("INSERT INTO metadata.tenants VALUES ('tenant-a'); INSERT INTO identity.actors VALUES ('operator-a'); INSERT INTO history.lifecycle_policies (tenant_id,revision,actor_id,hot_days,archive_days,max_jobs,max_bytes) VALUES ('tenant-a',1,'operator-a',7,30,1,1048576);").execute(&pool).await.unwrap();
+        sqlx::raw_sql(indoc::indoc! { r"
+            INSERT INTO metadata.tenants
+            VALUES (
+                'tenant-a');
+
+            INSERT INTO identity.actors
+            VALUES (
+                'operator-a');
+
+            INSERT INTO history.lifecycle_policies (
+                tenant_id,
+                revision,
+                actor_id,
+                hot_days,
+                archive_days,
+                max_jobs,
+                max_bytes)
+            VALUES (
+                'tenant-a',
+                1,
+                'operator-a',
+                7,
+                30,
+                1,
+                1048576);
+            " })
+        .execute(&pool)
+        .await
+        .unwrap();
         let tenant = TenantId::new("tenant-a").unwrap();
         let budgets = PostgresHistoryBudgets::new(pool.clone());
         assert!(
@@ -95,7 +123,12 @@ mod tests {
             budgets.reserve(&tenant, 1).await.unwrap(),
             BudgetAdmission::Denied
         );
-        sqlx::query("UPDATE history.work_reservations SET expires_at=clock_timestamp() WHERE tenant_id='tenant-a'").execute(&pool).await.unwrap();
+        sqlx::query!(
+            "UPDATE history.work_reservations SET expires_at = clock_timestamp() WHERE tenant_id = 'tenant-a'",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
         assert!(matches!(
             budgets.reserve(&tenant, 1).await.unwrap(),
             BudgetAdmission::Reserved(_)

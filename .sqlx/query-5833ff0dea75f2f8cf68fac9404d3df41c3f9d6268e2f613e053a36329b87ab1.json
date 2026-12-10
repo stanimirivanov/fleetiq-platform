@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE history.export_jobs SET status = 'pending' WHERE job_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5833ff0dea75f2f8cf68fac9404d3df41c3f9d6268e2f613e053a36329b87ab1"
+}

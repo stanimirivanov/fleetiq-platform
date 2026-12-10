@@ -13,12 +13,88 @@ async fn setup(pool: &PgPool) -> Router {
     .execute(pool)
     .await
     .unwrap();
-    sqlx::raw_sql("INSERT INTO identity.tenant_action_grants VALUES ('tenant-a','operator-a','metadata.read'),('tenant-b','operator-a','telemetry.read');
-      INSERT INTO metadata.property_definitions (tenant_id,property_id,version,display_name,value_kind,canonical_unit) VALUES ('tenant-a','mean.voltage',1,'Mean','decimal','volt');
-      INSERT INTO metadata.asset_type_definitions (tenant_id,type_id,version,display_name,property_count) VALUES ('tenant-a','calculated',1,'Calculated',1);
-      INSERT INTO metadata.asset_type_properties (tenant_id,type_id,type_version,property_id,property_version,property_ordinal) VALUES ('tenant-a','calculated',1,'mean.voltage',1,1);
-      INSERT INTO metadata.assets (tenant_id,asset_id,type_id,type_version,display_name) VALUES ('tenant-a','result','calculated',1,'Result');
-      INSERT INTO analytics.calculator_definitions VALUES ('tenant-a','mean','1','window-mean-v1','electrical.voltage',1,'mean.voltage',1);").execute(pool).await.unwrap();
+    sqlx::raw_sql(indoc::indoc! { r"
+        INSERT INTO identity.tenant_action_grants
+        VALUES
+            (
+                'tenant-a',
+                'operator-a',
+                'metadata.read'),
+            (
+                'tenant-b',
+                'operator-a',
+                'telemetry.read');
+
+        INSERT INTO metadata.property_definitions (
+            tenant_id,
+            property_id,
+            version,
+            display_name,
+            value_kind,
+            canonical_unit)
+        VALUES (
+            'tenant-a',
+            'mean.voltage',
+            1,
+            'Mean',
+            'decimal',
+            'volt');
+
+        INSERT INTO metadata.asset_type_definitions (
+            tenant_id,
+            type_id,
+            version,
+            display_name,
+            property_count)
+        VALUES (
+            'tenant-a',
+            'calculated',
+            1,
+            'Calculated',
+            1);
+
+        INSERT INTO metadata.asset_type_properties (
+            tenant_id,
+            type_id,
+            type_version,
+            property_id,
+            property_version,
+            property_ordinal)
+        VALUES (
+            'tenant-a',
+            'calculated',
+            1,
+            'mean.voltage',
+            1,
+            1);
+
+        INSERT INTO metadata.assets (
+            tenant_id,
+            asset_id,
+            type_id,
+            type_version,
+            display_name)
+        VALUES (
+            'tenant-a',
+            'result',
+            'calculated',
+            1,
+            'Result');
+
+        INSERT INTO analytics.calculator_definitions
+        VALUES (
+            'tenant-a',
+            'mean',
+            '1',
+            'window-mean-v1',
+            'electrical.voltage',
+            1,
+            'mean.voltage',
+            1);
+        " })
+    .execute(pool)
+    .await
+    .unwrap();
     let config = crate::ServerConfig::from_values("postgres://localhost/test", "127.0.0.1:0")
         .unwrap()
         .with_bearer_identity(TOKEN, "workload", "operator")
@@ -33,7 +109,37 @@ async fn setup(pool: &PgPool) -> Router {
 }
 async fn insert(pool: &PgPool, id: &str, inputs: Vec<Value>, outputs: Vec<Value>, outcome: &str) {
     let key = json!({"scope":"asset-a","calculator":"mean","version":"1","configuration":id,"start":0,"end":3000,"finalize":3000,"known":3000,"inputs":inputs});
-    sqlx::query("INSERT INTO analytics.evaluations(tenant_id,evaluation_id,replay_key,key_digest,evaluated_at_ms,outcome,outputs,minimum_samples) VALUES ('tenant-a',$1,$2,sha256(convert_to($2::jsonb::text,'UTF8')),3500,$3,$4,1)").bind(id).bind(key).bind(outcome).bind(json!(outputs)).execute(pool).await.unwrap();
+    sqlx::query!(
+        r"
+        INSERT INTO analytics.evaluations (
+            tenant_id,
+            evaluation_id,
+            replay_key,
+            key_digest,
+            evaluated_at_ms,
+            outcome,
+            outputs,
+            minimum_samples)
+        VALUES (
+            'tenant-a',
+            $1,
+            $2,
+            sha256 (
+                convert_to(
+                    $2 ::jsonb::text, 'UTF8')),
+            3500,
+            $3,
+            $4,
+            1)
+        ",
+        id,
+        key,
+        outcome,
+        json!(outputs)
+    )
+    .execute(pool)
+    .await
+    .unwrap();
 }
 fn output(value: &str) -> Value {
     json!({"asset":"result","property":"mean.voltage","version":1,"kind":"decimal","value":value,"unit":"volt"})
@@ -196,21 +302,104 @@ async fn scope_bound_cursors_and_authorization_precede_discovery(pool: PgPool) {
         app.clone().oneshot(request).await.unwrap().status(),
         StatusCode::UNAUTHORIZED
     );
-    sqlx::query("DELETE FROM identity.tenant_action_grants WHERE tenant_id='tenant-a' AND action='telemetry.read'").execute(&pool).await.unwrap();
+    sqlx::query!(
+        "DELETE FROM identity.tenant_action_grants WHERE tenant_id = 'tenant-a' AND action = 'telemetry.read'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     assert_eq!(get(&app, "/a").await.0, StatusCode::FORBIDDEN);
     assert_eq!(get(&app, "?malformed=true").await.0, StatusCode::FORBIDDEN);
 }
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
 async fn maximum_manifest_and_outputs_remain_separately_bounded(pool: PgPool) {
     let app = setup(&pool).await;
-    sqlx::raw_sql("INSERT INTO ingestion.accepted_messages (tenant_id,message_id,device_asset_id,protocol_package_id,protocol_package_version,received_at_ms,payload) SELECT tenant_id,'many',device_asset_id,protocol_package_id,protocol_package_version,2500,payload FROM ingestion.accepted_messages WHERE message_id='message-1';
-      INSERT INTO ingestion.decoded_message_results VALUES ('tenant-a','many','vendor.protocol','1',1022);
-      INSERT INTO ingestion.decoded_observations (tenant_id,message_id,protocol_package_id,protocol_package_version,output_index,endpoint_id,signal_id,device_recorded_at_ms,value_kind,value_integer,source_unit,quality) SELECT o.tenant_id,'many',o.protocol_package_id,o.protocol_package_version,n,o.endpoint_id,o.signal_id,1500,o.value_kind,1,o.source_unit,o.quality FROM ingestion.decoded_observations o CROSS JOIN generate_series(0,1021) n WHERE message_id='message-1' AND output_index=0;
-      INSERT INTO history.asset_property_changes SELECT 'tenant-a','many','vendor.protocol','1',n,'binding-1',1,'device_recorded',1500,1500,150 FROM generate_series(0,1021) n;").execute(&pool).await.unwrap();
-    let inputs: Vec<Value> = sqlx::query_scalar("SELECT jsonb_build_array(analytics.semantic_evidence_id(tenant_id,message_id,protocol_package_id,protocol_package_version,output_index,binding_id,binding_revision,event_time_basis),event_at_ms) FROM history.asset_property_changes ORDER BY event_at_ms,analytics.semantic_evidence_id(tenant_id,message_id,protocol_package_id,protocol_package_version,output_index,binding_id,binding_revision,event_time_basis) COLLATE \"C\"")
-        .fetch_all(&pool)
-        .await
-        .unwrap();
+    sqlx::raw_sql(indoc::indoc! { r"
+        INSERT INTO ingestion.accepted_messages (
+            tenant_id,
+            message_id,
+            device_asset_id,
+            protocol_package_id,
+            protocol_package_version,
+            received_at_ms,
+            payload)
+        SELECT tenant_id,
+            'many',
+            device_asset_id,
+            protocol_package_id,
+            protocol_package_version,
+            2500,
+            payload
+        FROM ingestion.accepted_messages
+        WHERE message_id = 'message-1';
+
+        INSERT INTO ingestion.decoded_message_results
+        VALUES (
+            'tenant-a',
+            'many',
+            'vendor.protocol',
+            '1',
+            1022);
+
+        INSERT INTO ingestion.decoded_observations (
+            tenant_id,
+            message_id,
+            protocol_package_id,
+            protocol_package_version,
+            output_index,
+            endpoint_id,
+            signal_id,
+            device_recorded_at_ms,
+            value_kind,
+            value_integer,
+            source_unit,
+            quality)
+        SELECT o.tenant_id,
+            'many',
+            o.protocol_package_id,
+            o.protocol_package_version,
+            n,
+            o.endpoint_id,
+            o.signal_id,
+            1500,
+            o.value_kind,
+            1,
+            o.source_unit,
+            o.quality
+        FROM ingestion.decoded_observations o
+            CROSS JOIN generate_series(0, 1021) n
+        WHERE message_id = 'message-1'
+            AND output_index = 0;
+
+        INSERT INTO history.asset_property_changes
+        SELECT 'tenant-a',
+            'many',
+            'vendor.protocol',
+            '1',
+            n,
+            'binding-1',
+            1,
+            'device_recorded',
+            1500,
+            1500,
+            150
+        FROM generate_series(0, 1021) n;
+        " })
+    .execute(&pool)
+    .await
+    .unwrap();
+    let inputs: Vec<Value> = sqlx::query_scalar!(
+        r#"
+        SELECT jsonb_build_array(analytics.semantic_evidence_id (tenant_id, message_id, protocol_package_id, protocol_package_version, output_index, binding_id, binding_revision, event_time_basis), event_at_ms) AS "member!"
+        FROM history.asset_property_changes
+        ORDER BY event_at_ms,
+            analytics.semantic_evidence_id (tenant_id, message_id, protocol_package_id, protocol_package_version, output_index, binding_id, binding_revision, event_time_basis)
+            COLLATE "C"
+        "#
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
     assert_eq!(inputs.len(), 1024);
     let expected = inputs[0][0].clone();
     insert(
@@ -230,7 +419,37 @@ async fn maximum_manifest_and_outputs_remain_separately_bounded(pool: PgPool) {
     assert_eq!(outputs["outputs"].as_array().unwrap().len(), 20);
     assert_eq!(outputs["outputs"][0]["value"].as_str().unwrap().len(), 4096);
     assert!(outputs["next_after"].is_string());
-    sqlx::query("WITH generated AS (SELECT 'page-'||n AS id,e.replay_key||jsonb_build_object('configuration','page-'||n,'inputs','[]'::jsonb) AS key FROM analytics.evaluations e CROSS JOIN generate_series(0,100) n WHERE evaluation_id='maximum') INSERT INTO analytics.evaluations(tenant_id,evaluation_id,replay_key,key_digest,evaluated_at_ms,outcome,outputs,minimum_samples) SELECT 'tenant-a',id,key,sha256(convert_to(key::text,'UTF8')),3500,'insufficient','[]'::jsonb,1 FROM generated").execute(&pool).await.unwrap();
+    sqlx::query!(
+        r"
+        WITH GENERATED AS (
+            SELECT 'page-' || n AS id,
+                e.replay_key || jsonb_build_object('configuration', 'page-' || n, 'inputs', '[]'::jsonb) AS key
+            FROM analytics.evaluations e
+                CROSS JOIN generate_series(0, 100) n
+            WHERE evaluation_id = 'maximum')
+        INSERT INTO analytics.evaluations (
+            tenant_id,
+            evaluation_id,
+            replay_key,
+            key_digest,
+            evaluated_at_ms,
+            outcome,
+            outputs,
+            minimum_samples)
+        SELECT 'tenant-a',
+            id,
+            key,
+            sha256 (convert_to(key::text, 'UTF8')),
+            3500,
+            'insufficient',
+            '[]'::jsonb,
+            1
+        FROM GENERATED;
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     let summaries = get(&app, "?start_at_ms=0&end_at_ms=4000&limit=100").await.1;
     assert_eq!(summaries["evaluations"].as_array().unwrap().len(), 100);
     assert!(summaries["evaluations"][0].get("inputs").is_none());

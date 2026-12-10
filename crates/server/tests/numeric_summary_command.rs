@@ -73,7 +73,28 @@ async fn executable_publishes_exact_retry_for_existing_summary_api(
         command
     };
     assert_failure(&run().output().await?, "numeric summary rejected: Disabled");
-    sqlx::query("INSERT INTO history.lifecycle_policies(tenant_id,revision,actor_id,hot_days,archive_days,max_jobs,max_bytes) VALUES('tenant-a',1,'operator-a',7,30,1,2097152)").execute(&pool).await?;
+    sqlx::query!(
+        r"
+        INSERT INTO history.lifecycle_policies (
+            tenant_id,
+            revision,
+            actor_id,
+            hot_days,
+            archive_days,
+            max_jobs,
+            max_bytes)
+        VALUES (
+            'tenant-a',
+            1,
+            'operator-a',
+            7,
+            30,
+            1,
+            2097152)
+        "
+    )
+    .execute(&pool)
+    .await?;
     let budgets = fleetiq_postgres::PostgresHistoryBudgets::new(pool.clone());
     let tenant = fleetiq_domain::TenantId::new("tenant-a")?;
     let fleetiq_history::lifecycle::BudgetAdmission::Reserved(held) =

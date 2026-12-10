@@ -17,9 +17,16 @@ impl PostgresDefinitionRepository {
 
         sqlx::query!(
             r"
-            INSERT INTO metadata.relationship_type_definitions
-                (tenant_id, relationship_type_id, version, display_name)
-            VALUES ($1, $2, $3, $4)
+            INSERT INTO metadata.relationship_type_definitions (
+                tenant_id,
+                relationship_type_id,
+                version,
+                display_name)
+            VALUES (
+                $1,
+                $2,
+                $3,
+                $4)
             ",
             tenant_id.as_str(),
             reference.id().as_str(),
@@ -42,9 +49,13 @@ impl PostgresDefinitionRepository {
         let row = sqlx::query_as!(
             RelationshipTypeDefinitionRow,
             r"
-            SELECT relationship_type_id, version, display_name
+            SELECT relationship_type_id,
+                version,
+                display_name
             FROM metadata.relationship_type_definitions
-            WHERE tenant_id = $1 AND relationship_type_id = $2 AND version = $3
+            WHERE tenant_id = $1
+                AND relationship_type_id = $2
+                AND version = $3
             ",
             tenant_id.as_str(),
             reference.id().as_str(),

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE public._sqlx_migrations SET success = TRUE WHERE version = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "502e06c3bdc8119d408e3a8a808e978053c982eaacefb524074ce6b1fd104d78"
+}

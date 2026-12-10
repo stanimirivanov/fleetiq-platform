@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE ingestion.replay_work SET lease_until_ms = 0 WHERE tenant_id = $1 AND message_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "84da7027465c2c214f20c0d8b2e1be9e4e77c0a61daa4653e35f706d797fb5aa"
+}

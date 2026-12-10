@@ -81,7 +81,7 @@ async fn verified_reclamation_preserves_retry_anchors_current_state_and_restore(
     );
     fixture.resume();
     let original_count: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM history.asset_property_changes")
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM history.asset_property_changes")
             .fetch_one(&pool)
             .await?;
     let budgets = fleetiq_postgres::PostgresHistoryBudgets::new(pool.clone());
@@ -114,7 +114,7 @@ async fn verified_reclamation_preserves_retry_anchors_current_state_and_restore(
             .is_err()
     );
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM history.retention_receipts")
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM history.retention_receipts")
             .fetch_one(&pool)
             .await?,
         0
@@ -128,29 +128,36 @@ async fn verified_reclamation_preserves_retry_anchors_current_state_and_restore(
     );
     reclaim_command(&pool, &fixture, &target, "reclaimed 2").await?;
     assert_eq!(
-        sqlx::query_scalar::<_, i64>(
-            "SELECT count(*) FROM history.asset_property_changes WHERE event_at_ms IS NULL"
-        )
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM history.asset_property_changes WHERE event_at_ms IS NULL")
         .fetch_one(&pool)
         .await?,
         2
     );
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM history.asset_property_changes")
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM history.asset_property_changes")
             .fetch_one(&pool)
             .await?,
         original_count
     );
-    assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM projection.current_properties c JOIN history.asset_property_changes h USING (tenant_id,message_id,protocol_package_id,protocol_package_version,output_index,binding_id,binding_revision,event_time_basis) WHERE h.event_at_ms IS NOT NULL").fetch_one(&pool).await?,1);
+    let current_count: i64 = sqlx::query_scalar!(r#"
+        SELECT count(*) AS "count!"
+        FROM projection.current_properties c
+            JOIN history.asset_property_changes h USING (tenant_id, message_id, protocol_package_id, protocol_package_version, output_index, binding_id, binding_revision, event_time_basis)
+        WHERE h.event_at_ms IS NOT NULL
+        "#
+    )
+    .fetch_one(&pool)
+    .await?;
+    assert_eq!(current_count, 1);
     assert!(
-        sqlx::query("DELETE FROM history.retention_receipts")
+        sqlx::query!("DELETE FROM history.retention_receipts")
             .execute(&pool)
             .await
             .is_err()
     );
     assert!(
-        sqlx::query(
-            "UPDATE history.asset_property_changes SET event_at_ms=1000 WHERE event_at_ms IS NULL"
+        sqlx::query!(
+            "UPDATE history.asset_property_changes SET event_at_ms = 1000 WHERE event_at_ms IS NULL"
         )
         .execute(&pool)
         .await
@@ -251,7 +258,7 @@ async fn policy_change_during_provider_load_prevents_reclamation(
         "the stale approval now stops the turn before another load"
     );
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM history.retention_receipts")
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM history.retention_receipts")
             .fetch_one(&pool)
             .await?,
         0
@@ -276,11 +283,22 @@ impl ArchiveRestoreSource for PolicyChangingProvider<'_> {
         object: ArchiveObject,
     ) -> Result<RestoredSegment, RestoreFailure> {
         let segment = self.source.load(tenant, object).await?;
-        sqlx::query("INSERT INTO history.lifecycle_policies (tenant_id,revision,actor_id) VALUES ($1,2,'operator-a')")
-            .bind(tenant.as_str())
-            .execute(self.pool)
-            .await
-            .expect("change the policy before the verified object is returned");
+        sqlx::query!(
+            r"
+            INSERT INTO history.lifecycle_policies (
+                tenant_id,
+                revision,
+                actor_id)
+            VALUES (
+                $1,
+                2,
+                'operator-a')
+            ",
+            tenant.as_str()
+        )
+        .execute(self.pool)
+        .await
+        .expect("change the policy before the verified object is returned");
         Ok(segment)
     }
 }
@@ -363,7 +381,28 @@ async fn interrupted_transitions_and_concurrent_retries_have_one_receipt(
         panic!("reservation");
     };
     let mut interrupted = pool.begin().await?;
-    sqlx::query("INSERT INTO history.retention_receipts(tenant_id,manifest_id,policy_revision,actor_id,records,reservation_id) VALUES ('tenant-a',$1,1,'operator-a',2,$2)").bind(target.manifest()).bind(held).execute(&mut *interrupted).await?;
+    sqlx::query!(
+        r"
+        INSERT INTO history.retention_receipts (
+            tenant_id,
+            manifest_id,
+            policy_revision,
+            actor_id,
+            records,
+            reservation_id)
+        VALUES (
+            'tenant-a',
+            $1,
+            1,
+            'operator-a',
+            2,
+            $2)
+        ",
+        target.manifest(),
+        held
+    )
+    .execute(&mut *interrupted)
+    .await?;
     assert!(
         interrupted.commit().await.is_err(),
         "receipt without payload transition must not commit"
@@ -389,7 +428,7 @@ async fn interrupted_transitions_and_concurrent_retries_have_one_receipt(
         .is_err()
     );
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM history.retention_receipts")
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM history.retention_receipts")
             .fetch_one(&pool)
             .await?,
         0
@@ -409,7 +448,7 @@ async fn interrupted_transitions_and_concurrent_retries_have_one_receipt(
         )
     ));
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM history.retention_receipts")
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM history.retention_receipts")
             .fetch_one(&pool)
             .await?,
         1
@@ -440,9 +479,7 @@ async fn fresh_restore_revocation_and_calculator_holds_block_verified_bytes(
         RetentionTick::Disabled
     );
     repo.approve(target.tenant(), 1, "operator-a").await?;
-    sqlx::query(
-        "INSERT INTO analytics.prepared_evaluations VALUES ('tenant-a','late-consumer','{}','{}')",
-    )
+    sqlx::query!("INSERT INTO analytics.prepared_evaluations VALUES ( 'tenant-a', 'late-consumer', '{}', '{}')")
     .execute(&pool)
     .await?;
     assert_eq!(
@@ -450,7 +487,7 @@ async fn fresh_restore_revocation_and_calculator_holds_block_verified_bytes(
         RetentionTick::Protected
     );
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM history.retention_receipts")
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM history.retention_receipts")
             .fetch_one(&pool)
             .await?,
         0
@@ -466,14 +503,29 @@ async fn dependency_creation_is_excluded_inside_the_retention_transaction(
     let repo = PostgresHotRetention::new(pool.clone());
     repo.approve(target.tenant(), 1, "operator-a").await?;
     let mut critical = pool.begin().await?;
-    sqlx::query("SELECT history.lock_retention_dependencies()")
+    sqlx::query!("SELECT history.lock_retention_dependencies ()")
         .execute(&mut *critical)
         .await?;
     let mut writer = pool.begin().await?;
-    sqlx::query("SET LOCAL lock_timeout='1ms'")
+    sqlx::query!("SET LOCAL lock_timeout = '1ms'")
         .execute(&mut *writer)
         .await?;
-    let error=sqlx::query("INSERT INTO history.restore_jobs(tenant_id,manifest_id,request_generation) VALUES ('tenant-a',$1,1)").bind(target.manifest()).execute(&mut *writer).await.unwrap_err();
+    let error = sqlx::query!(
+        r"
+        INSERT INTO history.restore_jobs (
+            tenant_id,
+            manifest_id,
+            request_generation)
+        VALUES (
+            'tenant-a',
+            $1,
+            1)
+        ",
+        target.manifest()
+    )
+    .execute(&mut *writer)
+    .await
+    .unwrap_err();
     assert_eq!(
         error
             .as_database_error()
@@ -495,16 +547,77 @@ async fn dependency_creation_is_excluded_inside_the_retention_transaction(
 }
 
 async fn calculator_key(pool: &PgPool) -> Result<serde_json::Value, Error> {
-    sqlx::raw_sql("INSERT INTO metadata.property_definitions(tenant_id,property_id,version,display_name,value_kind,canonical_unit) VALUES ('tenant-a','retention.mean',1,'Mean','decimal','volt'); INSERT INTO analytics.calculator_definitions VALUES ('tenant-a','retention-mean','1','window-mean-v1','electrical.voltage',1,'retention.mean',1)").execute(pool).await?;
-    let evidence: String = sqlx::query_scalar("SELECT analytics.semantic_evidence_id(tenant_id,message_id,protocol_package_id,protocol_package_version,output_index,binding_id,binding_revision,event_time_basis) FROM history.asset_property_changes WHERE output_index=0 AND event_time_basis='device_recorded'")
-        .fetch_one(pool)
-        .await?;
+    sqlx::raw_sql(indoc::indoc! { r"
+        INSERT INTO metadata.property_definitions (
+            tenant_id,
+            property_id,
+            version,
+            display_name,
+            value_kind,
+            canonical_unit)
+        VALUES (
+            'tenant-a',
+            'retention.mean',
+            1,
+            'Mean',
+            'decimal',
+            'volt');
+
+        INSERT INTO analytics.calculator_definitions
+        VALUES (
+            'tenant-a',
+            'retention-mean',
+            '1',
+            'window-mean-v1',
+            'electrical.voltage',
+            1,
+            'retention.mean',
+            1)
+        " })
+    .execute(pool)
+    .await?;
+    let evidence: String = sqlx::query_scalar!(
+        r#"
+        SELECT analytics.semantic_evidence_id (tenant_id, message_id, protocol_package_id, protocol_package_version, output_index, binding_id, binding_revision, event_time_basis) AS "evidence_id!"
+        FROM history.asset_property_changes
+        WHERE output_index = 0
+            AND event_time_basis = 'device_recorded'
+        "#
+    )
+    .fetch_one(pool)
+    .await?;
     Ok(
         serde_json::json!({"scope":"asset-a","calculator":"retention-mean","version":"1","configuration":"retention-mean-config","start":0,"end":3000,"finalize":3000,"known":3000,"inputs":[[evidence,1000]]}),
     )
 }
 async fn append_terminal(pool: &PgPool, key: &serde_json::Value) -> Result<(), sqlx::Error> {
-    sqlx::query("INSERT INTO analytics.evaluations(tenant_id,evaluation_id,replay_key,key_digest,minimum_samples,evaluated_at_ms,outcome,outputs) VALUES ('tenant-a','retention-evaluation',$1,sha256(convert_to($1::jsonb::text,'UTF8')),2,3500,'insufficient','[]')").bind(key).execute(pool).await?;
+    sqlx::query!(
+        r"
+        INSERT INTO analytics.evaluations (
+            tenant_id,
+            evaluation_id,
+            replay_key,
+            key_digest,
+            minimum_samples,
+            evaluated_at_ms,
+            outcome,
+            outputs)
+        VALUES (
+            'tenant-a',
+            'retention-evaluation',
+            $1,
+            sha256 (
+                convert_to(
+                    $1 ::jsonb::text, 'UTF8')),
+            2,
+            3500,
+            'insufficient',
+            '[]')
+        ",
+        key
+    )
+    .execute(pool)
+    .await?;
     Ok(())
 }
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
@@ -556,7 +669,19 @@ async fn preview(
     pool: &PgPool,
     target: &fleetiq_history::retention_work::RetentionTarget,
 ) -> Result<fleetiq_history::lifecycle::retention::RetentionPreview, Error> {
-    sqlx::query("INSERT INTO identity.tenant_action_grants VALUES ('tenant-a','operator-a','operations.read') ON CONFLICT DO NOTHING").execute(pool).await?;
+    sqlx::query!(
+        r"
+        INSERT INTO identity.tenant_action_grants
+        VALUES (
+            'tenant-a',
+            'operator-a',
+            'operations.read')
+        ON CONFLICT
+            DO NOTHING
+        "
+    )
+    .execute(pool)
+    .await?;
     let grant = fleetiq_access::TenantAuthorizationService::new(
         fleetiq_postgres::PostgresTenantAccessPolicy::new(pool.clone()),
     )
@@ -608,9 +733,54 @@ async fn manifest_preview_propagates_unsampled_pins_without_duplicate_reasons(
     }
     // Put 99 new identities before the sampled manifest member, moving the
     // pinned current sibling outside the hundred-row sample.
-    sqlx::raw_sql("INSERT INTO ingestion.accepted_messages(tenant_id,message_id,device_asset_id,protocol_package_id,protocol_package_version,received_at_ms,payload) SELECT tenant_id,'a-earlier',device_asset_id,protocol_package_id,protocol_package_version,received_at_ms,payload FROM ingestion.accepted_messages;
-      INSERT INTO ingestion.decoded_message_results VALUES ('tenant-a','a-earlier','vendor.protocol','1',99);
-      INSERT INTO ingestion.decoded_observations SELECT tenant_id,'a-earlier',protocol_package_id,protocol_package_version,output_index,endpoint_id,signal_id,device_recorded_at_ms,value_kind,value_boolean,value_integer,value_decimal,value_text,source_unit,quality FROM ingestion.decoded_observations WHERE message_id='message-1' AND output_index<99").execute(&pool).await?;
+    sqlx::raw_sql(indoc::indoc! { r"
+        INSERT INTO ingestion.accepted_messages (
+            tenant_id,
+            message_id,
+            device_asset_id,
+            protocol_package_id,
+            protocol_package_version,
+            received_at_ms,
+            payload)
+        SELECT tenant_id,
+            'a-earlier',
+            device_asset_id,
+            protocol_package_id,
+            protocol_package_version,
+            received_at_ms,
+            payload
+        FROM ingestion.accepted_messages;
+
+        INSERT INTO ingestion.decoded_message_results
+        VALUES (
+            'tenant-a',
+            'a-earlier',
+            'vendor.protocol',
+            '1',
+            99);
+
+        INSERT INTO ingestion.decoded_observations
+        SELECT tenant_id,
+            'a-earlier',
+            protocol_package_id,
+            protocol_package_version,
+            output_index,
+            endpoint_id,
+            signal_id,
+            device_recorded_at_ms,
+            value_kind,
+            value_boolean,
+            value_integer,
+            value_decimal,
+            value_text,
+            source_unit,
+            quality
+        FROM ingestion.decoded_observations
+        WHERE message_id = 'message-1'
+            AND output_index < 99
+        " })
+    .execute(&pool)
+    .await?;
     support::drain(&pool).await?;
     let report = preview(&pool, &target).await?;
     assert_eq!(report.candidates.len(), 100);

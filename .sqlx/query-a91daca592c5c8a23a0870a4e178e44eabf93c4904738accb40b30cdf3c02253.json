@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT recorded_at_ms\n        FROM analytics.alert_rule_activation_changes\n        WHERE tenant_id = 'tenant-a'\n            AND rule_id = 'high'\n            AND generation = 1\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "recorded_at_ms",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "analytics.alert_rule_activation_changes",
+            "name": "recorded_at_ms"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "a91daca592c5c8a23a0870a4e178e44eabf93c4904738accb40b30cdf3c02253"
+}

@@ -48,24 +48,30 @@ impl PostgresDeviceRepository {
         sqlx::query!(
             r"
             WITH inserted_device AS (
-                INSERT INTO metadata.communication_devices
-                    (tenant_id, device_asset_id)
-                VALUES ($1, $2)
-                RETURNING tenant_id, device_asset_id
-            )
-            INSERT INTO metadata.device_endpoints
-                (tenant_id, device_asset_id, endpoint_id, endpoint_kind_id,
-                 display_name, endpoint_ordinal)
-            SELECT
-                inserted_device.tenant_id,
+                INSERT INTO metadata.communication_devices (
+                    tenant_id,
+                    device_asset_id)
+                VALUES (
+                    $1,
+                    $2)
+            RETURNING tenant_id,
+                device_asset_id)
+            INSERT INTO metadata.device_endpoints (
+                tenant_id,
+                device_asset_id,
+                endpoint_id,
+                endpoint_kind_id,
+                display_name,
+                endpoint_ordinal)
+            SELECT inserted_device.tenant_id,
                 inserted_device.device_asset_id,
                 endpoint.endpoint_id,
                 endpoint.endpoint_kind_id,
                 endpoint.display_name,
                 endpoint.endpoint_ordinal
             FROM inserted_device
-            CROSS JOIN UNNEST($3::text[], $4::text[], $5::text[]) WITH ORDINALITY
-                AS endpoint(endpoint_id, endpoint_kind_id, display_name, endpoint_ordinal)
+                CROSS JOIN UNNEST($3::text[], $4::text[], $5::text[])
+                WITH ORDINALITY AS endpoint (endpoint_id, endpoint_kind_id, display_name, endpoint_ordinal)
             ",
             device.tenant_id().as_str(),
             device.asset_id().as_str(),
@@ -95,7 +101,8 @@ impl PostgresDeviceRepository {
             r"
             SELECT device_asset_id
             FROM metadata.communication_devices
-            WHERE tenant_id = $1 AND device_asset_id = $2
+            WHERE tenant_id = $1
+                AND device_asset_id = $2
             ",
             tenant_id.as_str(),
             asset_id.as_str()
@@ -111,9 +118,12 @@ impl PostgresDeviceRepository {
         let endpoint_rows = sqlx::query_as!(
             DeviceEndpointRow,
             r"
-            SELECT endpoint_id, endpoint_kind_id, display_name
+            SELECT endpoint_id,
+                endpoint_kind_id,
+                display_name
             FROM metadata.device_endpoints
-            WHERE tenant_id = $1 AND device_asset_id = $2
+            WHERE tenant_id = $1
+                AND device_asset_id = $2
             ORDER BY endpoint_ordinal
             ",
             tenant_id.as_str(),

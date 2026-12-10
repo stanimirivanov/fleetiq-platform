@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO ingestion.protocol_route_revisions (\n            tenant_id,\n            device_asset_id,\n            channel_id,\n            revision,\n            protocol_package_id,\n            protocol_package_version,\n            wit_world,\n            policy_version,\n            actor_id,\n            recorded_at_ms)\n        VALUES (\n            $1,\n            $2,\n            $3,\n            $4,\n            $5,\n            $6,\n            $7,\n            $8,\n            $9,\n            $10)\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Int8",
+        "Text",
+        "Text",
+        "Text",
+        "Int4",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "071a3cc88a99645c0d9baed23f7b91e3287fef5787467713a7ea39509cb5f661"
+}

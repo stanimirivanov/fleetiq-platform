@@ -47,19 +47,34 @@ impl PostgresWorkRecovery {
         expected: i64,
     ) -> Result<WorkRecoveryReceipt, WorkRecoveryError> {
         let mut tx = self.0.begin().await.map_err(classify)?;
-        sqlx::query("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
+        sqlx::query!("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
             .execute(&mut *tx)
             .await
             .map_err(classify)?;
-        sqlx::query("SET LOCAL statement_timeout = '3s'")
+        sqlx::query!("SET LOCAL statement_timeout = '3s'")
             .execute(&mut *tx)
             .await
             .map_err(classify)?;
         let execution = fleetiq_protocol_sdk::replay_wire::replay_fingerprint();
-        let row=sqlx::query!(r#"SELECT r.generation AS "generation!",r.actor_id AS "actor!",floor(extract(epoch FROM r.recorded_at)*1000)::bigint AS "recorded!"
-            FROM analytics.recover_work($1,$2,$3,$4,$5,$6,$7,$8) r"#,
-            auth.tenant_id().as_str(),auth.actor_id().as_str(),request.as_str(),kind,operation,target,expected,execution.as_slice())
-            .fetch_one(&mut *tx).await.map_err(classify)?;
+        let row = sqlx::query!(
+            r#"
+            SELECT r.generation AS "generation!",
+                r.actor_id AS "actor!",
+                floor(extract(epoch FROM r.recorded_at) * 1000)::bigint AS "recorded!"
+            FROM analytics.recover_work ($1, $2, $3, $4, $5, $6, $7, $8) r
+            "#,
+            auth.tenant_id().as_str(),
+            auth.actor_id().as_str(),
+            request.as_str(),
+            kind,
+            operation,
+            target,
+            expected,
+            execution.as_slice()
+        )
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(classify)?;
         let receipt = WorkRecoveryReceipt {
             generation: row.generation,
             actor: ActorId::new(row.actor).map_err(|_| WorkRecoveryError::InvalidReceipt)?,
@@ -72,6 +87,10 @@ impl PostgresWorkRecovery {
     /// Both read and manage evidence must belong to the same caller and tenant.
     /// # Errors
     /// No partial result is returned on deadline, storage or authorization failure.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Keep the statements and Rust steps of the database operation together."
+    )]
     pub async fn inspect(
         &self,
         manage: AuthorizedTenant<ManageOperations>,
@@ -82,41 +101,120 @@ impl PostgresWorkRecovery {
             return Err(WorkRecoveryError::Forbidden);
         }
         let mut tx = self.0.begin().await.map_err(classify)?;
-        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        sqlx::query!("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
             .execute(&mut *tx)
             .await
             .map_err(classify)?;
-        sqlx::query("SET LOCAL statement_timeout = '2s'")
+        sqlx::query!("SET LOCAL statement_timeout = '2s'")
             .execute(&mut *tx)
             .await
             .map_err(classify)?;
         let execution = fleetiq_protocol_sdk::replay_wire::replay_fingerprint();
-        let rows=sqlx::query!(r#"
-WITH replay AS MATERIALIZED (
- SELECT jsonb_build_object('id',w.message_id) AS target,w.generation FROM ingestion.replay_work w JOIN ingestion.replay_sessions s USING(tenant_id,session_id)
- WHERE $2='replay' AND w.tenant_id=$1 AND (w.status='poisoned' OR (w.status='pending' AND w.attempts=3))
- AND (w.lease_until_ms IS NULL OR w.lease_until_ms<=floor(extract(epoch FROM transaction_timestamp())*1000)::bigint)
- AND w.generation<=9223372036854775807-4 AND s.current_sequence+1=w.sequence AND s.execution_sha256=$3 AND s.execution_policy=1 AND s.admission_policy=1
- ORDER BY w.message_id LIMIT 33),
-calculator AS MATERIALIZED (
- SELECT jsonb_build_object('id',w.evaluation_id) AS target,w.generation::bigint FROM analytics.calculator_work w
- WHERE $2='calculator' AND w.tenant_id=$1 AND (w.status='exhausted' OR (w.status='pending' AND w.attempts=3))
- AND (w.lease_until_ms IS NULL OR w.lease_until_ms<=floor(extract(epoch FROM transaction_timestamp())*1000)::bigint)
- AND w.generation<=2147483647-4 AND EXISTS(SELECT 1 FROM analytics.calculator_configuration_revisions r JOIN analytics.calculator_configurations c
- ON (c.tenant_id,c.configuration_id,c.active_revision)=(r.tenant_id,r.configuration_id,r.revision) WHERE r.tenant_id=w.tenant_id AND r.schedule_id=w.schedule_id)
- ORDER BY w.evaluation_id LIMIT 33),
-notification AS MATERIALIZED (
- SELECT jsonb_build_object('destination',encode(d.destination,'hex'),'rule_id',d.rule_id,'revision',d.revision::text,'firing_version',d.firing_version::text) AS target,d.generation
- FROM analytics.alert_notification_delivery d WHERE $2='notification' AND d.tenant_id=$1 AND d.attempts=5 AND d.generation<=9223372036854775807-6
- AND (d.lease_until IS NULL OR d.lease_until<=transaction_timestamp())
- AND (d.accepted_version<d.target_version OR d.resolved_until IS NULL OR d.resolved_until>transaction_timestamp())
- AND NOT COALESCE((SELECT min(i.transition_version)>d.target_version FROM analytics.alert_notification_intents i
- WHERE (i.tenant_id,i.rule_id,i.revision)=(d.tenant_id,d.rule_id,d.revision) AND i.transition_version>d.firing_version),false)
- ORDER BY d.destination,d.rule_id,d.revision,d.firing_version LIMIT 33)
-SELECT target AS "target!",generation AS "generation!" FROM replay UNION ALL SELECT * FROM calculator UNION ALL SELECT * FROM notification
-        "#,manage.tenant_id().as_str(),kind,execution.as_slice()).fetch_all(&mut *tx).await.map_err(classify)?;
-        let control=sqlx::query!(r#"SELECT COALESCE((SELECT generation FROM analytics.work_controls WHERE tenant_id=$1 AND kind=$2),0) AS "generation!",
-          COALESCE((SELECT paused FROM analytics.work_controls WHERE tenant_id=$1 AND kind=$2),false) AS "paused!""#,manage.tenant_id().as_str(),kind).fetch_one(&mut *tx).await.map_err(classify)?;
+        let rows = sqlx::query!(
+            r#"
+            WITH replay AS MATERIALIZED (
+                SELECT jsonb_build_object('id', w.message_id) AS target,
+                    w.generation
+                FROM ingestion.replay_work w
+                    JOIN ingestion.replay_sessions s USING (tenant_id, session_id)
+                WHERE $2 = 'replay'
+                    AND w.tenant_id = $1
+                    AND (w.status = 'poisoned'
+                        OR (w.status = 'pending'
+                            AND w.attempts = 3))
+                    AND (w.lease_until_ms IS NULL
+                        OR w.lease_until_ms <= floor(extract(epoch FROM transaction_timestamp()) * 1000)::bigint)
+                    AND w.generation <= 9223372036854775807 - 4
+                    AND s.current_sequence + 1 = w.sequence
+                    AND s.execution_sha256 = $3
+                    AND s.execution_policy = 1
+                    AND s.admission_policy = 1
+                ORDER BY w.message_id
+                LIMIT 33),
+            calculator AS MATERIALIZED (
+                SELECT jsonb_build_object('id', w.evaluation_id) AS target,
+                    w.generation::bigint
+                FROM analytics.calculator_work w
+                WHERE $2 = 'calculator'
+                    AND w.tenant_id = $1
+                    AND (w.status = 'exhausted'
+                        OR (w.status = 'pending'
+                            AND w.attempts = 3))
+                    AND (w.lease_until_ms IS NULL
+                        OR w.lease_until_ms <= floor(extract(epoch FROM transaction_timestamp()) * 1000)::bigint)
+                    AND w.generation <= 2147483647 - 4
+                    AND EXISTS (
+                        SELECT 1
+                        FROM analytics.calculator_configuration_revisions r
+                            JOIN analytics.calculator_configurations c ON (c.tenant_id,
+                                c.configuration_id,
+                                c.active_revision) = (r.tenant_id,
+                                r.configuration_id,
+                                r.revision)
+                        WHERE r.tenant_id = w.tenant_id
+                            AND r.schedule_id = w.schedule_id)
+                    ORDER BY w.evaluation_id
+                    LIMIT 33),
+            notification AS MATERIALIZED (
+                SELECT jsonb_build_object('destination', encode(d.destination, 'hex'), 'rule_id', d.rule_id, 'revision', d.revision::text, 'firing_version', d.firing_version::text) AS target,
+                    d.generation
+                FROM analytics.alert_notification_delivery d
+                WHERE $2 = 'notification'
+                    AND d.tenant_id = $1
+                    AND d.attempts = 5
+                    AND d.generation <= 9223372036854775807 - 6
+                    AND (d.lease_until IS NULL
+                        OR d.lease_until <= transaction_timestamp())
+                    AND (d.accepted_version < d.target_version
+                        OR d.resolved_until IS NULL
+                        OR d.resolved_until > transaction_timestamp())
+                    AND NOT COALESCE((
+                            SELECT min(i.transition_version) > d.target_version
+                            FROM analytics.alert_notification_intents i
+                        WHERE (i.tenant_id, i.rule_id, i.revision) = (d.tenant_id, d.rule_id, d.revision)
+                        AND i.transition_version > d.firing_version), FALSE)
+                ORDER BY d.destination,
+                    d.rule_id,
+                    d.revision,
+                    d.firing_version
+                LIMIT 33
+            )
+            SELECT target AS "target!",
+                generation AS "generation!"
+            FROM replay
+            UNION ALL
+            SELECT *
+            FROM calculator
+            UNION ALL
+            SELECT *
+            FROM notification
+            "#,
+            manage.tenant_id().as_str(),
+            kind,
+            execution.as_slice()
+        )
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(classify)?;
+        let control = sqlx::query!(
+            r#"
+            SELECT COALESCE((
+                    SELECT generation
+                    FROM analytics.work_controls
+                    WHERE tenant_id = $1
+                        AND kind = $2), 0) AS "generation!",
+                COALESCE((
+                    SELECT paused
+                    FROM analytics.work_controls
+                    WHERE tenant_id = $1
+                        AND kind = $2), FALSE) AS "paused!"
+            "#,
+            manage.tenant_id().as_str(),
+            kind
+        )
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(classify)?;
         let truncated = rows.len() > 32;
         let targets = rows
             .into_iter()

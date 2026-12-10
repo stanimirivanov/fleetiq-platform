@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE\n            analytics.alert_notification_delivery\n        SET attempts = 5,\n            next_attempt_at = transaction_timestamp() - interval '1 day'\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "58b83f440ef044d3376355072883cc58b090ff0fdd26ca70914ce86caa51ffb6"
+}

@@ -3,6 +3,10 @@ use super::{ExportCodec, ExportFailure, ExportRequest, PostgresExports};
 use crate::history::{HistoryRow, property_change_log::interpretation_key as key};
 use serde_json::Value;
 impl PostgresExports {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Keep the statements and Rust steps of the database operation together."
+    )]
     pub(super) async fn capture<C: ExportCodec>(
         &self,
         req: &ExportRequest,
@@ -10,7 +14,14 @@ impl PostgresExports {
         codec: &C,
     ) -> Result<(i32, Vec<u8>), ExportFailure> {
         let mut tx = self.0.begin().await.map_err(|_| ExportFailure::Storage)?;
-        sqlx::raw_sql("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY; SET LOCAL statement_timeout='2s';").execute(&mut *tx).await.map_err(|_|ExportFailure::Storage)?;
+        sqlx::raw_sql(indoc::indoc! { r"
+            SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
+
+            SET LOCAL statement_timeout = '2s';
+            " })
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| ExportFailure::Storage)?;
         let q = req.query();
         let target = q.target();
         let ticket = req.restore();
@@ -127,12 +138,19 @@ async fn restored_rows<C: ExportCodec>(
     }
     let file = state.payload.ok_or(ExportFailure::Coverage)?;
     let restored = codec.decode(req.tenant(), &file)?;
-    let members: Vec<Value> = sqlx::query_scalar("SELECT jsonb_build_array(message_id,protocol_package_id,protocol_package_version,output_index,binding_id,trunc(binding_revision)::text,event_time_basis) FROM history.archive_members WHERE tenant_id=$1 AND job_id=$2")
-        .bind(req.tenant().as_str())
-        .bind(ticket.manifest())
-        .fetch_all(&mut **tx)
-        .await
-        .map_err(|_| ExportFailure::Storage)?;
+    let members: Vec<Value> = sqlx::query_scalar!(
+        r#"
+        SELECT jsonb_build_array(message_id, protocol_package_id, protocol_package_version, output_index, binding_id, trunc(binding_revision)::text, event_time_basis) AS "member!"
+        FROM history.archive_members
+        WHERE tenant_id = $1
+            AND job_id = $2
+        "#,
+        req.tenant().as_str(),
+        ticket.manifest()
+    )
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(|_| ExportFailure::Storage)?;
     if restored.len() > 16
         || restored.len() != members.len()
         || restored.iter().any(|r| r.tenant_id() != req.tenant())

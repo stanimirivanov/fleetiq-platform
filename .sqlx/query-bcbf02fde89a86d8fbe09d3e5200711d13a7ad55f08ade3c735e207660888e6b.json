@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE public._sqlx_migrations SET checksum = $1, success = FALSE WHERE version = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "bcbf02fde89a86d8fbe09d3e5200711d13a7ad55f08ade3c735e207660888e6b"
+}

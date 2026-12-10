@@ -10,7 +10,12 @@ use tower::ServiceExt;
 const TOKEN: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const ROOT: &str = "/api/v1/tenants/tenant-a/alerts/high/revisions/1/acknowledgement";
 async fn grant(pool: &PgPool) {
-    sqlx::query("INSERT INTO identity.tenant_action_grants VALUES('tenant-a','operator-a','alerts.acknowledge')").execute(pool).await.unwrap();
+    sqlx::query!(
+        "INSERT INTO identity.tenant_action_grants VALUES ( 'tenant-a', 'operator-a', 'alerts.acknowledge')",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
 }
 async fn send(app: &Router, uri: &str, body: Value) -> (StatusCode, Value) {
     let request = Request::builder()
@@ -41,7 +46,22 @@ fn command(v: &str) -> Value {
     json!({"expected_version":v})
 }
 async fn snapshot(pool: &PgPool) -> (Value, i64, i64) {
-    sqlx::query_as("SELECT to_jsonb(a),(SELECT count(*) FROM analytics.alert_transitions),(SELECT count(*) FROM analytics.alert_notification_intents) FROM analytics.alert_lifecycles a WHERE tenant_id='tenant-a' AND rule_id='high' AND revision=1").fetch_one(pool).await.unwrap()
+    sqlx::query_as(indoc::indoc! { r"
+        SELECT to_jsonb (a),
+            (
+                SELECT count(*)
+                FROM analytics.alert_transitions),
+            (
+                SELECT count(*)
+                FROM analytics.alert_notification_intents)
+        FROM analytics.alert_lifecycles a
+        WHERE tenant_id = 'tenant-a'
+            AND rule_id = 'high'
+            AND revision = 1
+        " })
+    .fetch_one(pool)
+    .await
+    .unwrap()
 }
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
 async fn acknowledgement_pins_original_author_time_and_never_changes_condition_or_intents(
@@ -78,11 +98,11 @@ async fn acknowledgement_pins_original_author_time_and_never_changes_condition_o
     assert_eq!(snapshot(&pool).await.2, 2);
     for sql in [
         "DELETE FROM analytics.alert_acknowledgements",
-        "UPDATE analytics.alert_acknowledgements SET actor_id='operator-a'",
+        "UPDATE analytics.alert_acknowledgements SET actor_id = 'operator-a'",
     ] {
         assert!(sqlx::query(sql).execute(&pool).await.is_err());
     }
-    sqlx::query("DELETE FROM identity.tenant_action_grants WHERE action='alerts.read'")
+    sqlx::query!("DELETE FROM identity.tenant_action_grants WHERE action = 'alerts.read'")
         .execute(&pool)
         .await
         .unwrap();
@@ -133,7 +153,12 @@ async fn strict_input_and_explicit_authority_precede_discovery(pool: PgPool) {
     let base = boundary(&pool).await;
     publish(&pool, "fire", base, Some("1")).await;
     assert_eq!(send(&app, ROOT, command("2")).await.0, StatusCode::CONFLICT);
-    sqlx::query("INSERT INTO identity.tenant_action_grants VALUES('tenant-b','operator-a','alerts.acknowledge')").execute(&pool).await.unwrap();
+    sqlx::query!(
+        "INSERT INTO identity.tenant_action_grants VALUES ( 'tenant-b', 'operator-a', 'alerts.acknowledge')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     assert_eq!(
         send(&app, &ROOT.replace("tenant-a", "tenant-b"), command("1"))
             .await
@@ -180,7 +205,30 @@ async fn same_author_retries_and_different_actor_races_have_one_original_receipt
     );
     assert_eq!(a.0, StatusCode::OK);
     assert_eq!(a, b);
-    sqlx::raw_sql("INSERT INTO identity.actors(actor_id) VALUES('operator-b'); INSERT INTO identity.external_actor_identities(authority_id,subject,actor_id) VALUES('workload','second','operator-b'); INSERT INTO identity.tenant_action_grants VALUES('tenant-a','operator-b','alerts.acknowledge');").execute(&pool).await.unwrap();
+    sqlx::raw_sql(indoc::indoc! { r"
+        INSERT INTO identity.actors (
+            actor_id)
+        VALUES (
+            'operator-b');
+
+        INSERT INTO identity.external_actor_identities (
+            authority_id,
+            subject,
+            actor_id)
+        VALUES (
+            'workload',
+            'second',
+            'operator-b');
+
+        INSERT INTO identity.tenant_action_grants
+        VALUES (
+            'tenant-a',
+            'operator-b',
+            'alerts.acknowledge');
+        " })
+    .execute(&pool)
+    .await
+    .unwrap();
     let other = router(
         pool.clone(),
         authenticated(&pool, "second"),
@@ -198,10 +246,11 @@ async fn same_author_retries_and_different_actor_races_have_one_original_receipt
     );
     assert!([a.0, b.0].contains(&StatusCode::OK));
     assert!([a.0, b.0].contains(&StatusCode::CONFLICT));
-    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM analytics.alert_acknowledgements")
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+    let count: i64 =
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM analytics.alert_acknowledgements")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert_eq!(count, 2);
 }
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
@@ -218,15 +267,27 @@ async fn acknowledgement_resolve_race_serializes_at_the_checkpoint(pool: PgPool)
         .await
         .unwrap();
     let release = async {
-        tokio::time::timeout(std::time::Duration::from_secs(5),async {
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
             loop {
-                let blocked: i64 = sqlx::query_scalar("SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'")
-                    .fetch_one(&pool)
-                    .await
-                    .unwrap();
-                if blocked>=2 {break;}tokio::task::yield_now().await;
+                let blocked: i64 = sqlx::query_scalar!(
+                    r#"
+                    SELECT count(*) AS "count!"
+                    FROM pg_stat_activity
+                    WHERE datname = current_database()
+                        AND wait_event_type = 'Lock'
+                    "#
+                )
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+                if blocked >= 2 {
+                    break;
+                }
+                tokio::task::yield_now().await;
             }
-        }).await.unwrap();
+        })
+        .await
+        .unwrap();
         barrier.commit().await.unwrap();
     };
     let work = fleetiq_postgres::PostgresAlertLifecycle::new(pool.clone());
@@ -238,10 +299,11 @@ async fn acknowledgement_resolve_race_serializes_at_the_checkpoint(pool: PgPool)
     assert_eq!(state.0["phase"], "resolved");
     assert_eq!(state.0["version"], 2);
     assert_eq!((state.1, state.2), (2, 2));
-    let receipts: i64 = sqlx::query_scalar("SELECT count(*) FROM analytics.alert_acknowledgements")
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+    let receipts: i64 =
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM analytics.alert_acknowledgements")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert_eq!(receipts, i64::from(ack.0 == StatusCode::OK));
     if ack.0 == StatusCode::OK {
         assert_eq!(send(&app, ROOT, command("1")).await, ack);
@@ -264,7 +326,7 @@ async fn captured_authority_and_old_retries_are_rechecked_on_revocation(pool: Pg
         .authorize::<AcknowledgeAlerts>(actor, TenantId::new("tenant-a").unwrap())
         .await
         .unwrap();
-    sqlx::query("DELETE FROM identity.tenant_action_grants WHERE action='alerts.acknowledge'")
+    sqlx::query!("DELETE FROM identity.tenant_action_grants WHERE action = 'alerts.acknowledge'")
         .execute(&pool)
         .await
         .unwrap();
@@ -277,7 +339,7 @@ async fn captured_authority_and_old_retries_are_rechecked_on_revocation(pool: Pg
         StatusCode::FORBIDDEN
     );
     grant(&pool).await;
-    sqlx::query("UPDATE metadata.tenants SET is_active=false WHERE tenant_id='tenant-a'")
+    sqlx::query!("UPDATE metadata.tenants SET is_active = FALSE WHERE tenant_id = 'tenant-a'")
         .execute(&pool)
         .await
         .unwrap();
@@ -285,7 +347,7 @@ async fn captured_authority_and_old_retries_are_rechecked_on_revocation(pool: Pg
         send(&app, ROOT, command("1")).await.0,
         StatusCode::FORBIDDEN
     );
-    sqlx::query("UPDATE identity.actors SET is_active=false WHERE actor_id='operator-a'")
+    sqlx::query!("UPDATE identity.actors SET is_active = FALSE WHERE actor_id = 'operator-a'")
         .execute(&pool)
         .await
         .unwrap();
@@ -315,7 +377,31 @@ async fn browser_origin_csrf_and_expired_session_protect_commands_and_retries(po
         config.client_id(),
         config.identity_authority().as_str()
     );
-    sqlx::query("INSERT INTO identity.browser_sessions VALUES(encode(sha256(convert_to($1,'UTF8')),'hex'),encode(sha256(convert_to($2,'UTF8')),'hex'),'workload','operator','operator-a',floor(extract(epoch FROM clock_timestamp())*1000)::bigint+60000)").bind(TOKEN).bind(binding).execute(&pool).await.unwrap();
+    sqlx::query!(
+        r"
+        INSERT INTO identity.browser_sessions
+        VALUES (
+            encode(
+                sha256 (
+                    convert_to(
+                        $1, 'UTF8')), 'hex'),
+            encode(
+                sha256 (
+                    convert_to(
+                        $2, 'UTF8')), 'hex'),
+            'workload',
+            'operator',
+            'operator-a',
+            floor(
+                extract(
+                    epoch FROM clock_timestamp()) * 1000) ::bigint + 60000)
+        ",
+        TOKEN,
+        binding
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     let app = crate::protected_application_router(
         pool.clone(),
         crate::browser_identity::BrowserRequestAuthenticator::new(pool.clone(), &config),
@@ -354,10 +440,28 @@ async fn browser_origin_csrf_and_expired_session_protect_commands_and_retries(po
         .headers_mut()
         .append("origin", "https://fleet.example".parse().unwrap());
     assert_eq!(response(&app, duplicate).await.0, StatusCode::FORBIDDEN);
-    sqlx::query("WITH expired AS (DELETE FROM identity.browser_sessions RETURNING credential_digest,provider_digest,authority_id,subject,actor_id) INSERT INTO identity.browser_sessions SELECT credential_digest,provider_digest,authority_id,subject,actor_id,1 FROM expired")
-        .execute(&pool)
-        .await
-        .unwrap();
+    sqlx::query!(
+        r"
+        WITH expired AS (
+            DELETE FROM identity.browser_sessions
+        RETURNING credential_digest,
+            provider_digest,
+            authority_id,
+            subject,
+            actor_id)
+        INSERT INTO identity.browser_sessions
+        SELECT credential_digest,
+            provider_digest,
+            authority_id,
+            subject,
+            actor_id,
+            1
+        FROM expired
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     assert_eq!(
         response(&app, request(Some("https://fleet.example"), Some("1")))
             .await
@@ -373,7 +477,24 @@ async fn failed_audit_insert_rolls_back_and_retry_preserves_open_state(pool: PgP
     let base = boundary(&pool).await;
     publish(&pool, "fire", base, Some("1")).await;
     let before = snapshot(&pool).await;
-    sqlx::raw_sql("CREATE FUNCTION analytics.reject_ack_test() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected acknowledgement audit failure'; END $$; CREATE TRIGGER reject_ack_test BEFORE INSERT ON analytics.alert_acknowledgements FOR EACH ROW EXECUTE FUNCTION analytics.reject_ack_test();").execute(&pool).await.unwrap();
+    sqlx::raw_sql(indoc::indoc! { r"
+        CREATE FUNCTION analytics.reject_ack_test ()
+            RETURNS TRIGGER
+            LANGUAGE plpgsql
+            AS $$
+        BEGIN
+            RAISE EXCEPTION 'injected acknowledgement audit failure';
+        END
+        $$;
+
+        CREATE TRIGGER reject_ack_test
+            BEFORE INSERT ON analytics.alert_acknowledgements
+            FOR EACH ROW
+            EXECUTE FUNCTION analytics.reject_ack_test ();
+        " })
+    .execute(&pool)
+    .await
+    .unwrap();
     let result = send(&app, ROOT, command("1")).await;
     assert_eq!(result.0, StatusCode::INTERNAL_SERVER_ERROR);
     assert_eq!(
@@ -381,12 +502,13 @@ async fn failed_audit_insert_rolls_back_and_retry_preserves_open_state(pool: PgP
         json!({"status":500,"title":"Internal server error","type":"urn:fleetiq:problem:internal-error"})
     );
     assert_eq!(snapshot(&pool).await, before);
-    let receipts: i64 = sqlx::query_scalar("SELECT count(*) FROM analytics.alert_acknowledgements")
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+    let receipts: i64 =
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM analytics.alert_acknowledgements")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert_eq!(receipts, 0);
-    sqlx::query("DROP TRIGGER reject_ack_test ON analytics.alert_acknowledgements")
+    sqlx::query!("DROP TRIGGER reject_ack_test ON analytics.alert_acknowledgements")
         .execute(&pool)
         .await
         .unwrap();

@@ -9,64 +9,98 @@ async fn seed_accepted_message(
     tenant_id: &str,
     message_id: &str,
 ) -> sqlx::Result<()> {
-    sqlx::query("INSERT INTO metadata.tenants (tenant_id) VALUES ($1)")
-        .bind(tenant_id)
-        .execute(pool)
-        .await?;
-    sqlx::query(
-        r"
-        INSERT INTO metadata.asset_type_definitions
-            (tenant_id, type_id, version, display_name, property_count)
-        VALUES ($1, 'communication.gateway', 1, 'Communication gateway', 0)
-        ",
+    sqlx::query!(
+        "INSERT INTO metadata.tenants ( tenant_id) VALUES ( $1)",
+        tenant_id
     )
-    .bind(tenant_id)
     .execute(pool)
     .await?;
-    sqlx::query(
+    sqlx::query!(
         r"
-        INSERT INTO metadata.assets
-            (tenant_id, asset_id, type_id, type_version, display_name)
-        VALUES ($1, 'device-a', 'communication.gateway', 1, 'Test gateway')
+        INSERT INTO metadata.asset_type_definitions (
+            tenant_id,
+            type_id,
+            version,
+            display_name,
+            property_count)
+        VALUES (
+            $1,
+            'communication.gateway',
+            1,
+            'Communication gateway',
+            0)
         ",
+        tenant_id
     )
-    .bind(tenant_id)
     .execute(pool)
     .await?;
-    sqlx::query(
+    sqlx::query!(
         r"
-        INSERT INTO metadata.communication_devices (tenant_id, device_asset_id)
-        VALUES ($1, 'device-a')
+        INSERT INTO metadata.assets (
+            tenant_id,
+            asset_id,
+            type_id,
+            type_version,
+            display_name)
+        VALUES (
+            $1,
+            'device-a',
+            'communication.gateway',
+            1,
+            'Test gateway')
         ",
+        tenant_id
     )
-    .bind(tenant_id)
     .execute(pool)
     .await?;
-    sqlx::query(
+    sqlx::query!("INSERT INTO metadata.communication_devices ( tenant_id, device_asset_id) VALUES ( $1, 'device-a')", tenant_id)
+    .execute(pool)
+    .await?;
+    sqlx::query!(
         r"
-        INSERT INTO ingestion.accepted_messages
-            (tenant_id, message_id, device_asset_id, protocol_package_id,
-             protocol_package_version, received_at_ms, payload)
-        VALUES ($1, $2, 'device-a', 'vendor.protocol', '1', 1000, 'wire')
+        INSERT INTO ingestion.accepted_messages (
+            tenant_id,
+            message_id,
+            device_asset_id,
+            protocol_package_id,
+            protocol_package_version,
+            received_at_ms,
+            payload)
+        VALUES (
+            $1,
+            $2,
+            'device-a',
+            'vendor.protocol',
+            '1',
+            1000,
+            'wire')
         ",
+        tenant_id,
+        message_id
     )
-    .bind(tenant_id)
-    .bind(message_id)
     .execute(pool)
     .await?;
     Ok(())
 }
 
 async fn insert_result(pool: &PgPool, observation_count: i64) -> sqlx::Result<()> {
-    sqlx::query(
+    sqlx::query!(
         r"
-        INSERT INTO ingestion.decoded_message_results
-            (tenant_id, message_id, protocol_package_id,
-             protocol_package_version, observation_count)
-        VALUES ('tenant-a', 'message-1', 'vendor.protocol', '1', $1)
+        INSERT INTO ingestion.decoded_message_results (
+            tenant_id,
+            message_id,
+            protocol_package_id,
+            protocol_package_version,
+            observation_count)
+        VALUES (
+            'tenant-a',
+            'message-1',
+            'vendor.protocol',
+            '1',
+            $1)
         ",
+        observation_count
     )
-    .bind(observation_count)
     .execute(pool)
     .await?;
     Ok(())
@@ -76,18 +110,37 @@ async fn insert_text_observation<'e, E>(executor: E, output_index: i64) -> sqlx:
 where
     E: sqlx::Executor<'e, Database = sqlx::Postgres>,
 {
-    sqlx::query(
+    sqlx::query!(
         r"
-        INSERT INTO ingestion.decoded_observations
-            (tenant_id, message_id, protocol_package_id,
-             protocol_package_version, output_index, endpoint_id, signal_id,
-             device_recorded_at_ms, value_kind, value_text, source_unit, quality)
-        VALUES
-            ('tenant-a', 'message-1', 'vendor.protocol', '1', $1,
-             'can-1', 'freezer.temperature', NULL, 'text', 'cold', NULL, 'good')
+        INSERT INTO ingestion.decoded_observations (
+            tenant_id,
+            message_id,
+            protocol_package_id,
+            protocol_package_version,
+            output_index,
+            endpoint_id,
+            signal_id,
+            device_recorded_at_ms,
+            value_kind,
+            value_text,
+            source_unit,
+            quality)
+        VALUES (
+            'tenant-a',
+            'message-1',
+            'vendor.protocol',
+            '1',
+            $1,
+            'can-1',
+            'freezer.temperature',
+            NULL,
+            'text',
+            'cold',
+            NULL,
+            'good')
         ",
+        output_index
     )
-    .bind(output_index)
     .execute(executor)
     .await?;
     Ok(())
@@ -99,11 +152,11 @@ async fn empty_result_is_explicit_completion_evidence(pool: PgPool) -> Result<()
     insert_result(&pool, 0).await?;
 
     let count: i64 =
-        sqlx::query_scalar("SELECT observation_count FROM ingestion.decoded_message_results")
+        sqlx::query_scalar!("SELECT observation_count FROM ingestion.decoded_message_results")
             .fetch_one(&pool)
             .await?;
     let observations: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM ingestion.decoded_observations")
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM ingestion.decoded_observations")
             .fetch_one(&pool)
             .await?;
 
@@ -119,40 +172,109 @@ async fn observations_preserve_ordered_typed_decoder_output(
     seed_accepted_message(&pool, "tenant-a", "message-1").await?;
     insert_result(&pool, 4).await?;
 
-    sqlx::query(
+    sqlx::query!(
         r"
-        INSERT INTO ingestion.decoded_observations
-            (tenant_id, message_id, protocol_package_id,
-             protocol_package_version, output_index, endpoint_id, signal_id,
-             device_recorded_at_ms, value_kind, value_boolean, value_integer,
-             value_decimal, value_text, source_unit, quality)
+        INSERT INTO ingestion.decoded_observations (
+            tenant_id,
+            message_id,
+            protocol_package_id,
+            protocol_package_version,
+            output_index,
+            endpoint_id,
+            signal_id,
+            device_recorded_at_ms,
+            value_kind,
+            value_boolean,
+            value_integer,
+            value_decimal,
+            value_text,
+            source_unit,
+            quality)
         VALUES
-            ('tenant-a', 'message-1', 'vendor.protocol', '1', 0,
-             'internal', 'door.open', NULL, 'boolean', TRUE, NULL, NULL, NULL,
-             NULL, 'good'),
-            ('tenant-a', 'message-1', 'vendor.protocol', '1', 1,
-             'can-1', 'engine.speed', 900, 'integer', NULL, 1200, NULL, NULL,
-             'rpm', 'uncertain'),
-            ('tenant-a', 'message-1', 'vendor.protocol', '1', 2,
-             'can-1', 'freezer.temperature', 950, 'decimal', NULL, NULL,
-             2.50, NULL, 'deg_c', 'invalid'),
-            ('tenant-a', 'message-1', 'vendor.protocol', '1', 3,
-             'serial-1', 'status', NULL, 'text', NULL, NULL, NULL, 'ready',
-             NULL, 'good')
-        ",
+            (
+                'tenant-a',
+                'message-1',
+                'vendor.protocol',
+                '1',
+                0,
+                'internal',
+                'door.open',
+                NULL,
+                'boolean',
+                TRUE,
+                NULL,
+                NULL,
+                NULL,
+                NULL,
+                'good'),
+            (
+                'tenant-a',
+                'message-1',
+                'vendor.protocol',
+                '1',
+                1,
+                'can-1',
+                'engine.speed',
+                900,
+                'integer',
+                NULL,
+                1200,
+                NULL,
+                NULL,
+                'rpm',
+                'uncertain'),
+            (
+                'tenant-a',
+                'message-1',
+                'vendor.protocol',
+                '1',
+                2,
+                'can-1',
+                'freezer.temperature',
+                950,
+                'decimal',
+                NULL,
+                NULL,
+                2.50,
+                NULL,
+                'deg_c',
+                'invalid'),
+            (
+                'tenant-a',
+                'message-1',
+                'vendor.protocol',
+                '1',
+                3,
+                'serial-1',
+                'status',
+                NULL,
+                'text',
+                NULL,
+                NULL,
+                NULL,
+                'ready',
+                NULL,
+                'good')
+        "
     )
     .execute(&pool)
     .await?;
 
-    let rows = sqlx::query(
-        r"
-        SELECT output_index, endpoint_id, signal_id, device_recorded_at_ms,
-               value_kind, value_boolean, value_integer, value_decimal::TEXT,
-               value_text, source_unit, quality
+    let rows = sqlx::query(indoc::indoc! { r"
+        SELECT output_index,
+            endpoint_id,
+            signal_id,
+            device_recorded_at_ms,
+            value_kind,
+            value_boolean,
+            value_integer,
+            value_decimal::TEXT,
+            value_text,
+            source_unit,
+            quality
         FROM ingestion.decoded_observations
         ORDER BY output_index
-        ",
-    )
+        " })
     .fetch_all(&pool)
     .await?;
 
@@ -172,13 +294,21 @@ async fn result_must_name_the_package_pinned_to_the_message(
 ) -> Result<(), Box<dyn Error>> {
     seed_accepted_message(&pool, "tenant-a", "message-1").await?;
 
-    let error = sqlx::query(
+    let error = sqlx::query!(
         r"
-        INSERT INTO ingestion.decoded_message_results
-            (tenant_id, message_id, protocol_package_id,
-             protocol_package_version, observation_count)
-        VALUES ('tenant-a', 'message-1', 'vendor.protocol', '2', 0)
-        ",
+        INSERT INTO ingestion.decoded_message_results (
+            tenant_id,
+            message_id,
+            protocol_package_id,
+            protocol_package_version,
+            observation_count)
+        VALUES (
+            'tenant-a',
+            'message-1',
+            'vendor.protocol',
+            '2',
+            0)
+        "
     )
     .execute(&pool)
     .await
@@ -221,37 +351,115 @@ async fn typed_value_unit_quality_and_position_are_constrained(
 
     for (statement, constraint) in [
         (
-            "INSERT INTO ingestion.decoded_observations
-             (tenant_id, message_id, protocol_package_id, protocol_package_version,
-              output_index, endpoint_id, signal_id, value_kind,
-              value_boolean, value_text, quality)
-             VALUES ('tenant-a', 'message-1', 'vendor.protocol', '1', 0,
-                     'can-1', 'signal-1', 'boolean', TRUE, 'also-set', 'good')",
+            indoc::indoc! { r"
+                INSERT INTO ingestion.decoded_observations (
+                    tenant_id,
+                    message_id,
+                    protocol_package_id,
+                    protocol_package_version,
+                    output_index,
+                    endpoint_id,
+                    signal_id,
+                    value_kind,
+                    value_boolean,
+                    value_text,
+                    quality)
+                VALUES (
+                    'tenant-a',
+                    'message-1',
+                    'vendor.protocol',
+                    '1',
+                    0,
+                    'can-1',
+                    'signal-1',
+                    'boolean',
+                    TRUE,
+                    'also-set',
+                    'good')
+                " },
             "ck_decoded_observations_typed_value",
         ),
         (
-            "INSERT INTO ingestion.decoded_observations
-             (tenant_id, message_id, protocol_package_id, protocol_package_version,
-              output_index, endpoint_id, signal_id, value_kind,
-              value_text, source_unit, quality)
-             VALUES ('tenant-a', 'message-1', 'vendor.protocol', '1', 0,
-                     'can-1', 'signal-1', 'text', 'ready', 'volts', 'good')",
+            indoc::indoc! { r"
+                INSERT INTO ingestion.decoded_observations (
+                    tenant_id,
+                    message_id,
+                    protocol_package_id,
+                    protocol_package_version,
+                    output_index,
+                    endpoint_id,
+                    signal_id,
+                    value_kind,
+                    value_text,
+                    source_unit,
+                    quality)
+                VALUES (
+                    'tenant-a',
+                    'message-1',
+                    'vendor.protocol',
+                    '1',
+                    0,
+                    'can-1',
+                    'signal-1',
+                    'text',
+                    'ready',
+                    'volts',
+                    'good')
+                " },
             "ck_decoded_observations_unit",
         ),
         (
-            "INSERT INTO ingestion.decoded_observations
-             (tenant_id, message_id, protocol_package_id, protocol_package_version,
-              output_index, endpoint_id, signal_id, value_kind, value_text, quality)
-             VALUES ('tenant-a', 'message-1', 'vendor.protocol', '1', 0,
-                     'can-1', 'signal-1', 'text', 'ready', 'unknown')",
+            indoc::indoc! { r"
+                INSERT INTO ingestion.decoded_observations (
+                    tenant_id,
+                    message_id,
+                    protocol_package_id,
+                    protocol_package_version,
+                    output_index,
+                    endpoint_id,
+                    signal_id,
+                    value_kind,
+                    value_text,
+                    quality)
+                VALUES (
+                    'tenant-a',
+                    'message-1',
+                    'vendor.protocol',
+                    '1',
+                    0,
+                    'can-1',
+                    'signal-1',
+                    'text',
+                    'ready',
+                    'unknown')
+                " },
             "ck_decoded_observations_quality",
         ),
         (
-            "INSERT INTO ingestion.decoded_observations
-             (tenant_id, message_id, protocol_package_id, protocol_package_version,
-              output_index, endpoint_id, signal_id, value_kind, value_text, quality)
-             VALUES ('tenant-a', 'message-1', 'vendor.protocol', '1', -1,
-                     'can-1', 'signal-1', 'text', 'ready', 'good')",
+            indoc::indoc! { r"
+                INSERT INTO ingestion.decoded_observations (
+                    tenant_id,
+                    message_id,
+                    protocol_package_id,
+                    protocol_package_version,
+                    output_index,
+                    endpoint_id,
+                    signal_id,
+                    value_kind,
+                    value_text,
+                    quality)
+                VALUES (
+                    'tenant-a',
+                    'message-1',
+                    'vendor.protocol',
+                    '1',
+                    -1,
+                    'can-1',
+                    'signal-1',
+                    'text',
+                    'ready',
+                    'good')
+                " },
             "ck_decoded_observations_output_index",
         ),
     ] {
@@ -276,13 +484,21 @@ async fn failed_batch_transaction_leaves_no_partial_result(
     seed_accepted_message(&pool, "tenant-a", "message-1").await?;
     let mut transaction = pool.begin().await?;
 
-    sqlx::query(
+    sqlx::query!(
         r"
-        INSERT INTO ingestion.decoded_message_results
-            (tenant_id, message_id, protocol_package_id,
-             protocol_package_version, observation_count)
-        VALUES ('tenant-a', 'message-1', 'vendor.protocol', '1', 2)
-        ",
+        INSERT INTO ingestion.decoded_message_results (
+            tenant_id,
+            message_id,
+            protocol_package_id,
+            protocol_package_version,
+            observation_count)
+        VALUES (
+            'tenant-a',
+            'message-1',
+            'vendor.protocol',
+            '1',
+            2)
+        "
     )
     .execute(&mut *transaction)
     .await?;
@@ -298,11 +514,12 @@ async fn failed_batch_transaction_leaves_no_partial_result(
     );
     transaction.rollback().await?;
 
-    let results: i64 = sqlx::query_scalar("SELECT count(*) FROM ingestion.decoded_message_results")
-        .fetch_one(&pool)
-        .await?;
+    let results: i64 =
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM ingestion.decoded_message_results")
+            .fetch_one(&pool)
+            .await?;
     let observations: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM ingestion.decoded_observations")
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM ingestion.decoded_observations")
             .fetch_one(&pool)
             .await?;
     assert_eq!((results, observations), (0, 0));

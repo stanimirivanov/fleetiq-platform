@@ -91,11 +91,13 @@ async fn seed_operator(pool: &PgPool) -> Result<(), Box<dyn Error>> {
 }
 
 async fn seed_tenant(pool: &PgPool, tenant_id: &str, is_active: bool) -> sqlx::Result<()> {
-    sqlx::query("INSERT INTO metadata.tenants (tenant_id, is_active) VALUES ($1, $2)")
-        .bind(tenant_id)
-        .bind(is_active)
-        .execute(pool)
-        .await?;
+    sqlx::query!(
+        "INSERT INTO metadata.tenants ( tenant_id, is_active) VALUES ( $1, $2)",
+        tenant_id,
+        is_active
+    )
+    .execute(pool)
+    .await?;
     Ok(())
 }
 

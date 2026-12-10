@@ -41,11 +41,11 @@ async fn first_append_batches_all_typed_observations_and_exact_retry_succeeds(
     );
 
     let marker_count: i64 =
-        sqlx::query_scalar("SELECT observation_count FROM ingestion.decoded_message_results")
+        sqlx::query_scalar!("SELECT observation_count FROM ingestion.decoded_message_results")
             .fetch_one(&pool)
             .await?;
     let observation_count: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM ingestion.decoded_observations")
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM ingestion.decoded_observations")
             .fetch_one(&pool)
             .await?;
     assert_eq!((marker_count, observation_count), (4, 4));
@@ -62,14 +62,13 @@ async fn empty_batch_is_durable_and_idempotent(pool: PgPool) -> Result<(), Box<d
     assert!(!log.append(&batch).await?.was_appended());
 
     let counts = sqlx::query_as::<_, (i64, i64)>(
-        r"
-        SELECT result.observation_count, count(observation.output_index)
+        indoc::indoc! { r"
+        SELECT result.observation_count,
+            count(observation.output_index)
         FROM ingestion.decoded_message_results AS result
-        LEFT JOIN ingestion.decoded_observations AS observation
-          USING (tenant_id, message_id, protocol_package_id,
-                 protocol_package_version)
+            LEFT JOIN ingestion.decoded_observations AS observation USING (tenant_id, message_id, protocol_package_id, protocol_package_version)
         GROUP BY result.observation_count
-        ",
+        " }
     )
     .fetch_one(&pool)
     .await?;
@@ -202,7 +201,7 @@ async fn missing_or_different_accepted_message_is_rejected(
     ));
 
     let result_count: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM ingestion.decoded_message_results")
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM ingestion.decoded_message_results")
             .fetch_one(&pool)
             .await?;
     assert_eq!(result_count, 0);
@@ -210,33 +209,54 @@ async fn missing_or_different_accepted_message_is_rejected(
 }
 
 async fn seed_accepted_message(pool: &PgPool) -> Result<AcceptedMessage, Box<dyn Error>> {
-    sqlx::query("INSERT INTO metadata.tenants (tenant_id) VALUES ('tenant-a')")
+    sqlx::query!("INSERT INTO metadata.tenants ( tenant_id) VALUES ( 'tenant-a')")
         .execute(pool)
         .await?;
-    sqlx::query(
+    sqlx::query!(
         r"
-        INSERT INTO metadata.asset_type_definitions
-            (tenant_id, type_id, version, display_name, property_count)
-        VALUES ('tenant-a', 'communication.gateway', 1, 'Communication gateway', 0)
-        ",
+        INSERT INTO metadata.asset_type_definitions (
+            tenant_id,
+            type_id,
+            version,
+            display_name,
+            property_count)
+        VALUES (
+            'tenant-a',
+            'communication.gateway',
+            1,
+            'Communication gateway',
+            0)
+        "
     )
     .execute(pool)
     .await?;
-    sqlx::query(
+    sqlx::query!(
         r"
-        INSERT INTO metadata.assets
-            (tenant_id, asset_id, type_id, type_version, display_name)
-        VALUES
-            ('tenant-a', 'device-a', 'communication.gateway', 1, 'Test gateway')
-        ",
+        INSERT INTO metadata.assets (
+            tenant_id,
+            asset_id,
+            type_id,
+            type_version,
+            display_name)
+        VALUES (
+            'tenant-a',
+            'device-a',
+            'communication.gateway',
+            1,
+            'Test gateway')
+        "
     )
     .execute(pool)
     .await?;
-    sqlx::query(
+    sqlx::query!(
         r"
-        INSERT INTO metadata.communication_devices (tenant_id, device_asset_id)
-        VALUES ('tenant-a', 'device-a')
-        ",
+        INSERT INTO metadata.communication_devices (
+            tenant_id,
+            device_asset_id)
+        VALUES (
+            'tenant-a',
+            'device-a')
+        "
     )
     .execute(pool)
     .await?;

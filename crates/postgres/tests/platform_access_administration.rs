@@ -97,12 +97,16 @@ async fn grant_revoke_and_exact_retry_are_atomic_and_audited(
     assert!(matches!(error, PlatformAuthorizationError::Denied));
 
     let first_audit = sqlx::query!(
-        r#"
-        SELECT administrator_actor_id, target_actor_id, action, change_kind,
-               recorded_at_ms, state_changed
+        r"
+        SELECT administrator_actor_id,
+            target_actor_id,
+            action,
+            change_kind,
+            recorded_at_ms,
+            state_changed
         FROM identity.platform_access_changes
         WHERE change_id = 'change-grant'
-        "#,
+        "
     )
     .fetch_one(&pool)
     .await?;
@@ -317,7 +321,7 @@ async fn failed_mutation_rolls_back_and_audit_is_immutable(
         )
         .await?;
     for statement in [
-        "UPDATE identity.platform_access_changes SET state_changed = false",
+        "UPDATE identity.platform_access_changes SET state_changed = FALSE",
         "DELETE FROM identity.platform_access_changes",
     ] {
         let error = sqlx::query(statement)
@@ -342,10 +346,12 @@ async fn seed(pool: &PgPool) -> Result<(), Box<dyn Error>> {
 }
 
 async fn seed_actor(pool: &PgPool, actor_id: &str) -> sqlx::Result<()> {
-    sqlx::query("INSERT INTO identity.actors (actor_id) VALUES ($1)")
-        .bind(actor_id)
-        .execute(pool)
-        .await?;
+    sqlx::query!(
+        "INSERT INTO identity.actors ( actor_id) VALUES ( $1)",
+        actor_id
+    )
+    .execute(pool)
+    .await?;
     Ok(())
 }
 
@@ -387,7 +393,7 @@ fn actor_id(value: &str) -> ActorId {
 }
 
 async fn audit_count(pool: &PgPool) -> sqlx::Result<i64> {
-    sqlx::query_scalar("SELECT COUNT(*) FROM identity.platform_access_changes")
+    sqlx::query_scalar!("SELECT COUNT(*) AS \"count!\" FROM identity.platform_access_changes")
         .fetch_one(pool)
         .await
 }
@@ -406,7 +412,7 @@ async fn inactive_grant_holder_cannot_replace_final_active_administrator(
     pool: PgPool,
 ) -> Result<(), Box<dyn Error>> {
     seed(&pool).await?;
-    sqlx::query("UPDATE identity.actors SET is_active = false WHERE actor_id = 'actor-target'")
+    sqlx::query!("UPDATE identity.actors SET is_active = FALSE WHERE actor_id = 'actor-target'")
         .execute(&pool)
         .await?;
     let administration =
@@ -481,8 +487,8 @@ async fn delivery_retries_preserve_first_time_and_effect_without_reapplying_old_
             .count(),
         1
     );
-    let time: i64 = sqlx::query_scalar(
-        "SELECT recorded_at_ms FROM identity.platform_access_changes WHERE change_id='delivery'",
+    let time: i64 = sqlx::query_scalar!(
+        "SELECT recorded_at_ms FROM identity.platform_access_changes WHERE change_id = 'delivery'"
     )
     .fetch_one(&pool)
     .await?;
@@ -520,15 +526,15 @@ async fn delivery_retries_preserve_first_time_and_effect_without_reapplying_old_
             .await?,
         PlatformAccessChangeOutcome::AlreadyRecorded(PlatformAccessChangeEffect::StateChanged)
     );
-    let grants: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM identity.platform_action_grants WHERE actor_id='actor-target'",
+    let grants: i64 = sqlx::query_scalar!(
+        "SELECT count(*) AS \"count!\" FROM identity.platform_action_grants WHERE actor_id = 'actor-target'"
     )
     .fetch_one(&pool)
     .await?;
     assert_eq!(grants, 0);
     assert_eq!(audit_count(&pool).await?, 2);
-    let unchanged: i64 = sqlx::query_scalar(
-        "SELECT recorded_at_ms FROM identity.platform_access_changes WHERE change_id='delivery'",
+    let unchanged: i64 = sqlx::query_scalar!(
+        "SELECT recorded_at_ms FROM identity.platform_access_changes WHERE change_id = 'delivery'"
     )
     .fetch_one(&pool)
     .await?;
@@ -590,12 +596,20 @@ async fn lifecycle_and_revocation_cannot_race_away_both_active_administrators(
             Ok(fleetiq_identity::ActorLifecycleChangeOutcome::Recorded(fleetiq_identity::ActorLifecycleChangeEffect::StateChanged))) => {}
         result => panic!("exactly one change may retire recovery authority: {result:?}"),
     }
-    let remaining: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM identity.platform_action_grants AS grants JOIN identity.actors AS actors USING (actor_id) WHERE grants.action='platform.access.manage' AND actors.is_active"
-    ).fetch_one(&pool).await?;
+    let remaining: i64 = sqlx::query_scalar!(
+        r#"
+        SELECT count(*) AS "count!"
+        FROM identity.platform_action_grants AS grants
+            JOIN identity.actors AS actors USING (actor_id)
+        WHERE grants.action = 'platform.access.manage'
+            AND actors.is_active
+        "#
+    )
+    .fetch_one(&pool)
+    .await?;
     assert_eq!(remaining, 1);
     let lifecycle_count: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM identity.actor_lifecycle_changes")
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM identity.actor_lifecycle_changes")
             .fetch_one(&pool)
             .await?;
     assert_eq!(audit_count(&pool).await? + lifecycle_count, 2);

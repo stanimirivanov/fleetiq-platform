@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO history.numeric_summaries (\n                tenant_id,\n                series_id,\n                revision,\n                observed_at_ms,\n                reservation_id,\n                body,\n                fingerprint)\n            VALUES (\n                $1,\n                $2,\n                $3,\n                $4,\n                $5,\n                $6,\n                sha256 (\n                    convert_to(\n                        $6 ::jsonb::text, 'UTF8')))\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b4641c546ce09970f803ac13ac0aea0a5fc64b9012e66440c590713968bc5d2c"
+}

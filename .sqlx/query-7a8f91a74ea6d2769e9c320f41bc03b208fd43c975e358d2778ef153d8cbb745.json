@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT reservation_id\n            FROM history.work_reservations\n            WHERE tenant_id = $1\n                AND reservation_id = $2\n                AND reserved_bytes >= 2097152\n                AND expires_at > clock_timestamp()\n                AND policy_revision = (\n                    SELECT max(revision)\n                    FROM history.lifecycle_policies\n                    WHERE tenant_id = $1)\n            FOR UPDATE\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "reservation_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "history.work_reservations",
+            "name": "reservation_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "7a8f91a74ea6d2769e9c320f41bc03b208fd43c975e358d2778ef153d8cbb745"
+}

@@ -34,6 +34,10 @@ impl TenantAccessAdministrationRepository for PostgresTenantAccessAdministration
     /// before mutation, so delayed grant retries cannot restore revoked access.
     /// Delivery retries retain the first durable timestamp; exact commands
     /// still compare time as immutable content.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Keep the statements and Rust steps of the database operation together."
+    )]
     async fn apply(
         &self,
         change: &TenantAccessChange,
@@ -41,27 +45,27 @@ impl TenantAccessAdministrationRepository for PostgresTenantAccessAdministration
         let mut transaction = self.pool.begin().await.map_err(repository_error)?;
 
         sqlx::query!(
-            r#"
-            SELECT tenant_id
-            FROM metadata.tenants
-            WHERE tenant_id = $1
-            FOR UPDATE
-            "#,
-            change.tenant_id().as_str(),
+            "SELECT tenant_id FROM metadata.tenants WHERE tenant_id = $1 FOR UPDATE",
+            change.tenant_id().as_str()
         )
         .fetch_optional(&mut *transaction)
         .await
         .map_err(repository_error)?;
 
         if let Some(existing) = sqlx::query!(
-            r#"
-            SELECT administrator_actor_id, target_actor_id, action, change_kind,
-                   recorded_at_ms, state_changed
+            r"
+            SELECT administrator_actor_id,
+                target_actor_id,
+                action,
+                change_kind,
+                recorded_at_ms,
+                state_changed
             FROM identity.tenant_access_changes
-            WHERE tenant_id = $1 AND change_id = $2
-            "#,
+            WHERE tenant_id = $1
+                AND change_id = $2
+            ",
             change.tenant_id().as_str(),
-            change.change_id().as_str(),
+            change.change_id().as_str()
         )
         .fetch_optional(&mut *transaction)
         .await
@@ -88,29 +92,27 @@ impl TenantAccessAdministrationRepository for PostgresTenantAccessAdministration
         let result = match change.kind() {
             TenantAccessChangeKind::Grant => {
                 sqlx::query!(
-                    r#"
-                    INSERT INTO identity.tenant_action_grants
-                        (tenant_id, actor_id, action)
-                    VALUES ($1, $2, $3)
-                    ON CONFLICT DO NOTHING
-                    "#,
+                    r"
+                    INSERT INTO identity.tenant_action_grants (
+                        tenant_id,
+                        actor_id,
+                        action)
+                    VALUES (
+                        $1,
+                        $2,
+                        $3)
+                    ON CONFLICT
+                        DO NOTHING
+                    ",
                     change.tenant_id().as_str(),
                     change.target_actor_id().as_str(),
-                    tenant_action_name(change.action()),
+                    tenant_action_name(change.action())
                 )
                 .execute(&mut *transaction)
                 .await
             }
             TenantAccessChangeKind::Revoke => {
-                sqlx::query!(
-                    r#"
-                    DELETE FROM identity.tenant_action_grants
-                    WHERE tenant_id = $1 AND actor_id = $2 AND action = $3
-                    "#,
-                    change.tenant_id().as_str(),
-                    change.target_actor_id().as_str(),
-                    tenant_action_name(change.action()),
-                )
+                sqlx::query!("DELETE FROM identity.tenant_action_grants WHERE tenant_id = $1 AND actor_id = $2 AND action = $3", change.tenant_id().as_str(), change.target_actor_id().as_str(), tenant_action_name(change.action()))
                 .execute(&mut *transaction)
                 .await
             }
@@ -119,12 +121,26 @@ impl TenantAccessAdministrationRepository for PostgresTenantAccessAdministration
 
         let state_changed = result.rows_affected() == 1;
         sqlx::query!(
-            r#"
-            INSERT INTO identity.tenant_access_changes
-                (tenant_id, change_id, administrator_actor_id, target_actor_id,
-                 action, change_kind, recorded_at_ms, state_changed)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-            "#,
+            r"
+            INSERT INTO identity.tenant_access_changes (
+                tenant_id,
+                change_id,
+                administrator_actor_id,
+                target_actor_id,
+                action,
+                change_kind,
+                recorded_at_ms,
+                state_changed)
+            VALUES (
+                $1,
+                $2,
+                $3,
+                $4,
+                $5,
+                $6,
+                $7,
+                $8)
+            ",
             change.tenant_id().as_str(),
             change.change_id().as_str(),
             change.administrator_actor_id().as_str(),
@@ -132,7 +148,7 @@ impl TenantAccessAdministrationRepository for PostgresTenantAccessAdministration
             tenant_action_name(change.action()),
             kind_name(change.kind()),
             change.recorded_at().get(),
-            state_changed,
+            state_changed
         )
         .execute(&mut *transaction)
         .await

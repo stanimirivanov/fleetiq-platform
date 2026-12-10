@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            WITH clock AS MATERIALIZED (\n                SELECT floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint AS now),\n            candidate AS MATERIALIZED (\n                SELECT s.*,\n                    clock.now,\n                    LEAST (32::numeric, floor((clock.now::numeric - s.next_start_ms - s.window_ms - s.lateness_ms) / s.window_ms) + 1)::int AS n\n                FROM analytics.calculator_schedules s\n                    JOIN metadata.tenants t USING (tenant_id)\n                    JOIN analytics.calculator_configuration_revisions r ON r.tenant_id = s.tenant_id\n                        AND r.schedule_id = s.schedule_id\n                    JOIN analytics.calculator_configurations c ON c.tenant_id = r.tenant_id\n                        AND c.configuration_id = r.configuration_id\n                        AND c.active_revision = r.revision\n                CROSS JOIN clock\n            WHERE t.is_active\n                AND NOT EXISTS (\n                    SELECT 1\n                    FROM analytics.work_controls control\n                    WHERE control.tenant_id = s.tenant_id\n                        AND control.kind = 'calculator'\n                        AND control.paused)\n                    AND s.next_start_ms::numeric + s.window_ms + s.lateness_ms <= clock.now\n                ORDER BY s.next_start_ms, s.tenant_id, s.schedule_id\n                FOR UPDATE\n                    OF s, c SKIP LOCKED\n                LIMIT 1),\n            saved AS (\n                INSERT INTO analytics.calculator_work (\n                    tenant_id,\n                    evaluation_id,\n                    schedule_id,\n                    start_ms,\n                    request)\n                SELECT tenant_id,\n                    'scheduled:' || encode(sha256 (convert_to(jsonb_build_array(tenant_id, schedule_id, next_start_ms + nth * window_ms)::text, 'UTF8')), 'hex'),\n                    schedule_id,\n                    next_start_ms + nth * window_ms,\n                    jsonb_build_object('scope', scope_asset_id, 'calculator', calculator_id, 'version', calculator_version, 'configuration', configuration_id, 'start', next_start_ms + nth * window_ms, 'end', next_start_ms + (nth + 1) * window_ms, 'finalize', next_start_ms + (nth + 1) * window_ms + lateness_ms, 'known', next_start_ms + (nth + 1) * window_ms + lateness_ms, 'evaluated', now, 'minimum', minimum_samples, 'target', target_asset_id)\n                FROM candidate\n                    CROSS JOIN LATERAL generate_series(0, n - 1) nth\n                RETURNING 1\n            ),\n            advanced AS (\n                UPDATE\n                    analytics.calculator_schedules s\n                SET next_start_ms = c.next_start_ms + c.n * c.window_ms\n                FROM candidate c\n                WHERE s.tenant_id = c.tenant_id\n                    AND s.schedule_id = c.schedule_id\n                    AND (\n                        SELECT count(*)\n                        FROM saved) = c.n\n                    RETURNING 1\n            )\n            SELECT count(*) AS \"count!\"\n            FROM saved\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "66b1e4cd387557ab47b9033a3a9da2635f3c33cb1548abc1b0456c2c0a1d7d70"
+}

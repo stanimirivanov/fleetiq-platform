@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM analytics.alert_rule_activation_changes",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "2c0d4396351429e35deb50c7f1f8a1fa91aef3966e4643befd4fe43853974a14"
+}

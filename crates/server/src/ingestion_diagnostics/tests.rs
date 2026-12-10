@@ -14,14 +14,84 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 const TOKEN: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const ROOT: &str = "/api/v1/tenants/tenant-a/assets/device-a/ingestion-diagnostics";
+#[expect(
+    clippy::too_many_lines,
+    reason = "Keep the setup SQL beside the assertions that exercise the fixture."
+)]
 async fn setup(pool: &PgPool) -> Router {
-    sqlx::raw_sql("INSERT INTO metadata.tenants(tenant_id) VALUES ('tenant-a'),('tenant-b');
-        INSERT INTO identity.actors(actor_id) VALUES ('operator-a');
-        INSERT INTO identity.external_actor_identities(authority_id,subject,actor_id) VALUES ('workload','operator','operator-a');
-        INSERT INTO identity.tenant_action_grants(tenant_id,actor_id,action) VALUES ('tenant-a','operator-a','protocol.manage'),('tenant-b','operator-a','metadata.manage');
-        INSERT INTO metadata.asset_type_definitions(tenant_id,type_id,version,display_name,property_count) VALUES ('tenant-a','equipment',1,'Equipment',0);
-        INSERT INTO metadata.assets(tenant_id,asset_id,type_id,type_version,display_name) VALUES ('tenant-a','device-a','equipment',1,'Device');
-        INSERT INTO metadata.communication_devices(tenant_id,device_asset_id) VALUES ('tenant-a','device-a');").execute(pool).await.unwrap();
+    sqlx::raw_sql(indoc::indoc! { r"
+        INSERT INTO metadata.tenants (
+            tenant_id)
+        VALUES
+            (
+                'tenant-a'),
+            (
+                'tenant-b');
+
+        INSERT INTO identity.actors (
+            actor_id)
+        VALUES (
+            'operator-a');
+
+        INSERT INTO identity.external_actor_identities (
+            authority_id,
+            subject,
+            actor_id)
+        VALUES (
+            'workload',
+            'operator',
+            'operator-a');
+
+        INSERT INTO identity.tenant_action_grants (
+            tenant_id,
+            actor_id,
+            action)
+        VALUES
+            (
+                'tenant-a',
+                'operator-a',
+                'protocol.manage'),
+            (
+                'tenant-b',
+                'operator-a',
+                'metadata.manage');
+
+        INSERT INTO metadata.asset_type_definitions (
+            tenant_id,
+            type_id,
+            version,
+            display_name,
+            property_count)
+        VALUES (
+            'tenant-a',
+            'equipment',
+            1,
+            'Equipment',
+            0);
+
+        INSERT INTO metadata.assets (
+            tenant_id,
+            asset_id,
+            type_id,
+            type_version,
+            display_name)
+        VALUES (
+            'tenant-a',
+            'device-a',
+            'equipment',
+            1,
+            'Device');
+
+        INSERT INTO metadata.communication_devices (
+            tenant_id,
+            device_asset_id)
+        VALUES (
+            'tenant-a',
+            'device-a');
+        " })
+    .execute(pool)
+    .await
+    .unwrap();
     let artifact = ProtocolArtifact::new(b"fixture".to_vec()).unwrap();
     let package = ProtocolPackageRef::new(
         ProtocolPackageId::new("custom.binary").unwrap(),
@@ -113,7 +183,7 @@ async fn diagnostics_authorize_before_lookup_and_return_safe_empty_activity(pool
     }
     // Identity mapping and policy are rechecked; previously obtained responses
     // grant no authority to a subsequent request after revocation.
-    sqlx::query("DELETE FROM identity.tenant_action_grants WHERE action='protocol.manage'")
+    sqlx::query!("DELETE FROM identity.tenant_action_grants WHERE action = 'protocol.manage'")
         .execute(&pool)
         .await
         .unwrap();
@@ -126,9 +196,63 @@ async fn diagnostics_authorize_before_lookup_and_return_safe_empty_activity(pool
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
 async fn populated_diagnostics_conform_and_exclude_private_wire_and_values(pool: PgPool) {
     let router = setup(&pool).await;
-    sqlx::raw_sql("INSERT INTO ingestion.accepted_messages(tenant_id,message_id,device_asset_id,protocol_package_id,protocol_package_version,received_at_ms,payload) VALUES('tenant-a','message-safe','device-a','custom.binary','1',100,'private-wire-sentinel'::bytea);
-        INSERT INTO ingestion.decoded_message_results(tenant_id,message_id,protocol_package_id,protocol_package_version,observation_count) VALUES('tenant-a','message-safe','custom.binary','1',1);
-        INSERT INTO ingestion.decoded_observations(tenant_id,message_id,protocol_package_id,protocol_package_version,output_index,endpoint_id,signal_id,value_kind,value_text,quality) VALUES('tenant-a','message-safe','custom.binary','1',0,'main','temperature','text','private-value-sentinel','good');").execute(&pool).await.unwrap();
+    sqlx::raw_sql(indoc::indoc! { r"
+        INSERT INTO ingestion.accepted_messages (
+            tenant_id,
+            message_id,
+            device_asset_id,
+            protocol_package_id,
+            protocol_package_version,
+            received_at_ms,
+            payload)
+        VALUES (
+            'tenant-a',
+            'message-safe',
+            'device-a',
+            'custom.binary',
+            '1',
+            100,
+            'private-wire-sentinel' ::bytea);
+
+        INSERT INTO ingestion.decoded_message_results (
+            tenant_id,
+            message_id,
+            protocol_package_id,
+            protocol_package_version,
+            observation_count)
+        VALUES (
+            'tenant-a',
+            'message-safe',
+            'custom.binary',
+            '1',
+            1);
+
+        INSERT INTO ingestion.decoded_observations (
+            tenant_id,
+            message_id,
+            protocol_package_id,
+            protocol_package_version,
+            output_index,
+            endpoint_id,
+            signal_id,
+            value_kind,
+            value_text,
+            quality)
+        VALUES (
+            'tenant-a',
+            'message-safe',
+            'custom.binary',
+            '1',
+            0,
+            'main',
+            'temperature',
+            'text',
+            'private-value-sentinel',
+            'good');
+        " })
+    .execute(&pool)
+    .await
+    .unwrap();
     let response = router.clone().oneshot(request(ROOT, true)).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     let bytes = to_bytes(response.into_body(), 65536).await.unwrap();
@@ -144,7 +268,7 @@ async fn populated_diagnostics_conform_and_exclude_private_wire_and_values(pool:
     assert_eq!(body["sources"][0]["signal_id"], "temperature");
     assert_eq!(body["coverage"]["observations_truncated"], false);
     // A database failure is not an empty healthy response or an SQL diagnostic.
-    sqlx::query("ALTER TABLE ingestion.decoded_observations RENAME TO unavailable_fixture")
+    sqlx::query!("ALTER TABLE ingestion.decoded_observations RENAME TO unavailable_fixture")
         .execute(&pool)
         .await
         .unwrap();
@@ -165,7 +289,12 @@ async fn populated_diagnostics_conform_and_exclude_private_wire_and_values(pool:
 async fn operational_replay_sample_distinguishes_lease_expiry_and_poison(pool: PgPool) {
     use fleetiq_ingestion::ReplayRepository;
     let app = setup(&pool).await;
-    sqlx::query("INSERT INTO identity.tenant_action_grants VALUES('tenant-a','operator-a','operations.read')").execute(&pool).await.unwrap();
+    sqlx::query!(
+        "INSERT INTO identity.tenant_action_grants VALUES ( 'tenant-a', 'operator-a', 'operations.read')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     let work = replay_work();
     let repo = fleetiq_postgres::PostgresReplayRepository::new(pool.clone());
     repo.enqueue(&work).await.unwrap();
@@ -174,14 +303,19 @@ async fn operational_replay_sample_distinguishes_lease_expiry_and_poison(pool: P
         (
             "leased",
             Some(
-                "UPDATE ingestion.replay_work SET generation=1,attempts=1,lease_until_ms=9223372036854775807",
+                "UPDATE ingestion.replay_work SET generation = 1, attempts = 1, lease_until_ms = 9223372036854775807",
             ),
         ),
         (
             "failed",
-            Some(
-                "UPDATE ingestion.replay_work SET generation=1,attempts=1,lease_until_ms=0,status='poisoned'",
-            ),
+            Some(indoc::indoc! { r"
+                    UPDATE
+                        ingestion.replay_work
+                    SET generation = 1,
+                        attempts = 1,
+                        lease_until_ms = 0,
+                        status = 'poisoned'
+                    " }),
         ),
     ] {
         if let Some(sql) = sql {
@@ -259,11 +393,25 @@ async fn audited_replay_recovery_preserves_pre_state_and_fences_old_effects(pool
         StatusCode::CONFLICT
     );
     // Controlled crash/expiry fixture: terminal work keeps its recorded lease.
-    sqlx::query("UPDATE ingestion.replay_work SET generation=3,attempts=3,status='poisoned',lease_until_ms=0")
-        .execute(&pool)
-        .await
-        .unwrap();
-    let unsupported=sqlx::query("SELECT analytics.recover_work('tenant-a','operator-a','unsupported','replay','retry','{\"id\":\"m\"}',3,NULL)").execute(&pool).await.unwrap_err();
+    sqlx::query!(
+        r"
+        UPDATE
+            ingestion.replay_work
+        SET generation = 3,
+            attempts = 3,
+            status = 'poisoned',
+            lease_until_ms = 0
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let unsupported = sqlx::query(indoc::indoc! { r#"
+        SELECT analytics.recover_work ('tenant-a', 'operator-a', 'unsupported', 'replay', 'retry', '{"id":"m"}', 3, NULL)
+        "# })
+    .execute(&pool)
+    .await
+    .unwrap_err();
     assert_eq!(
         unsupported.as_database_error().unwrap().code().as_deref(),
         Some("23505")
@@ -324,14 +472,17 @@ async fn recovery_upgrade_retains_old_terminal_work_and_attempt_budget(pool: PgP
     let work = replay_work();
     let repo = fleetiq_postgres::PostgresReplayRepository::new(pool.clone());
     repo.enqueue(&work).await.unwrap();
-    sqlx::query("UPDATE ingestion.replay_work SET generation=2,lease_until_ms=0,status='poisoned'")
-        .execute(&pool)
-        .await
-        .unwrap();
-    let before: Value = sqlx::query_scalar("SELECT to_jsonb(w) FROM ingestion.replay_work w")
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+    sqlx::query!(
+        "UPDATE ingestion.replay_work SET generation = 2, lease_until_ms = 0, status = 'poisoned'"
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let before: Value =
+        sqlx::query_scalar!("SELECT to_jsonb (w) AS \"snapshot!\" FROM ingestion.replay_work w")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     sqlx::raw_sql(include_str!(
         "../../../../migrations/0051_audited_work_recovery.sql"
     ))
@@ -339,15 +490,29 @@ async fn recovery_upgrade_retains_old_terminal_work_and_attempt_budget(pool: PgP
     .await
     .unwrap();
     let (after, attempts): (Value, i32) =
-        sqlx::query_as("SELECT to_jsonb(w)-'attempts',attempts FROM ingestion.replay_work w")
+        sqlx::query_as("SELECT to_jsonb (w) - 'attempts', attempts FROM ingestion.replay_work w")
             .fetch_one(&pool)
             .await
             .unwrap();
     assert_eq!(before, after);
     assert_eq!(attempts, 2);
-    assert!(sqlx::query("UPDATE ingestion.replay_work SET generation=3,attempts=0,lease_until_ms=NULL,status='pending'").execute(&pool).await.is_err());
-    let count: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM identity.tenant_action_grants WHERE action='operations.manage'",
+    assert!(
+        sqlx::query!(
+            r"
+            UPDATE
+                ingestion.replay_work
+            SET generation = 3,
+                attempts = 0,
+                lease_until_ms = NULL,
+                status = 'pending'
+            "
+        )
+        .execute(&pool)
+        .await
+        .is_err()
+    );
+    let count: i64 = sqlx::query_scalar!(
+        "SELECT count(*) AS \"count!\" FROM identity.tenant_action_grants WHERE action = 'operations.manage'"
     )
     .fetch_one(&pool)
     .await

@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO analytics.alert_notification_intents\n            VALUES (\n                'tenant-b',\n                'high',\n                1,\n                1,\n                clock_timestamp())\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "d8f2c90440e53c98de619f2d36e6ce641205822714094eeb5d9d0eb99df834f5"
+}

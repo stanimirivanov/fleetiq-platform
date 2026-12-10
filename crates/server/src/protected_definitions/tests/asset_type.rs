@@ -98,21 +98,37 @@ async fn definition_failure_is_redacted_and_other_methods_are_rejected() {
 async fn configured_asset_type_query_uses_exact_version_and_current_postgres_grant(
     pool: PgPool,
 ) -> Result<(), Box<dyn Error>> {
-    sqlx::query("INSERT INTO metadata.tenants (tenant_id) VALUES ('tenant-a'), ('tenant-b')")
+    sqlx::query!("INSERT INTO metadata.tenants ( tenant_id) VALUES ( 'tenant-a'), ( 'tenant-b')")
         .execute(&pool)
         .await?;
-    sqlx::query("INSERT INTO identity.actors (actor_id) VALUES ('actor-a')")
+    sqlx::query!("INSERT INTO identity.actors ( actor_id) VALUES ( 'actor-a')")
         .execute(&pool)
         .await?;
-    sqlx::query(
-        "INSERT INTO identity.external_actor_identities \
-         (authority_id, subject, actor_id) VALUES ('workload', 'reader', 'actor-a')",
+    sqlx::query!(
+        r"
+        INSERT INTO identity.external_actor_identities (
+            authority_id,
+            subject,
+            actor_id)
+        VALUES (
+            'workload',
+            'reader',
+            'actor-a')
+        "
     )
     .execute(&pool)
     .await?;
-    sqlx::query(
-        "INSERT INTO identity.tenant_action_grants \
-         (tenant_id, actor_id, action) VALUES ('tenant-a', 'actor-a', 'metadata.read')",
+    sqlx::query!(
+        r"
+        INSERT INTO identity.tenant_action_grants (
+            tenant_id,
+            actor_id,
+            action)
+        VALUES (
+            'tenant-a',
+            'actor-a',
+            'metadata.read')
+        "
     )
     .execute(&pool)
     .await?;
@@ -169,9 +185,13 @@ async fn configured_asset_type_query_uses_exact_version_and_current_postgres_gra
         StatusCode::FORBIDDEN
     );
 
-    sqlx::query(
-        "DELETE FROM identity.tenant_action_grants \
-         WHERE tenant_id = 'tenant-a' AND actor_id = 'actor-a' AND action = 'metadata.read'",
+    sqlx::query!(
+        r"
+        DELETE FROM identity.tenant_action_grants
+        WHERE tenant_id = 'tenant-a'
+            AND actor_id = 'actor-a'
+            AND action = 'metadata.read'
+        "
     )
     .execute(&pool)
     .await?;

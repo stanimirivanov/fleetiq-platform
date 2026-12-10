@@ -155,7 +155,25 @@ async fn ordered_properties_and_every_property_field_are_immutable_content(pool:
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
 async fn missing_foreign_tenant_references_roll_back_and_legacy_writes_stay_strict(pool: PgPool) {
     let app = setup(&pool).await;
-    sqlx::query("INSERT INTO metadata.property_definitions (tenant_id,property_id,version,display_name,value_kind) VALUES ('tenant-b','foreign',1,'Foreign','decimal')").execute(&pool).await.unwrap();
+    sqlx::query!(
+        r"
+        INSERT INTO metadata.property_definitions (
+            tenant_id,
+            property_id,
+            version,
+            display_name,
+            value_kind)
+        VALUES (
+            'tenant-b',
+            'foreign',
+            1,
+            'Foreign',
+            'decimal')
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     let asset = json!({"id":"equipment","version":1,"name":"Equipment","supported_properties":[{"id":"foreign","version":1}]});
     send(
         &app,
@@ -166,7 +184,7 @@ async fn missing_foreign_tenant_references_roll_back_and_legacy_writes_stay_stri
     )
     .await;
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM metadata.asset_type_definitions")
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM metadata.asset_type_definitions")
             .fetch_one(&pool)
             .await
             .unwrap(),
@@ -195,7 +213,7 @@ async fn missing_foreign_tenant_references_roll_back_and_legacy_writes_stay_stri
         Err(fleetiq_postgres::PostgresRepositoryError::Conflict { .. })
     ));
     for statement in [
-        "UPDATE metadata.property_definitions SET display_name='Changed'",
+        "UPDATE metadata.property_definitions SET display_name = 'Changed'",
         "DELETE FROM metadata.property_definitions",
     ] {
         assert!(sqlx::query(statement).execute(&pool).await.is_err());

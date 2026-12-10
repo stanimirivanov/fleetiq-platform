@@ -374,58 +374,146 @@ async fn observe(app: &Router, tenant: Tenant, model: &RuleModel, step: &str) {
 }
 
 async fn stored_receipt_time(pool: &PgPool, tenant: Tenant, version: PhaseVersion) -> i64 {
-    sqlx::query_scalar(
-        "SELECT floor(extract(epoch FROM recorded_at) * 1000)::bigint
-         FROM analytics.alert_acknowledgements
-         WHERE tenant_id=$1 AND rule_id='high' AND revision=1 AND version=$2",
+    sqlx::query_scalar!(
+        r#"
+        SELECT floor(extract(epoch FROM recorded_at) * 1000)::bigint AS "recorded_at_ms!"
+        FROM analytics.alert_acknowledgements
+        WHERE tenant_id = $1
+            AND rule_id = 'high'
+            AND revision = 1
+            AND version = $2
+        "#,
+        tenant.id(),
+        i64::try_from(version.number()).unwrap()
     )
-    .bind(tenant.id())
-    .bind(i64::try_from(version.number()).unwrap())
     .fetch_one(pool)
     .await
     .unwrap()
 }
 
 async fn conditions(pool: &PgPool, tenant: Tenant) -> Value {
-    sqlx::query_scalar(
-        "SELECT jsonb_build_object('condition', to_jsonb(lifecycle),
-            'transitions', (SELECT count(*) FROM analytics.alert_transitions
-                WHERE tenant_id=$1 AND rule_id='high' AND revision=1),
-            'intents', COALESCE((SELECT jsonb_agg(transition_version ORDER BY transition_version)
-                FROM analytics.alert_notification_intents
-                WHERE tenant_id=$1 AND rule_id='high' AND revision=1), '[]'::jsonb))
-         FROM analytics.alert_lifecycles lifecycle
-         WHERE tenant_id=$1 AND rule_id='high' AND revision=1",
+    sqlx::query_scalar!(
+        r#"
+        SELECT jsonb_build_object('condition', to_jsonb (lifecycle), 'transitions', (
+                    SELECT count(*)
+                    FROM analytics.alert_transitions
+                    WHERE tenant_id = $1
+                        AND rule_id = 'high'
+                        AND revision = 1), 'intents', COALESCE((
+                        SELECT jsonb_agg(transition_version ORDER BY transition_version)
+                        FROM analytics.alert_notification_intents
+                        WHERE tenant_id = $1
+                            AND rule_id = 'high'
+                            AND revision = 1), '[]'::jsonb)) AS "snapshot!"
+        FROM analytics.alert_lifecycles lifecycle
+        WHERE tenant_id = $1
+            AND rule_id = 'high'
+            AND revision = 1
+        "#,
+        tenant.id()
     )
-    .bind(tenant.id())
     .fetch_one(pool)
     .await
     .unwrap()
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "Keep the setup SQL beside the assertions that exercise the fixture."
+)]
 async fn fixture(pool: &PgPool) -> [Router; 2] {
     let a = setup(pool).await;
-    sqlx::raw_sql(
-        "INSERT INTO identity.actors(actor_id) VALUES ('operator-b');
-         INSERT INTO identity.external_actor_identities VALUES ('workload','second','operator-b');
-         INSERT INTO identity.tenant_action_grants VALUES
-            ('tenant-a','operator-a','alerts.acknowledge'),
-            ('tenant-a','operator-a','access.manage'),
-            ('tenant-a','operator-b','alerts.acknowledge'),
-            ('tenant-b','operator-b','alerts.acknowledge'),
-            ('tenant-b','operator-a','alerts.manage');
-         INSERT INTO metadata.property_definitions
-            (tenant_id,property_id,version,display_name,value_kind,canonical_unit)
-         VALUES ('tenant-b','electrical.voltage',1,'Voltage','integer','volt');
-         INSERT INTO metadata.asset_type_definitions
-            (tenant_id,type_id,version,display_name,property_count)
-         VALUES ('tenant-b','equipment',1,'Equipment',1);
-         INSERT INTO metadata.asset_type_properties
-            (tenant_id,type_id,type_version,property_id,property_version,property_ordinal)
-         VALUES ('tenant-b','equipment',1,'electrical.voltage',1,1);
-         INSERT INTO metadata.assets (tenant_id,asset_id,type_id,type_version,display_name)
-         VALUES ('tenant-b','asset-a','equipment',1,'Asset A');",
-    )
+    sqlx::raw_sql(indoc::indoc! { r"
+        INSERT INTO identity.actors (
+            actor_id)
+        VALUES (
+            'operator-b');
+
+        INSERT INTO identity.external_actor_identities
+        VALUES (
+            'workload',
+            'second',
+            'operator-b');
+
+        INSERT INTO identity.tenant_action_grants
+        VALUES
+            (
+                'tenant-a',
+                'operator-a',
+                'alerts.acknowledge'),
+            (
+                'tenant-a',
+                'operator-a',
+                'access.manage'),
+            (
+                'tenant-a',
+                'operator-b',
+                'alerts.acknowledge'),
+            (
+                'tenant-b',
+                'operator-b',
+                'alerts.acknowledge'),
+            (
+                'tenant-b',
+                'operator-a',
+                'alerts.manage');
+
+        INSERT INTO metadata.property_definitions (
+            tenant_id,
+            property_id,
+            version,
+            display_name,
+            value_kind,
+            canonical_unit)
+        VALUES (
+            'tenant-b',
+            'electrical.voltage',
+            1,
+            'Voltage',
+            'integer',
+            'volt');
+
+        INSERT INTO metadata.asset_type_definitions (
+            tenant_id,
+            type_id,
+            version,
+            display_name,
+            property_count)
+        VALUES (
+            'tenant-b',
+            'equipment',
+            1,
+            'Equipment',
+            1);
+
+        INSERT INTO metadata.asset_type_properties (
+            tenant_id,
+            type_id,
+            type_version,
+            property_id,
+            property_version,
+            property_ordinal)
+        VALUES (
+            'tenant-b',
+            'equipment',
+            1,
+            'electrical.voltage',
+            1,
+            1);
+
+        INSERT INTO metadata.assets (
+            tenant_id,
+            asset_id,
+            type_id,
+            type_version,
+            display_name)
+        VALUES (
+            'tenant-b',
+            'asset-a',
+            'equipment',
+            1,
+            'Asset A');
+        " })
     .execute(pool)
     .await
     .unwrap();
@@ -469,6 +557,10 @@ async fn revoke(app: &Router, tenant: Tenant, actor: Actor, step: &str) {
     );
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "Keep the setup SQL beside the assertions that exercise the fixture."
+)]
 async fn publish(pool: &PgPool, tenant: Tenant, id: &str, start: i64, evidence: Evidence) {
     let work = PostgresCalculatorWork::new(pool.clone());
     let tenant = TenantId::new(tenant.id()).unwrap();
@@ -522,19 +614,37 @@ async fn publish(pool: &PgPool, tenant: Tenant, id: &str, start: i64, evidence: 
     .unwrap();
     // The test supplies an already issued lease to keep the window deterministic.
     // Completion still publishes the evaluation and marks the work done atomically.
-    sqlx::query(
-        "INSERT INTO analytics.calculator_work(tenant_id,evaluation_id,schedule_id,start_ms,request,generation,lease_until_ms)
-         VALUES($1,$2,$2,$3,$4,1,9223372036854775807)",
+    sqlx::query!(
+        r"
+        INSERT INTO analytics.calculator_work (
+            tenant_id,
+            evaluation_id,
+            schedule_id,
+            start_ms,
+            request,
+            generation,
+            lease_until_ms)
+        VALUES (
+            $1,
+            $2,
+            $2,
+            $3,
+            $4,
+            1,
+            9223372036854775807)
+        ",
+        tenant.as_str(),
+        id,
+        start,
+        json!({
+            "scope": "asset-a", "calculator": "mean", "version": "1", "configuration": id,
+            "start": start, "end": end.get(), "finalize": end.get(), "known": end.get(),
+            "evaluated": end.get(), "minimum": 1, "target": "result",
+        })
     )
-    .bind(tenant.as_str())
-    .bind(id)
-    .bind(start)
-    .bind(json!({
-        "scope": "asset-a", "calculator": "mean", "version": "1", "configuration": id,
-        "start": start, "end": end.get(), "finalize": end.get(), "known": end.get(),
-        "evaluated": end.get(), "minimum": 1, "target": "result",
-    }))
-    .execute(pool).await.unwrap();
+    .execute(pool)
+    .await
+    .unwrap();
     work.complete(
         &CalculatorWorkLease {
             request: CalculatorRunRequest {

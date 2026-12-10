@@ -26,12 +26,88 @@ async fn setup(pool: &PgPool, guard: MutationGuard) -> Router {
     .execute(pool)
     .await
     .unwrap();
-    sqlx::raw_sql("INSERT INTO identity.tenant_action_grants VALUES ('tenant-a','operator-a','alerts.read'),('tenant-a','operator-a','alerts.manage');
-      INSERT INTO metadata.property_definitions (tenant_id,property_id,version,display_name,value_kind,canonical_unit) VALUES ('tenant-a','mean.voltage',1,'Mean','decimal','volt');
-      INSERT INTO metadata.asset_type_definitions (tenant_id,type_id,version,display_name,property_count) VALUES ('tenant-a','calculated',1,'Calculated',1);
-      INSERT INTO metadata.asset_type_properties (tenant_id,type_id,type_version,property_id,property_version,property_ordinal) VALUES ('tenant-a','calculated',1,'mean.voltage',1,1);
-      INSERT INTO metadata.assets (tenant_id,asset_id,type_id,type_version,display_name) VALUES ('tenant-a','result','calculated',1,'Result');
-      INSERT INTO analytics.calculator_definitions VALUES ('tenant-a','mean','1','window-mean-v1','electrical.voltage',1,'mean.voltage',1);").execute(pool).await.unwrap();
+    sqlx::raw_sql(indoc::indoc! { r"
+        INSERT INTO identity.tenant_action_grants
+        VALUES
+            (
+                'tenant-a',
+                'operator-a',
+                'alerts.read'),
+            (
+                'tenant-a',
+                'operator-a',
+                'alerts.manage');
+
+        INSERT INTO metadata.property_definitions (
+            tenant_id,
+            property_id,
+            version,
+            display_name,
+            value_kind,
+            canonical_unit)
+        VALUES (
+            'tenant-a',
+            'mean.voltage',
+            1,
+            'Mean',
+            'decimal',
+            'volt');
+
+        INSERT INTO metadata.asset_type_definitions (
+            tenant_id,
+            type_id,
+            version,
+            display_name,
+            property_count)
+        VALUES (
+            'tenant-a',
+            'calculated',
+            1,
+            'Calculated',
+            1);
+
+        INSERT INTO metadata.asset_type_properties (
+            tenant_id,
+            type_id,
+            type_version,
+            property_id,
+            property_version,
+            property_ordinal)
+        VALUES (
+            'tenant-a',
+            'calculated',
+            1,
+            'mean.voltage',
+            1,
+            1);
+
+        INSERT INTO metadata.assets (
+            tenant_id,
+            asset_id,
+            type_id,
+            type_version,
+            display_name)
+        VALUES (
+            'tenant-a',
+            'result',
+            'calculated',
+            1,
+            'Result');
+
+        INSERT INTO analytics.calculator_definitions
+        VALUES (
+            'tenant-a',
+            'mean',
+            '1',
+            'window-mean-v1',
+            'electrical.voltage',
+            1,
+            'mean.voltage',
+            1);
+        " })
+    .execute(pool)
+    .await
+    .unwrap();
     router(pool.clone(), authenticator(pool), guard)
 }
 fn definition() -> Value {
@@ -144,23 +220,49 @@ async fn immutable_revisions_and_activation_retries_preserve_original_state(pool
         original
     );
     assert!(
-        sqlx::query("UPDATE analytics.alert_rule_revisions SET definition=definition")
+        sqlx::query!("UPDATE analytics.alert_rule_revisions SET definition = definition")
             .execute(&pool)
             .await
             .is_err()
     );
     assert!(
-        sqlx::query("DELETE FROM analytics.alert_rule_activation_changes")
+        sqlx::query!("DELETE FROM analytics.alert_rule_activation_changes")
             .execute(&pool)
             .await
             .is_err()
     );
-    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM analytics.calculator_work")
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+    let count: i64 =
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM analytics.calculator_work")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert_eq!(count, 0);
-    sqlx::raw_sql("INSERT INTO identity.actors(actor_id) VALUES ('operator-b'); INSERT INTO identity.tenant_action_grants VALUES ('tenant-a','operator-b','alerts.manage'),('tenant-a','operator-b','alerts.read'); UPDATE identity.external_actor_identities SET actor_id='operator-b' WHERE authority_id='workload' AND subject='operator';").execute(&pool).await.unwrap();
+    sqlx::raw_sql(indoc::indoc! { r"
+        INSERT INTO identity.actors (
+            actor_id)
+        VALUES (
+            'operator-b');
+
+        INSERT INTO identity.tenant_action_grants
+        VALUES
+            (
+                'tenant-a',
+                'operator-b',
+                'alerts.manage'),
+            (
+                'tenant-a',
+                'operator-b',
+                'alerts.read');
+
+        UPDATE
+            identity.external_actor_identities
+        SET actor_id = 'operator-b'
+        WHERE authority_id = 'workload'
+            AND subject = 'operator';
+        " })
+    .execute(&pool)
+    .await
+    .unwrap();
     assert_eq!(
         send(&app, "PUT", "/revisions/1", definition()).await.0,
         StatusCode::CONFLICT
@@ -273,7 +375,7 @@ async fn invalid_grammar_and_unsupported_output_selectors_fail_closed(pool: PgPo
         invalid[field] = value;
         assert!(
             sqlx::query(
-                "SELECT analytics.create_alert_rule_revision('tenant-a','direct',1,'operator-a',$1)"
+                "SELECT analytics.create_alert_rule_revision ('tenant-a', 'direct', 1, 'operator-a', $1)"
             )
             .bind(invalid)
             .execute(&pool)
@@ -321,7 +423,7 @@ async fn explicit_permissions_tenant_ownership_and_browser_guards_apply(pool: Pg
         StatusCode::OK
     );
     let app = router(pool.clone(), authenticator(&pool), MutationGuard::Workload);
-    sqlx::query("DELETE FROM identity.tenant_action_grants WHERE action='alerts.manage'")
+    sqlx::query!("DELETE FROM identity.tenant_action_grants WHERE action = 'alerts.manage'")
         .execute(&pool)
         .await
         .unwrap();
@@ -330,7 +432,36 @@ async fn explicit_permissions_tenant_ownership_and_browser_guards_apply(pool: Pg
         send(&app, "PUT", "/revisions/2", definition()).await.0,
         StatusCode::FORBIDDEN
     );
-    sqlx::raw_sql("DELETE FROM identity.tenant_action_grants WHERE action='alerts.read'; INSERT INTO identity.tenant_action_grants VALUES ('tenant-a','operator-a','alerts.manage'),('tenant-a','operator-a','metadata.read'),('tenant-a','operator-a','analytics.manage'),('tenant-b','operator-a','alerts.read'),('tenant-b','operator-a','alerts.manage');").execute(&pool).await.unwrap();
+    sqlx::raw_sql(indoc::indoc! { r"
+        DELETE FROM identity.tenant_action_grants
+        WHERE action = 'alerts.read';
+
+        INSERT INTO identity.tenant_action_grants
+        VALUES
+            (
+                'tenant-a',
+                'operator-a',
+                'alerts.manage'),
+            (
+                'tenant-a',
+                'operator-a',
+                'metadata.read'),
+            (
+                'tenant-a',
+                'operator-a',
+                'analytics.manage'),
+            (
+                'tenant-b',
+                'operator-a',
+                'alerts.read'),
+            (
+                'tenant-b',
+                'operator-a',
+                'alerts.manage');
+        " })
+    .execute(&pool)
+    .await
+    .unwrap();
     assert_eq!(
         send(&app, "GET", "", Value::Null).await.0,
         StatusCode::FORBIDDEN
@@ -372,7 +503,7 @@ async fn storage_rechecks_revoked_authority_and_inactive_lifecycle(pool: PgPool)
         .authorize::<ManageAlerts>(actor, tenant)
         .await
         .unwrap();
-    sqlx::query("DELETE FROM identity.tenant_action_grants WHERE action='alerts.manage'")
+    sqlx::query!("DELETE FROM identity.tenant_action_grants WHERE action = 'alerts.manage'")
         .execute(&pool)
         .await
         .unwrap();
@@ -384,7 +515,7 @@ async fn storage_rechecks_revoked_authority_and_inactive_lifecycle(pool: PgPool)
             .await,
         Err(AlertRuleError::Forbidden)
     ));
-    sqlx::query("UPDATE metadata.tenants SET is_active=FALSE WHERE tenant_id='tenant-a'")
+    sqlx::query!("UPDATE metadata.tenants SET is_active = FALSE WHERE tenant_id = 'tenant-a'")
         .execute(&pool)
         .await
         .unwrap();
@@ -392,7 +523,7 @@ async fn storage_rechecks_revoked_authority_and_inactive_lifecycle(pool: PgPool)
         send(&app, "GET", "", Value::Null).await.0,
         StatusCode::FORBIDDEN
     );
-    sqlx::query("UPDATE identity.actors SET is_active=FALSE")
+    sqlx::query!("UPDATE identity.actors SET is_active = FALSE")
         .execute(&pool)
         .await
         .unwrap();
@@ -405,7 +536,69 @@ async fn storage_rechecks_revoked_authority_and_inactive_lifecycle(pool: PgPool)
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
 async fn dimensionless_detector_selection_requires_an_explicit_null_unit(pool: PgPool) {
     let app = setup(&pool, MutationGuard::Workload).await;
-    sqlx::raw_sql("INSERT INTO metadata.property_definitions(tenant_id,property_id,version,display_name,value_kind) VALUES ('tenant-a','anomaly',1,'Anomaly','decimal'); INSERT INTO metadata.asset_type_definitions(tenant_id,type_id,version,display_name,property_count) VALUES ('tenant-a','anomaly',1,'Anomaly',1); INSERT INTO metadata.asset_type_properties VALUES ('tenant-a','anomaly',1,'anomaly',1,1); INSERT INTO metadata.assets(tenant_id,asset_id,type_id,type_version,display_name) VALUES ('tenant-a','anomaly-result','anomaly',1,'Anomaly'); INSERT INTO analytics.calculator_definitions VALUES ('tenant-a','mad','1','window-mad-v1','electrical.voltage',1,'anomaly',1);").execute(&pool).await.unwrap();
+    sqlx::raw_sql(indoc::indoc! { r"
+        INSERT INTO metadata.property_definitions (
+            tenant_id,
+            property_id,
+            version,
+            display_name,
+            value_kind)
+        VALUES (
+            'tenant-a',
+            'anomaly',
+            1,
+            'Anomaly',
+            'decimal');
+
+        INSERT INTO metadata.asset_type_definitions (
+            tenant_id,
+            type_id,
+            version,
+            display_name,
+            property_count)
+        VALUES (
+            'tenant-a',
+            'anomaly',
+            1,
+            'Anomaly',
+            1);
+
+        INSERT INTO metadata.asset_type_properties
+        VALUES (
+            'tenant-a',
+            'anomaly',
+            1,
+            'anomaly',
+            1,
+            1);
+
+        INSERT INTO metadata.assets (
+            tenant_id,
+            asset_id,
+            type_id,
+            type_version,
+            display_name)
+        VALUES (
+            'tenant-a',
+            'anomaly-result',
+            'anomaly',
+            1,
+            'Anomaly');
+
+        INSERT INTO analytics.calculator_definitions
+        VALUES (
+            'tenant-a',
+            'mad',
+            '1',
+            'window-mad-v1',
+            'electrical.voltage',
+            1,
+            'anomaly',
+            1);
+        " })
+    .execute(&pool)
+    .await
+    .unwrap();
     let mut d = definition();
     d["calculator"] = json!("mad");
     d["target"] = json!("anomaly-result");

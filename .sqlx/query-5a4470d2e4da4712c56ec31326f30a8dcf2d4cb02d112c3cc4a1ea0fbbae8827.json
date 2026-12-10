@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO ingestion.decoded_message_results (\n            tenant_id,\n            message_id,\n            protocol_package_id,\n            protocol_package_version,\n            observation_count)\n        VALUES (\n            'tenant-a',\n            'message-1',\n            'vendor.protocol',\n            '1',\n            1)\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "5a4470d2e4da4712c56ec31326f30a8dcf2d4cb02d112c3cc4a1ea0fbbae8827"
+}

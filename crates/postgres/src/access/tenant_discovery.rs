@@ -35,19 +35,22 @@ impl TenantDiscoveryRepository for PostgresTenantDiscoveryRepository {
         let rows = sqlx::query!(
             r#"
             SELECT grants.tenant_id,
-                   array_agg(grants.action ORDER BY grants.action) AS "actions!"
+                array_agg(grants.action ORDER BY grants.action) AS "actions!"
             FROM identity.tenant_action_grants AS grants
-            JOIN identity.actors AS actors ON actors.actor_id = grants.actor_id
-            JOIN metadata.tenants AS tenants ON tenants.tenant_id = grants.tenant_id
-            WHERE grants.actor_id = $1 AND actors.is_active AND tenants.is_active
-              AND ($2::text IS NULL OR grants.tenant_id > $2)
+                JOIN identity.actors AS actors ON actors.actor_id = grants.actor_id
+                JOIN metadata.tenants AS tenants ON tenants.tenant_id = grants.tenant_id
+            WHERE grants.actor_id = $1
+                AND actors.is_active
+                AND tenants.is_active
+                AND ($2::text IS NULL
+                    OR grants.tenant_id > $2)
             GROUP BY grants.tenant_id
             ORDER BY grants.tenant_id ASC
             LIMIT $3
             "#,
             actor.as_str(),
             after,
-            fetch_limit,
+            fetch_limit
         )
         .fetch_all(&self.pool)
         .await

@@ -106,7 +106,15 @@ async fn missing_targets_invalid_bodies_and_audit_failures_are_atomic_and_redact
         assert_eq!(response.status(), StatusCode::BAD_REQUEST);
         body(response).await;
     }
-    sqlx::query("ALTER TABLE identity.tenant_access_changes ADD CONSTRAINT test_reject_audit CHECK (change_id <> 'reject-audit')").execute(&pool).await.unwrap();
+    sqlx::query!(
+        r"
+        ALTER TABLE identity.tenant_access_changes
+            ADD CONSTRAINT test_reject_audit CHECK (change_id <> 'reject-audit')
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     let response = app
         .clone()
         .oneshot(request("POST", COMMANDS, &valid))

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE\n            metadata.asset_relationship_revisions\n        SET effective_start_ms = 1\n        WHERE tenant_id = $1\n            AND relationship_id = 'relationship-1'\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8b30ddac6b29f088e20a2d29268bb55dbc33de88fa207cfc644fd46059c96a0a"
+}

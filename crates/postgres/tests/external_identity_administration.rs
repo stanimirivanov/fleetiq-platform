@@ -100,12 +100,17 @@ async fn attaches_replaces_and_retries_with_atomic_audit(
     assert_eq!(audit_count(&pool).await?, 3);
 
     let audit = sqlx::query!(
-        r#"
-        SELECT administrator_actor_id, target_actor_id, authority_id, subject,
-               change_kind, recorded_at_ms, state_changed
+        r"
+        SELECT administrator_actor_id,
+            target_actor_id,
+            authority_id,
+            subject,
+            change_kind,
+            recorded_at_ms,
+            state_changed
         FROM identity.external_identity_changes
         WHERE change_id = 'identity-change-detach-initial'
-        "#,
+        "
     )
     .fetch_one(&pool)
     .await?;
@@ -280,17 +285,28 @@ async fn provisioning_assertion_and_identity_audit_remain_immutable(
     pool: PgPool,
 ) -> Result<(), Box<dyn Error>> {
     seed(&pool).await?;
-    sqlx::query("INSERT INTO identity.actors (actor_id) VALUES ('actor-direct')")
+    sqlx::query!("INSERT INTO identity.actors ( actor_id) VALUES ( 'actor-direct')")
         .execute(&pool)
         .await?;
 
     let mut transaction = pool.begin().await?;
-    sqlx::query(
-        "INSERT INTO identity.actor_provisionings \
-         (provisioning_id, actor_id, authority_id, subject, \
-          provisioner_actor_id, recorded_at_ms) \
-         VALUES ('direct-provisioning', 'actor-direct', 'missing-oidc', \
-                 'missing-subject', 'operator-a', 1000)",
+    sqlx::query!(
+        r"
+        INSERT INTO identity.actor_provisionings (
+            provisioning_id,
+            actor_id,
+            authority_id,
+            subject,
+            provisioner_actor_id,
+            recorded_at_ms)
+        VALUES (
+            'direct-provisioning',
+            'actor-direct',
+            'missing-oidc',
+            'missing-subject',
+            'operator-a',
+            1000)
+        "
     )
     .execute(&mut *transaction)
     .await?;
@@ -314,7 +330,7 @@ async fn provisioning_assertion_and_identity_audit_remain_immutable(
         )
         .await?;
     for statement in [
-        "UPDATE identity.external_identity_changes SET state_changed = false",
+        "UPDATE identity.external_identity_changes SET state_changed = FALSE",
         "DELETE FROM identity.external_identity_changes",
     ] {
         let error = sqlx::query(statement)
@@ -404,29 +420,28 @@ fn actor_id(value: &str) -> ActorId {
 }
 
 async fn audit_count(pool: &PgPool) -> sqlx::Result<i64> {
-    sqlx::query_scalar("SELECT COUNT(*) FROM identity.external_identity_changes")
+    sqlx::query_scalar!("SELECT COUNT(*) AS \"count!\" FROM identity.external_identity_changes")
         .fetch_one(pool)
         .await
 }
 
 async fn mapping_count(pool: &PgPool, authority_id: &str, subject: &str) -> sqlx::Result<i64> {
-    sqlx::query_scalar(
-        "SELECT COUNT(*) FROM identity.external_actor_identities \
-         WHERE authority_id = $1 AND subject = $2",
+    sqlx::query_scalar!(
+        r#"
+        SELECT COUNT(*) AS "count!"
+        FROM identity.external_actor_identities
+        WHERE authority_id = $1
+            AND subject = $2
+        "#,
+        authority_id,
+        subject
     )
-    .bind(authority_id)
-    .bind(subject)
     .fetch_one(pool)
     .await
 }
 
 async fn assigned_actor(pool: &PgPool, authority_id: &str, subject: &str) -> sqlx::Result<String> {
-    sqlx::query_scalar(
-        "SELECT actor_id FROM identity.external_actor_identities \
-         WHERE authority_id = $1 AND subject = $2",
-    )
-    .bind(authority_id)
-    .bind(subject)
+    sqlx::query_scalar!("SELECT actor_id FROM identity.external_actor_identities WHERE authority_id = $1 AND subject = $2", authority_id, subject)
     .fetch_one(pool)
     .await
 }
@@ -478,7 +493,11 @@ async fn different_delivery_times_keep_one_fact_without_reapplying_old_mapping(
             .count(),
         1
     );
-    let stored: i64 = sqlx::query_scalar("SELECT recorded_at_ms FROM identity.external_identity_changes WHERE change_id='delivery-a'").fetch_one(&pool).await?;
+    let stored: i64 = sqlx::query_scalar!(
+        "SELECT recorded_at_ms FROM identity.external_identity_changes WHERE change_id = 'delivery-a'",
+    )
+    .fetch_one(&pool)
+    .await?;
     assert!([1_000, 2_000].contains(&stored));
     administration
         .apply(
@@ -603,7 +622,18 @@ async fn delivery_retries_require_original_administrator_and_strict_callers_keep
             PostgresExternalIdentityAdministrationError::IdentityCollision { .. }
         ))
     ));
-    sqlx::query("INSERT INTO identity.platform_action_grants (actor_id, action) VALUES ('actor-target', 'identity.manage')").execute(&pool).await?;
+    sqlx::query!(
+        r"
+        INSERT INTO identity.platform_action_grants (
+            actor_id,
+            action)
+        VALUES (
+            'actor-target',
+            'identity.manage')
+        "
+    )
+    .execute(&pool)
+    .await?;
     let other = PlatformAuthorizationService::new(PostgresPlatformAccessPolicy::new(pool.clone()))
         .authorize::<ManageIdentity>(support::authenticated_actor("actor-target").await)
         .await?;

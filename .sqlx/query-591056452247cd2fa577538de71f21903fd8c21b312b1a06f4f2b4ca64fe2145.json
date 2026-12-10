@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                INSERT INTO ingestion.protocol_admissions (\n                    tenant_id,\n                    protocol_package_id,\n                    protocol_package_version,\n                    artifact_sha256,\n                    wit_world,\n                    policy_version,\n                    actor_id,\n                    admitted_at_ms)\n                VALUES (\n                    'tenant-a',\n                    'custom.binary',\n                    '2',\n                    $1,\n                    'identity-v1',\n                    2,\n                    'operator-a',\n                    1)\n                ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "591056452247cd2fa577538de71f21903fd8c21b312b1a06f4f2b4ca64fe2145"
+}

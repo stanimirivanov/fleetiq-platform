@@ -26,6 +26,10 @@ impl PostgresRelationshipRepository {
     /// Appends under the caller-owned transaction so attribution commits atomically.
     ///
     /// Preserve head lock ordering, fresh dependent snapshots and strict errors.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Keep the statements and Rust steps of the database operation together."
+    )]
     pub(in crate::metadata) async fn append_revision_on(
         transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
         relationship: &AssetRelationship,
@@ -37,10 +41,18 @@ impl PostgresRelationshipRepository {
 
         let identity_insert = sqlx::query!(
             r"
-            INSERT INTO metadata.asset_relationships
-                (tenant_id, relationship_id, latest_revision)
-            VALUES ($1, $2, $3)
-            ON CONFLICT (tenant_id, relationship_id) DO NOTHING
+            INSERT INTO metadata.asset_relationships (
+                tenant_id,
+                relationship_id,
+                latest_revision)
+            VALUES (
+                $1,
+                $2,
+                $3)
+            ON CONFLICT (
+                tenant_id,
+                relationship_id)
+                DO NOTHING
             ",
             tenant_id,
             relationship_id,
@@ -66,9 +78,9 @@ impl PostgresRelationshipRepository {
                 RelationshipHeadRow,
                 r"
                 SELECT identity.latest_revision
-                FROM metadata.asset_relationships AS identity
+                FROM metadata.asset_relationships AS IDENTITY
                 WHERE identity.tenant_id = $1
-                  AND identity.relationship_id = $2
+                    AND identity.relationship_id = $2
                 FOR UPDATE
                 ",
                 tenant_id,
@@ -98,8 +110,8 @@ impl PostgresRelationshipRepository {
                 SELECT recorded_at_ms
                 FROM metadata.asset_relationship_revisions
                 WHERE tenant_id = $1
-                  AND relationship_id = $2
-                  AND revision = $3
+                    AND relationship_id = $2
+                    AND revision = $3
                 ",
                 tenant_id,
                 relationship_id,
@@ -122,9 +134,11 @@ impl PostgresRelationshipRepository {
         if !is_first_revision {
             sqlx::query!(
                 r"
-                UPDATE metadata.asset_relationships
+                UPDATE
+                    metadata.asset_relationships
                 SET latest_revision = $3
-                WHERE tenant_id = $1 AND relationship_id = $2
+                WHERE tenant_id = $1
+                    AND relationship_id = $2
                 ",
                 tenant_id,
                 relationship_id,
@@ -153,12 +167,28 @@ async fn insert_revision_row(
 
     sqlx::query!(
         r"
-        INSERT INTO metadata.asset_relationship_revisions
-            (tenant_id, relationship_id, revision, recorded_at_ms,
-             relationship_type_id, relationship_type_version,
-             source_asset_id, target_asset_id,
-             effective_start_ms, effective_end_ms)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+        INSERT INTO metadata.asset_relationship_revisions (
+            tenant_id,
+            relationship_id,
+            revision,
+            recorded_at_ms,
+            relationship_type_id,
+            relationship_type_version,
+            source_asset_id,
+            target_asset_id,
+            effective_start_ms,
+            effective_end_ms)
+        VALUES (
+            $1,
+            $2,
+            $3,
+            $4,
+            $5,
+            $6,
+            $7,
+            $8,
+            $9,
+            $10)
         ",
         relationship.tenant_id().as_str(),
         relationship.id().as_str(),

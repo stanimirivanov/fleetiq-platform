@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "ALTER TABLE identity.browser_sessions DROP CONSTRAINT ck_browser_sessions_subject",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "7cb03dcda0604163b8dd3da8a3a47b4d38130d3349702966866702c1d9730fbe"
+}

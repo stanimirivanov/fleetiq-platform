@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT (to_jsonb (s) - 'next_start_ms' = $3) AS \"matches!\"\n            FROM analytics.calculator_schedules s\n            WHERE tenant_id = $1\n                AND schedule_id = $2\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "matches!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Jsonb"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "83540a8070cafb1182993194c736b7d24338d9a7b1877f3aa2fa6bd26ea62e39"
+}

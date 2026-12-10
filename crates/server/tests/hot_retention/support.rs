@@ -23,7 +23,28 @@ pub(super) async fn selection(
     ))
     .execute(pool)
     .await?;
-    sqlx::query("INSERT INTO history.lifecycle_policies (tenant_id,revision,actor_id,hot_days,archive_days,max_jobs,max_bytes) VALUES ('tenant-a',1,'operator-a',7,30,2,4194304)").execute(pool).await?;
+    sqlx::query!(
+        r"
+        INSERT INTO history.lifecycle_policies (
+            tenant_id,
+            revision,
+            actor_id,
+            hot_days,
+            archive_days,
+            max_jobs,
+            max_bytes)
+        VALUES (
+            'tenant-a',
+            1,
+            'operator-a',
+            7,
+            30,
+            2,
+            4194304)
+        "
+    )
+    .execute(pool)
+    .await?;
     let tenant = TenantId::new("tenant-a")?;
     let ArchiveClaim::Claimed(lease) = PostgresArchiveWork::new(pool.clone())
         .claim(&tenant)
@@ -35,8 +56,23 @@ pub(super) async fn selection(
     let target = RetentionTarget::new(tenant, lease.job_id, 1)?;
     // A synthetic already-published historical receipt, with real exact file bytes.
     // Production never backdates a manifest. No existing published row is mutated.
-    sqlx::query("UPDATE history.archive_jobs SET object_sha256=$3,object_bytes=$4,lease_until=clock_timestamp()-interval '8 days' WHERE tenant_id=$1 AND job_id=$2")
-        .bind(target.tenant().as_str()).bind(target.manifest()).bind(Sha256::digest(&bytes).to_vec()).bind(i64::try_from(bytes.len())?).execute(pool).await?;
+    sqlx::query!(
+        r"
+        UPDATE
+            history.archive_jobs
+        SET object_sha256 = $3,
+            object_bytes = $4,
+            lease_until = clock_timestamp() - interval '8 days'
+        WHERE tenant_id = $1
+            AND job_id = $2
+        ",
+        target.tenant().as_str(),
+        target.manifest(),
+        Sha256::digest(&bytes).to_vec(),
+        i64::try_from(bytes.len())?
+    )
+    .execute(pool)
+    .await?;
     fleetiq_postgres::PostgresHistoryBudgets::new(pool.clone())
         .release(target.tenant(), lease.reservation)
         .await?;
@@ -44,7 +80,25 @@ pub(super) async fn selection(
 }
 pub(super) async fn quiesce(pool: &PgPool) -> Result<(), Error> {
     // A later interpretation supersedes both archived rows, preserving the live winner.
-    sqlx::query("INSERT INTO history.asset_property_changes VALUES ('tenant-a','message-1','vendor.protocol','1',2,'binding-1',1,'received_at',2000,1000,150)").execute(pool).await?;
+    sqlx::query!(
+        r"
+        INSERT INTO history.asset_property_changes
+        VALUES (
+            'tenant-a',
+            'message-1',
+            'vendor.protocol',
+            '1',
+            2,
+            'binding-1',
+            1,
+            'received_at',
+            2000,
+            1000,
+            150)
+        "
+    )
+    .execute(pool)
+    .await?;
     drain(pool).await
 }
 pub(super) async fn drain(pool: &PgPool) -> Result<(), Error> {
@@ -71,7 +125,7 @@ pub(super) async fn drain(pool: &PgPool) -> Result<(), Error> {
         }
     }
     assert!(projection_idle, "bounded fixture projection must quiesce");
-    sqlx::query("UPDATE history.semantic_backfill SET completed=true")
+    sqlx::query!("UPDATE history.semantic_backfill SET completed = TRUE")
         .execute(pool)
         .await?;
     Ok(())

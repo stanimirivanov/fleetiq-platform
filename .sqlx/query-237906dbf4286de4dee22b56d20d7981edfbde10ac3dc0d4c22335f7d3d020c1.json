@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO analytics.alert_evaluation_receipts (\n            tenant_id,\n            rule_id,\n            revision,\n            evaluation_id,\n            activation_generation,\n            disposition)\n        SELECT 'tenant-a',\n            'high',\n            1,\n            'retained-' || g,\n            1,\n            'historical'\n        FROM generate_series($1::bigint, $2::bigint) g\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "237906dbf4286de4dee22b56d20d7981edfbde10ac3dc0d4c22335f7d3d020c1"
+}

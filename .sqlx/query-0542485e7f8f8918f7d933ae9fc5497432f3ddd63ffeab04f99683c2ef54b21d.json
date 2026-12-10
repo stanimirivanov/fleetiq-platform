@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE metadata.tenants SET is_active = $2 WHERE tenant_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0542485e7f8f8918f7d933ae9fc5497432f3ddd63ffeab04f99683c2ef54b21d"
+}

@@ -3,11 +3,23 @@ use super::*;
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
 async fn exact_read_and_manage_grants_do_not_imply_one_another(pool: PgPool) {
     let app = setup(&pool).await;
-    sqlx::query("DELETE FROM identity.tenant_action_grants WHERE action='metadata.manage'")
+    sqlx::query!("DELETE FROM identity.tenant_action_grants WHERE action = 'metadata.manage'")
         .execute(&pool)
         .await
         .unwrap();
-    sqlx::query("INSERT INTO identity.platform_action_grants (actor_id,action) VALUES ('operator-a','identity.manage')").execute(&pool).await.unwrap();
+    sqlx::query!(
+        r"
+        INSERT INTO identity.platform_action_grants (
+            actor_id,
+            action)
+        VALUES (
+            'operator-a',
+            'identity.manage')
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     for (resource, _) in definitions() {
         let path = format!("{ROOT}/{resource}");
         send(&app, "POST", &path, &json!({}), StatusCode::FORBIDDEN).await;
@@ -18,11 +30,25 @@ async fn exact_read_and_manage_grants_do_not_imply_one_another(pool: PgPool) {
         assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
         body(response).await;
     }
-    sqlx::query("DELETE FROM identity.tenant_action_grants WHERE action='metadata.read'")
+    sqlx::query!("DELETE FROM identity.tenant_action_grants WHERE action = 'metadata.read'")
         .execute(&pool)
         .await
         .unwrap();
-    sqlx::query("INSERT INTO identity.tenant_action_grants (tenant_id,actor_id,action) VALUES ('tenant-a','operator-a','metadata.manage')").execute(&pool).await.unwrap();
+    sqlx::query!(
+        r"
+        INSERT INTO identity.tenant_action_grants (
+            tenant_id,
+            actor_id,
+            action)
+        VALUES (
+            'tenant-a',
+            'operator-a',
+            'metadata.manage')
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     for (resource, payload) in definitions() {
         let path = format!("{ROOT}/{resource}");
         publish(&app, resource, &payload).await;
@@ -47,7 +73,26 @@ async fn equal_keys_in_other_tenants_stay_independent_and_suspension_is_fresh(po
         send(&app, "POST", &foreign, &payload, StatusCode::FORBIDDEN).await;
         send(&app, "GET", &foreign, &Value::Null, StatusCode::FORBIDDEN).await;
     }
-    sqlx::query("INSERT INTO identity.tenant_action_grants (tenant_id,actor_id,action) VALUES ('tenant-b','operator-a','metadata.read'),('tenant-b','operator-a','metadata.manage')").execute(&pool).await.unwrap();
+    sqlx::query!(
+        r"
+        INSERT INTO identity.tenant_action_grants (
+            tenant_id,
+            actor_id,
+            action)
+        VALUES
+            (
+                'tenant-b',
+                'operator-a',
+                'metadata.read'),
+            (
+                'tenant-b',
+                'operator-a',
+                'metadata.manage')
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     for (resource, mut payload) in definitions() {
         let foreign = format!("/api/v1/tenants/tenant-b/{resource}");
         assert_eq!(
@@ -72,7 +117,7 @@ async fn equal_keys_in_other_tenants_stay_independent_and_suspension_is_fresh(po
             "Other tenant"
         );
     }
-    sqlx::query("UPDATE metadata.tenants SET is_active=false WHERE tenant_id='tenant-b'")
+    sqlx::query!("UPDATE metadata.tenants SET is_active = FALSE WHERE tenant_id = 'tenant-b'")
         .execute(&pool)
         .await
         .unwrap();
@@ -90,7 +135,15 @@ async fn equal_keys_in_other_tenants_stay_independent_and_suspension_is_fresh(po
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
 async fn storage_errors_are_redacted_and_unconfigured_routes_are_absent(pool: PgPool) {
     let app = setup(&pool).await;
-    sqlx::query("ALTER TABLE metadata.property_definitions ADD CONSTRAINT test_reject_publication CHECK (display_name <> 'Temperature')").execute(&pool).await.unwrap();
+    sqlx::query!(
+        r"
+        ALTER TABLE metadata.property_definitions
+            ADD CONSTRAINT test_reject_publication CHECK (display_name <> 'Temperature')
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     let error = send(
         &app,
         "POST",

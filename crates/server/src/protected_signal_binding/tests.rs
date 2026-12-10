@@ -478,21 +478,37 @@ async fn target_snapshot_distinguishes_missing_and_unbound_assets_and_validates_
 async fn configured_query_reads_exact_revision_and_checks_current_postgres_grant(
     pool: PgPool,
 ) -> Result<(), Box<dyn Error>> {
-    sqlx::query("INSERT INTO metadata.tenants (tenant_id) VALUES ('tenant-a'), ('tenant-b')")
+    sqlx::query!("INSERT INTO metadata.tenants ( tenant_id) VALUES ( 'tenant-a'), ( 'tenant-b')")
         .execute(&pool)
         .await?;
-    sqlx::query("INSERT INTO identity.actors (actor_id) VALUES ('actor-a')")
+    sqlx::query!("INSERT INTO identity.actors ( actor_id) VALUES ( 'actor-a')")
         .execute(&pool)
         .await?;
-    sqlx::query(
-        "INSERT INTO identity.external_actor_identities \
-         (authority_id, subject, actor_id) VALUES ('workload', 'reader', 'actor-a')",
+    sqlx::query!(
+        r"
+        INSERT INTO identity.external_actor_identities (
+            authority_id,
+            subject,
+            actor_id)
+        VALUES (
+            'workload',
+            'reader',
+            'actor-a')
+        "
     )
     .execute(&pool)
     .await?;
-    sqlx::query(
-        "INSERT INTO identity.tenant_action_grants \
-         (tenant_id, actor_id, action) VALUES ('tenant-a', 'actor-a', 'metadata.read')",
+    sqlx::query!(
+        r"
+        INSERT INTO identity.tenant_action_grants (
+            tenant_id,
+            actor_id,
+            action)
+        VALUES (
+            'tenant-a',
+            'actor-a',
+            'metadata.read')
+        "
     )
     .execute(&pool)
     .await?;
@@ -594,9 +610,13 @@ async fn configured_query_reads_exact_revision_and_checks_current_postgres_grant
         StatusCode::FORBIDDEN
     );
 
-    sqlx::query(
-        "DELETE FROM identity.tenant_action_grants \
-         WHERE tenant_id = 'tenant-a' AND actor_id = 'actor-a' AND action = 'metadata.read'",
+    sqlx::query!(
+        r"
+        DELETE FROM identity.tenant_action_grants
+        WHERE tenant_id = 'tenant-a'
+            AND actor_id = 'actor-a'
+            AND action = 'metadata.read'
+        "
     )
     .execute(&pool)
     .await?;
@@ -609,52 +629,139 @@ async fn configured_query_reads_exact_revision_and_checks_current_postgres_grant
 
 /// The fixture is protocol-neutral; only topology and exact property support
 /// needed by the binding repository are inserted here.
+#[expect(
+    clippy::too_many_lines,
+    reason = "Keep the setup SQL beside the assertions that exercise the fixture."
+)]
 async fn seed_topology(pool: &PgPool) -> Result<(), Box<dyn Error>> {
     // The deferred property-count constraint sees the complete definition at commit.
     let mut definitions = pool.begin().await?;
-    sqlx::query(
-        "INSERT INTO metadata.property_definitions \
-         (tenant_id, property_id, version, display_name, value_kind, canonical_unit) \
-         VALUES ('tenant-a', 'electrical.voltage', 1, 'Voltage', 'decimal', 'volt')",
+    sqlx::query!(
+        r"
+        INSERT INTO metadata.property_definitions (
+            tenant_id,
+            property_id,
+            version,
+            display_name,
+            value_kind,
+            canonical_unit)
+        VALUES (
+            'tenant-a',
+            'electrical.voltage',
+            1,
+            'Voltage',
+            'decimal',
+            'volt')
+        "
     )
     .execute(&mut *definitions)
     .await?;
-    sqlx::query(
-        "INSERT INTO metadata.asset_type_definitions \
-         (tenant_id, type_id, version, display_name, property_count) VALUES \
-         ('tenant-a', 'communication.gateway', 1, 'Gateway', 0), \
-         ('tenant-a', 'generic.power-system', 1, 'Power system', 1)",
+    sqlx::query!(
+        r"
+        INSERT INTO metadata.asset_type_definitions (
+            tenant_id,
+            type_id,
+            version,
+            display_name,
+            property_count)
+        VALUES
+            (
+                'tenant-a',
+                'communication.gateway',
+                1,
+                'Gateway',
+                0),
+            (
+                'tenant-a',
+                'generic.power-system',
+                1,
+                'Power system',
+                1)
+        "
     )
     .execute(&mut *definitions)
     .await?;
-    sqlx::query(
-        "INSERT INTO metadata.asset_type_properties \
-         (tenant_id, type_id, type_version, property_id, property_version, property_ordinal) \
-         VALUES ('tenant-a', 'generic.power-system', 1, 'electrical.voltage', 1, 1)",
+    sqlx::query!(
+        r"
+        INSERT INTO metadata.asset_type_properties (
+            tenant_id,
+            type_id,
+            type_version,
+            property_id,
+            property_version,
+            property_ordinal)
+        VALUES (
+            'tenant-a',
+            'generic.power-system',
+            1,
+            'electrical.voltage',
+            1,
+            1)
+        "
     )
     .execute(&mut *definitions)
     .await?;
     definitions.commit().await?;
-    sqlx::query(
-        "INSERT INTO metadata.assets \
-         (tenant_id, asset_id, type_id, type_version, display_name) VALUES \
-         ('tenant-a', 'gateway-1', 'communication.gateway', 1, 'Gateway'), \
-         ('tenant-a', 'power-system-1', 'generic.power-system', 1, 'Power system one'), \
-         ('tenant-a', 'power-system-2', 'generic.power-system', 1, 'Power system two')",
+    sqlx::query!(
+        r"
+        INSERT INTO metadata.assets (
+            tenant_id,
+            asset_id,
+            type_id,
+            type_version,
+            display_name)
+        VALUES
+            (
+                'tenant-a',
+                'gateway-1',
+                'communication.gateway',
+                1,
+                'Gateway'),
+            (
+                'tenant-a',
+                'power-system-1',
+                'generic.power-system',
+                1,
+                'Power system one'),
+            (
+                'tenant-a',
+                'power-system-2',
+                'generic.power-system',
+                1,
+                'Power system two')
+        "
     )
     .execute(pool)
     .await?;
-    sqlx::query(
-        "INSERT INTO metadata.communication_devices (tenant_id, device_asset_id) \
-         VALUES ('tenant-a', 'gateway-1')",
+    sqlx::query!(
+        r"
+        INSERT INTO metadata.communication_devices (
+            tenant_id,
+            device_asset_id)
+        VALUES (
+            'tenant-a',
+            'gateway-1')
+        "
     )
     .execute(pool)
     .await?;
-    sqlx::query(
-        "INSERT INTO metadata.device_endpoints \
-         (tenant_id, device_asset_id, endpoint_id, endpoint_kind_id, \
-          display_name, endpoint_ordinal) \
-         VALUES ('tenant-a', 'gateway-1', 'can-primary', 'bus.can', 'Primary CAN', 1)",
+    sqlx::query!(
+        r"
+        INSERT INTO metadata.device_endpoints (
+            tenant_id,
+            device_asset_id,
+            endpoint_id,
+            endpoint_kind_id,
+            display_name,
+            endpoint_ordinal)
+        VALUES (
+            'tenant-a',
+            'gateway-1',
+            'can-primary',
+            'bus.can',
+            'Primary CAN',
+            1)
+        "
     )
     .execute(pool)
     .await?;

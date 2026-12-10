@@ -1,0 +1,60 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT payload AS \"payload!\",\n                floor(extract(epoch FROM expires_at) * 1000)::bigint AS \"expires!\",\n                manifest_id,\n                restore_generation\n            FROM history.export_jobs j\n                JOIN metadata.tenants t USING (tenant_id)\n            WHERE j.tenant_id = $1\n                AND job_id = $2\n                AND t.is_active\n                AND status = 'ready'\n                AND expires_at > clock_timestamp()\n                AND octet_length(payload) = file_bytes\n                AND sha256 (payload) = fingerprint\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "payload!",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "history.export_jobs",
+            "name": "payload"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "expires!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "manifest_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "history.export_jobs",
+            "name": "manifest_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "restore_generation",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "history.export_jobs",
+            "name": "restore_generation"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      true,
+      null,
+      true,
+      true
+    ]
+  },
+  "hash": "f3673f2d70c82f3feb0d336cc999e9b2e60a8fc69a9ccca95ab2b83ec7e0efd9"
+}

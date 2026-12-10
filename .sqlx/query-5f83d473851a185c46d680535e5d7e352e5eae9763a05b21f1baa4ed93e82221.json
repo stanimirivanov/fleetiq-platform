@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT records\n            FROM history.retention_receipts\n            WHERE tenant_id = $1\n                AND manifest_id = $2\n                AND policy_revision = $3\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "records",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "history.retention_receipts",
+            "name": "records"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "5f83d473851a185c46d680535e5d7e352e5eae9763a05b21f1baa4ed93e82221"
+}

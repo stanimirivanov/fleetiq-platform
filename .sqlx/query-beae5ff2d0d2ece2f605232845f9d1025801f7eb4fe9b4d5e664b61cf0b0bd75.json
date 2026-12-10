@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE\n            history.export_jobs\n        SET lease_until = clock_timestamp() - interval '1 second'\n        WHERE job_id = $1\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "beae5ff2d0d2ece2f605232845f9d1025801f7eb4fe9b4d5e664b61cf0b0bd75"
+}

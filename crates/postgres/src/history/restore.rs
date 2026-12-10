@@ -26,7 +26,7 @@ impl PostgresRestore {
     }
     async fn transaction(&self) -> Result<Transaction<'_, Postgres>, sqlx::Error> {
         let mut tx = self.0.begin().await?;
-        sqlx::query("SET LOCAL statement_timeout='2s'")
+        sqlx::query!("SET LOCAL statement_timeout = '2s'")
             .execute(&mut *tx)
             .await?;
         Ok(tx)
@@ -65,6 +65,10 @@ impl PostgresRestore {
             .await
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Keep the statements and Rust steps of the database operation together."
+    )]
     async fn request_outcome(
         &self,
         tenant: &TenantId,
@@ -84,34 +88,93 @@ impl PostgresRestore {
         {
             return Err(RestoreRequestError::Unavailable);
         }
-        let valid: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM history.archive_jobs WHERE tenant_id=$1 AND job_id=$2 AND object_sha256 IS NOT NULL) AND COALESCE((SELECT max_jobs IS NOT NULL FROM history.lifecycle_policies WHERE tenant_id=$1 ORDER BY revision DESC LIMIT 1),false)")
-            .bind(tenant.as_str())
-            .bind(manifest)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(|_| RestoreRequestError::Storage)?;
+        let valid: bool = sqlx::query_scalar!(
+            r#"
+            SELECT EXISTS (
+                    SELECT 1
+                    FROM history.archive_jobs
+                    WHERE tenant_id = $1
+                        AND job_id = $2
+                        AND object_sha256 IS NOT NULL)
+                AND COALESCE((
+                    SELECT max_jobs IS NOT NULL
+                    FROM history.lifecycle_policies
+                    WHERE tenant_id = $1 ORDER BY revision DESC LIMIT 1), FALSE) AS "valid!"
+            "#,
+            tenant.as_str(),
+            manifest
+        )
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|_| RestoreRequestError::Storage)?;
         if !valid {
             return Err(RestoreRequestError::Unavailable);
         }
         let next: Option<i64> = if expected == 0 {
-            sqlx::query_scalar("INSERT INTO history.restore_jobs (tenant_id,manifest_id,request_generation) VALUES ($1,$2,1) ON CONFLICT DO NOTHING RETURNING request_generation")
-                .bind(tenant.as_str())
-                .bind(manifest)
-                .fetch_optional(&mut *tx)
-                .await
+            sqlx::query_scalar!(
+                r"
+                INSERT INTO history.restore_jobs (
+                    tenant_id,
+                    manifest_id,
+                    request_generation)
+                VALUES (
+                    $1,
+                    $2,
+                    1)
+                ON CONFLICT
+                    DO NOTHING
+                RETURNING request_generation
+                ",
+                tenant.as_str(),
+                manifest
+            )
+            .fetch_optional(&mut *tx)
+            .await
         } else {
-            sqlx::query_scalar("UPDATE history.restore_jobs SET request_generation=request_generation+1,status='pending',payload=NULL,lease_until=NULL,reservation_id=NULL,expires_at=clock_timestamp()+interval '1 hour' WHERE tenant_id=$1 AND manifest_id=$2 AND request_generation=$3 AND (status IN ('cancelled','expired') OR expires_at<=clock_timestamp()) RETURNING request_generation")
-                .bind(tenant.as_str())
-                .bind(manifest)
-                .bind(expected)
-                .fetch_optional(&mut *tx)
-                .await
+            sqlx::query_scalar!(
+                r"
+                UPDATE
+                    history.restore_jobs
+                SET request_generation = request_generation + 1,
+                    status = 'pending',
+                    payload = NULL,
+                    lease_until = NULL,
+                    reservation_id = NULL,
+                    expires_at = clock_timestamp() + interval '1 hour'
+                WHERE tenant_id = $1
+                    AND manifest_id = $2
+                    AND request_generation = $3
+                    AND (status IN ('cancelled', 'expired')
+                        OR expires_at <= clock_timestamp())
+                RETURNING request_generation
+                ",
+                tenant.as_str(),
+                manifest,
+                expected
+            )
+            .fetch_optional(&mut *tx)
+            .await
         }
         .map_err(|_| RestoreRequestError::Storage)?;
         let generation = if let Some(next) = next {
             next
         } else {
-            sqlx::query_scalar("SELECT request_generation FROM history.restore_jobs WHERE tenant_id=$1 AND manifest_id=$2 AND request_generation=$3").bind(tenant.as_str()).bind(manifest).bind(expected+1).fetch_optional(&mut *tx).await.map_err(|_|RestoreRequestError::Storage)?.ok_or(RestoreRequestError::Conflict)?
+            sqlx::query_scalar!(
+                r"
+                SELECT request_generation
+                FROM history.restore_jobs
+                WHERE tenant_id = $1
+                    AND manifest_id = $2
+                    AND request_generation = $3
+                ",
+                tenant.as_str(),
+                manifest,
+                expected + 1
+            )
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(|_| RestoreRequestError::Storage)?
+            .ok_or(RestoreRequestError::Conflict)?
         };
         tx.commit()
             .await
@@ -127,13 +190,27 @@ impl PostgresRestore {
         ticket: &RestoreTicket,
     ) -> Result<RestoreStatus, RestoreFailure> {
         let mut tx = self.transaction().await.map_err(|_| RestoreFailure)?;
-        let status: Option<String> = sqlx::query_scalar("SELECT CASE WHEN expires_at<=clock_timestamp() THEN 'expired' ELSE status END FROM history.restore_jobs j JOIN metadata.tenants t USING (tenant_id) WHERE j.tenant_id=$1 AND manifest_id=$2 AND request_generation=$3 AND t.is_active")
-            .bind(tenant.as_str())
-            .bind(ticket.manifest())
-            .bind(ticket.generation())
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(|_| RestoreFailure)?;
+        let status: Option<String> = sqlx::query_scalar!(
+            r#"
+            SELECT CASE WHEN expires_at <= clock_timestamp() THEN
+                    'expired'
+                ELSE
+                    status
+                END AS "status!"
+            FROM history.restore_jobs j
+                JOIN metadata.tenants t USING (tenant_id)
+            WHERE j.tenant_id = $1
+                AND manifest_id = $2
+                AND request_generation = $3
+                AND t.is_active
+            "#,
+            tenant.as_str(),
+            ticket.manifest(),
+            ticket.generation()
+        )
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|_| RestoreFailure)?;
         match status.as_deref() {
             None => Ok(RestoreStatus::Missing),
             Some("pending") => Ok(RestoreStatus::Pending),
@@ -152,7 +229,25 @@ impl PostgresRestore {
         ticket: &RestoreTicket,
     ) -> Result<Option<Vec<u8>>, RestoreFailure> {
         let mut tx = self.transaction().await.map_err(|_| RestoreFailure)?;
-        sqlx::query_scalar("SELECT payload FROM history.restore_jobs j JOIN metadata.tenants t USING (tenant_id) WHERE j.tenant_id=$1 AND manifest_id=$2 AND request_generation=$3 AND status='ready' AND expires_at>clock_timestamp() AND t.is_active").bind(tenant.as_str()).bind(ticket.manifest()).bind(ticket.generation()).fetch_optional(&mut *tx).await.map_err(|_|RestoreFailure)
+        sqlx::query_scalar!(
+            r#"
+            SELECT payload AS "payload!"
+            FROM history.restore_jobs j
+                JOIN metadata.tenants t USING (tenant_id)
+            WHERE j.tenant_id = $1
+                AND manifest_id = $2
+                AND request_generation = $3
+                AND status = 'ready'
+                AND expires_at > clock_timestamp()
+                AND t.is_active
+            "#,
+            tenant.as_str(),
+            ticket.manifest(),
+            ticket.generation()
+        )
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|_| RestoreFailure)
     }
     /// Cancels only this request generation and removes its temporary copy.
     /// In-flight work retains its reservation until it stops or its lease expires.
@@ -165,7 +260,27 @@ impl PostgresRestore {
     ) -> Result<bool, RestoreFailure> {
         let mut tx = self.transaction().await.map_err(|_| RestoreFailure)?;
         lock(&mut tx, tenant).await.map_err(|_| RestoreFailure)?;
-        let changed=sqlx::query("UPDATE history.restore_jobs SET status='cancelled',payload=NULL WHERE tenant_id=$1 AND manifest_id=$2 AND request_generation=$3 AND expires_at>clock_timestamp() AND status IN ('pending','ready','cancelled')").bind(tenant.as_str()).bind(ticket.manifest()).bind(ticket.generation()).execute(&mut *tx).await.map_err(|_|RestoreFailure)?.rows_affected()>0;
+        let changed = sqlx::query!(
+            r"
+            UPDATE
+                history.restore_jobs
+            SET status = 'cancelled',
+                payload = NULL
+            WHERE tenant_id = $1
+                AND manifest_id = $2
+                AND request_generation = $3
+                AND expires_at > clock_timestamp()
+                AND status IN ('pending', 'ready', 'cancelled')
+            ",
+            tenant.as_str(),
+            ticket.manifest(),
+            ticket.generation()
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| RestoreFailure)?
+        .rows_affected()
+            > 0;
         tx.commit().await.map_err(|_| RestoreFailure)?;
         Ok(changed)
     }
@@ -188,15 +303,40 @@ impl PostgresRestore {
     }
 }
 async fn lock(tx: &mut Transaction<'_, Postgres>, tenant: &TenantId) -> Result<bool, sqlx::Error> {
-    sqlx::query_scalar("SELECT is_active FROM metadata.tenants WHERE tenant_id=$1 FOR UPDATE")
-        .bind(tenant.as_str())
-        .fetch_one(&mut **tx)
-        .await
+    sqlx::query_scalar!(
+        "SELECT is_active FROM metadata.tenants WHERE tenant_id = $1 FOR UPDATE",
+        tenant.as_str()
+    )
+    .fetch_one(&mut **tx)
+    .await
 }
 async fn cleanup(
     tx: &mut Transaction<'_, Postgres>,
     tenant: &TenantId,
 ) -> Result<u64, sqlx::Error> {
-    let expired = sqlx::query("UPDATE history.restore_jobs SET status='expired',payload=NULL WHERE tenant_id=$1 AND manifest_id IN (SELECT manifest_id FROM history.restore_jobs WHERE tenant_id=$1 AND expires_at<=clock_timestamp() AND status IN ('pending','ready') ORDER BY (payload IS NULL),expires_at,manifest_id FOR UPDATE SKIP LOCKED LIMIT 16)").bind(tenant.as_str()).execute(&mut **tx).await?;
+    let expired = sqlx::query!(
+        r"
+        UPDATE
+            history.restore_jobs
+        SET status = 'expired',
+            payload = NULL
+        WHERE tenant_id = $1
+            AND manifest_id IN (
+                SELECT manifest_id
+                FROM history.restore_jobs
+                WHERE tenant_id = $1
+                    AND expires_at <= clock_timestamp()
+                    AND status IN ('pending', 'ready')
+                ORDER BY (payload IS NULL),
+                    expires_at,
+                    manifest_id
+                FOR UPDATE
+                    SKIP LOCKED
+                LIMIT 16)
+        ",
+        tenant.as_str()
+    )
+    .execute(&mut **tx)
+    .await?;
     Ok(expired.rows_affected())
 }

@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        ALTER TABLE identity.tenant_lifecycle_changes\n            ADD CONSTRAINT private_lifecycle_fixture CHECK (change_id <> 'blocked')\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "bc3ddfcb5cef0fe7085de13304a57cfbd94f99f7b60224e70cf33e278002d635"
+}

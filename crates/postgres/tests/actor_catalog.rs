@@ -88,11 +88,13 @@ async fn seed_operator(pool: &PgPool) -> Result<(), Box<dyn Error>> {
 }
 
 async fn seed_actor(pool: &PgPool, actor_id: &str, is_active: bool) -> sqlx::Result<()> {
-    sqlx::query("INSERT INTO identity.actors (actor_id, is_active) VALUES ($1, $2)")
-        .bind(actor_id)
-        .bind(is_active)
-        .execute(pool)
-        .await?;
+    sqlx::query!(
+        "INSERT INTO identity.actors ( actor_id, is_active) VALUES ( $1, $2)",
+        actor_id,
+        is_active
+    )
+    .execute(pool)
+    .await?;
     Ok(())
 }
 

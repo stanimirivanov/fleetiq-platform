@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT history.lock_retention_dependencies ()",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "lock_retention_dependencies",
+        "type_info": "Void",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "a4c7585caa458bd9d92fe3043034024b1e1d96e751af1a73b1a8c59185b95645"
+}

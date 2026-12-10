@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        WITH expired AS (\n            DELETE FROM identity.browser_sessions\n        RETURNING credential_digest,\n            provider_digest,\n            authority_id,\n            subject,\n            actor_id)\n        INSERT INTO identity.browser_sessions\n        SELECT credential_digest,\n            provider_digest,\n            authority_id,\n            subject,\n            actor_id,\n            1\n        FROM expired\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "5dd45ca7ddd306ebf692b4254f81c778e5c164a7cc88b001424569e3f5feb3bf"
+}

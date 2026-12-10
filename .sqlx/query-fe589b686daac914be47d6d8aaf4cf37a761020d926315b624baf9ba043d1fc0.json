@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO metadata.device_endpoints (\n            tenant_id,\n            device_asset_id,\n            endpoint_id,\n            endpoint_kind_id,\n            display_name,\n            endpoint_ordinal)\n        VALUES (\n            'tenant-a',\n            'gateway-1',\n            'can-primary',\n            'bus.can',\n            'Primary CAN',\n            1)\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "fe589b686daac914be47d6d8aaf4cf37a761020d926315b624baf9ba043d1fc0"
+}

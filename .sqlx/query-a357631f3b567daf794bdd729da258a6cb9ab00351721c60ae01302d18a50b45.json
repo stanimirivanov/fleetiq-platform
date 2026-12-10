@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            WITH inserted_device AS (\n                INSERT INTO metadata.communication_devices (\n                    tenant_id,\n                    device_asset_id)\n                VALUES (\n                    $1,\n                    $2)\n            RETURNING tenant_id,\n                device_asset_id)\n            INSERT INTO metadata.device_endpoints (\n                tenant_id,\n                device_asset_id,\n                endpoint_id,\n                endpoint_kind_id,\n                display_name,\n                endpoint_ordinal)\n            SELECT inserted_device.tenant_id,\n                inserted_device.device_asset_id,\n                endpoint.endpoint_id,\n                endpoint.endpoint_kind_id,\n                endpoint.display_name,\n                endpoint.endpoint_ordinal\n            FROM inserted_device\n                CROSS JOIN UNNEST($3::text[], $4::text[], $5::text[])\n                WITH ORDINALITY AS endpoint (endpoint_id, endpoint_kind_id, display_name, endpoint_ordinal)\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "TextArray",
+        "TextArray",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a357631f3b567daf794bdd729da258a6cb9ab00351721c60ae01302d18a50b45"
+}

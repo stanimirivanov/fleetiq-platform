@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT analytics.create_alert_rule_revision ('tenant-a', 'high', 2, 'operator-a', $1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "create_alert_rule_revision",
+        "type_info": "Void",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Jsonb"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "e202a9f4d09c75325628e690c0aee683c8c5bcc71a1a041dd46da4b70b5eb86b"
+}

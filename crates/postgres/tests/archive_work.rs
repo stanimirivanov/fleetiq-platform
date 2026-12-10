@@ -10,7 +10,30 @@ async fn publication_is_verified_fenced_and_retryable(
     sqlx::raw_sql(include_str!("property_history/topology.sql"))
         .execute(&pool)
         .await?;
-    sqlx::raw_sql("INSERT INTO identity.actors VALUES ('archive-operator'); INSERT INTO history.lifecycle_policies (tenant_id,revision,actor_id,hot_days,archive_days,max_jobs,max_bytes) VALUES ('tenant-a',1,'archive-operator',7,30,1,2097152)").execute(&pool).await?;
+    sqlx::raw_sql(indoc::indoc! { r"
+        INSERT INTO identity.actors
+        VALUES (
+            'archive-operator');
+
+        INSERT INTO history.lifecycle_policies (
+            tenant_id,
+            revision,
+            actor_id,
+            hot_days,
+            archive_days,
+            max_jobs,
+            max_bytes)
+        VALUES (
+            'tenant-a',
+            1,
+            'archive-operator',
+            7,
+            30,
+            1,
+            2097152)
+        " })
+    .execute(&pool)
+    .await?;
     let tenant = TenantId::new("tenant-a")?;
     let repo = PostgresArchiveWork::new(pool.clone());
     let ArchiveClaim::Claimed(first) = repo.claim(&tenant).await? else {
@@ -18,23 +41,25 @@ async fn publication_is_verified_fenced_and_retryable(
     };
     assert_eq!(first.changes.len(), 2);
     assert!(
-        sqlx::query("UPDATE history.archive_jobs SET object_sha256=decode(repeat('00',32),'hex')")
-            .execute(&pool)
-            .await
-            .is_err(),
+        sqlx::query!(
+            "UPDATE history.archive_jobs SET object_sha256 = decode(repeat('00', 32), 'hex')"
+        )
+        .execute(&pool)
+        .await
+        .is_err(),
         "partial object evidence must fail closed"
     );
     assert!(repo.manifest(&tenant, first.job_id).await?.is_none());
     assert!(matches!(repo.claim(&tenant).await?, ArchiveClaim::Denied));
     // A completed upload with no manifest commit leaves the frozen selection retryable.
     let object = ArchiveObject::new([7; 32], 1024)?;
-    sqlx::query(
-        "UPDATE history.archive_jobs SET lease_until=clock_timestamp()-interval '1 second'",
+    sqlx::query!(
+        "UPDATE history.archive_jobs SET lease_until = clock_timestamp() - interval '1 second'"
     )
     .execute(&pool)
     .await?;
-    sqlx::query(
-        "UPDATE history.work_reservations SET expires_at=clock_timestamp()-interval '1 second'",
+    sqlx::query!(
+        "UPDATE history.work_reservations SET expires_at = clock_timestamp() - interval '1 second'"
     )
     .execute(&pool)
     .await?;
@@ -62,14 +87,32 @@ async fn publication_is_verified_fenced_and_retryable(
     );
     assert!(matches!(repo.claim(&tenant).await?, ArchiveClaim::Idle));
     for sql in [
-        "UPDATE history.archive_jobs SET object_bytes=1",
+        "UPDATE history.archive_jobs SET object_bytes = 1",
         "DELETE FROM history.archive_members",
         "DELETE FROM history.archive_jobs",
     ] {
         assert!(sqlx::query(sql).execute(&pool).await.is_err());
     }
     // A new identity with earlier event time must still be discovered.
-    sqlx::raw_sql("INSERT INTO history.asset_property_changes SELECT tenant_id,message_id,protocol_package_id,protocol_package_version,1,binding_id,binding_revision,'device_recorded',500,resolution_effective_at_ms,resolution_known_at_ms FROM history.asset_property_changes ORDER BY event_time_basis LIMIT 1").execute(&pool).await?;
+    sqlx::raw_sql(indoc::indoc! { r"
+        INSERT INTO history.asset_property_changes
+        SELECT tenant_id,
+            message_id,
+            protocol_package_id,
+            protocol_package_version,
+            1,
+            binding_id,
+            binding_revision,
+            'device_recorded',
+            500,
+            resolution_effective_at_ms,
+            resolution_known_at_ms
+        FROM history.asset_property_changes
+        ORDER BY event_time_basis
+        LIMIT 1
+        " })
+    .execute(&pool)
+    .await?;
     let ArchiveClaim::Claimed(late) = repo.claim(&tenant).await? else {
         panic!("late identity expected")
     };
@@ -85,7 +128,45 @@ async fn bounded_concurrent_selections_preserve_tenant_and_policy_fences(
     sqlx::raw_sql(include_str!("property_history/topology.sql"))
         .execute(&pool)
         .await?;
-    sqlx::raw_sql("INSERT INTO history.lifecycle_policies (tenant_id,revision,actor_id,hot_days,archive_days,max_jobs,max_bytes) VALUES ('tenant-a',1,'operator-a',7,30,2,4194304); INSERT INTO history.asset_property_changes SELECT tenant_id,message_id,protocol_package_id,protocol_package_version,n,'binding-1',1,'device_recorded',CASE WHEN n=1 THEN 500 ELSE 1000 END,1000,150 FROM ingestion.accepted_messages CROSS JOIN generate_series(1,106) n").execute(&pool).await?;
+    sqlx::raw_sql(indoc::indoc! { r"
+        INSERT INTO history.lifecycle_policies (
+            tenant_id,
+            revision,
+            actor_id,
+            hot_days,
+            archive_days,
+            max_jobs,
+            max_bytes)
+        VALUES (
+            'tenant-a',
+            1,
+            'operator-a',
+            7,
+            30,
+            2,
+            4194304);
+
+        INSERT INTO history.asset_property_changes
+        SELECT tenant_id,
+            message_id,
+            protocol_package_id,
+            protocol_package_version,
+            n,
+            'binding-1',
+            1,
+            'device_recorded',
+            CASE WHEN n = 1 THEN
+                500
+            ELSE
+                1000
+            END,
+            1000,
+            150
+        FROM ingestion.accepted_messages
+            CROSS JOIN generate_series(1, 106) n
+        " })
+    .execute(&pool)
+    .await?;
     let a = TenantId::new("tenant-a")?;
     let b = TenantId::new("tenant-b")?;
     let repo = PostgresArchiveWork::new(pool.clone());
@@ -109,7 +190,7 @@ async fn bounded_concurrent_selections_preserve_tenant_and_policy_fences(
             .complete(&foreign, ArchiveObject::new([1; 32], 1024)?)
             .await?
     );
-    sqlx::query("UPDATE metadata.tenants SET is_active=false WHERE tenant_id='tenant-a'")
+    sqlx::query!("UPDATE metadata.tenants SET is_active = FALSE WHERE tenant_id = 'tenant-a'")
         .execute(&pool)
         .await?;
     assert!(
@@ -117,10 +198,23 @@ async fn bounded_concurrent_selections_preserve_tenant_and_policy_fences(
             .complete(&one, ArchiveObject::new([1; 32], 1024)?)
             .await?
     );
-    sqlx::query("UPDATE metadata.tenants SET is_active=true WHERE tenant_id='tenant-a'")
+    sqlx::query!("UPDATE metadata.tenants SET is_active = TRUE WHERE tenant_id = 'tenant-a'")
         .execute(&pool)
         .await?;
-    sqlx::query("INSERT INTO history.lifecycle_policies (tenant_id,revision,actor_id) VALUES ('tenant-a',2,'operator-a')").execute(&pool).await?;
+    sqlx::query!(
+        r"
+        INSERT INTO history.lifecycle_policies (
+            tenant_id,
+            revision,
+            actor_id)
+        VALUES (
+            'tenant-a',
+            2,
+            'operator-a')
+        "
+    )
+    .execute(&pool)
+    .await?;
     assert!(
         !repo
             .complete(&one, ArchiveObject::new([1; 32], 1024)?)
@@ -149,7 +243,28 @@ async fn failed_verification_never_publishes_and_releases_budget(
     sqlx::raw_sql(include_str!("property_history/topology.sql"))
         .execute(&pool)
         .await?;
-    sqlx::query("INSERT INTO history.lifecycle_policies (tenant_id,revision,actor_id,hot_days,archive_days,max_jobs,max_bytes) VALUES ('tenant-a',1,'operator-a',7,30,1,2097152)").execute(&pool).await?;
+    sqlx::query!(
+        r"
+        INSERT INTO history.lifecycle_policies (
+            tenant_id,
+            revision,
+            actor_id,
+            hot_days,
+            archive_days,
+            max_jobs,
+            max_bytes)
+        VALUES (
+            'tenant-a',
+            1,
+            'operator-a',
+            7,
+            30,
+            1,
+            2097152)
+        "
+    )
+    .execute(&pool)
+    .await?;
     let tenant = TenantId::new("tenant-a")?;
     let repo = PostgresArchiveWork::new(pool.clone());
     assert!(
@@ -157,7 +272,16 @@ async fn failed_verification_never_publishes_and_releases_budget(
             .await
             .is_err()
     );
-    let (published,reserved):(i64,i64)=sqlx::query_as("SELECT (SELECT count(*) FROM history.archive_jobs WHERE object_sha256 IS NOT NULL),(SELECT count(*) FROM history.work_reservations)").fetch_one(&pool).await?;
+    let (published, reserved): (i64, i64) = sqlx::query_as(indoc::indoc! { r"
+        SELECT (
+                SELECT count(*)
+                FROM history.archive_jobs
+                WHERE object_sha256 IS NOT NULL), (
+                SELECT count(*)
+                FROM history.work_reservations)
+        " })
+    .fetch_one(&pool)
+    .await?;
     assert_eq!((published, reserved), (0, 0));
     let ArchiveClaim::Claimed(retry) = repo.claim(&tenant).await? else {
         panic!("immediate exact retry expected")
@@ -181,13 +305,43 @@ async fn oversized_fields_stay_hot_without_freezing_unprocessable_jobs(
     sqlx::raw_sql(sqlx::AssertSqlSafe(fixture))
         .execute(&pool)
         .await?;
-    sqlx::query("INSERT INTO history.lifecycle_policies (tenant_id,revision,actor_id,hot_days,archive_days,max_jobs,max_bytes) VALUES ('tenant-a',1,'operator-a',7,30,1,2097152)").execute(&pool).await?;
+    sqlx::query!(
+        r"
+        INSERT INTO history.lifecycle_policies (
+            tenant_id,
+            revision,
+            actor_id,
+            hot_days,
+            archive_days,
+            max_jobs,
+            max_bytes)
+        VALUES (
+            'tenant-a',
+            1,
+            'operator-a',
+            7,
+            30,
+            1,
+            2097152)
+        "
+    )
+    .execute(&pool)
+    .await?;
     let repo = PostgresArchiveWork::new(pool.clone());
     assert!(matches!(
         repo.claim(&TenantId::new("tenant-a")?).await?,
         ArchiveClaim::Idle
     ));
-    let (hot,members):(i64,i64)=sqlx::query_as("SELECT (SELECT count(*) FROM history.asset_property_changes),(SELECT count(*) FROM history.archive_members)").fetch_one(&pool).await?;
+    let (hot, members): (i64, i64) = sqlx::query_as(indoc::indoc! { r"
+        SELECT (
+                SELECT count(*)
+                FROM history.asset_property_changes),
+            (
+                SELECT count(*)
+                FROM history.archive_members)
+        " })
+    .fetch_one(&pool)
+    .await?;
     assert_eq!((hot, members), (2, 0));
     Ok(())
 }
@@ -207,7 +361,19 @@ async fn populated_upgrade_preserves_hot_evidence_and_starts_no_jobs(
     ))
     .execute(&pool)
     .await?;
-    let (hot,jobs,members):(i64,i64,i64)=sqlx::query_as("SELECT (SELECT count(*) FROM history.asset_property_changes),(SELECT count(*) FROM history.archive_jobs),(SELECT count(*) FROM history.archive_members)").fetch_one(&pool).await?;
+    let (hot, jobs, members): (i64, i64, i64) = sqlx::query_as(indoc::indoc! { r"
+        SELECT (
+                SELECT count(*)
+                FROM history.asset_property_changes),
+            (
+                SELECT count(*)
+                FROM history.archive_jobs),
+            (
+                SELECT count(*)
+                FROM history.archive_members)
+        " })
+    .fetch_one(&pool)
+    .await?;
     assert_eq!((hot, jobs, members), (2, 0, 0));
     Ok(())
 }

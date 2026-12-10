@@ -48,11 +48,13 @@ async fn exact_grant_authorizes_only_its_actor_and_revocation_is_immediate(
         .expect_err("another actor must be denied");
     assert!(matches!(error, PlatformAuthorizationError::Denied));
 
-    sqlx::query("DELETE FROM identity.platform_action_grants WHERE actor_id = $1 AND action = $2")
-        .bind("actor-a")
-        .bind("tenant.provision")
-        .execute(&pool)
-        .await?;
+    sqlx::query!(
+        "DELETE FROM identity.platform_action_grants WHERE actor_id = $1 AND action = $2",
+        "actor-a",
+        "tenant.provision"
+    )
+    .execute(&pool)
+    .await?;
 
     let error = service
         .authorize::<ProvisionTenant>(support::authenticated_actor("actor-a").await)
@@ -90,19 +92,23 @@ async fn grants_require_existing_actors_exact_actions_and_unique_tuples(
 }
 
 async fn seed_actor(pool: &PgPool, actor_id: &str) -> sqlx::Result<()> {
-    sqlx::query("INSERT INTO identity.actors (actor_id) VALUES ($1)")
-        .bind(actor_id)
-        .execute(pool)
-        .await?;
+    sqlx::query!(
+        "INSERT INTO identity.actors ( actor_id) VALUES ( $1)",
+        actor_id
+    )
+    .execute(pool)
+    .await?;
     Ok(())
 }
 
 async fn seed_grant(pool: &PgPool, actor_id: &str, action: &str) -> sqlx::Result<()> {
-    sqlx::query("INSERT INTO identity.platform_action_grants (actor_id, action) VALUES ($1, $2)")
-        .bind(actor_id)
-        .bind(action)
-        .execute(pool)
-        .await?;
+    sqlx::query!(
+        "INSERT INTO identity.platform_action_grants ( actor_id, action) VALUES ( $1, $2)",
+        actor_id,
+        action
+    )
+    .execute(pool)
+    .await?;
     Ok(())
 }
 

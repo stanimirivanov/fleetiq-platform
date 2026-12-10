@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                SELECT count(*) AS \"count!\"\n                FROM pg_stat_activity\n                WHERE datname = current_database()\n                    AND wait_event_type = 'Lock'\n                    AND query LIKE '%FROM metadata.tenants WHERE tenant_id=$1 FOR UPDATE%'\n                ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "1d41cd14f6c8e9e3d9bbacca96fd5f927010abe634f15e26e39557f200634b1b"
+}

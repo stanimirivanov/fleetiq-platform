@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT COUNT(*) AS \"count!\"\n        FROM identity.platform_action_grants AS grant_state\n            INNER JOIN identity.actors AS actor_state ON actor_state.actor_id = grant_state.actor_id\n        WHERE grant_state.action = 'platform.access.manage'\n            AND actor_state.is_active\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "5da5ba8a749ef7b2c01078f794138056e9b43cc00e560ba524bed1613e75d180"
+}
