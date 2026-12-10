@@ -83,11 +83,14 @@ async fn establishes_a_resolvable_operator_grant_and_immutable_evidence(
     assert_eq!(bootstrap_count(&pool).await?, 1);
 
     let audit = sqlx::query!(
-        r#"
-        SELECT actor_id, authority_id, subject, recorded_at_ms
+        r"
+        SELECT actor_id,
+            authority_id,
+            subject,
+            recorded_at_ms
         FROM identity.platform_bootstrap
         WHERE singleton = TRUE
-        "#,
+        "
     )
     .fetch_one(&pool)
     .await?;
@@ -96,9 +99,12 @@ async fn establishes_a_resolvable_operator_grant_and_immutable_evidence(
     assert_eq!(audit.subject, "subject-a");
     assert_eq!(audit.recorded_at_ms, 1_000);
 
-    sqlx::query(
-        "DELETE FROM identity.platform_action_grants \
-         WHERE actor_id = 'operator-a' AND action = 'tenant.provision'",
+    sqlx::query!(
+        r"
+        DELETE FROM identity.platform_action_grants
+        WHERE actor_id = 'operator-a'
+            AND action = 'tenant.provision'
+        "
     )
     .execute(&pool)
     .await?;
@@ -175,10 +181,12 @@ async fn a_different_second_request_cannot_replace_the_initial_operator(
 async fn dependent_write_failure_rolls_back_the_bootstrap_claim(
     pool: PgPool,
 ) -> Result<(), Box<dyn Error>> {
-    sqlx::query("INSERT INTO identity.actors (actor_id) VALUES ($1)")
-        .bind("operator-a")
-        .execute(&pool)
-        .await?;
+    sqlx::query!(
+        "INSERT INTO identity.actors ( actor_id) VALUES ( $1)",
+        "operator-a"
+    )
+    .execute(&pool)
+    .await?;
     let service = PlatformBootstrapService::new(PostgresPlatformBootstrap::new(pool.clone()));
 
     service
@@ -219,23 +227,44 @@ async fn bootstrap_evidence_must_reference_the_same_actor_as_the_identity_mappin
     pool: PgPool,
 ) -> Result<(), Box<dyn Error>> {
     for actor in ["operator-a", "operator-b"] {
-        sqlx::query("INSERT INTO identity.actors (actor_id) VALUES ($1)")
-            .bind(actor)
-            .execute(&pool)
-            .await?;
+        sqlx::query!(
+            "INSERT INTO identity.actors ( actor_id) VALUES ( $1)",
+            actor
+        )
+        .execute(&pool)
+        .await?;
     }
-    sqlx::query(
-        "INSERT INTO identity.external_actor_identities \
-         (authority_id, subject, actor_id) VALUES ('workforce-oidc', 'subject-b', 'operator-b')",
+    sqlx::query!(
+        r"
+        INSERT INTO identity.external_actor_identities (
+            authority_id,
+            subject,
+            actor_id)
+        VALUES (
+            'workforce-oidc',
+            'subject-b',
+            'operator-b')
+        "
     )
     .execute(&pool)
     .await?;
 
     let mut transaction = pool.begin().await?;
-    sqlx::query(
-        "INSERT INTO identity.platform_bootstrap \
-         (singleton, actor_id, authority_id, subject, recorded_at_ms) \
-         VALUES (TRUE, 'operator-a', 'workforce-oidc', 'subject-b', 1)",
+    sqlx::query!(
+        r"
+        INSERT INTO identity.platform_bootstrap (
+            singleton,
+            actor_id,
+            authority_id,
+            subject,
+            recorded_at_ms)
+        VALUES (
+            TRUE,
+            'operator-a',
+            'workforce-oidc',
+            'subject-b',
+            1)
+        "
     )
     .execute(&mut *transaction)
     .await?;
@@ -264,25 +293,25 @@ fn request(
 }
 
 async fn actor_count(pool: &PgPool) -> sqlx::Result<i64> {
-    sqlx::query_scalar("SELECT COUNT(*) FROM identity.actors")
+    sqlx::query_scalar!("SELECT COUNT(*) AS \"count!\" FROM identity.actors")
         .fetch_one(pool)
         .await
 }
 
 async fn external_identity_count(pool: &PgPool) -> sqlx::Result<i64> {
-    sqlx::query_scalar("SELECT COUNT(*) FROM identity.external_actor_identities")
+    sqlx::query_scalar!("SELECT COUNT(*) AS \"count!\" FROM identity.external_actor_identities")
         .fetch_one(pool)
         .await
 }
 
 async fn platform_grant_count(pool: &PgPool) -> sqlx::Result<i64> {
-    sqlx::query_scalar("SELECT COUNT(*) FROM identity.platform_action_grants")
+    sqlx::query_scalar!("SELECT COUNT(*) AS \"count!\" FROM identity.platform_action_grants")
         .fetch_one(pool)
         .await
 }
 
 async fn bootstrap_count(pool: &PgPool) -> sqlx::Result<i64> {
-    sqlx::query_scalar("SELECT COUNT(*) FROM identity.platform_bootstrap")
+    sqlx::query_scalar!("SELECT COUNT(*) AS \"count!\" FROM identity.platform_bootstrap")
         .fetch_one(pool)
         .await
 }

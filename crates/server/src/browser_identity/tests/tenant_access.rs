@@ -20,10 +20,23 @@ async fn tenant_access_requires_browser_guard_and_current_tenant_authority(
 ) -> Result<(), Box<dyn Error>> {
     seed_identity(&pool).await?;
     seed_session(&pool, UnixTimeMillis::new(now().unwrap().get() + 60_000)).await?;
-    sqlx::query("INSERT INTO metadata.tenants (tenant_id) VALUES ('tenant-a')")
+    sqlx::query!("INSERT INTO metadata.tenants ( tenant_id) VALUES ( 'tenant-a')")
         .execute(&pool)
         .await?;
-    sqlx::query("INSERT INTO identity.tenant_action_grants (tenant_id,actor_id,action) VALUES ('tenant-a','actor-a','access.manage')").execute(&pool).await?;
+    sqlx::query!(
+        r"
+        INSERT INTO identity.tenant_action_grants (
+            tenant_id,
+            actor_id,
+            action)
+        VALUES (
+            'tenant-a',
+            'actor-a',
+            'access.manage')
+        "
+    )
+    .execute(&pool)
+    .await?;
     let app = crate::protected_application_router(
         pool.clone(),
         BrowserRequestAuthenticator::new(pool.clone(), &config()),
@@ -70,7 +83,7 @@ async fn tenant_access_requires_browser_guard_and_current_tenant_authority(
         StatusCode::UNAUTHORIZED
     );
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM identity.tenant_access_changes")
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM identity.tenant_access_changes")
             .fetch_one(&pool)
             .await?,
         0
@@ -90,7 +103,16 @@ async fn tenant_access_requires_browser_guard_and_current_tenant_authority(
             .status(),
         StatusCode::OK
     );
-    sqlx::query("DELETE FROM identity.tenant_action_grants WHERE tenant_id='tenant-a' AND actor_id='actor-a' AND action='access.manage'").execute(&pool).await?;
+    sqlx::query!(
+        r"
+        DELETE FROM identity.tenant_action_grants
+        WHERE tenant_id = 'tenant-a'
+            AND actor_id = 'actor-a'
+            AND action = 'access.manage'
+        "
+    )
+    .execute(&pool)
+    .await?;
     for req in [
         mutation(path, &payload),
         request(grants, Some(&cookie)),

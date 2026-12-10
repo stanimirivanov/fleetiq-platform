@@ -19,15 +19,39 @@ impl PostgresStorageUsage {
         auth: AuthorizedTenant<ReadOperations>,
     ) -> Result<StorageUsage, PostgresRepositoryError> {
         let mut tx = self.read_transaction().await?;
-        let row = sqlx::query!(r#"
-SELECT floor(extract(epoch FROM transaction_timestamp())*1000)::bigint AS "observed!",
- (SELECT count(*)::text FROM ingestion.accepted_messages WHERE tenant_id=$1) AS "accepted_records!",
- (SELECT COALESCE(sum(octet_length(payload)::numeric),0)::text FROM ingestion.accepted_messages WHERE tenant_id=$1) AS "accepted_bytes!",
- (SELECT count(*)::text FROM ingestion.decoded_observations WHERE tenant_id=$1) AS "decoded_records!",
- (SELECT COALESCE(sum(octet_length(convert_to(row_to_json(d)::text,'UTF8'))::numeric),0)::text FROM ingestion.decoded_observations d WHERE tenant_id=$1) AS "decoded_bytes!",
- (SELECT count(*)::text FROM history.asset_property_changes WHERE tenant_id=$1) AS "interpretation_records!",
- (SELECT COALESCE(sum(octet_length(convert_to(row_to_json(h)::text,'UTF8'))::numeric),0)::text FROM history.asset_property_changes h WHERE tenant_id=$1) AS "interpretation_bytes!"
-"#, auth.tenant_id().as_str()).fetch_one(&mut *tx).await.map_err(classify_database_error)?;
+        let row = sqlx::query!(
+            r#"
+            SELECT floor(extract(epoch FROM transaction_timestamp()) * 1000)::bigint AS "observed!",
+                (
+                    SELECT count(*)::text
+                    FROM ingestion.accepted_messages
+                    WHERE tenant_id = $1) AS "accepted_records!",
+                (
+                    SELECT COALESCE(sum(octet_length(payload)::numeric), 0)::text
+                    FROM ingestion.accepted_messages
+                    WHERE tenant_id = $1) AS "accepted_bytes!",
+                (
+                    SELECT count(*)::text
+                    FROM ingestion.decoded_observations
+                    WHERE tenant_id = $1) AS "decoded_records!",
+                (
+                    SELECT COALESCE(sum(octet_length(convert_to(row_to_json(d)::text, 'UTF8'))::numeric), 0)::text
+                    FROM ingestion.decoded_observations d
+                    WHERE tenant_id = $1) AS "decoded_bytes!",
+                (
+                    SELECT count(*)::text
+                    FROM history.asset_property_changes
+                    WHERE tenant_id = $1) AS "interpretation_records!",
+                (
+                    SELECT COALESCE(sum(octet_length(convert_to(row_to_json(h)::text, 'UTF8'))::numeric), 0)::text
+                    FROM history.asset_property_changes h
+                    WHERE tenant_id = $1) AS "interpretation_bytes!"
+            "#,
+            auth.tenant_id().as_str()
+        )
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(classify_database_error)?;
         let result = StorageUsage {
             observed_at_ms: row.observed,
             accepted: measure(&row.accepted_records, &row.accepted_bytes)?,
@@ -65,11 +89,11 @@ SELECT floor(extract(epoch FROM transaction_timestamp())*1000)::bigint AS "obser
 
     async fn read_transaction(&self) -> Result<Transaction<'_, Postgres>, PostgresRepositoryError> {
         let mut tx = self.0.begin().await.map_err(classify_database_error)?;
-        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        sqlx::query!("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
             .execute(&mut *tx)
             .await
             .map_err(classify_database_error)?;
-        sqlx::query("SET LOCAL statement_timeout = '2s'")
+        sqlx::query!("SET LOCAL statement_timeout = '2s'")
             .execute(&mut *tx)
             .await
             .map_err(classify_database_error)?;

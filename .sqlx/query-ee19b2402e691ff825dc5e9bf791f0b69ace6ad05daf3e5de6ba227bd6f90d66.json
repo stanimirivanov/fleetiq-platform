@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM identity.tenant_action_grants WHERE action = 'alerts.acknowledge'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "ee19b2402e691ff825dc5e9bf791f0b69ace6ad05daf3e5de6ba227bd6f90d66"
+}

@@ -36,31 +36,51 @@ async fn seed_tenant_with_assets(
     tenant: &str,
     asset_ids: &[&str],
 ) -> sqlx::Result<()> {
-    sqlx::query("INSERT INTO metadata.tenants (tenant_id) VALUES ($1)")
-        .bind(tenant)
-        .execute(pool)
-        .await?;
-    sqlx::query(
-        r"
-        INSERT INTO metadata.asset_type_definitions
-            (tenant_id, type_id, version, display_name, property_count)
-        VALUES ($1, 'communication.gateway', 1, 'Communication gateway', 0)
-        ",
+    sqlx::query!(
+        "INSERT INTO metadata.tenants ( tenant_id) VALUES ( $1)",
+        tenant
     )
-    .bind(tenant)
+    .execute(pool)
+    .await?;
+    sqlx::query!(
+        r"
+        INSERT INTO metadata.asset_type_definitions (
+            tenant_id,
+            type_id,
+            version,
+            display_name,
+            property_count)
+        VALUES (
+            $1,
+            'communication.gateway',
+            1,
+            'Communication gateway',
+            0)
+        ",
+        tenant
+    )
     .execute(pool)
     .await?;
 
     for asset_id in asset_ids {
-        sqlx::query(
+        sqlx::query!(
             r"
-            INSERT INTO metadata.assets
-                (tenant_id, asset_id, type_id, type_version, display_name)
-            VALUES ($1, $2, 'communication.gateway', 1, $2)
+            INSERT INTO metadata.assets (
+                tenant_id,
+                asset_id,
+                type_id,
+                type_version,
+                display_name)
+            VALUES (
+                $1,
+                $2,
+                'communication.gateway',
+                1,
+                $2)
             ",
+            tenant,
+            asset_id
         )
-        .bind(tenant)
-        .bind(asset_id)
         .execute(pool)
         .await?;
     }

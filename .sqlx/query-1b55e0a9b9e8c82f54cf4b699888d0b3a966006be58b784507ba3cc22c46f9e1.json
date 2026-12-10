@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO history.retention_receipts (\n            tenant_id,\n            manifest_id,\n            policy_revision,\n            actor_id,\n            records,\n            reservation_id)\n        VALUES (\n            'tenant-a',\n            $1,\n            1,\n            'operator-a',\n            2,\n            $2)\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1b55e0a9b9e8c82f54cf4b699888d0b3a966006be58b784507ba3cc22c46f9e1"
+}

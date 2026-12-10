@@ -38,18 +38,27 @@ impl TenantProvisioningRepository for PostgresTenantProvisioning {
         let mut transaction = self.pool.begin().await.map_err(repository_error)?;
 
         let insert = sqlx::query!(
-            r#"
-            INSERT INTO identity.tenant_provisionings
-                (provisioning_id, tenant_id, provisioner_actor_id,
-                 initial_administrator_actor_id, recorded_at_ms)
-            VALUES ($1, $2, $3, $4, $5)
-            ON CONFLICT DO NOTHING
-            "#,
+            r"
+            INSERT INTO identity.tenant_provisionings (
+                provisioning_id,
+                tenant_id,
+                provisioner_actor_id,
+                initial_administrator_actor_id,
+                recorded_at_ms)
+            VALUES (
+                $1,
+                $2,
+                $3,
+                $4,
+                $5)
+            ON CONFLICT
+                DO NOTHING
+            ",
             command.provisioning_id().as_str(),
             command.tenant_id().as_str(),
             command.provisioner_actor_id().as_str(),
             command.initial_administrator_actor_id().as_str(),
-            command.recorded_at().get(),
+            command.recorded_at().get()
         )
         .execute(&mut *transaction)
         .await
@@ -57,14 +66,18 @@ impl TenantProvisioningRepository for PostgresTenantProvisioning {
 
         if insert.rows_affected() == 0 {
             let existing = sqlx::query!(
-                r#"
-                SELECT provisioning_id, tenant_id, provisioner_actor_id,
-                       initial_administrator_actor_id, recorded_at_ms
+                r"
+                SELECT provisioning_id,
+                    tenant_id,
+                    provisioner_actor_id,
+                    initial_administrator_actor_id,
+                    recorded_at_ms
                 FROM identity.tenant_provisionings
-                WHERE provisioning_id = $1 OR tenant_id = $2
-                "#,
+                WHERE provisioning_id = $1
+                    OR tenant_id = $2
+                ",
                 command.provisioning_id().as_str(),
-                command.tenant_id().as_str(),
+                command.tenant_id().as_str()
             )
             .fetch_all(&mut *transaction)
             .await
@@ -89,23 +102,35 @@ impl TenantProvisioningRepository for PostgresTenantProvisioning {
         }
 
         sqlx::query!(
-            "INSERT INTO metadata.tenants (tenant_id) VALUES ($1)",
-            command.tenant_id().as_str(),
+            "INSERT INTO metadata.tenants ( tenant_id) VALUES ( $1)",
+            command.tenant_id().as_str()
         )
         .execute(&mut *transaction)
         .await
         .map_err(repository_error)?;
 
         sqlx::query!(
-            r#"
-            INSERT INTO identity.tenant_action_grants (tenant_id, actor_id, action)
+            r"
+            INSERT INTO identity.tenant_action_grants (
+                tenant_id,
+                actor_id,
+                action)
             VALUES
-                ($1, $2, 'metadata.read'),
-                ($1, $2, 'metadata.manage'),
-                ($1, $2, 'access.manage')
-            "#,
+                (
+                    $1,
+                    $2,
+                    'metadata.read'),
+                (
+                    $1,
+                    $2,
+                    'metadata.manage'),
+                (
+                    $1,
+                    $2,
+                    'access.manage')
+            ",
             command.tenant_id().as_str(),
-            command.initial_administrator_actor_id().as_str(),
+            command.initial_administrator_actor_id().as_str()
         )
         .execute(&mut *transaction)
         .await

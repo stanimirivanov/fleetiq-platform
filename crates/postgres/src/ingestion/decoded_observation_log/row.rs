@@ -25,17 +25,15 @@ impl DecodedResultRow {
             Self,
             r#"
             SELECT result.observation_count,
-                   (message.device_asset_id = $5
+                (message.device_asset_id = $5
                     AND message.received_at_ms = $6
                     AND message.payload = $7) AS "message_matches!"
             FROM ingestion.decoded_message_results AS result
-            JOIN ingestion.accepted_messages AS message
-              USING (tenant_id, message_id, protocol_package_id,
-                     protocol_package_version)
+                JOIN ingestion.accepted_messages AS message USING (tenant_id, message_id, protocol_package_id, protocol_package_version)
             WHERE result.tenant_id = $1
-              AND result.message_id = $2
-              AND result.protocol_package_id = $3
-              AND result.protocol_package_version = $4
+                AND result.message_id = $2
+                AND result.protocol_package_id = $3
+                AND result.protocol_package_version = $4
             "#,
             message.tenant_id().as_str(),
             message.id().as_str(),
@@ -43,7 +41,7 @@ impl DecodedResultRow {
             package.version().as_str(),
             message.device_asset_id().as_str(),
             message.received_at().get(),
-            message.payload().as_bytes(),
+            message.payload().as_bytes()
         )
         .fetch_optional(&mut **transaction)
         .await
@@ -75,20 +73,28 @@ impl DecodedObservationRow {
         sqlx::query_as!(
             Self,
             r"
-            SELECT output_index, endpoint_id, signal_id, device_recorded_at_ms,
-                   value_kind, value_boolean, value_integer, value_decimal,
-                   value_text, source_unit, quality
+            SELECT output_index,
+                endpoint_id,
+                signal_id,
+                device_recorded_at_ms,
+                value_kind,
+                value_boolean,
+                value_integer,
+                value_decimal,
+                value_text,
+                source_unit,
+                quality
             FROM ingestion.decoded_observations
             WHERE tenant_id = $1
-              AND message_id = $2
-              AND protocol_package_id = $3
-              AND protocol_package_version = $4
+                AND message_id = $2
+                AND protocol_package_id = $3
+                AND protocol_package_version = $4
             ORDER BY output_index
             ",
             message.tenant_id().as_str(),
             message.id().as_str(),
             package.id().as_str(),
-            package.version().as_str(),
+            package.version().as_str()
         )
         .fetch_all(&mut **transaction)
         .await

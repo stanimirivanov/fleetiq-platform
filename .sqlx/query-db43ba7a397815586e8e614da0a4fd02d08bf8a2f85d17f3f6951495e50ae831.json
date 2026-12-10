@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                    SELECT EXISTS (\n                            SELECT 1\n                            FROM pg_stat_activity\n                            WHERE datname = current_database()\n                                AND wait_event_type = 'Lock'\n                                AND query LIKE 'DELETE FROM history.work_reservations%') AS \"exists!\"\n                    ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "exists!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "db43ba7a397815586e8e614da0a4fd02d08bf8a2f85d17f3f6951495e50ae831"
+}

@@ -21,11 +21,11 @@ impl PostgresRetentionPreview {
         auth: AuthorizedTenant<ReadOperations>,
     ) -> Result<RetentionPreview, PostgresRepositoryError> {
         let mut tx = self.0.begin().await.map_err(classify_database_error)?;
-        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        sqlx::query!("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
             .execute(&mut *tx)
             .await
             .map_err(classify_database_error)?;
-        sqlx::query("SET LOCAL statement_timeout='2s'")
+        sqlx::query!("SET LOCAL statement_timeout = '2s'")
             .execute(&mut *tx)
             .await
             .map_err(classify_database_error)?;

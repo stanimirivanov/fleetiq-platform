@@ -104,19 +104,23 @@ async fn seed_operator(pool: &PgPool) -> Result<(), Box<dyn Error>> {
 }
 
 async fn seed_actor(pool: &PgPool, actor_id: &str) -> sqlx::Result<()> {
-    sqlx::query("INSERT INTO identity.actors (actor_id) VALUES ($1)")
-        .bind(actor_id)
-        .execute(pool)
-        .await?;
+    sqlx::query!(
+        "INSERT INTO identity.actors ( actor_id) VALUES ( $1)",
+        actor_id
+    )
+    .execute(pool)
+    .await?;
     Ok(())
 }
 
 async fn seed_grant(pool: &PgPool, actor_id: &str, action: &str) -> sqlx::Result<()> {
-    sqlx::query("INSERT INTO identity.platform_action_grants (actor_id, action) VALUES ($1, $2)")
-        .bind(actor_id)
-        .bind(action)
-        .execute(pool)
-        .await?;
+    sqlx::query!(
+        "INSERT INTO identity.platform_action_grants ( actor_id, action) VALUES ( $1, $2)",
+        actor_id,
+        action
+    )
+    .execute(pool)
+    .await?;
     Ok(())
 }
 

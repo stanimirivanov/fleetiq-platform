@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM identity.tenant_action_grants WHERE actor_id = 'operator-a' AND action = 'access.manage'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "5d44369509e78ca7e57ca200cd999be46bb692c4b4d15bf8bb5fba6b0004d5b3"
+}

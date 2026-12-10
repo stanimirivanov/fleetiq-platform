@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE analytics.alert_notification_delivery SET generation = 0",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "2d884ac9134ab6efbd8b8d97e4c64c1bbfdc07e6a657c979cc5da68ad54164d3"
+}

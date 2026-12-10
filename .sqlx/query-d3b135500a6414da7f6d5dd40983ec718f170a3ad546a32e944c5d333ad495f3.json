@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO ingestion.decoded_observations (\n            tenant_id,\n            message_id,\n            protocol_package_id,\n            protocol_package_version,\n            output_index,\n            endpoint_id,\n            signal_id,\n            device_recorded_at_ms,\n            value_kind,\n            value_boolean,\n            value_integer,\n            value_decimal,\n            value_text,\n            source_unit,\n            quality)\n        VALUES\n            (\n                'tenant-a',\n                'message-1',\n                'vendor.protocol',\n                '1',\n                0,\n                'internal',\n                'door.open',\n                NULL,\n                'boolean',\n                TRUE,\n                NULL,\n                NULL,\n                NULL,\n                NULL,\n                'good'),\n            (\n                'tenant-a',\n                'message-1',\n                'vendor.protocol',\n                '1',\n                1,\n                'can-1',\n                'engine.speed',\n                900,\n                'integer',\n                NULL,\n                1200,\n                NULL,\n                NULL,\n                'rpm',\n                'uncertain'),\n            (\n                'tenant-a',\n                'message-1',\n                'vendor.protocol',\n                '1',\n                2,\n                'can-1',\n                'freezer.temperature',\n                950,\n                'decimal',\n                NULL,\n                NULL,\n                2.50,\n                NULL,\n                'deg_c',\n                'invalid'),\n            (\n                'tenant-a',\n                'message-1',\n                'vendor.protocol',\n                '1',\n                3,\n                'serial-1',\n                'status',\n                NULL,\n                'text',\n                NULL,\n                NULL,\n                NULL,\n                'ready',\n                NULL,\n                'good')\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "d3b135500a6414da7f6d5dd40983ec718f170a3ad546a32e944c5d333ad495f3"
+}

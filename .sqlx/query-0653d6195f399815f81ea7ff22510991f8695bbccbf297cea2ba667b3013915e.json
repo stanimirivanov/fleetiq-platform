@@ -1,0 +1,33 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO analytics.calculator_schedules (\n                tenant_id,\n                schedule_id,\n                calculator_id,\n                calculator_version,\n                configuration_id,\n                scope_asset_id,\n                target_asset_id,\n                first_start_ms,\n                window_ms,\n                lateness_ms,\n                minimum_samples,\n                next_start_ms)\n            SELECT $1,\n                $2,\n                $3,\n                $4,\n                $5,\n                $6,\n                $7,\n                $8,\n                $9,\n                $10,\n                $11,\n                $8\n            FROM analytics.calculator_definitions d\n                JOIN metadata.assets a ON a.tenant_id = d.tenant_id\n                    AND a.asset_id = $7\n                JOIN metadata.asset_type_properties p ON p.tenant_id = a.tenant_id\n                    AND p.type_id = a.type_id\n                    AND p.type_version = a.type_version\n                    AND p.property_id = d.output_id\n                    AND p.property_version = d.output_version\n            WHERE d.tenant_id = $1\n                AND d.calculator_id = $3\n                AND d.calculator_version = $4\n                AND EXISTS (\n                    SELECT 1\n                    FROM metadata.assets\n                    WHERE tenant_id = $1\n                        AND asset_id = $6)\n            ON CONFLICT\n                DO NOTHING\n            RETURNING TRUE AS \"inserted!\"\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "inserted!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "0653d6195f399815f81ea7ff22510991f8695bbccbf297cea2ba667b3013915e"
+}

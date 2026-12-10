@@ -193,7 +193,16 @@ async fn bounded_queries_and_unsupported_methods_return_redacted_noncacheable_pr
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
 async fn every_operation_checks_current_exact_identity_authority_before_validation(pool: PgPool) {
     let app = setup(&pool).await;
-    sqlx::query("DELETE FROM identity.platform_action_grants WHERE actor_id='operator-a' AND action='identity.manage'").execute(&pool).await.unwrap();
+    sqlx::query!(
+        r"
+        DELETE FROM identity.platform_action_grants
+        WHERE actor_id = 'operator-a'
+            AND action = 'identity.manage'
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     for (method, path, payload) in [
         ("GET", format!("{MAPPINGS}?limit=0"), Value::Null),
         ("GET", AUDIT.to_owned(), Value::Null),

@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO identity.external_actor_identities (\n            authority_id,\n            subject,\n            actor_id)\n        VALUES (\n            'legacy-oidc',\n            'legacy-subject',\n            'legacy-actor')\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "91a5a4f8f23c6e0172c578c3993bf6df49326d8786b8f5a254ed7647fd73ff1f"
+}

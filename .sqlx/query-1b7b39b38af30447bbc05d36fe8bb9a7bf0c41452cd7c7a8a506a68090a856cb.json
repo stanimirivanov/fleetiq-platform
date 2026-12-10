@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            UPDATE\n                history.semantic_work\n            SET status = 'unresolved',\n                reason = $6\n            WHERE tenant_id = $1\n                AND message_id = $2\n                AND protocol_package_id = $3\n                AND protocol_package_version = $4\n                AND output_index = $5\n                AND binding_id IS NULL\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1b7b39b38af30447bbc05d36fe8bb9a7bf0c41452cd7c7a8a506a68090a856cb"
+}

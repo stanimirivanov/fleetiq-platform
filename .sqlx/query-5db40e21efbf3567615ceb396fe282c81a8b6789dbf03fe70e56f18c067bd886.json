@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT EXISTS (\n                    SELECT 1\n                    FROM history.asset_property_changes h\n                        JOIN metadata.signal_binding_revisions b ON b.tenant_id = h.tenant_id\n                            AND b.binding_id = h.binding_id\n                            AND b.revision = h.binding_revision\n                    WHERE h.tenant_id = $1\n                        AND b.target_asset_id = $2\n                        AND b.target_property_id = $3\n                        AND b.target_property_version = $4\n                        AND h.event_at_ms IS NULL) AS \"archived!\"\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "archived!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "5db40e21efbf3567615ceb396fe282c81a8b6789dbf03fe70e56f18c067bd886"
+}

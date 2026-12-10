@@ -1,0 +1,168 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT revision.tenant_id,\n                revision.device_asset_id,\n                revision.channel_id,\n                revision.revision,\n                revision.actor_id,\n                revision.recorded_at_ms,\n                revision.protocol_package_id,\n                revision.protocol_package_version,\n                revision.wit_world,\n                revision.policy_version,\n                package.artifact_sha256,\n                package.artifact_size_bytes\n            FROM ingestion.protocol_route_heads AS head\n                JOIN ingestion.protocol_route_revisions AS revision USING (tenant_id, device_asset_id, channel_id, revision)\n                LEFT JOIN metadata.protocol_package_releases AS package ON package.tenant_id = revision.tenant_id\n                    AND package.protocol_package_id = revision.protocol_package_id\n                    AND package.protocol_package_version = revision.protocol_package_version\n                JOIN metadata.tenants AS tenant ON tenant.tenant_id = head.tenant_id\n                    AND tenant.is_active\n                JOIN metadata.asset_external_identifiers AS identifier ON identifier.tenant_id = head.tenant_id\n                    AND identifier.asset_id = head.device_asset_id\n                JOIN ingestion.protocol_admissions AS admission ON admission.tenant_id = revision.tenant_id\n                    AND admission.protocol_package_id = revision.protocol_package_id\n                    AND admission.protocol_package_version = revision.protocol_package_version\n                    AND admission.wit_world = revision.wit_world\n                    AND admission.policy_version = revision.policy_version\n                JOIN ingestion.protocol_artifacts AS artifact ON artifact.tenant_id = package.tenant_id\n                    AND artifact.artifact_sha256 = package.artifact_sha256\n            WHERE head.tenant_id = $1\n                AND head.channel_id = $2\n                AND identifier.identifier_kind = $3\n                AND identifier.authority IS NOT DISTINCT FROM $4\n                AND identifier.identifier_value = $5\n                AND revision.protocol_package_id = $6\n                AND revision.protocol_package_version = $7\n                AND revision.wit_world = $8\n                AND revision.policy_version = $9\n                AND octet_length(artifact.artifact_bytes) = package.artifact_size_bytes\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "tenant_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ingestion.protocol_route_revisions",
+            "name": "tenant_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "device_asset_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ingestion.protocol_route_revisions",
+            "name": "device_asset_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "channel_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ingestion.protocol_route_revisions",
+            "name": "channel_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "revision",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.protocol_route_revisions",
+            "name": "revision"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "actor_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ingestion.protocol_route_revisions",
+            "name": "actor_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "recorded_at_ms",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.protocol_route_revisions",
+            "name": "recorded_at_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "protocol_package_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ingestion.protocol_route_revisions",
+            "name": "protocol_package_id"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "protocol_package_version",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ingestion.protocol_route_revisions",
+            "name": "protocol_package_version"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "wit_world",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ingestion.protocol_route_revisions",
+            "name": "wit_world"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "policy_version",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "ingestion.protocol_route_revisions",
+            "name": "policy_version"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "artifact_sha256",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "metadata.protocol_package_releases",
+            "name": "artifact_sha256"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "artifact_size_bytes",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "metadata.protocol_package_releases",
+            "name": "artifact_size_bytes"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "b94a819c2fcabbbe652131ec98f27b8574e14560c14ce1efc106ad148538deb3"
+}

@@ -102,11 +102,23 @@ fn identity() -> ExternalIdentity {
 }
 
 async fn seed_identity(pool: &PgPool) -> sqlx::Result<()> {
-    sqlx::query("INSERT INTO identity.actors (actor_id) VALUES ('actor-a'), ('actor-b')")
+    sqlx::query!("INSERT INTO identity.actors ( actor_id) VALUES ( 'actor-a'), ( 'actor-b')")
         .execute(pool)
         .await?;
-    sqlx::query("INSERT INTO identity.external_actor_identities (authority_id, subject, actor_id) VALUES ('workforce', 'operator-1', 'actor-a')")
-        .execute(pool).await?;
+    sqlx::query!(
+        r"
+        INSERT INTO identity.external_actor_identities (
+            authority_id,
+            subject,
+            actor_id)
+        VALUES (
+            'workforce',
+            'operator-1',
+            'actor-a')
+        "
+    )
+    .execute(pool)
+    .await?;
     Ok(())
 }
 

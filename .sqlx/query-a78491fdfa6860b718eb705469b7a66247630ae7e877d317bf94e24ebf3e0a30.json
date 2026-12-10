@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                INSERT INTO identity.platform_action_grants (\n                    actor_id,\n                    action)\n                VALUES (\n                    $1,\n                    $2)\n                ON CONFLICT\n                    DO NOTHING\n                ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a78491fdfa6860b718eb705469b7a66247630ae7e877d317bf94e24ebf3e0a30"
+}

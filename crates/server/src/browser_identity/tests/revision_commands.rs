@@ -36,7 +36,20 @@ async fn revision_commands_require_exact_origin_csrf_and_fresh_session_authority
     sqlx::raw_sql(include_str!("../../revision_commands/tests/topology.sql"))
         .execute(&pool)
         .await?;
-    sqlx::query("INSERT INTO identity.tenant_action_grants (tenant_id,actor_id,action) VALUES ('tenant-a','actor-a','metadata.manage')").execute(&pool).await?;
+    sqlx::query!(
+        r"
+        INSERT INTO identity.tenant_action_grants (
+            tenant_id,
+            actor_id,
+            action)
+        VALUES (
+            'tenant-a',
+            'actor-a',
+            'metadata.manage')
+        "
+    )
+    .execute(&pool)
+    .await?;
     let app = crate::protected_application_router(
         pool.clone(),
         BrowserRequestAuthenticator::new(pool.clone(), &config()),
@@ -85,15 +98,23 @@ async fn revision_commands_require_exact_origin_csrf_and_fresh_session_authority
             StatusCode::OK
         );
     }
-    sqlx::query("DELETE FROM identity.tenant_action_grants WHERE actor_id='actor-a' AND action='metadata.manage'").execute(&pool).await?;
+    sqlx::query!("DELETE FROM identity.tenant_action_grants WHERE actor_id = 'actor-a' AND action = 'metadata.manage'").execute(&pool).await?;
     for binding in [false, true] {
         let response = app.clone().oneshot(command(binding)).await?;
         assert_eq!(response.status(), StatusCode::FORBIDDEN);
         assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
     }
-    let actors: Vec<String> = sqlx::query_scalar("SELECT actor_id FROM metadata.relationship_revision_records UNION ALL SELECT actor_id FROM metadata.signal_binding_revision_records")
-        .fetch_all(&pool)
-        .await?;
+    let actors: Vec<String> = sqlx::query_scalar!(
+        r#"
+        SELECT actor_id AS "actor_id!"
+        FROM metadata.relationship_revision_records
+        UNION ALL
+        SELECT actor_id
+        FROM metadata.signal_binding_revision_records
+        "#
+    )
+    .fetch_all(&pool)
+    .await?;
     assert_eq!(actors, vec!["actor-a", "actor-a"]);
     Ok(())
 }

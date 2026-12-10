@@ -40,24 +40,42 @@ async fn producer_is_disabled_without_policy_and_concurrent_retries_share_a_revi
         fleetiq_server::produce_numeric_summary_once(pool.clone(), &req).await,
         Err(SummaryFailure::Disabled)
     );
-    sqlx::query("INSERT INTO history.lifecycle_policies (tenant_id,revision,actor_id,hot_days,archive_days,max_jobs,max_bytes) VALUES ('tenant-a',1,'operator-a',7,30,3,8388608)").execute(&pool).await?;
+    sqlx::query!(
+        r"
+        INSERT INTO history.lifecycle_policies (
+            tenant_id,
+            revision,
+            actor_id,
+            hot_days,
+            archive_days,
+            max_jobs,
+            max_bytes)
+        VALUES (
+            'tenant-a',
+            1,
+            'operator-a',
+            7,
+            30,
+            3,
+            8388608)
+        "
+    )
+    .execute(&pool)
+    .await?;
     let (a, b) = tokio::join!(
         fleetiq_server::produce_numeric_summary_once(pool.clone(), &req),
         fleetiq_server::produce_numeric_summary_once(pool.clone(), &req)
     );
     let a = a?;
     assert_eq!(a, b?);
-    let body: serde_json::Value = sqlx::query_scalar(
-        "SELECT body FROM history.numeric_summaries WHERE tenant_id='tenant-a' AND series_id=$1",
-    )
-    .bind(a.series)
+    let body: serde_json::Value = sqlx::query_scalar!("SELECT body FROM history.numeric_summaries WHERE tenant_id = 'tenant-a' AND series_id = $1", a.series)
     .fetch_one(&pool)
     .await?;
     assert_eq!(body["buckets"][1]["sum"], "9223372036854775807");
     assert_eq!(body["buckets"][1]["count"], 1);
     assert_eq!(body["coverage"]["scope"], "hot_snapshot");
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM history.work_reservations")
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM history.work_reservations")
             .fetch_one(&pool)
             .await?,
         0
@@ -70,7 +88,30 @@ async fn producer_is_disabled_without_policy_and_concurrent_retries_share_a_revi
         .await,
         Err(SummaryFailure::InvalidEvidence)
     );
-    sqlx::query("INSERT INTO history.asset_property_changes SELECT tenant_id,message_id,protocol_package_id,protocol_package_version,n,'binding-1',1,'device_recorded',CASE WHEN n=1 THEN 500 ELSE 1000 END,1000,150 FROM ingestion.accepted_messages CROSS JOIN generate_series(1,100) n").execute(&pool).await?;
+    sqlx::query!(
+        r"
+        INSERT INTO history.asset_property_changes
+        SELECT tenant_id,
+            message_id,
+            protocol_package_id,
+            protocol_package_version,
+            n,
+            'binding-1',
+            1,
+            'device_recorded',
+            CASE WHEN n = 1 THEN
+                500
+            ELSE
+                1000
+            END,
+            1000,
+            150
+        FROM ingestion.accepted_messages
+            CROSS JOIN generate_series(1, 100) n
+        "
+    )
+    .execute(&pool)
+    .await?;
     assert_eq!(
         fleetiq_server::produce_numeric_summary_once(pool.clone(), &req).await,
         Err(SummaryFailure::InputLimit)
@@ -115,11 +156,12 @@ async fn reclaimed_history_requires_ready_selected_restore_and_deduplicates_orig
     };
     assert!(restores.complete(&lease, &segment).await?);
     let ready = fleetiq_server::produce_numeric_summary_once(pool.clone(), &selected).await?;
-    let body: serde_json::Value =
-        sqlx::query_scalar("SELECT body FROM history.numeric_summaries WHERE series_id=$1")
-            .bind(ready.series)
-            .fetch_one(&pool)
-            .await?;
+    let body: serde_json::Value = sqlx::query_scalar!(
+        "SELECT body FROM history.numeric_summaries WHERE series_id = $1",
+        ready.series
+    )
+    .fetch_one(&pool)
+    .await?;
     assert_eq!(body["buckets"][1]["count"], 2);
     assert_eq!(body["buckets"][1]["sum"], "18446744073709551614");
     assert_eq!(
@@ -132,7 +174,7 @@ async fn reclaimed_history_requires_ready_selected_restore_and_deduplicates_orig
         Err(SummaryFailure::CoverageUnavailable)
     );
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM history.numeric_summaries")
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM history.numeric_summaries")
             .fetch_one(&pool)
             .await?,
         1
@@ -148,22 +190,127 @@ async fn decimal_production_preserves_precision_and_quality_counts(
     ))
     .execute(&pool)
     .await?;
-    sqlx::raw_sql("INSERT INTO history.lifecycle_policies (tenant_id,revision,actor_id,hot_days,archive_days,max_jobs,max_bytes) VALUES ('tenant-a',1,'operator-a',7,30,3,8388608);
- INSERT INTO ingestion.accepted_messages(tenant_id,message_id,device_asset_id,protocol_package_id,protocol_package_version,received_at_ms,payload) SELECT tenant_id,'decimal-message',device_asset_id,protocol_package_id,protocol_package_version,received_at_ms,payload FROM ingestion.accepted_messages;
- INSERT INTO ingestion.decoded_message_results VALUES ('tenant-a','decimal-message','vendor.protocol','1',2);
- INSERT INTO ingestion.decoded_observations(tenant_id,message_id,protocol_package_id,protocol_package_version,output_index,endpoint_id,signal_id,device_recorded_at_ms,value_kind,value_decimal,quality)
- VALUES ('tenant-a','decimal-message','vendor.protocol','1',0,'can-primary','exact',1000,'decimal',9007199254740993.00000000000000000001,'good'),('tenant-a','decimal-message','vendor.protocol','1',1,'can-primary','exact',2000,'decimal',0.00000000000000000002,'uncertain');
- INSERT INTO history.asset_property_changes VALUES ('tenant-a','decimal-message','vendor.protocol','1',0,'binding-decimal',1,'device_recorded',1000,1000,150),('tenant-a','decimal-message','vendor.protocol','1',1,'binding-decimal',1,'device_recorded',2000,1000,150)").execute(&pool).await?;
+    sqlx::raw_sql(indoc::indoc! { r"
+        INSERT INTO history.lifecycle_policies (
+            tenant_id,
+            revision,
+            actor_id,
+            hot_days,
+            archive_days,
+            max_jobs,
+            max_bytes)
+        VALUES (
+            'tenant-a',
+            1,
+            'operator-a',
+            7,
+            30,
+            3,
+            8388608);
+
+        INSERT INTO ingestion.accepted_messages (
+            tenant_id,
+            message_id,
+            device_asset_id,
+            protocol_package_id,
+            protocol_package_version,
+            received_at_ms,
+            payload)
+        SELECT tenant_id,
+            'decimal-message',
+            device_asset_id,
+            protocol_package_id,
+            protocol_package_version,
+            received_at_ms,
+            payload
+        FROM ingestion.accepted_messages;
+
+        INSERT INTO ingestion.decoded_message_results
+        VALUES (
+            'tenant-a',
+            'decimal-message',
+            'vendor.protocol',
+            '1',
+            2);
+
+        INSERT INTO ingestion.decoded_observations (
+            tenant_id,
+            message_id,
+            protocol_package_id,
+            protocol_package_version,
+            output_index,
+            endpoint_id,
+            signal_id,
+            device_recorded_at_ms,
+            value_kind,
+            value_decimal,
+            quality)
+        VALUES
+            (
+                'tenant-a',
+                'decimal-message',
+                'vendor.protocol',
+                '1',
+                0,
+                'can-primary',
+                'exact',
+                1000,
+                'decimal',
+                9007199254740993.00000000000000000001,
+                'good'),
+            (
+                'tenant-a',
+                'decimal-message',
+                'vendor.protocol',
+                '1',
+                1,
+                'can-primary',
+                'exact',
+                2000,
+                'decimal',
+                0.00000000000000000002,
+                'uncertain');
+
+        INSERT INTO history.asset_property_changes
+        VALUES
+            (
+                'tenant-a',
+                'decimal-message',
+                'vendor.protocol',
+                '1',
+                0,
+                'binding-decimal',
+                1,
+                'device_recorded',
+                1000,
+                1000,
+                150),
+            (
+                'tenant-a',
+                'decimal-message',
+                'vendor.protocol',
+                '1',
+                1,
+                'binding-decimal',
+                1,
+                'device_recorded',
+                2000,
+                1000,
+                150)
+        " })
+    .execute(&pool)
+    .await?;
     let receipt = fleetiq_server::produce_numeric_summary_once(
         pool.clone(),
         &request("exact.decimal", 0, 3000, 1000, None),
     )
     .await?;
-    let body: serde_json::Value =
-        sqlx::query_scalar("SELECT body FROM history.numeric_summaries WHERE series_id=$1")
-            .bind(receipt.series)
-            .fetch_one(&pool)
-            .await?;
+    let body: serde_json::Value = sqlx::query_scalar!(
+        "SELECT body FROM history.numeric_summaries WHERE series_id = $1",
+        receipt.series
+    )
+    .fetch_one(&pool)
+    .await?;
     assert_eq!(
         body["buckets"][1]["sum"],
         "9007199254740993.00000000000000000001"
@@ -183,7 +330,28 @@ async fn uninstalled_property_version_is_not_a_valid_empty_scope(
     ))
     .execute(&pool)
     .await?;
-    sqlx::query("INSERT INTO history.lifecycle_policies(tenant_id,revision,actor_id,hot_days,archive_days,max_jobs,max_bytes) VALUES ('tenant-a',1,'operator-a',7,30,2,4194304)").execute(&pool).await?;
+    sqlx::query!(
+        r"
+        INSERT INTO history.lifecycle_policies (
+            tenant_id,
+            revision,
+            actor_id,
+            hot_days,
+            archive_days,
+            max_jobs,
+            max_bytes)
+        VALUES (
+            'tenant-a',
+            1,
+            'operator-a',
+            7,
+            30,
+            2,
+            4194304)
+        "
+    )
+    .execute(&pool)
+    .await?;
     let req = NumericRequest::new(
         TenantId::new("tenant-a")?,
         SignalTarget::new(
@@ -197,9 +365,22 @@ async fn uninstalled_property_version_is_not_a_valid_empty_scope(
         None,
     );
     assert_eq!(req.target().property().version().get(), 2);
-    let installed: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM metadata.assets a JOIN metadata.asset_type_properties p ON p.tenant_id=a.tenant_id AND p.type_id=a.type_id AND p.type_version=a.type_version WHERE a.tenant_id='tenant-a' AND a.asset_id='asset-a' AND p.property_id='electrical.voltage' AND p.property_version=2)")
-        .fetch_one(&pool)
-        .await?;
+    let installed: bool = sqlx::query_scalar!(
+        r#"
+        SELECT EXISTS (
+                SELECT 1
+                FROM metadata.assets a
+                    JOIN metadata.asset_type_properties p ON p.tenant_id = a.tenant_id
+                        AND p.type_id = a.type_id
+                        AND p.type_version = a.type_version
+                WHERE a.tenant_id = 'tenant-a'
+                    AND a.asset_id = 'asset-a'
+                    AND p.property_id = 'electrical.voltage'
+                    AND p.property_version = 2) AS "exists!"
+        "#
+    )
+    .fetch_one(&pool)
+    .await?;
     assert!(!installed, "negative fixture must be uninstalled");
     assert_eq!(
         fleetiq_server::produce_numeric_summary_once(pool.clone(), &req).await,
@@ -216,8 +397,29 @@ async fn inactive_tenant_is_reported_as_disabled(
     ))
     .execute(&pool)
     .await?;
-    sqlx::query("INSERT INTO history.lifecycle_policies(tenant_id,revision,actor_id,hot_days,archive_days,max_jobs,max_bytes) VALUES ('tenant-a',1,'operator-a',7,30,2,1)").execute(&pool).await?;
-    sqlx::query("UPDATE metadata.tenants SET is_active=false WHERE tenant_id='tenant-a'")
+    sqlx::query!(
+        r"
+        INSERT INTO history.lifecycle_policies (
+            tenant_id,
+            revision,
+            actor_id,
+            hot_days,
+            archive_days,
+            max_jobs,
+            max_bytes)
+        VALUES (
+            'tenant-a',
+            1,
+            'operator-a',
+            7,
+            30,
+            2,
+            1)
+        "
+    )
+    .execute(&pool)
+    .await?;
+    sqlx::query!("UPDATE metadata.tenants SET is_active = FALSE WHERE tenant_id = 'tenant-a'")
         .execute(&pool)
         .await?;
     assert_eq!(
@@ -245,7 +447,28 @@ async fn hot_and_ready_overlap_counts_each_interpretation_once(
     ))
     .execute(&pool)
     .await?;
-    sqlx::query("INSERT INTO history.lifecycle_policies(tenant_id,revision,actor_id,hot_days,archive_days,max_jobs,max_bytes) VALUES ('tenant-a',1,'operator-a',7,30,3,8388608)").execute(&pool).await?;
+    sqlx::query!(
+        r"
+        INSERT INTO history.lifecycle_policies (
+            tenant_id,
+            revision,
+            actor_id,
+            hot_days,
+            archive_days,
+            max_jobs,
+            max_bytes)
+        VALUES (
+            'tenant-a',
+            1,
+            'operator-a',
+            7,
+            30,
+            3,
+            8388608)
+        "
+    )
+    .execute(&pool)
+    .await?;
     let tenant = TenantId::new("tenant-a")?;
     let archive = fleetiq_postgres::PostgresArchiveWork::new(pool.clone());
     let ArchiveClaim::Claimed(lease) = archive.claim(&tenant).await? else {
@@ -267,11 +490,12 @@ async fn hot_and_ready_overlap_counts_each_interpretation_once(
         &request("electrical.voltage", 0, 3000, 1000, Some(ticket)),
     )
     .await?;
-    let body: serde_json::Value =
-        sqlx::query_scalar("SELECT body FROM history.numeric_summaries WHERE series_id=$1")
-            .bind(receipt.series)
-            .fetch_one(&pool)
-            .await?;
+    let body: serde_json::Value = sqlx::query_scalar!(
+        "SELECT body FROM history.numeric_summaries WHERE series_id = $1",
+        receipt.series
+    )
+    .fetch_one(&pool)
+    .await?;
     assert_eq!(
         body["inputs"].as_array().unwrap().len(),
         2,

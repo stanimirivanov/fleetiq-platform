@@ -78,15 +78,19 @@ async fn grant_revoke_and_exact_retry_are_atomic_and_audited(
         TenantAccessChangeOutcome::Recorded(TenantAccessChangeEffect::StateChanged)
     );
 
-    let grant_count: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM identity.tenant_action_grants \
-         WHERE tenant_id = 'tenant-a' AND actor_id = 'actor-target' \
-           AND action = 'metadata.read'",
+    let grant_count: i64 = sqlx::query_scalar!(
+        r#"
+        SELECT count(*) AS "count!"
+        FROM identity.tenant_action_grants
+        WHERE tenant_id = 'tenant-a'
+            AND actor_id = 'actor-target'
+            AND action = 'metadata.read'
+        "#
     )
     .fetch_one(&pool)
     .await?;
     let audit_count: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM identity.tenant_access_changes")
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM identity.tenant_access_changes")
             .fetch_one(&pool)
             .await?;
     assert_eq!(grant_count, 0);
@@ -185,7 +189,7 @@ async fn failed_mutation_leaves_no_audit_and_audit_rows_are_immutable(
         )
         .await?;
     for statement in [
-        "UPDATE identity.tenant_access_changes SET state_changed = false",
+        "UPDATE identity.tenant_access_changes SET state_changed = FALSE",
         "DELETE FROM identity.tenant_access_changes",
     ] {
         let error = sqlx::query(statement)
@@ -198,7 +202,7 @@ async fn failed_mutation_leaves_no_audit_and_audit_rows_are_immutable(
 }
 
 async fn seed(pool: &PgPool) -> sqlx::Result<()> {
-    sqlx::query("INSERT INTO metadata.tenants (tenant_id) VALUES ('tenant-a')")
+    sqlx::query!("INSERT INTO metadata.tenants ( tenant_id) VALUES ( 'tenant-a')")
         .execute(pool)
         .await?;
     seed_actor(pool, "actor-admin").await?;
@@ -207,20 +211,30 @@ async fn seed(pool: &PgPool) -> sqlx::Result<()> {
 }
 
 async fn seed_actor(pool: &PgPool, actor_id: &str) -> sqlx::Result<()> {
-    sqlx::query("INSERT INTO identity.actors (actor_id) VALUES ($1)")
-        .bind(actor_id)
-        .execute(pool)
-        .await?;
+    sqlx::query!(
+        "INSERT INTO identity.actors ( actor_id) VALUES ( $1)",
+        actor_id
+    )
+    .execute(pool)
+    .await?;
     Ok(())
 }
 
 async fn seed_grant(pool: &PgPool, actor_id: &str, action: &str) -> sqlx::Result<()> {
-    sqlx::query(
-        "INSERT INTO identity.tenant_action_grants (tenant_id, actor_id, action) \
-         VALUES ('tenant-a', $1, $2)",
+    sqlx::query!(
+        r"
+        INSERT INTO identity.tenant_action_grants (
+            tenant_id,
+            actor_id,
+            action)
+        VALUES (
+            'tenant-a',
+            $1,
+            $2)
+        ",
+        actor_id,
+        action
     )
-    .bind(actor_id)
-    .bind(action)
     .execute(pool)
     .await?;
     Ok(())
@@ -256,7 +270,7 @@ fn request(
 }
 
 async fn audit_count(pool: &PgPool) -> sqlx::Result<i64> {
-    sqlx::query_scalar("SELECT count(*) FROM identity.tenant_access_changes")
+    sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM identity.tenant_access_changes")
         .fetch_one(pool)
         .await
 }
@@ -326,12 +340,22 @@ async fn delivery_retries_keep_original_time_and_effect_but_exact_commands_compa
         service.apply(manage_access(&pool).await?, retry).await?,
         TenantAccessChangeOutcome::AlreadyRecorded(TenantAccessChangeEffect::StateChanged)
     );
-    assert_eq!(sqlx::query_scalar::<_,i64>("SELECT recorded_at_ms FROM identity.tenant_access_changes WHERE tenant_id='tenant-a' AND change_id='delivery'").fetch_one(&pool).await?,100);
+    assert_eq!(
+        sqlx::query_scalar!(
+            r"
+            SELECT recorded_at_ms
+            FROM identity.tenant_access_changes
+            WHERE tenant_id = 'tenant-a'
+                AND change_id = 'delivery'
+            "
+        )
+        .fetch_one(&pool)
+        .await?,
+        100
+    );
     assert_eq!(audit_count(&pool).await?, 2);
     assert_eq!(
-        sqlx::query_scalar::<_, i64>(
-            "SELECT count(*) FROM identity.tenant_action_grants WHERE actor_id='actor-target'"
-        )
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM identity.tenant_action_grants WHERE actor_id = 'actor-target'")
         .fetch_one(&pool)
         .await?,
         0

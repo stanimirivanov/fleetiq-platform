@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO ingestion.accepted_messages (\n            tenant_id,\n            message_id,\n            device_asset_id,\n            protocol_package_id,\n            protocol_package_version,\n            received_at_ms,\n            payload)\n        VALUES (\n            $1,\n            $2,\n            $3,\n            $4,\n            $5,\n            $6,\n            $7)\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Int8",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c8c6cefea2613f529c6614eb4dd133bface5ff31c241efbd2f940153b328eeb4"
+}

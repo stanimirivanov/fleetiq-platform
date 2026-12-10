@@ -58,18 +58,29 @@ fn imei(value: &str) -> ExternalIdentifier {
 }
 
 async fn seed_tenant_and_asset_type(pool: &PgPool, tenant: &str) -> sqlx::Result<()> {
-    sqlx::query("INSERT INTO metadata.tenants (tenant_id) VALUES ($1)")
-        .bind(tenant)
-        .execute(pool)
-        .await?;
-    sqlx::query(
-        r"
-        INSERT INTO metadata.asset_type_definitions
-            (tenant_id, type_id, version, display_name, property_count)
-        VALUES ($1, 'generic.machine', 1, 'Machine', 0)
-        ",
+    sqlx::query!(
+        "INSERT INTO metadata.tenants ( tenant_id) VALUES ( $1)",
+        tenant
     )
-    .bind(tenant)
+    .execute(pool)
+    .await?;
+    sqlx::query!(
+        r"
+        INSERT INTO metadata.asset_type_definitions (
+            tenant_id,
+            type_id,
+            version,
+            display_name,
+            property_count)
+        VALUES (
+            $1,
+            'generic.machine',
+            1,
+            'Machine',
+            0)
+        ",
+        tenant
+    )
     .execute(pool)
     .await?;
     Ok(())
@@ -188,7 +199,7 @@ async fn catalogue_pages_asset_summaries_in_tenant_id_order(
 async fn missing_asset_type_version_is_an_invalid_reference(
     pool: PgPool,
 ) -> Result<(), Box<dyn Error>> {
-    sqlx::query("INSERT INTO metadata.tenants (tenant_id) VALUES ('tenant-a')")
+    sqlx::query!("INSERT INTO metadata.tenants ( tenant_id) VALUES ( 'tenant-a')")
         .execute(&pool)
         .await?;
     let repository = PostgresAssetRepository::new(pool);

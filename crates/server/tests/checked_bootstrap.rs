@@ -22,12 +22,13 @@ async fn checked_bootstrap_uses_only_explicit_dml_grants_and_retries_without_ddl
 
     let result = async {
         let grants = [
-            format!("GRANT USAGE ON SCHEMA identity, public TO {role}"),
+            format!("GRANT USAGE ON SCHEMA IDENTITY, public TO {role}"),
             format!("GRANT SELECT ON public._sqlx_migrations TO {role}"),
             format!(
-                "GRANT SELECT, INSERT ON identity.platform_bootstrap, \
-                 identity.actors, identity.external_actor_identities, \
-                 identity.platform_action_grants TO {role}"
+                indoc::indoc! { r"
+                    GRANT SELECT, INSERT ON identity.platform_bootstrap, identity.actors, identity.external_actor_identities, identity.platform_action_grants TO {role}
+                    " },
+                role = role
             ),
         ];
         for statement in grants {
@@ -42,7 +43,7 @@ async fn checked_bootstrap_uses_only_explicit_dml_grants_and_retries_without_ddl
             .max_connections(1)
             .connect(url.as_str())
             .await?;
-        let ddl_denied = sqlx::query("CREATE TABLE identity.forbidden_ddl (id integer)")
+        let ddl_denied = sqlx::query!("CREATE TABLE identity.forbidden_ddl ( id integer)")
             .execute(&restricted)
             .await
             .is_err();
@@ -64,8 +65,13 @@ async fn checked_bootstrap_uses_only_explicit_dml_grants_and_retries_without_ddl
         {
             return Err(std::io::Error::other("bootstrap retry was not idempotent").into());
         }
-        let evidence: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM identity.platform_bootstrap WHERE actor_id='operator-302')",
+        let evidence: bool = sqlx::query_scalar!(
+            r#"
+            SELECT EXISTS (
+                    SELECT 1
+                    FROM identity.platform_bootstrap
+                    WHERE actor_id = 'operator-302') AS "exists!"
+            "#
         )
         .fetch_one(&pool)
         .await?;

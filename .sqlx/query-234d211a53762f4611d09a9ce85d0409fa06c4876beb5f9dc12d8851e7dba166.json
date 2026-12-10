@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE\n            analytics.alert_notification_delivery\n        SET accepted_version = 2,\n            resolved_until = transaction_timestamp() - interval '1 day'\n        WHERE destination IN (\n                SELECT decode(lpad(to_hex(g), 64, 'f'), 'hex')\n                FROM generate_series(1, 8) g)\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "234d211a53762f4611d09a9ce85d0409fa06c4876beb5f9dc12d8851e7dba166"
+}

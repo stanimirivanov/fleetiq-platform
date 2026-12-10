@@ -1,0 +1,54 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT type_id,\n                version,\n                display_name\n            FROM metadata.asset_type_definitions\n            WHERE tenant_id = $1\n                AND type_id = $2\n                AND version = $3\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "type_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "metadata.asset_type_definitions",
+            "name": "type_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "version",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "metadata.asset_type_definitions",
+            "name": "version"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "display_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "metadata.asset_type_definitions",
+            "name": "display_name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "65c3c9167d70cab2af3607a6e31fcc26ed531f98058285ef7cbd922ec78dffb8"
+}

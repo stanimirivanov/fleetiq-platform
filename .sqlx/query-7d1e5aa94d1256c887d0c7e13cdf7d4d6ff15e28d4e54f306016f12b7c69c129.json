@@ -1,0 +1,61 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT COALESCE($3, c.generation) AS generation,\n                r.revision,\n                r.actor_id,\n                r.recorded_at_ms\n            FROM analytics.alert_rules c\n                LEFT JOIN analytics.alert_rule_activation_changes r ON r.tenant_id = c.tenant_id\n                    AND r.rule_id = c.rule_id\n                    AND r.generation = COALESCE($3, c.generation)\n            WHERE c.tenant_id = $1\n                AND c.rule_id = $2\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "generation",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "revision",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "analytics.alert_rule_activation_changes",
+            "name": "revision"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "actor_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "analytics.alert_rule_activation_changes",
+            "name": "actor_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "recorded_at_ms",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "analytics.alert_rule_activation_changes",
+            "name": "recorded_at_ms"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "7d1e5aa94d1256c887d0c7e13cdf7d4d6ff15e28d4e54f306016f12b7c69c129"
+}

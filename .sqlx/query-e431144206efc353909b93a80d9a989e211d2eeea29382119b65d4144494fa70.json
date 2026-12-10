@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT outputs -> 0 ->> 'value' AS \"value!\" FROM analytics.evaluations WHERE evaluation_id = 'fresh'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "value!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "e431144206efc353909b93a80d9a989e211d2eeea29382119b65d4144494fa70"
+}

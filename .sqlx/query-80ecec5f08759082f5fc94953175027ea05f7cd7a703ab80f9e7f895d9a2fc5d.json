@@ -1,0 +1,69 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT d.series_id,\n                d.revision,\n                d.observed_at_ms,\n                d.body - 'inputs' AS \"body!\"\n            FROM history.numeric_summary_series s\n                JOIN history.numeric_summaries d USING (tenant_id, series_id)\n            WHERE s.tenant_id = $1\n                AND s.asset_id = $2\n                AND s.property_id = $3\n                AND s.property_version = $4\n                AND s.start_ms = $5\n                AND s.end_ms = $6\n                AND s.width_ms = $7\n                AND s.algorithm = 1\n                AND s.manifest_id IS NOT DISTINCT FROM $8\n                AND s.restore_generation IS NOT DISTINCT FROM $9\n                AND d.revision = COALESCE($11::bigint, s.revision)\n                AND ($10::bigint IS NULL\n                    OR s.series_id = $10)\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "series_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "history.numeric_summaries",
+            "name": "series_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "revision",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "history.numeric_summaries",
+            "name": "revision"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "observed_at_ms",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "history.numeric_summaries",
+            "name": "observed_at_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "body!",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "80ecec5f08759082f5fc94953175027ea05f7cd7a703ab80f9e7f895d9a2fc5d"
+}

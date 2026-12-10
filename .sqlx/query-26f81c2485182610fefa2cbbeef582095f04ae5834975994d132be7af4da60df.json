@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            WITH inserted_asset AS (\n                INSERT INTO metadata.assets (\n                    tenant_id,\n                    asset_id,\n                    type_id,\n                    type_version,\n                    display_name)\n                VALUES (\n                    $1,\n                    $2,\n                    $3,\n                    $4,\n                    $5)\n            RETURNING tenant_id,\n                asset_id)\n            INSERT INTO metadata.asset_external_identifiers (\n                tenant_id,\n                asset_id,\n                identifier_kind,\n                authority,\n                identifier_value)\n            SELECT inserted_asset.tenant_id,\n                inserted_asset.asset_id,\n                identifier.identifier_kind,\n                identifier.authority,\n                identifier.identifier_value\n            FROM inserted_asset\n                CROSS JOIN UNNEST($6::text[], $7::text[], $8::text[]) AS identifier (identifier_kind,\n                    authority,\n                    identifier_value)\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Int8",
+        "Text",
+        "TextArray",
+        "TextArray",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "26f81c2485182610fefa2cbbeef582095f04ae5834975994d132be7af4da60df"
+}

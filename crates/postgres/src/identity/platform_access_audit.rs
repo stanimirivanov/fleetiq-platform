@@ -35,18 +35,26 @@ impl PlatformAccessAuditRepository for PostgresPlatformAccessAuditRepository {
         let fetch_limit = requested + 1;
 
         let rows = sqlx::query!(
-            r#"
-            SELECT change_id, administrator_actor_id, target_actor_id, action,
-                   change_kind, recorded_at_ms, state_changed
+            r"
+            SELECT change_id,
+                administrator_actor_id,
+                target_actor_id,
+                action,
+                change_kind,
+                recorded_at_ms,
+                state_changed
             FROM identity.platform_access_changes
             WHERE $1::bigint IS NULL
-               OR (recorded_at_ms, change_id) < ($1, $2)
-            ORDER BY recorded_at_ms DESC, change_id DESC
+                OR (recorded_at_ms,
+                    change_id) < ($1,
+                    $2)
+            ORDER BY recorded_at_ms DESC,
+                change_id DESC
             LIMIT $3
-            "#,
+            ",
             after_recorded_at,
             after_change_id,
-            fetch_limit,
+            fetch_limit
         )
         .fetch_all(&self.pool)
         .await

@@ -124,7 +124,7 @@ async fn seed(pool: &PgPool) -> Result<(), Box<dyn Error>> {
             UnixTimeMillis::new(1),
         ))
         .await?;
-    sqlx::query("INSERT INTO identity.actors (actor_id) VALUES ('target-a')")
+    sqlx::query!("INSERT INTO identity.actors ( actor_id) VALUES ( 'target-a')")
         .execute(pool)
         .await?;
     Ok(())
@@ -153,18 +153,34 @@ async fn seed_audit(
     recorded_at: i64,
     state_changed: bool,
 ) -> sqlx::Result<()> {
-    sqlx::query(
-        "INSERT INTO identity.external_identity_changes \
-         (change_id, administrator_actor_id, target_actor_id, authority_id, \
-          subject, change_kind, recorded_at_ms, state_changed) \
-         VALUES ($1, 'operator-a', 'target-a', $2, $3, $4, $5, $6)",
+    sqlx::query!(
+        r"
+        INSERT INTO identity.external_identity_changes (
+            change_id,
+            administrator_actor_id,
+            target_actor_id,
+            authority_id,
+            subject,
+            change_kind,
+            recorded_at_ms,
+            state_changed)
+        VALUES (
+            $1,
+            'operator-a',
+            'target-a',
+            $2,
+            $3,
+            $4,
+            $5,
+            $6)
+        ",
+        change_id,
+        authority_id,
+        subject,
+        kind,
+        recorded_at,
+        state_changed
     )
-    .bind(change_id)
-    .bind(authority_id)
-    .bind(subject)
-    .bind(kind)
-    .bind(recorded_at)
-    .bind(state_changed)
     .execute(pool)
     .await?;
     Ok(())

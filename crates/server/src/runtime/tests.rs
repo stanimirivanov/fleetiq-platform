@@ -19,7 +19,7 @@ async fn missing_schema_is_rejected_before_listener_binding(
         Err(ServerError::Schema(_))
     ));
     let present: Option<String> =
-        sqlx::query_scalar("SELECT to_regclass('public._sqlx_migrations')::text")
+        sqlx::query_scalar!("SELECT to_regclass('public._sqlx_migrations')::text")
             .fetch_one(&pool)
             .await?;
     assert!(present.is_none());
@@ -41,7 +41,7 @@ async fn check_mode_starts_with_a_no_ddl_read_only_role(
         .max_connections(1)
         .connect(url.as_str())
         .await?;
-    let role: String = sqlx::query_scalar("SELECT current_user::text")
+    let role: String = sqlx::query_scalar!("SELECT CURRENT_USER::text AS \"current_user!\"")
         .fetch_one(&control)
         .await?;
     assert_eq!(role, "pg_read_all_data");
@@ -210,7 +210,7 @@ async fn assert_readiness_deadline(
         .await?;
 
         let mut lock = pool.begin().await?;
-        sqlx::query("LOCK TABLE public._sqlx_migrations IN ACCESS EXCLUSIVE MODE")
+        sqlx::query!("LOCK TABLE public._sqlx_migrations IN ACCESS EXCLUSIVE MODE")
             .execute(&mut *lock)
             .await?;
         let response = client

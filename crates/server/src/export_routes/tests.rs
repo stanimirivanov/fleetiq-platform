@@ -40,7 +40,33 @@ async fn setup(pool: &PgPool) -> Router {
     .execute(pool)
     .await
     .unwrap();
-    sqlx::raw_sql("INSERT INTO identity.tenant_action_grants VALUES('tenant-a','operator-a','operations.manage'); INSERT INTO history.lifecycle_policies(tenant_id,revision,actor_id,hot_days,archive_days,max_jobs,max_bytes) VALUES('tenant-a',1,'operator-a',7,30,4,16777216)").execute(pool).await.unwrap();
+    sqlx::raw_sql(indoc::indoc! { r"
+        INSERT INTO identity.tenant_action_grants
+        VALUES (
+            'tenant-a',
+            'operator-a',
+            'operations.manage');
+
+        INSERT INTO history.lifecycle_policies (
+            tenant_id,
+            revision,
+            actor_id,
+            hot_days,
+            archive_days,
+            max_jobs,
+            max_bytes)
+        VALUES (
+            'tenant-a',
+            1,
+            'operator-a',
+            7,
+            30,
+            4,
+            16777216)
+        " })
+    .execute(pool)
+    .await
+    .unwrap();
     app(pool, false)
 }
 fn body() -> Value {
@@ -160,7 +186,7 @@ async fn creation_retry_status_download_and_cancellation_are_exact(pool: PgPool)
         &fleetiq_domain::PropertyValue::Integer(i64::MAX)
     );
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM history.work_reservations")
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM history.work_reservations")
             .fetch_one(&pool)
             .await
             .unwrap(),
@@ -199,7 +225,7 @@ async fn authority_is_current_and_operational_mutations_are_independent(pool: Pg
         .0,
         StatusCode::FORBIDDEN
     );
-    sqlx::query("INSERT INTO identity.tenant_action_grants VALUES('tenant-b','operator-a','telemetry.read')").execute(&pool).await.unwrap();
+    sqlx::query!("INSERT INTO identity.tenant_action_grants VALUES ( 'tenant-b', 'operator-a', 'telemetry.read')").execute(&pool).await.unwrap();
     assert_eq!(
         json_response(
             &app,
@@ -211,7 +237,16 @@ async fn authority_is_current_and_operational_mutations_are_independent(pool: Pg
         .0,
         StatusCode::NOT_FOUND
     );
-    sqlx::query("DELETE FROM identity.tenant_action_grants WHERE tenant_id='tenant-a' AND action='operations.manage'").execute(&pool).await.unwrap();
+    sqlx::query!(
+        r"
+        DELETE FROM identity.tenant_action_grants
+        WHERE tenant_id = 'tenant-a'
+            AND action = 'operations.manage'
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     assert_eq!(
         json_response(
             &app,
@@ -235,7 +270,7 @@ async fn authority_is_current_and_operational_mutations_are_independent(pool: Pg
             .0,
         StatusCode::OK
     );
-    sqlx::query("DELETE FROM identity.tenant_action_grants WHERE tenant_id='tenant-a' AND action='telemetry.read'").execute(&pool).await.unwrap();
+    sqlx::query!("DELETE FROM identity.tenant_action_grants WHERE tenant_id = 'tenant-a' AND action = 'telemetry.read'").execute(&pool).await.unwrap();
     for suffix in [format!("/{id}"), format!("/{id}/download")] {
         assert_eq!(
             json_response(&app, Method::GET, &format!("{ROOT}/jobs{suffix}"), None)
@@ -266,14 +301,14 @@ async fn partial_transfer_holds_capacity_and_ranges_and_expiry_are_explicit(pool
     assert_eq!(response.status(), StatusCode::OK);
     drop(response);
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM history.work_reservations")
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM history.work_reservations")
             .fetch_one(&pool)
             .await
             .unwrap(),
         1
     );
-    sqlx::query(
-        "UPDATE history.work_reservations SET expires_at=clock_timestamp()-interval '1 second'",
+    sqlx::query!(
+        "UPDATE history.work_reservations SET expires_at = clock_timestamp() - interval '1 second'"
     )
     .execute(&pool)
     .await
@@ -286,10 +321,12 @@ async fn partial_transfer_holds_capacity_and_ranges_and_expiry_are_explicit(pool
         panic!("reserve")
     };
     budgets.release(&tenant, res).await.unwrap();
-    sqlx::query("UPDATE history.export_jobs SET expires_at=clock_timestamp()-interval '1 second'")
-        .execute(&pool)
-        .await
-        .unwrap();
+    sqlx::query!(
+        "UPDATE history.export_jobs SET expires_at = clock_timestamp() - interval '1 second'"
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     assert_eq!(
         json_response(&app, Method::GET, &path, None).await.0,
         StatusCode::GONE
@@ -375,7 +412,29 @@ async fn browser_mutations_and_closed_requests_cannot_bypass_authority(pool: PgP
 async fn global_transfer_limit_is_independent_of_tenant_capacity(pool: PgPool) {
     let app = setup(&pool).await;
     let (id, _) = create(&app).await;
-    sqlx::query("INSERT INTO history.lifecycle_policies(tenant_id,revision,actor_id,hot_days,archive_days,max_jobs,max_bytes) VALUES('tenant-a',2,'operator-a',7,30,20,67108864)").execute(&pool).await.unwrap();
+    sqlx::query!(
+        r"
+        INSERT INTO history.lifecycle_policies (
+            tenant_id,
+            revision,
+            actor_id,
+            hot_days,
+            archive_days,
+            max_jobs,
+            max_bytes)
+        VALUES (
+            'tenant-a',
+            2,
+            'operator-a',
+            7,
+            30,
+            20,
+            67108864)
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     let mut held = Vec::new();
     for _ in 0..8 {
         let response = app
@@ -425,7 +484,7 @@ async fn head_metadata_never_reads_a_file_or_reserves_transfer_capacity(pool: Pg
             .is_empty()
     );
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM history.work_reservations")
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM history.work_reservations")
             .fetch_one(&pool)
             .await
             .unwrap(),
@@ -472,7 +531,31 @@ async fn mutation_cannot_combine_telemetry_and_operations_from_different_actors(
         )
     }
     drop(setup(&pool).await);
-    sqlx::raw_sql("DELETE FROM identity.tenant_action_grants WHERE tenant_id='tenant-a' AND actor_id='operator-a' AND action='operations.manage'; INSERT INTO identity.actors VALUES('operator-b'); INSERT INTO identity.external_actor_identities VALUES('workload','operator-b','operator-b'); INSERT INTO identity.tenant_action_grants VALUES('tenant-a','operator-b','operations.manage')").execute(&pool).await.unwrap();
+    sqlx::raw_sql(indoc::indoc! { r"
+        DELETE FROM identity.tenant_action_grants
+        WHERE tenant_id = 'tenant-a'
+            AND actor_id = 'operator-a'
+            AND action = 'operations.manage';
+
+        INSERT INTO identity.actors
+        VALUES (
+            'operator-b');
+
+        INSERT INTO identity.external_actor_identities
+        VALUES (
+            'workload',
+            'operator-b',
+            'operator-b');
+
+        INSERT INTO identity.tenant_action_grants
+        VALUES (
+            'tenant-a',
+            'operator-b',
+            'operations.manage')
+        " })
+    .execute(&pool)
+    .await
+    .unwrap();
     let app = crate::export_routes::router(
         pool.clone(),
         ChangedIdentity {
@@ -494,7 +577,7 @@ async fn mutation_cannot_combine_telemetry_and_operations_from_different_actors(
         StatusCode::FORBIDDEN
     );
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM history.export_jobs")
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM history.export_jobs")
             .fetch_one(&pool)
             .await
             .unwrap(),

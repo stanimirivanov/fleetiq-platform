@@ -13,8 +13,29 @@ pub(crate) async fn setup(pool: &PgPool) -> Router {
     .execute(pool)
     .await
     .unwrap();
-    sqlx::raw_sql("INSERT INTO identity.tenant_action_grants VALUES ('tenant-a','operator-a','alerts.read'),('tenant-a','operator-a','alerts.manage'),('tenant-a','operator-a','metadata.read'),('tenant-b','operator-a','alerts.read');")
-        .execute(pool).await.unwrap();
+    sqlx::raw_sql(indoc::indoc! { r"
+        INSERT INTO identity.tenant_action_grants
+        VALUES
+            (
+                'tenant-a',
+                'operator-a',
+                'alerts.read'),
+            (
+                'tenant-a',
+                'operator-a',
+                'alerts.manage'),
+            (
+                'tenant-a',
+                'operator-a',
+                'metadata.read'),
+            (
+                'tenant-b',
+                'operator-a',
+                'alerts.read');
+        " })
+    .execute(pool)
+    .await
+    .unwrap();
     seed_calculator_topology(pool, "tenant-a").await;
     let config = crate::ServerConfig::from_values("postgres://localhost/test", "127.0.0.1:0")
         .unwrap()
@@ -36,19 +57,78 @@ pub(crate) async fn seed_calculator_topology(pool: &PgPool, tenant: &str) {
     // The asset type membership constraint is checked at commit.
     let mut transaction = pool.begin().await.unwrap();
     for statement in [
-        "INSERT INTO metadata.property_definitions
-            (tenant_id,property_id,version,display_name,value_kind,canonical_unit)
-         VALUES ($1,'mean.voltage',1,'Mean','decimal','volt')",
-        "INSERT INTO metadata.asset_type_definitions
-            (tenant_id,type_id,version,display_name,property_count)
-         VALUES ($1,'calculated',1,'Calculated',1)",
-        "INSERT INTO metadata.asset_type_properties
-            (tenant_id,type_id,type_version,property_id,property_version,property_ordinal)
-         VALUES ($1,'calculated',1,'mean.voltage',1,1)",
-        "INSERT INTO metadata.assets (tenant_id,asset_id,type_id,type_version,display_name)
-         VALUES ($1,'result','calculated',1,'Result')",
-        "INSERT INTO analytics.calculator_definitions
-         VALUES ($1,'mean','1','window-mean-v1','electrical.voltage',1,'mean.voltage',1)",
+        indoc::indoc! { r"
+            INSERT INTO metadata.property_definitions (
+                tenant_id,
+                property_id,
+                version,
+                display_name,
+                value_kind,
+                canonical_unit)
+            VALUES (
+                $1,
+                'mean.voltage',
+                1,
+                'Mean',
+                'decimal',
+                'volt')
+            " },
+        indoc::indoc! { r"
+            INSERT INTO metadata.asset_type_definitions (
+                tenant_id,
+                type_id,
+                version,
+                display_name,
+                property_count)
+            VALUES (
+                $1,
+                'calculated',
+                1,
+                'Calculated',
+                1)
+            " },
+        indoc::indoc! { r"
+            INSERT INTO metadata.asset_type_properties (
+                tenant_id,
+                type_id,
+                type_version,
+                property_id,
+                property_version,
+                property_ordinal)
+            VALUES (
+                $1,
+                'calculated',
+                1,
+                'mean.voltage',
+                1,
+                1)
+            " },
+        indoc::indoc! { r"
+            INSERT INTO metadata.assets (
+                tenant_id,
+                asset_id,
+                type_id,
+                type_version,
+                display_name)
+            VALUES (
+                $1,
+                'result',
+                'calculated',
+                1,
+                'Result')
+            " },
+        indoc::indoc! { r"
+            INSERT INTO analytics.calculator_definitions
+            VALUES (
+                $1,
+                'mean',
+                '1',
+                'window-mean-v1',
+                'electrical.voltage',
+                1,
+                'mean.voltage',
+                1)
+            " },
     ] {
         sqlx::query(statement)
             .bind(tenant)
@@ -72,14 +152,16 @@ pub(crate) async fn rule_for_tenant(
     threshold: &str,
     hold: u32,
 ) {
-    sqlx::query("SELECT analytics.create_alert_rule_revision($1,$2,1,'operator-a',$3)")
-        .bind(tenant)
-        .bind(id)
-        .bind(definition(threshold, hold))
-        .execute(pool)
-        .await
-        .unwrap();
-    sqlx::query("SELECT analytics.change_alert_rule_activation($1,$2,0,1,'operator-a')")
+    sqlx::query!(
+        "SELECT analytics.create_alert_rule_revision ($1, $2, 1, 'operator-a', $3)",
+        tenant,
+        id,
+        definition(threshold, hold)
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+    sqlx::query("SELECT analytics.change_alert_rule_activation ($1, $2, 0, 1, 'operator-a')")
         .bind(tenant)
         .bind(id)
         .execute(pool)
@@ -87,16 +169,115 @@ pub(crate) async fn rule_for_tenant(
         .unwrap();
 }
 pub(crate) async fn boundary(pool: &PgPool) -> i64 {
-    sqlx::query_scalar("SELECT GREATEST(max(recorded_at_ms),9007199254740993::bigint) FROM analytics.alert_rule_activation_changes").fetch_one(pool).await.unwrap()
+    sqlx::query_scalar!(
+        r#"
+        SELECT GREATEST (max(recorded_at_ms), 9007199254740993::bigint) AS "recorded_at_ms!"
+        FROM analytics.alert_rule_activation_changes
+        "#
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap()
 }
 pub(crate) async fn append_evidence(pool: &PgPool, id: &str, start: i64, value: Option<&str>) {
     let outputs=value.map_or_else(||json!([]),|v|json!([{"asset":"result","property":"mean.voltage","version":1,"kind":"decimal","value":v,"unit":"volt"}]));
     let key = json!({"scope":"asset-a","calculator":"mean","version":"1","configuration":id,"start":start,"end":start+1000,"finalize":start+1000,"known":start+1000,"inputs":[]});
-    sqlx::query("INSERT INTO analytics.evaluations(tenant_id,evaluation_id,replay_key,key_digest,evaluated_at_ms,outcome,outputs,minimum_samples) VALUES('tenant-a',$1,$2,sha256(convert_to($2::jsonb::text,'UTF8')),$3,$4,$5,1)")
-        .bind(id).bind(key).bind(start+1000).bind(if value.is_some(){"complete"}else{"insufficient"}).bind(outputs).execute(pool).await.unwrap();
-    sqlx::query("INSERT INTO analytics.calculator_schedules(tenant_id,schedule_id,calculator_id,calculator_version,configuration_id,scope_asset_id,target_asset_id,first_start_ms,window_ms,lateness_ms,minimum_samples,next_start_ms) VALUES('tenant-a',$1,'mean','1',$1,'asset-a','result',$2,1000,0,1,$2)")
-        .bind(id).bind(start).execute(pool).await.unwrap();
-    sqlx::query("INSERT INTO analytics.calculator_work(tenant_id,evaluation_id,schedule_id,start_ms,request,generation,status) VALUES('tenant-a',$1,$1,$2,'{\"target\":\"result\"}',1,'done')").bind(id).bind(start).execute(pool).await.unwrap();
+    sqlx::query!(
+        r"
+        INSERT INTO analytics.evaluations (
+            tenant_id,
+            evaluation_id,
+            replay_key,
+            key_digest,
+            evaluated_at_ms,
+            outcome,
+            outputs,
+            minimum_samples)
+        VALUES (
+            'tenant-a',
+            $1,
+            $2,
+            sha256 (
+                convert_to(
+                    $2 ::jsonb::text, 'UTF8')),
+            $3,
+            $4,
+            $5,
+            1)
+        ",
+        id,
+        key,
+        start + 1000,
+        if value.is_some() {
+            "complete"
+        } else {
+            "insufficient"
+        },
+        outputs
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+    sqlx::query!(
+        r"
+        INSERT INTO analytics.calculator_schedules (
+            tenant_id,
+            schedule_id,
+            calculator_id,
+            calculator_version,
+            configuration_id,
+            scope_asset_id,
+            target_asset_id,
+            first_start_ms,
+            window_ms,
+            lateness_ms,
+            minimum_samples,
+            next_start_ms)
+        VALUES (
+            'tenant-a',
+            $1,
+            'mean',
+            '1',
+            $1,
+            'asset-a',
+            'result',
+            $2,
+            1000,
+            0,
+            1,
+            $2)
+        ",
+        id,
+        start
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+    sqlx::query!(
+        r#"
+        INSERT INTO analytics.calculator_work (
+            tenant_id,
+            evaluation_id,
+            schedule_id,
+            start_ms,
+            request,
+            generation,
+            status)
+        VALUES (
+            'tenant-a',
+            $1,
+            $1,
+            $2,
+            '{"target":"result"}',
+            1,
+            'done')
+        "#,
+        id,
+        start
+    )
+    .execute(pool)
+    .await
+    .unwrap();
 }
 pub(crate) async fn publish(pool: &PgPool, id: &str, start: i64, value: Option<&str>) {
     append_evidence(pool, id, start, value).await;
@@ -192,7 +373,7 @@ async fn exact_detail_and_history_preserve_pinned_rule_and_evidence(pool: PgPool
         .body(Body::empty())
         .unwrap();
     assert_eq!(response(&app, request).await.1["outputs"][0]["value"], "50");
-    sqlx::query("DELETE FROM identity.tenant_action_grants WHERE tenant_id='tenant-a' AND action='telemetry.read'").execute(&pool).await.unwrap();
+    sqlx::query!("DELETE FROM identity.tenant_action_grants WHERE tenant_id = 'tenant-a' AND action = 'telemetry.read'").execute(&pool).await.unwrap();
     let request = Request::builder()
         .uri(evidence_path)
         .header("authorization", format!("Bearer {TOKEN}"))
@@ -219,7 +400,7 @@ async fn exact_detail_and_history_preserve_pinned_rule_and_evidence(pool: PgPool
     }
     assert_eq!(versions, ["1", "2", "3"]);
     sqlx::query(
-        "SELECT analytics.change_alert_rule_activation('tenant-a','high',1,NULL,'operator-a')",
+        "SELECT analytics.change_alert_rule_activation ('tenant-a', 'high', 1, NULL, 'operator-a')",
     )
     .execute(&pool)
     .await
@@ -315,7 +496,7 @@ async fn empty_unobserved_missing_and_unknown_evidence_are_distinct(pool: PgPool
         .1,
         json!({"transitions":[],"next_after":null})
     );
-    sqlx::query("UPDATE analytics.alert_lifecycles SET phase='firing' WHERE rule_id='high'")
+    sqlx::query!("UPDATE analytics.alert_lifecycles SET phase = 'firing' WHERE rule_id = 'high'")
         .execute(&pool)
         .await
         .unwrap();
@@ -351,7 +532,7 @@ async fn permission_and_tenant_checks_precede_feature_discovery(pool: PgPool) {
     }
     let request = Request::builder().uri(ROOT).body(Body::empty()).unwrap();
     assert_eq!(response(&app, request).await.0, StatusCode::UNAUTHORIZED);
-    sqlx::query("DELETE FROM identity.tenant_action_grants WHERE action='alerts.read' AND tenant_id='tenant-a'").execute(&pool).await.unwrap();
+    sqlx::query!("DELETE FROM identity.tenant_action_grants WHERE action = 'alerts.read' AND tenant_id = 'tenant-a'").execute(&pool).await.unwrap();
     for suffix in [
         "?phase=bogus&limit=0",
         "/high/revisions/bad",
@@ -359,19 +540,17 @@ async fn permission_and_tenant_checks_precede_feature_discovery(pool: PgPool) {
     ] {
         assert_eq!(get(&app, suffix).await.0, StatusCode::FORBIDDEN);
     }
-    sqlx::query(
-        "INSERT INTO identity.tenant_action_grants VALUES('tenant-a','operator-a','alerts.read')",
-    )
+    sqlx::query!("INSERT INTO identity.tenant_action_grants VALUES ( 'tenant-a', 'operator-a', 'alerts.read')")
     .execute(&pool)
     .await
     .unwrap();
     assert_eq!(get(&app, "").await.0, StatusCode::OK);
-    sqlx::query("UPDATE metadata.tenants SET is_active=false WHERE tenant_id='tenant-a'")
+    sqlx::query!("UPDATE metadata.tenants SET is_active = FALSE WHERE tenant_id = 'tenant-a'")
         .execute(&pool)
         .await
         .unwrap();
     assert_eq!(get(&app, "").await.0, StatusCode::FORBIDDEN);
-    sqlx::query("UPDATE identity.actors SET is_active=false WHERE actor_id='operator-a'")
+    sqlx::query!("UPDATE identity.actors SET is_active = FALSE WHERE actor_id = 'operator-a'")
         .execute(&pool)
         .await
         .unwrap();
@@ -494,8 +673,37 @@ async fn browser_session_composition_and_internal_failure_are_bounded(pool: PgPo
         config.client_id(),
         config.identity_authority().as_str()
     );
-    sqlx::query("INSERT INTO identity.browser_sessions(credential_digest,provider_digest,authority_id,subject,actor_id,expires_at_ms) VALUES(encode(sha256(convert_to($1,'UTF8')),'hex'),encode(sha256(convert_to($2,'UTF8')),'hex'),'workload','operator','operator-a',floor(extract(epoch FROM clock_timestamp())*1000)::bigint+60000)")
-        .bind(TOKEN).bind(binding).execute(&pool).await.unwrap();
+    sqlx::query!(
+        r"
+        INSERT INTO identity.browser_sessions (
+            credential_digest,
+            provider_digest,
+            authority_id,
+            subject,
+            actor_id,
+            expires_at_ms)
+        VALUES (
+            encode(
+                sha256 (
+                    convert_to(
+                        $1, 'UTF8')), 'hex'),
+            encode(
+                sha256 (
+                    convert_to(
+                        $2, 'UTF8')), 'hex'),
+            'workload',
+            'operator',
+            'operator-a',
+            floor(
+                extract(
+                    epoch FROM clock_timestamp()) * 1000) ::bigint + 60000)
+        ",
+        TOKEN,
+        binding
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     let auth = crate::browser_identity::BrowserRequestAuthenticator::new(pool.clone(), &config);
     let app = crate::protected_application_router(
         pool.clone(),

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE\n            public._sqlx_migrations\n        SET checksum = $1 || decode(repeat('00', 1024), 'hex')\n        WHERE version = $2\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ba897551aedae03480e38df6f5bd8525a6d4ab607c3f72eab4ed9d8e9cb8cc6d"
+}

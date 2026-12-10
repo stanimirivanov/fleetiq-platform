@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            WITH inserted_definition AS (\n                INSERT INTO metadata.asset_type_definitions (\n                    tenant_id,\n                    type_id,\n                    version,\n                    display_name,\n                    property_count)\n                VALUES (\n                    $1,\n                    $2,\n                    $3,\n                    $4,\n                    $5)\n            RETURNING tenant_id,\n                type_id,\n                version)\n            INSERT INTO metadata.asset_type_properties (\n                tenant_id,\n                type_id,\n                type_version,\n                property_id,\n                property_version,\n                property_ordinal)\n            SELECT inserted_definition.tenant_id,\n                inserted_definition.type_id,\n                inserted_definition.version,\n                property.property_id,\n                property.property_version,\n                property.property_ordinal\n            FROM inserted_definition\n                CROSS JOIN UNNEST($6::text[], $7::bigint[])\n                WITH ORDINALITY AS property (property_id, property_version, property_ordinal)\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int8",
+        "Text",
+        "Int8",
+        "TextArray",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d71b1d37d710ef7fe4f523e2477d76057c47d94843b9d70ae3aabab60772c588"
+}

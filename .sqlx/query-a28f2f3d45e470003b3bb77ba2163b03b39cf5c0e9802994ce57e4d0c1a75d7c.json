@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE history.semantic_work SET binding_revision = 2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "a28f2f3d45e470003b3bb77ba2163b03b39cf5c0e9802994ce57e4d0c1a75d7c"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO identity.tenant_action_grants (\n            tenant_id,\n            actor_id,\n            action)\n        VALUES (\n            'tenant-a',\n            'actor-a',\n            'metadata.manage')\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "8cbb31fedc958bf58e7a3693d5d61cc2efc08351f541173db1400fb08be0d497"
+}

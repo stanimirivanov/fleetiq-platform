@@ -17,7 +17,18 @@ pub(super) async fn insert(
     match value {
         MetadataRevision::Relationship(_) => {
             sqlx::query!(
-                "INSERT INTO metadata.relationship_revision_records (tenant_id,relationship_id,revision,actor_id) VALUES ($1,$2,$3,$4)",
+                r"
+                INSERT INTO metadata.relationship_revision_records (
+                    tenant_id,
+                    relationship_id,
+                    revision,
+                    actor_id)
+                VALUES (
+                    $1,
+                    $2,
+                    $3,
+                    $4)
+                ",
                 value.tenant_id().as_str(),
                 value.id(),
                 number,
@@ -28,7 +39,18 @@ pub(super) async fn insert(
         }
         MetadataRevision::Binding(_) => {
             sqlx::query!(
-                "INSERT INTO metadata.signal_binding_revision_records (tenant_id,binding_id,revision,actor_id) VALUES ($1,$2,$3,$4)",
+                r"
+                INSERT INTO metadata.signal_binding_revision_records (
+                    tenant_id,
+                    binding_id,
+                    revision,
+                    actor_id)
+                VALUES (
+                    $1,
+                    $2,
+                    $3,
+                    $4)
+                ",
                 value.tenant_id().as_str(),
                 value.id(),
                 number,
@@ -70,7 +92,13 @@ impl PostgresRevisionCommandRepository {
         let actor = match requested {
             MetadataRevision::Relationship(_) => {
                 sqlx::query_scalar!(
-                    "SELECT actor_id FROM metadata.relationship_revision_records WHERE tenant_id=$1 AND relationship_id=$2 AND revision=$3",
+                    r"
+                    SELECT actor_id
+                    FROM metadata.relationship_revision_records
+                    WHERE tenant_id = $1
+                        AND relationship_id = $2
+                        AND revision = $3
+                    ",
                     tenant.as_str(),
                     requested.id(),
                     number
@@ -80,7 +108,13 @@ impl PostgresRevisionCommandRepository {
             }
             MetadataRevision::Binding(_) => {
                 sqlx::query_scalar!(
-                    "SELECT actor_id FROM metadata.signal_binding_revision_records WHERE tenant_id=$1 AND binding_id=$2 AND revision=$3",
+                    r"
+                    SELECT actor_id
+                    FROM metadata.signal_binding_revision_records
+                    WHERE tenant_id = $1
+                        AND binding_id = $2
+                        AND revision = $3
+                    ",
                     tenant.as_str(),
                     requested.id(),
                     number

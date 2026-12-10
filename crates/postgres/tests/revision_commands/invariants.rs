@@ -55,13 +55,13 @@ async fn missing_references_and_evidence_immutability_are_enforced_by_postgres(
         append(&pool, &value(binding, 1, 10, "asset-b")).await?;
         let statements = if binding {
             [
-                "UPDATE metadata.signal_binding_revision_records SET actor_id='operator-b'",
+                "UPDATE metadata.signal_binding_revision_records SET actor_id = 'operator-b'",
                 "DELETE FROM metadata.signal_binding_revision_records",
                 "TRUNCATE metadata.signal_binding_revision_records",
             ]
         } else {
             [
-                "UPDATE metadata.relationship_revision_records SET actor_id='operator-b'",
+                "UPDATE metadata.relationship_revision_records SET actor_id = 'operator-b'",
                 "DELETE FROM metadata.relationship_revision_records",
                 "TRUNCATE metadata.relationship_revision_records",
             ]
@@ -82,7 +82,18 @@ async fn deferred_commit_failure_is_an_error_and_exact_retry_can_then_commit(
     pool: PgPool,
 ) -> Result {
     seed(&pool).await?;
-    sqlx::raw_sql("CREATE FUNCTION metadata.test_reject_commit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'test commit failure'; END $$;").execute(&pool).await?;
+    sqlx::raw_sql(indoc::indoc! { r"
+        CREATE FUNCTION metadata.test_reject_commit ()
+            RETURNS TRIGGER
+            LANGUAGE plpgsql
+            AS $$
+        BEGIN
+            RAISE EXCEPTION 'test commit failure';
+        END
+        $$;
+        " })
+    .execute(&pool)
+    .await?;
     for binding in [false, true] {
         let install = if binding {
             "CREATE CONSTRAINT TRIGGER test_commit_failure AFTER INSERT ON metadata.signal_binding_revision_records DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION metadata.test_reject_commit()"

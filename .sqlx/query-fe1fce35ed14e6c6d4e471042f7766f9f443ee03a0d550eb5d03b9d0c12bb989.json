@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO history.numeric_summary_series (\n            tenant_id,\n            asset_id,\n            property_id,\n            property_version,\n            start_ms,\n            end_ms,\n            width_ms)\n        VALUES (\n            'tenant-a',\n            'asset-a',\n            'electrical.voltage',\n            1,\n            0,\n            3000,\n            3000)\n        RETURNING series_id\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "series_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "history.numeric_summary_series",
+            "name": "series_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "fe1fce35ed14e6c6d4e471042f7766f9f443ee03a0d550eb5d03b9d0c12bb989"
+}

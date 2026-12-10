@@ -30,27 +30,33 @@ impl PostgresAssetPropertyChangeView {
         let mut rows = sqlx::query_as!(
             PagedChangeRow,
             r"
-            SELECT change.binding_id, change.binding_revision,
-                   change.event_time_basis, change.event_at_ms,
-                   change.resolution_effective_at_ms,
-                   change.resolution_known_at_ms, binding.target_asset_id,
-                   binding.target_property_id, binding.target_property_version
+            SELECT change.binding_id,
+                change.binding_revision,
+                change.event_time_basis,
+                change.event_at_ms,
+                change.resolution_effective_at_ms,
+                change.resolution_known_at_ms,
+                binding.target_asset_id,
+                binding.target_property_id,
+                binding.target_property_version
             FROM history.asset_property_changes AS change
-            JOIN metadata.signal_binding_revisions AS binding
-              ON binding.tenant_id = change.tenant_id
-             AND binding.binding_id = change.binding_id
-             AND binding.revision = change.binding_revision
-            WHERE change.tenant_id = $1 AND change.message_id = $2
-              AND change.protocol_package_id = $3
-              AND change.protocol_package_version = $4
-              AND change.output_index = $5
-              AND (
-                  $6::text IS NULL
-                  OR (change.binding_id, change.binding_revision, change.event_time_basis)
-                     > ($6::text, $7::numeric, $8::text)
-              )
-            ORDER BY change.binding_id, change.binding_revision,
-                     change.event_time_basis
+                JOIN metadata.signal_binding_revisions AS binding ON binding.tenant_id = change.tenant_id
+                    AND binding.binding_id = change.binding_id
+                    AND binding.revision = change.binding_revision
+            WHERE change.tenant_id = $1
+                AND change.message_id = $2
+                AND change.protocol_package_id = $3
+                AND change.protocol_package_version = $4
+                AND change.output_index = $5
+                AND ($6::text IS NULL
+                    OR (change.binding_id,
+                        change.binding_revision,
+                        change.event_time_basis) > ($6::text,
+                        $7::numeric,
+                        $8::text))
+            ORDER BY change.binding_id,
+                change.binding_revision,
+                change.event_time_basis
             LIMIT $9
             ",
             tenant_id.as_str(),
@@ -61,7 +67,7 @@ impl PostgresAssetPropertyChangeView {
             cursor_binding,
             cursor_revision,
             cursor_basis,
-            i64::from(query.limit()) + 1,
+            i64::from(query.limit()) + 1
         )
         .fetch_all(&self.pool)
         .await

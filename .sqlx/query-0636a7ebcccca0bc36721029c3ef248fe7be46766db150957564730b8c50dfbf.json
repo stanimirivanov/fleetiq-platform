@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT phase\n        FROM analytics.alert_lifecycles\n        WHERE tenant_id = 'tenant-a'\n            AND rule_id = 'high'\n            AND revision = 1\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "phase",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "analytics.alert_lifecycles",
+            "name": "phase"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "0636a7ebcccca0bc36721029c3ef248fe7be46766db150957564730b8c50dfbf"
+}

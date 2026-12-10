@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                UPDATE\n                    ingestion.replay_sessions\n                SET current_sequence = $3,\n                    state = $4\n                WHERE tenant_id = $1\n                    AND session_id = $2\n                ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int8",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2793c9cf509e67274b5f82fdd72f8efdc8188946525b286e17f08799ffb3ab10"
+}

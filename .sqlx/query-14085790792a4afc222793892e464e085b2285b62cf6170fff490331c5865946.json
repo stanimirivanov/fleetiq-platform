@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            UPDATE\n                history.semantic_work\n            SET status = 'completed'\n            WHERE tenant_id = $1\n                AND message_id = $2\n                AND protocol_package_id = $3\n                AND protocol_package_version = $4\n                AND output_index = $5\n                AND binding_id = $6\n                AND binding_revision = $7\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Int8",
+        "Text",
+        "Numeric"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "14085790792a4afc222793892e464e085b2285b62cf6170fff490331c5865946"
+}

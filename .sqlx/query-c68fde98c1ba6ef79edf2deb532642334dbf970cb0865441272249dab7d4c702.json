@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO identity.actor_provisionings (\n            provisioning_id,\n            actor_id,\n            authority_id,\n            subject,\n            provisioner_actor_id,\n            recorded_at_ms)\n        VALUES (\n            'direct-provisioning',\n            'actor-direct',\n            'missing-oidc',\n            'missing-subject',\n            'operator-a',\n            1000)\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "c68fde98c1ba6ef79edf2deb532642334dbf970cb0865441272249dab7d4c702"
+}

@@ -67,6 +67,10 @@ impl SelectedArchive {
     }
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "Keep the setup SQL beside the assertions that exercise the fixture."
+)]
 async fn stage_archive(
     pool: &PgPool,
     tenant: &TenantId,
@@ -74,27 +78,119 @@ async fn stage_archive(
     sqlx::raw_sql(include_str!("../property_history/topology.sql"))
         .execute(pool)
         .await?;
-    sqlx::raw_sql(
-        "INSERT INTO history.lifecycle_policies
-             (tenant_id,revision,actor_id,hot_days,archive_days,max_jobs,max_bytes)
-         VALUES ('tenant-a',1,'operator-a',7,30,3,8388608);
-         INSERT INTO ingestion.accepted_messages
-             (tenant_id,message_id,device_asset_id,protocol_package_id,protocol_package_version,received_at_ms,payload)
-         VALUES ('tenant-a','decimal-1','gateway-1','vendor.protocol','1',2000,'wire'::bytea);
-         INSERT INTO ingestion.decoded_message_results
-             (tenant_id,message_id,protocol_package_id,protocol_package_version,observation_count)
-         VALUES ('tenant-a','decimal-1','vendor.protocol','1',2);
-         INSERT INTO ingestion.decoded_observations
-             (tenant_id,message_id,protocol_package_id,protocol_package_version,output_index,endpoint_id,signal_id,
-              device_recorded_at_ms,value_kind,value_decimal,quality)
-         SELECT 'tenant-a','decimal-1','vendor.protocol','1',n,'can-primary','exact',event_ms,'decimal',value,'good'
-         FROM (VALUES (0,1000,1.2300::numeric),(1,2000,1e260::numeric)) AS evidence(n,event_ms,value);
-         INSERT INTO history.asset_property_changes
-             (tenant_id,message_id,protocol_package_id,protocol_package_version,output_index,binding_id,
-              binding_revision,event_time_basis,event_at_ms,resolution_effective_at_ms,resolution_known_at_ms)
-         VALUES ('tenant-a','decimal-1','vendor.protocol','1',0,'binding-decimal',1,'device_recorded',1000,1000,150),
-                ('tenant-a','decimal-1','vendor.protocol','1',1,'binding-decimal',1,'device_recorded',2000,2000,150);",
-    )
+    sqlx::raw_sql(indoc::indoc! { r"
+        INSERT INTO history.lifecycle_policies (
+            tenant_id,
+            revision,
+            actor_id,
+            hot_days,
+            archive_days,
+            max_jobs,
+            max_bytes)
+        VALUES (
+            'tenant-a',
+            1,
+            'operator-a',
+            7,
+            30,
+            3,
+            8388608);
+
+        INSERT INTO ingestion.accepted_messages (
+            tenant_id,
+            message_id,
+            device_asset_id,
+            protocol_package_id,
+            protocol_package_version,
+            received_at_ms,
+            payload)
+        VALUES (
+            'tenant-a',
+            'decimal-1',
+            'gateway-1',
+            'vendor.protocol',
+            '1',
+            2000,
+            'wire' ::bytea);
+
+        INSERT INTO ingestion.decoded_message_results (
+            tenant_id,
+            message_id,
+            protocol_package_id,
+            protocol_package_version,
+            observation_count)
+        VALUES (
+            'tenant-a',
+            'decimal-1',
+            'vendor.protocol',
+            '1',
+            2);
+
+        INSERT INTO ingestion.decoded_observations (
+            tenant_id,
+            message_id,
+            protocol_package_id,
+            protocol_package_version,
+            output_index,
+            endpoint_id,
+            signal_id,
+            device_recorded_at_ms,
+            value_kind,
+            value_decimal,
+            quality)
+        SELECT 'tenant-a',
+            'decimal-1',
+            'vendor.protocol',
+            '1',
+            n,
+            'can-primary',
+            'exact',
+            event_ms,
+            'decimal',
+            value,
+            'good'
+        FROM (
+        VALUES (0, 1000, 1.2300::numeric),
+            (1, 2000, 1e260::numeric)) AS evidence (n, event_ms, value);
+
+        INSERT INTO history.asset_property_changes (
+            tenant_id,
+            message_id,
+            protocol_package_id,
+            protocol_package_version,
+            output_index,
+            binding_id,
+            binding_revision,
+            event_time_basis,
+            event_at_ms,
+            resolution_effective_at_ms,
+            resolution_known_at_ms)
+        VALUES
+            (
+                'tenant-a',
+                'decimal-1',
+                'vendor.protocol',
+                '1',
+                0,
+                'binding-decimal',
+                1,
+                'device_recorded',
+                1000,
+                1000,
+                150),
+            (
+                'tenant-a',
+                'decimal-1',
+                'vendor.protocol',
+                '1',
+                1,
+                'binding-decimal',
+                1,
+                'device_recorded',
+                2000,
+                2000,
+                150);
+        " })
     .execute(pool)
     .await?;
 
@@ -102,10 +198,10 @@ async fn stage_archive(
     let ArchiveClaim::Claimed(selection) = archives.claim(tenant).await? else {
         panic!("archive selection expected");
     };
-    let digest: Vec<u8> = sqlx::query_scalar("SELECT sha256($1::bytea)")
-        .bind(STAGED_BYTES)
-        .fetch_one(pool)
-        .await?;
+    let digest: Vec<u8> =
+        sqlx::query_scalar!("SELECT sha256 ($1::bytea) AS \"digest!\"", STAGED_BYTES)
+            .fetch_one(pool)
+            .await?;
     let object = ArchiveObject::new(
         digest.try_into().unwrap(),
         i64::try_from(STAGED_BYTES.len())?,

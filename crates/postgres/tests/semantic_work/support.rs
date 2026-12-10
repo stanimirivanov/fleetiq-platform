@@ -16,82 +16,221 @@ use fleetiq_telemetry::{
 };
 use sqlx::PgPool;
 use std::error::Error;
+#[expect(
+    clippy::too_many_lines,
+    reason = "Keep the setup SQL beside the assertions that exercise the fixture."
+)]
 pub(super) async fn setup(
     pool: &PgPool,
     with_binding: bool,
 ) -> Result<DecodedObservation, Box<dyn Error>> {
-    sqlx::query("INSERT INTO metadata.tenants (tenant_id) VALUES ('tenant-a')")
+    sqlx::query!("INSERT INTO metadata.tenants ( tenant_id) VALUES ( 'tenant-a')")
         .execute(pool)
         .await?;
     let mut definitions = pool.begin().await?;
-    sqlx::query(
-        r"INSERT INTO metadata.property_definitions
-           (tenant_id, property_id, version, display_name, value_kind, canonical_unit)
-           VALUES ('tenant-a', 'electrical.voltage', 1, 'Voltage', 'integer', 'volt')",
+    sqlx::query!(
+        r"
+        INSERT INTO metadata.property_definitions (
+            tenant_id,
+            property_id,
+            version,
+            display_name,
+            value_kind,
+            canonical_unit)
+        VALUES (
+            'tenant-a',
+            'electrical.voltage',
+            1,
+            'Voltage',
+            'integer',
+            'volt')
+        "
     )
     .execute(&mut *definitions)
     .await?;
-    sqlx::query(
-        r"INSERT INTO metadata.asset_type_definitions
-           (tenant_id, type_id, version, display_name, property_count)
-           VALUES ('tenant-a', 'communication.gateway', 1, 'Gateway', 0),
-                  ('tenant-a', 'generic.power-system', 1, 'Power system', 1)",
+    sqlx::query!(
+        r"
+        INSERT INTO metadata.asset_type_definitions (
+            tenant_id,
+            type_id,
+            version,
+            display_name,
+            property_count)
+        VALUES
+            (
+                'tenant-a',
+                'communication.gateway',
+                1,
+                'Gateway',
+                0),
+            (
+                'tenant-a',
+                'generic.power-system',
+                1,
+                'Power system',
+                1)
+        "
     )
     .execute(&mut *definitions)
     .await?;
-    sqlx::query(
-        r"INSERT INTO metadata.asset_type_properties
-           (tenant_id, type_id, type_version, property_id, property_version, property_ordinal)
-           VALUES ('tenant-a', 'generic.power-system', 1, 'electrical.voltage', 1, 1)",
+    sqlx::query!(
+        r"
+        INSERT INTO metadata.asset_type_properties (
+            tenant_id,
+            type_id,
+            type_version,
+            property_id,
+            property_version,
+            property_ordinal)
+        VALUES (
+            'tenant-a',
+            'generic.power-system',
+            1,
+            'electrical.voltage',
+            1,
+            1)
+        "
     )
     .execute(&mut *definitions)
     .await?;
     definitions.commit().await?;
-    sqlx::query(
-        r"INSERT INTO metadata.assets
-           (tenant_id, asset_id, type_id, type_version, display_name)
-           VALUES ('tenant-a', 'gateway-1', 'communication.gateway', 1, 'Gateway'),
-                  ('tenant-a', 'power-system-1', 'generic.power-system', 1, 'Power system one'),
-                  ('tenant-a', 'power-system-2', 'generic.power-system', 1, 'Power system two')",
+    sqlx::query!(
+        r"
+        INSERT INTO metadata.assets (
+            tenant_id,
+            asset_id,
+            type_id,
+            type_version,
+            display_name)
+        VALUES
+            (
+                'tenant-a',
+                'gateway-1',
+                'communication.gateway',
+                1,
+                'Gateway'),
+            (
+                'tenant-a',
+                'power-system-1',
+                'generic.power-system',
+                1,
+                'Power system one'),
+            (
+                'tenant-a',
+                'power-system-2',
+                'generic.power-system',
+                1,
+                'Power system two')
+        "
     )
     .execute(pool)
     .await?;
-    sqlx::query("INSERT INTO metadata.communication_devices (tenant_id, device_asset_id) VALUES ('tenant-a', 'gateway-1')")
-        .execute(pool).await?;
-    sqlx::query(
-        r"INSERT INTO metadata.device_endpoints
-           (tenant_id, device_asset_id, endpoint_id, endpoint_kind_id, display_name, endpoint_ordinal)
-           VALUES ('tenant-a', 'gateway-1', 'can-primary', 'can', 'Primary CAN', 1)",
+    sqlx::query!(
+        r"
+        INSERT INTO metadata.communication_devices (
+            tenant_id,
+            device_asset_id)
+        VALUES (
+            'tenant-a',
+            'gateway-1')
+        "
     )
-    .execute(pool).await?;
+    .execute(pool)
+    .await?;
+    sqlx::query!(
+        r"
+        INSERT INTO metadata.device_endpoints (
+            tenant_id,
+            device_asset_id,
+            endpoint_id,
+            endpoint_kind_id,
+            display_name,
+            endpoint_ordinal)
+        VALUES (
+            'tenant-a',
+            'gateway-1',
+            'can-primary',
+            'can',
+            'Primary CAN',
+            1)
+        "
+    )
+    .execute(pool)
+    .await?;
     if with_binding {
         PostgresSignalBindingRepository::new(pool.clone())
             .insert_revision(&binding(1, 100, "power-system-1")?)
             .await?;
     }
-    sqlx::query(
-        r"INSERT INTO ingestion.accepted_messages
-           (tenant_id, message_id, device_asset_id, protocol_package_id,
-            protocol_package_version, received_at_ms, payload)
-           VALUES ('tenant-a', 'message-1', 'gateway-1', 'vendor.protocol', '1',
-                   1100, '\x01'::bytea)",
+    sqlx::query!(
+        r"
+        INSERT INTO ingestion.accepted_messages (
+            tenant_id,
+            message_id,
+            device_asset_id,
+            protocol_package_id,
+            protocol_package_version,
+            received_at_ms,
+            payload)
+        VALUES (
+            'tenant-a',
+            'message-1',
+            'gateway-1',
+            'vendor.protocol',
+            '1',
+            1100,
+            '\x01' ::bytea)
+        "
     )
     .execute(pool)
     .await?;
-    sqlx::query(
-        r"INSERT INTO ingestion.decoded_message_results
-           (tenant_id, message_id, protocol_package_id, protocol_package_version, observation_count)
-           VALUES ('tenant-a', 'message-1', 'vendor.protocol', '1', 1)",
+    sqlx::query!(
+        r"
+        INSERT INTO ingestion.decoded_message_results (
+            tenant_id,
+            message_id,
+            protocol_package_id,
+            protocol_package_version,
+            observation_count)
+        VALUES (
+            'tenant-a',
+            'message-1',
+            'vendor.protocol',
+            '1',
+            1)
+        "
     )
     .execute(pool)
     .await?;
-    sqlx::query(
-        r"INSERT INTO ingestion.decoded_observations
-           (tenant_id, message_id, protocol_package_id, protocol_package_version,
-            output_index, endpoint_id, signal_id, device_recorded_at_ms,
-            value_kind, value_integer, source_unit, quality)
-           VALUES ('tenant-a', 'message-1', 'vendor.protocol', '1', 0,
-                   'can-primary', 'bus.voltage', 1000, 'integer', 48, 'volt', 'good')",
+    sqlx::query!(
+        r"
+        INSERT INTO ingestion.decoded_observations (
+            tenant_id,
+            message_id,
+            protocol_package_id,
+            protocol_package_version,
+            output_index,
+            endpoint_id,
+            signal_id,
+            device_recorded_at_ms,
+            value_kind,
+            value_integer,
+            source_unit,
+            quality)
+        VALUES (
+            'tenant-a',
+            'message-1',
+            'vendor.protocol',
+            '1',
+            0,
+            'can-primary',
+            'bus.voltage',
+            1000,
+            'integer',
+            48,
+            'volt',
+            'good')
+        "
     )
     .execute(pool)
     .await?;

@@ -311,81 +311,157 @@ async fn paged_source_snapshot_preserves_corrections_cursor_and_tenant_scope(
 
 /// Seeds a small protocol-neutral topology directly because these tests exercise
 /// the binding repository rather than the already-covered aggregate adapters.
+#[expect(
+    clippy::too_many_lines,
+    reason = "Keep the setup SQL beside the assertions that exercise the fixture."
+)]
 async fn seed_topology(pool: &PgPool, tenant: &TenantId) -> Result<(), Box<dyn Error>> {
-    sqlx::query("INSERT INTO metadata.tenants (tenant_id) VALUES ($1)")
-        .bind(tenant.as_str())
-        .execute(pool)
-        .await?;
+    sqlx::query!(
+        "INSERT INTO metadata.tenants ( tenant_id) VALUES ( $1)",
+        tenant.as_str()
+    )
+    .execute(pool)
+    .await?;
     let mut definition_transaction = pool.begin().await?;
-    sqlx::query(
+    sqlx::query!(
         r"
-        INSERT INTO metadata.property_definitions
-            (tenant_id, property_id, version, display_name, value_kind, canonical_unit)
+        INSERT INTO metadata.property_definitions (
+            tenant_id,
+            property_id,
+            version,
+            display_name,
+            value_kind,
+            canonical_unit)
         VALUES
-            ($1, 'electrical.voltage', 1, 'Electrical voltage', 'decimal', 'volt'),
-            ($1, 'thermal.temperature', 1, 'Temperature', 'decimal', 'celsius')
+            (
+                $1,
+                'electrical.voltage',
+                1,
+                'Electrical voltage',
+                'decimal',
+                'volt'),
+            (
+                $1,
+                'thermal.temperature',
+                1,
+                'Temperature',
+                'decimal',
+                'celsius')
         ",
+        tenant.as_str()
     )
-    .bind(tenant.as_str())
     .execute(&mut *definition_transaction)
     .await?;
-    sqlx::query(
+    sqlx::query!(
         r"
-        INSERT INTO metadata.asset_type_definitions
-            (tenant_id, type_id, version, display_name, property_count)
+        INSERT INTO metadata.asset_type_definitions (
+            tenant_id,
+            type_id,
+            version,
+            display_name,
+            property_count)
         VALUES
-            ($1, 'communication.gateway', 1, 'Communication gateway', 0),
-            ($1, 'generic.power-system', 1, 'Power system', 1)
+            (
+                $1,
+                'communication.gateway',
+                1,
+                'Communication gateway',
+                0),
+            (
+                $1,
+                'generic.power-system',
+                1,
+                'Power system',
+                1)
         ",
+        tenant.as_str()
     )
-    .bind(tenant.as_str())
     .execute(&mut *definition_transaction)
     .await?;
-    sqlx::query(
+    sqlx::query!(
         r"
-        INSERT INTO metadata.asset_type_properties
-            (tenant_id, type_id, type_version, property_id, property_version,
-             property_ordinal)
-        VALUES ($1, 'generic.power-system', 1, 'electrical.voltage', 1, 1)
+        INSERT INTO metadata.asset_type_properties (
+            tenant_id,
+            type_id,
+            type_version,
+            property_id,
+            property_version,
+            property_ordinal)
+        VALUES (
+            $1,
+            'generic.power-system',
+            1,
+            'electrical.voltage',
+            1,
+            1)
         ",
+        tenant.as_str()
     )
-    .bind(tenant.as_str())
     .execute(&mut *definition_transaction)
     .await?;
     definition_transaction.commit().await?;
-    sqlx::query(
+    sqlx::query!(
         r"
-        INSERT INTO metadata.assets
-            (tenant_id, asset_id, type_id, type_version, display_name)
+        INSERT INTO metadata.assets (
+            tenant_id,
+            asset_id,
+            type_id,
+            type_version,
+            display_name)
         VALUES
-            ($1, 'gateway-1', 'communication.gateway', 1, 'Gateway'),
-            ($1, 'power-system-1', 'generic.power-system', 1, 'Power system one'),
-            ($1, 'power-system-2', 'generic.power-system', 1, 'Power system two')
+            (
+                $1,
+                'gateway-1',
+                'communication.gateway',
+                1,
+                'Gateway'),
+            (
+                $1,
+                'power-system-1',
+                'generic.power-system',
+                1,
+                'Power system one'),
+            (
+                $1,
+                'power-system-2',
+                'generic.power-system',
+                1,
+                'Power system two')
         ",
+        tenant.as_str()
     )
-    .bind(tenant.as_str())
     .execute(pool)
     .await?;
-    sqlx::query(
-        r"
-        INSERT INTO metadata.communication_devices (tenant_id, device_asset_id)
-        VALUES ($1, 'gateway-1')
-        ",
-    )
-    .bind(tenant.as_str())
+    sqlx::query!("INSERT INTO metadata.communication_devices ( tenant_id, device_asset_id) VALUES ( $1, 'gateway-1')", tenant.as_str())
     .execute(pool)
     .await?;
-    sqlx::query(
+    sqlx::query!(
         r"
-        INSERT INTO metadata.device_endpoints
-            (tenant_id, device_asset_id, endpoint_id, endpoint_kind_id,
-             display_name, endpoint_ordinal)
+        INSERT INTO metadata.device_endpoints (
+            tenant_id,
+            device_asset_id,
+            endpoint_id,
+            endpoint_kind_id,
+            display_name,
+            endpoint_ordinal)
         VALUES
-            ($1, 'gateway-1', 'can-primary', 'can', 'Primary CAN', 1),
-            ($1, 'gateway-1', 'can-secondary', 'can', 'Secondary CAN', 2)
+            (
+                $1,
+                'gateway-1',
+                'can-primary',
+                'can',
+                'Primary CAN',
+                1),
+            (
+                $1,
+                'gateway-1',
+                'can-secondary',
+                'can',
+                'Secondary CAN',
+                2)
         ",
+        tenant.as_str()
     )
-    .bind(tenant.as_str())
     .execute(pool)
     .await?;
     Ok(())
@@ -598,9 +674,10 @@ async fn source_endpoint_and_target_property_are_validated(
             if constraint == "fk_signal_binding_target_property_support"
     ));
 
-    let identity_count: i64 = sqlx::query_scalar("SELECT count(*) FROM metadata.signal_bindings")
-        .fetch_one(&pool)
-        .await?;
+    let identity_count: i64 =
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM metadata.signal_bindings")
+            .fetch_one(&pool)
+            .await?;
     assert_eq!(
         identity_count, 0,
         "failed appends must not leak identity heads"
@@ -764,7 +841,7 @@ async fn stored_binding_revisions_are_immutable(pool: PgPool) -> Result<(), Box<
         ))
         .await?;
 
-    let error = sqlx::query("UPDATE metadata.signal_binding_revisions SET effective_start_ms = 1")
+    let error = sqlx::query!("UPDATE metadata.signal_binding_revisions SET effective_start_ms = 1")
         .execute(&pool)
         .await
         .expect_err("recorded binding revisions must not be rewritten");
@@ -785,32 +862,52 @@ async fn database_rejects_a_non_contiguous_binding_history(
     seed_topology(&pool, &tenant).await?;
     let mut transaction = pool.begin().await?;
 
-    sqlx::query(
+    sqlx::query!(
         r"
-        INSERT INTO metadata.signal_bindings
-            (tenant_id, binding_id, latest_revision)
-        VALUES ($1, 'binding-gap', 2)
+        INSERT INTO metadata.signal_bindings (
+            tenant_id,
+            binding_id,
+            latest_revision)
+        VALUES (
+            $1,
+            'binding-gap',
+            2)
         ",
+        tenant.as_str()
     )
-    .bind(tenant.as_str())
     .execute(&mut *transaction)
     .await?;
-    sqlx::query(
+    sqlx::query!(
         r"
-        INSERT INTO metadata.signal_binding_revisions
-            (tenant_id, binding_id, revision, recorded_at_ms,
-             source_device_asset_id, source_endpoint_id, source_signal_id,
-             target_asset_id, target_property_id, target_property_version,
-             effective_start_ms, effective_end_ms)
+        INSERT INTO metadata.signal_binding_revisions (
+            tenant_id,
+            binding_id,
+            revision,
+            recorded_at_ms,
+            source_device_asset_id,
+            source_endpoint_id,
+            source_signal_id,
+            target_asset_id,
+            target_property_id,
+            target_property_version,
+            effective_start_ms,
+            effective_end_ms)
         VALUES (
-            $1, 'binding-gap', 2, 2_000,
-            'gateway-1', 'can-primary', 'bus.voltage',
-            'power-system-1', 'electrical.voltage', 1,
-            1_000, NULL
-        )
+            $1,
+            'binding-gap',
+            2,
+            2_000,
+            'gateway-1',
+            'can-primary',
+            'bus.voltage',
+            'power-system-1',
+            'electrical.voltage',
+            1,
+            1_000,
+            NULL)
         ",
+        tenant.as_str()
     )
-    .bind(tenant.as_str())
     .execute(&mut *transaction)
     .await?;
 

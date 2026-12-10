@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE metadata.property_definitions SET display_name = 'Changed' WHERE tenant_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "00fd1a7799348fd8a32a7054bf446bd8e9c2c528758a750d825deef0c9296719"
+}

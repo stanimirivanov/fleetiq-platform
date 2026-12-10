@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        ALTER TABLE identity.actor_lifecycle_changes\n            ADD CONSTRAINT test_reject_audit CHECK (change_id <> 'reject-audit')\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "6a1e37a1e80b63bb5fc626f4989f3fd08c27886445840c52824f6099d5463805"
+}

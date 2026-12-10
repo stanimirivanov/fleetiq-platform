@@ -35,14 +35,23 @@ impl ProtocolArtifactStore for PostgresProtocolArtifactStore {
         // winner may have been invisible to the original INSERT snapshot.
         let inserted = sqlx::query!(
             r"
-            INSERT INTO ingestion.protocol_artifacts
-                (tenant_id, artifact_sha256, artifact_bytes)
-            SELECT tenant_id, artifact_sha256, $4
+            INSERT INTO ingestion.protocol_artifacts (
+                tenant_id,
+                artifact_sha256,
+                artifact_bytes)
+            SELECT tenant_id,
+                artifact_sha256,
+                $4
             FROM metadata.protocol_package_releases
-            WHERE tenant_id = $1 AND protocol_package_id = $2 AND protocol_package_version = $3
-              AND artifact_sha256 = $5 AND artifact_size_bytes = $6
-            ON CONFLICT (tenant_id, artifact_sha256) DO NOTHING
-        ",
+            WHERE tenant_id = $1
+                AND protocol_package_id = $2
+                AND protocol_package_version = $3
+                AND artifact_sha256 = $5
+                AND artifact_size_bytes = $6
+            ON CONFLICT (tenant_id,
+                artifact_sha256)
+                DO NOTHING
+            ",
             release.tenant_id().as_str(),
             release.package().id().as_str(),
             release.package().version().as_str(),
@@ -74,11 +83,14 @@ impl ProtocolArtifactStore for PostgresProtocolArtifactStore {
             r"
             SELECT artifact.artifact_bytes
             FROM ingestion.protocol_artifacts AS artifact
-            INNER JOIN metadata.protocol_package_releases AS release
-                ON release.tenant_id = artifact.tenant_id AND release.artifact_sha256 = artifact.artifact_sha256
-            WHERE release.tenant_id = $1 AND release.protocol_package_id = $2 AND release.protocol_package_version = $3
-              AND artifact.artifact_sha256 = $4 AND release.artifact_size_bytes = $5
-        ",
+                INNER JOIN metadata.protocol_package_releases AS release ON release.tenant_id = artifact.tenant_id
+                    AND release.artifact_sha256 = artifact.artifact_sha256
+            WHERE release.tenant_id = $1
+                AND release.protocol_package_id = $2
+                AND release.protocol_package_version = $3
+                AND artifact.artifact_sha256 = $4
+                AND release.artifact_size_bytes = $5
+            ",
             release.tenant_id().as_str(),
             release.package().id().as_str(),
             release.package().version().as_str(),
@@ -111,10 +123,16 @@ impl ProtocolArtifactStore for PostgresProtocolArtifactStore {
         let world_name = world.as_str();
         let row = sqlx::query!(
             r"
-            SELECT actor_id, admitted_at_ms FROM ingestion.protocol_admissions
-            WHERE tenant_id = $1 AND protocol_package_id = $2 AND protocol_package_version = $3
-              AND wit_world = $4 AND policy_version = $5 AND artifact_sha256 = $6
-        ",
+            SELECT actor_id,
+                admitted_at_ms
+            FROM ingestion.protocol_admissions
+            WHERE tenant_id = $1
+                AND protocol_package_id = $2
+                AND protocol_package_version = $3
+                AND wit_world = $4
+                AND policy_version = $5
+                AND artifact_sha256 = $6
+            ",
             release.tenant_id().as_str(),
             release.package().id().as_str(),
             release.package().version().as_str(),
@@ -151,13 +169,46 @@ impl ProtocolArtifactStore for PostgresProtocolArtifactStore {
         let world = receipt.world.as_str();
         let time = receipt.admitted_at.get();
         // No update: concurrent operators must retain the first actor and time.
-        sqlx::query!(r"
-            INSERT INTO ingestion.protocol_admissions
-                (tenant_id, protocol_package_id, protocol_package_version, wit_world, policy_version, actor_id, admitted_at_ms, artifact_sha256)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-            ON CONFLICT (tenant_id, protocol_package_id, protocol_package_version, wit_world, policy_version) DO NOTHING
-        ", release.tenant_id().as_str(), release.package().id().as_str(), release.package().version().as_str(), world, PROTOCOL_ADMISSION_POLICY, receipt.actor_id.as_str(), time, digest.as_bytes().as_slice())
-            .execute(&self.pool).await.map_err(classify_database_error)?;
+        sqlx::query!(
+            r"
+            INSERT INTO ingestion.protocol_admissions (
+                tenant_id,
+                protocol_package_id,
+                protocol_package_version,
+                wit_world,
+                policy_version,
+                actor_id,
+                admitted_at_ms,
+                artifact_sha256)
+            VALUES (
+                $1,
+                $2,
+                $3,
+                $4,
+                $5,
+                $6,
+                $7,
+                $8)
+            ON CONFLICT (
+                tenant_id,
+                protocol_package_id,
+                protocol_package_version,
+                wit_world,
+                policy_version)
+                DO NOTHING
+            ",
+            release.tenant_id().as_str(),
+            release.package().id().as_str(),
+            release.package().version().as_str(),
+            world,
+            PROTOCOL_ADMISSION_POLICY,
+            receipt.actor_id.as_str(),
+            time,
+            digest.as_bytes().as_slice()
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(classify_database_error)?;
         self.admission(release, receipt.world)
             .await?
             .ok_or_else(|| corrupt("protocol_admissions", "committed evidence disappeared"))

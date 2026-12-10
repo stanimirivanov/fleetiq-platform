@@ -84,19 +84,45 @@ impl DecodedObservationLog for FaultLog {
 pub(super) async fn seed_device(pool: &PgPool) -> Result<(), sqlx::Error> {
     // Only admission metadata is seeded directly. Every ingestion fact in these
     // tests must cross the public application transitions and real log adapters.
-    sqlx::raw_sql(
-        r"
-        INSERT INTO metadata.tenants (tenant_id) VALUES ('tenant-a');
-        INSERT INTO metadata.asset_type_definitions
-            (tenant_id, type_id, version, display_name, property_count)
-        VALUES ('tenant-a', 'gateway', 1, 'Gateway', 0);
-        INSERT INTO metadata.assets
-            (tenant_id, asset_id, type_id, type_version, display_name)
-        VALUES ('tenant-a', 'device-a', 'gateway', 1, 'Gateway A');
-        INSERT INTO metadata.communication_devices (tenant_id, device_asset_id)
-        VALUES ('tenant-a', 'device-a');
-    ",
-    )
+    sqlx::raw_sql(indoc::indoc! { r"
+        INSERT INTO metadata.tenants (
+            tenant_id)
+        VALUES (
+            'tenant-a');
+
+        INSERT INTO metadata.asset_type_definitions (
+            tenant_id,
+            type_id,
+            version,
+            display_name,
+            property_count)
+        VALUES (
+            'tenant-a',
+            'gateway',
+            1,
+            'Gateway',
+            0);
+
+        INSERT INTO metadata.assets (
+            tenant_id,
+            asset_id,
+            type_id,
+            type_version,
+            display_name)
+        VALUES (
+            'tenant-a',
+            'device-a',
+            'gateway',
+            1,
+            'Gateway A');
+
+        INSERT INTO metadata.communication_devices (
+            tenant_id,
+            device_asset_id)
+        VALUES (
+            'tenant-a',
+            'device-a');
+        " })
     .execute(pool)
     .await?;
     Ok(())
@@ -156,12 +182,17 @@ pub(super) fn prepared_frame(output_count: u8) -> Result<PreparedFrameAcceptance
 
 pub(super) async fn counts(pool: &PgPool) -> Result<(i64, i64, i64), sqlx::Error> {
     // One snapshot makes the three durability-stage counts directly comparable.
-    sqlx::query_as(
-        r"SELECT
-        (SELECT count(*) FROM ingestion.accepted_messages),
-        (SELECT count(*) FROM ingestion.decoded_message_results),
-        (SELECT count(*) FROM ingestion.decoded_observations)",
-    )
+    sqlx::query_as(indoc::indoc! { r"
+        SELECT (
+                SELECT count(*)
+                FROM ingestion.accepted_messages),
+            (
+                SELECT count(*)
+                FROM ingestion.decoded_message_results),
+            (
+                SELECT count(*)
+                FROM ingestion.decoded_observations)
+        " })
     .fetch_one(pool)
     .await
 }
@@ -196,12 +227,14 @@ pub(super) fn assert_observations(frame: &DurablyPersistedFrame, count: u8) {
 }
 
 pub(super) async fn assert_stored_observations(pool: &PgPool) -> Result<(), sqlx::Error> {
-    let rows: Vec<(i64, String, String, i64)> = sqlx::query_as(
-        r"
-        SELECT output_index, endpoint_id, signal_id, value_integer
-        FROM ingestion.decoded_observations ORDER BY output_index
-    ",
-    )
+    let rows: Vec<(i64, String, String, i64)> = sqlx::query_as(indoc::indoc! { r"
+        SELECT output_index,
+            endpoint_id,
+            signal_id,
+            value_integer
+        FROM ingestion.decoded_observations
+        ORDER BY output_index
+        " })
     .fetch_all(pool)
     .await?;
     assert_eq!(

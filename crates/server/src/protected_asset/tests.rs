@@ -406,28 +406,55 @@ async fn protected_path_rejects_other_methods_with_problem_details() {
 async fn configured_route_reads_only_an_asset_with_current_postgres_grant(
     pool: PgPool,
 ) -> Result<(), Box<dyn Error>> {
-    sqlx::query("INSERT INTO metadata.tenants (tenant_id) VALUES ('tenant-a'), ('tenant-b')")
+    sqlx::query!("INSERT INTO metadata.tenants ( tenant_id) VALUES ( 'tenant-a'), ( 'tenant-b')")
         .execute(&pool)
         .await?;
-    sqlx::query("INSERT INTO identity.actors (actor_id) VALUES ('actor-a')")
+    sqlx::query!("INSERT INTO identity.actors ( actor_id) VALUES ( 'actor-a')")
         .execute(&pool)
         .await?;
-    sqlx::query(
-        "INSERT INTO identity.external_actor_identities \
-         (authority_id, subject, actor_id) VALUES ('workload', 'reader', 'actor-a')",
+    sqlx::query!(
+        r"
+        INSERT INTO identity.external_actor_identities (
+            authority_id,
+            subject,
+            actor_id)
+        VALUES (
+            'workload',
+            'reader',
+            'actor-a')
+        "
     )
     .execute(&pool)
     .await?;
-    sqlx::query(
-        "INSERT INTO identity.tenant_action_grants \
-         (tenant_id, actor_id, action) VALUES ('tenant-a', 'actor-a', 'metadata.read')",
+    sqlx::query!(
+        r"
+        INSERT INTO identity.tenant_action_grants (
+            tenant_id,
+            actor_id,
+            action)
+        VALUES (
+            'tenant-a',
+            'actor-a',
+            'metadata.read')
+        "
     )
     .execute(&pool)
     .await?;
-    sqlx::query(
-        "INSERT INTO metadata.asset_type_definitions \
-         (tenant_id, type_id, version, display_name, property_count) \
-         VALUES ('tenant-a', 'generic.machine', 1, 'Machine', 0)",
+    sqlx::query!(
+        r"
+        INSERT INTO metadata.asset_type_definitions (
+            tenant_id,
+            type_id,
+            version,
+            display_name,
+            property_count)
+        VALUES (
+            'tenant-a',
+            'generic.machine',
+            1,
+            'Machine',
+            0)
+        "
     )
     .execute(&pool)
     .await?;
@@ -501,9 +528,13 @@ async fn configured_route_reads_only_an_asset_with_current_postgres_grant(
         StatusCode::FORBIDDEN
     );
 
-    sqlx::query(
-        "DELETE FROM identity.tenant_action_grants \
-         WHERE tenant_id = 'tenant-a' AND actor_id = 'actor-a' AND action = 'metadata.read'",
+    sqlx::query!(
+        r"
+        DELETE FROM identity.tenant_action_grants
+        WHERE tenant_id = 'tenant-a'
+            AND actor_id = 'actor-a'
+            AND action = 'metadata.read'
+        "
     )
     .execute(&pool)
     .await?;

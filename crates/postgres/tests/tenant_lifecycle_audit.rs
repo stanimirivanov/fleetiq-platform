@@ -91,7 +91,7 @@ async fn seed(pool: &PgPool) -> Result<(), Box<dyn Error>> {
             UnixTimeMillis::new(1),
         ))
         .await?;
-    sqlx::query("INSERT INTO metadata.tenants (tenant_id) VALUES ('tenant-a')")
+    sqlx::query!("INSERT INTO metadata.tenants ( tenant_id) VALUES ( 'tenant-a')")
         .execute(pool)
         .await?;
     Ok(())
@@ -114,16 +114,28 @@ async fn seed_audit(
     recorded_at: i64,
     state_changed: bool,
 ) -> sqlx::Result<()> {
-    sqlx::query(
-        "INSERT INTO identity.tenant_lifecycle_changes \
-         (change_id, administrator_actor_id, tenant_id, change_kind, \
-          recorded_at_ms, state_changed) \
-         VALUES ($1, 'operator-a', 'tenant-a', $2, $3, $4)",
+    sqlx::query!(
+        r"
+        INSERT INTO identity.tenant_lifecycle_changes (
+            change_id,
+            administrator_actor_id,
+            tenant_id,
+            change_kind,
+            recorded_at_ms,
+            state_changed)
+        VALUES (
+            $1,
+            'operator-a',
+            'tenant-a',
+            $2,
+            $3,
+            $4)
+        ",
+        change_id,
+        kind,
+        recorded_at,
+        state_changed
     )
-    .bind(change_id)
-    .bind(kind)
-    .bind(recorded_at)
-    .bind(state_changed)
     .execute(pool)
     .await?;
     Ok(())

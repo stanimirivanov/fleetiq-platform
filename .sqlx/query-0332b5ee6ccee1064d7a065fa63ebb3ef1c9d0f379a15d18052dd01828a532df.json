@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT request,\n                selection\n            FROM analytics.prepared_evaluations\n            WHERE tenant_id = $1\n                AND evaluation_id = $2\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "request",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "analytics.prepared_evaluations",
+            "name": "request"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "selection",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "analytics.prepared_evaluations",
+            "name": "selection"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "0332b5ee6ccee1064d7a065fa63ebb3ef1c9d0f379a15d18052dd01828a532df"
+}

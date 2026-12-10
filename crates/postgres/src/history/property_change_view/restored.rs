@@ -51,7 +51,7 @@ impl RestoredPropertyHistoryView for PostgresAssetPropertyChangeView {
             .after()
             .map_or(json!({}), |c| key(c.event_at().get(), c.id(), 0));
         let mut tx = self.pool.begin().await.map_err(classify_database_error)?;
-        sqlx::query("SET LOCAL statement_timeout='2s'")
+        sqlx::query!("SET LOCAL statement_timeout = '2s'")
             .execute(&mut *tx)
             .await
             .map_err(classify_database_error)?;

@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO history.asset_property_changes\n        SELECT 'tenant-a',\n            'message-1',\n            'vendor.protocol',\n            '1',\n            n,\n            'binding-1',\n            1,\n            'device_recorded',\n            1000,\n            1000,\n            150\n        FROM generate_series(2, 106) AS n\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "9d5c068f214e85970f9b08b508872ef31ea0eb837c5789bc5a5f99d5088b7d7f"
+}

@@ -26,14 +26,48 @@ async fn seed(pool: &PgPool) -> ReplayWork {
 
 async fn seed_replay(pool: &PgPool, tenants: &[&str]) -> ReplayWork {
     for statement in [
-        "INSERT INTO metadata.tenants(tenant_id)
-         SELECT tenant_id FROM unnest($1::text[]) AS tenant(tenant_id)",
-        "INSERT INTO metadata.asset_type_definitions(tenant_id,type_id,version,display_name,property_count)
-         SELECT tenant_id,'equipment',1,'Equipment',0 FROM unnest($1::text[]) AS tenant(tenant_id)",
-        "INSERT INTO metadata.assets(tenant_id,asset_id,type_id,type_version,display_name)
-         SELECT tenant_id,'device-a','equipment',1,'Device' FROM unnest($1::text[]) AS tenant(tenant_id)",
-        "INSERT INTO metadata.communication_devices(tenant_id,device_asset_id)
-         SELECT tenant_id,'device-a' FROM unnest($1::text[]) AS tenant(tenant_id)",
+        indoc::indoc! { r"
+            INSERT INTO metadata.tenants (
+                tenant_id)
+            SELECT tenant_id
+            FROM unnest($1::text[]) AS tenant (tenant_id)
+            " },
+        indoc::indoc! { r"
+            INSERT INTO metadata.asset_type_definitions (
+                tenant_id,
+                type_id,
+                version,
+                display_name,
+                property_count)
+            SELECT tenant_id,
+                'equipment',
+                1,
+                'Equipment',
+                0
+            FROM unnest($1::text[]) AS tenant (tenant_id)
+            " },
+        indoc::indoc! { r"
+            INSERT INTO metadata.assets (
+                tenant_id,
+                asset_id,
+                type_id,
+                type_version,
+                display_name)
+            SELECT tenant_id,
+                'device-a',
+                'equipment',
+                1,
+                'Device'
+            FROM unnest($1::text[]) AS tenant (tenant_id)
+            " },
+        indoc::indoc! { r"
+            INSERT INTO metadata.communication_devices (
+                tenant_id,
+                device_asset_id)
+            SELECT tenant_id,
+                'device-a'
+            FROM unnest($1::text[]) AS tenant (tenant_id)
+            " },
     ] {
         sqlx::query(statement)
             .bind(tenants)
@@ -41,7 +75,7 @@ async fn seed_replay(pool: &PgPool, tenants: &[&str]) -> ReplayWork {
             .await
             .unwrap();
     }
-    sqlx::query("INSERT INTO identity.actors(actor_id) VALUES ('operator-a')")
+    sqlx::query!("INSERT INTO identity.actors ( actor_id) VALUES ( 'operator-a')")
         .execute(pool)
         .await
         .unwrap();
@@ -106,11 +140,7 @@ fn next(work: &ReplayWork, state: Vec<u8>) -> ReplayWork {
     }
 }
 async fn expire(pool: &PgPool, lease: &ReplayLease) {
-    sqlx::query(
-        "UPDATE ingestion.replay_work SET lease_until_ms=0 WHERE tenant_id=$1 AND message_id=$2",
-    )
-    .bind(lease.work.message.tenant_id().as_str())
-    .bind(lease.work.message.id().as_str())
+    sqlx::query!("UPDATE ingestion.replay_work SET lease_until_ms = 0 WHERE tenant_id = $1 AND message_id = $2", lease.work.message.tenant_id().as_str(), lease.work.message.id().as_str())
     .execute(pool)
     .await
     .unwrap();
@@ -291,25 +321,28 @@ async fn replay_snapshot<'e>(
 ) -> sqlx::Result<ReplaySnapshot> {
     // Read all effects in one statement. Check observation rows independently
     // of the marker's count so a stray row is visible even if it is uncounted.
-    sqlx::query_as(
-        r"
-        SELECT s.current_sequence AS checkpoint_sequence, s.state AS checkpoint_state,
-               to_jsonb(d) AS decoded_marker,
-               COALESCE((
-                   SELECT jsonb_agg(to_jsonb(o) ORDER BY o.output_index)
-                   FROM ingestion.decoded_observations o
-                   WHERE o.tenant_id = w.tenant_id AND o.message_id = w.message_id
-               ), '[]'::jsonb) AS observations,
-               w.status AS completion_status, w.generation AS completion_generation,
-               w.next_state AS completion_receipt
+    sqlx::query_as(indoc::indoc! { r"
+        SELECT s.current_sequence AS checkpoint_sequence,
+            s.state AS checkpoint_state,
+            to_jsonb (d) AS decoded_marker,
+            COALESCE((
+                SELECT jsonb_agg(to_jsonb (o)
+                ORDER BY o.output_index)
+                FROM ingestion.decoded_observations o
+                WHERE o.tenant_id = w.tenant_id
+                    AND o.message_id = w.message_id), '[]'::jsonb) AS observations,
+            w.status AS completion_status,
+            w.generation AS completion_generation,
+            w.next_state AS completion_receipt
         FROM ingestion.replay_work w
-        JOIN ingestion.replay_sessions s
-          ON s.tenant_id = w.tenant_id AND s.session_id = w.session_id
-        LEFT JOIN ingestion.decoded_message_results d
-          ON d.tenant_id = w.tenant_id AND d.message_id = w.message_id
-        WHERE w.tenant_id = $1 AND w.message_id = $2 AND w.session_id = $3
-        ",
-    )
+            JOIN ingestion.replay_sessions s ON s.tenant_id = w.tenant_id
+                AND s.session_id = w.session_id
+            LEFT JOIN ingestion.decoded_message_results d ON d.tenant_id = w.tenant_id
+                AND d.message_id = w.message_id
+        WHERE w.tenant_id = $1
+            AND w.message_id = $2
+            AND w.session_id = $3
+        " })
     .bind(work.message.tenant_id().as_str())
     .bind(work.message.id().as_str())
     .bind(&work.session)
@@ -347,7 +380,7 @@ async fn abandoned_attempts_are_bounded_and_preserve_poison_evidence(pool: PgPoo
         expire(&pool, &lease).await;
     }
     assert!(repo.claim().await.unwrap().is_none());
-    let status: String = sqlx::query_scalar("SELECT status FROM ingestion.replay_work")
+    let status: String = sqlx::query_scalar!("SELECT status FROM ingestion.replay_work")
         .fetch_one(&pool)
         .await
         .unwrap();
@@ -361,7 +394,24 @@ async fn checkpoint_failure_rolls_back_all_outputs_and_allows_exact_recovery(poo
     let lease = repo.claim().await.unwrap().unwrap();
     // Fault after inserting a nonempty result, before checkpoint commit: neither
     // the observation nor its completion marker may survive the failed commit.
-    sqlx::raw_sql("CREATE FUNCTION ingestion.fail_replay_fixture() RETURNS TRIGGER LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'fixture checkpoint refusal'; END $$; CREATE TRIGGER fixture_checkpoint_refusal BEFORE UPDATE ON ingestion.replay_sessions FOR EACH ROW EXECUTE FUNCTION ingestion.fail_replay_fixture();").execute(&pool).await.unwrap();
+    sqlx::raw_sql(indoc::indoc! { r"
+        CREATE FUNCTION ingestion.fail_replay_fixture ()
+            RETURNS TRIGGER
+            LANGUAGE plpgsql
+            AS $$
+        BEGIN
+            RAISE EXCEPTION 'fixture checkpoint refusal';
+        END
+        $$;
+
+        CREATE TRIGGER fixture_checkpoint_refusal
+            BEFORE UPDATE ON ingestion.replay_sessions
+            FOR EACH ROW
+            EXECUTE FUNCTION ingestion.fail_replay_fixture ();
+        " })
+    .execute(&pool)
+    .await
+    .unwrap();
     let output = fleetiq_protocol_sdk::DecodedOutput::new(
         fleetiq_domain::DeviceEndpointId::new("main").unwrap(),
         fleetiq_domain::SourceSignalId::new("sample").unwrap(),
@@ -381,20 +431,23 @@ async fn checkpoint_failure_rolls_back_all_outputs_and_allows_exact_recovery(poo
     .unwrap();
     assert!(repo.complete(&lease, &batch, &state).await.is_err());
     let observations: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM ingestion.decoded_observations")
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM ingestion.decoded_observations")
             .fetch_one(&pool)
             .await
             .unwrap();
     assert_eq!(observations, 0);
-    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM ingestion.decoded_message_results")
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+    let count: i64 =
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM ingestion.decoded_message_results")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert_eq!(count, 0);
-    sqlx::raw_sql("DROP TRIGGER fixture_checkpoint_refusal ON ingestion.replay_sessions;")
-        .execute(&pool)
-        .await
-        .unwrap();
+    sqlx::raw_sql(indoc::indoc! { r"
+        DROP TRIGGER fixture_checkpoint_refusal ON ingestion.replay_sessions;
+        " })
+    .execute(&pool)
+    .await
+    .unwrap();
     assert!(repo.complete(&lease, &batch, &state).await.unwrap());
 }
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
@@ -403,24 +456,30 @@ async fn tenant_and_immutable_context_cannot_be_rebound(pool: PgPool) {
     let repo = PostgresReplayRepository::new(pool.clone());
     repo.enqueue(&work).await.unwrap();
     assert!(
-        sqlx::query("UPDATE ingestion.replay_work SET pre_state=$1")
-            .bind(vec![1_u8])
-            .execute(&pool)
-            .await
-            .is_err()
+        sqlx::query!(
+            "UPDATE ingestion.replay_work SET pre_state = $1",
+            vec![1_u8]
+        )
+        .execute(&pool)
+        .await
+        .is_err()
     );
     assert!(
-        sqlx::query("UPDATE ingestion.replay_sessions SET artifact_sha256=$1")
-            .bind(vec![0_u8; 32])
-            .execute(&pool)
-            .await
-            .is_err()
+        sqlx::query!(
+            "UPDATE ingestion.replay_sessions SET artifact_sha256 = $1",
+            vec![0_u8; 32]
+        )
+        .execute(&pool)
+        .await
+        .is_err()
     );
     assert!(
-        sqlx::query("UPDATE ingestion.replay_work SET status='completed',next_state=''::bytea")
-            .execute(&pool)
-            .await
-            .is_err()
+        sqlx::query!(
+            "UPDATE ingestion.replay_work SET status = 'completed', next_state = ''::bytea"
+        )
+        .execute(&pool)
+        .await
+        .is_err()
     );
     let m = &work.message;
     let mut foreign = work.clone();
@@ -444,19 +503,88 @@ async fn incompatible_execution_is_neither_claimed_nor_quarantined(pool: PgPool)
     assert!(repo.enqueue(&incompatible).await.is_err());
     // Model a session written by a prior immutable runtime, through normal INSERT
     // constraints. A new worker must leave both pending and exhausted work alone.
-    sqlx::query("INSERT INTO ingestion.replay_sessions(tenant_id,session_id,device_asset_id,protocol_package_id,protocol_package_version,artifact_sha256,wit_world,admission_policy,execution_policy,execution_sha256) VALUES('tenant-a','session-1','device-a','fixture.custom','1',$1,'identity-v1',1,1,$2)")
-        .bind(work.digest.as_bytes().as_slice()).bind([0_u8; 32].as_slice()).execute(&pool).await.unwrap();
-    sqlx::query("INSERT INTO ingestion.accepted_messages(tenant_id,message_id,device_asset_id,protocol_package_id,protocol_package_version,received_at_ms,payload) VALUES('tenant-a','message-1','device-a','fixture.custom','1',100,$1)")
-        .bind(work.message.payload().as_bytes()).execute(&pool).await.unwrap();
-    sqlx::query("INSERT INTO ingestion.replay_work(tenant_id,message_id,session_id,sequence,pre_state) VALUES('tenant-a','message-1','session-1',1,''::bytea)")
-        .execute(&pool).await.unwrap();
+    sqlx::query!(
+        r"
+        INSERT INTO ingestion.replay_sessions (
+            tenant_id,
+            session_id,
+            device_asset_id,
+            protocol_package_id,
+            protocol_package_version,
+            artifact_sha256,
+            wit_world,
+            admission_policy,
+            execution_policy,
+            execution_sha256)
+        VALUES (
+            'tenant-a',
+            'session-1',
+            'device-a',
+            'fixture.custom',
+            '1',
+            $1,
+            'identity-v1',
+            1,
+            1,
+            $2)
+        ",
+        work.digest.as_bytes().as_slice(),
+        [0_u8; 32].as_slice()
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query!(
+        r"
+        INSERT INTO ingestion.accepted_messages (
+            tenant_id,
+            message_id,
+            device_asset_id,
+            protocol_package_id,
+            protocol_package_version,
+            received_at_ms,
+            payload)
+        VALUES (
+            'tenant-a',
+            'message-1',
+            'device-a',
+            'fixture.custom',
+            '1',
+            100,
+            $1)
+        ",
+        work.message.payload().as_bytes()
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query!(
+        r"
+        INSERT INTO ingestion.replay_work (
+            tenant_id,
+            message_id,
+            session_id,
+            SEQUENCE,
+            pre_state)
+        VALUES ('tenant-a',
+            'message-1',
+            'session-1',
+            1,
+            ''::bytea)
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     assert!(repo.claim().await.unwrap().is_none());
-    sqlx::query("UPDATE ingestion.replay_work SET generation=3,attempts=3,lease_until_ms=0")
-        .execute(&pool)
-        .await
-        .unwrap();
+    sqlx::query!(
+        "UPDATE ingestion.replay_work SET generation = 3, attempts = 3, lease_until_ms = 0"
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     assert!(repo.claim().await.unwrap().is_none());
-    let status: String = sqlx::query_scalar("SELECT status FROM ingestion.replay_work")
+    let status: String = sqlx::query_scalar!("SELECT status FROM ingestion.replay_work")
         .fetch_one(&pool)
         .await
         .unwrap();

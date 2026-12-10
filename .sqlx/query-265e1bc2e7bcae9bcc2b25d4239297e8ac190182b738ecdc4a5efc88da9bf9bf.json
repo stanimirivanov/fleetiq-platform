@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO identity.actors ( actor_id) VALUES ( 'tenant-user')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "265e1bc2e7bcae9bcc2b25d4239297e8ac190182b738ecdc4a5efc88da9bf9bf"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DROP TRIGGER reject_test_completion ON analytics.calculator_work",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "1234c7d2797ab27ff48d010dc40f8cdb21b5f9f2c3d02ae8b2cc2007bc31702d"
+}

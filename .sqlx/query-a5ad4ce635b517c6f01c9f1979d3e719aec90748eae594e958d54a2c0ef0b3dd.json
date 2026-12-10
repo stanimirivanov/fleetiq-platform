@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE analytics.calculator_work SET lease_until_ms = 0 WHERE evaluation_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a5ad4ce635b517c6f01c9f1979d3e719aec90748eae594e958d54a2c0ef0b3dd"
+}

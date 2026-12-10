@@ -38,24 +38,37 @@ impl PostgresDefinitionRepository {
         sqlx::query!(
             r"
             WITH inserted_definition AS (
-                INSERT INTO metadata.asset_type_definitions
-                    (tenant_id, type_id, version, display_name, property_count)
-                VALUES ($1, $2, $3, $4, $5)
-                RETURNING tenant_id, type_id, version
-            )
-            INSERT INTO metadata.asset_type_properties
-                (tenant_id, type_id, type_version, property_id,
-                 property_version, property_ordinal)
-            SELECT
-                inserted_definition.tenant_id,
+                INSERT INTO metadata.asset_type_definitions (
+                    tenant_id,
+                    type_id,
+                    version,
+                    display_name,
+                    property_count)
+                VALUES (
+                    $1,
+                    $2,
+                    $3,
+                    $4,
+                    $5)
+            RETURNING tenant_id,
+                type_id,
+                version)
+            INSERT INTO metadata.asset_type_properties (
+                tenant_id,
+                type_id,
+                type_version,
+                property_id,
+                property_version,
+                property_ordinal)
+            SELECT inserted_definition.tenant_id,
                 inserted_definition.type_id,
                 inserted_definition.version,
                 property.property_id,
                 property.property_version,
                 property.property_ordinal
             FROM inserted_definition
-            CROSS JOIN UNNEST($6::text[], $7::bigint[]) WITH ORDINALITY
-                AS property(property_id, property_version, property_ordinal)
+                CROSS JOIN UNNEST($6::text[], $7::bigint[])
+                WITH ORDINALITY AS property (property_id, property_version, property_ordinal)
             ",
             tenant_id,
             type_id,
@@ -88,9 +101,13 @@ impl PostgresDefinitionRepository {
         let row = sqlx::query_as!(
             AssetTypeDefinitionRow,
             r"
-            SELECT type_id, version, display_name
+            SELECT type_id,
+                version,
+                display_name
             FROM metadata.asset_type_definitions
-            WHERE tenant_id = $1 AND type_id = $2 AND version = $3
+            WHERE tenant_id = $1
+                AND type_id = $2
+                AND version = $3
             ",
             tenant_id,
             type_id,
@@ -107,9 +124,12 @@ impl PostgresDefinitionRepository {
         let properties = sqlx::query_as!(
             PropertyReferenceRow,
             r"
-            SELECT property_id, property_version
+            SELECT property_id,
+                property_version
             FROM metadata.asset_type_properties
-            WHERE tenant_id = $1 AND type_id = $2 AND type_version = $3
+            WHERE tenant_id = $1
+                AND type_id = $2
+                AND type_version = $3
             ORDER BY property_ordinal
             ",
             tenant_id,

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        WITH source AS (\n            SELECT 'retained-' || g AS id,\n                jsonb_build_object('scope', 'asset-a', 'calculator', 'mean', 'version', '1', 'configuration', 'history', 'start', $3::bigint - g * 1000 - 1000, 'end', $3::bigint - g * 1000, 'finalize', $3::bigint - g * 1000, 'known', $3::bigint - g * 1000, 'inputs', '[]'::jsonb) AS k\n            FROM generate_series($1::bigint, $2::bigint) g\n            UNION ALL\n            SELECT 'noise-' || g,\n                jsonb_build_object('scope', 'other', 'calculator', 'mean', 'version', '1', 'configuration', 'noise', 'start', $3::bigint - g * 1000 - 1000, 'end', $3::bigint - g * 1000, 'finalize', $3::bigint - g * 1000, 'known', $3::bigint - g * 1000, 'inputs', '[]'::jsonb)\n            FROM generate_series($1::bigint, $2::bigint) g)\n        INSERT INTO analytics.evaluations (\n            tenant_id,\n            evaluation_id,\n            replay_key,\n            key_digest,\n            minimum_samples,\n            evaluated_at_ms,\n            outcome,\n            outputs)\n        SELECT 'tenant-a',\n            id,\n            k,\n            sha256 (convert_to(k::text, 'UTF8')),\n            1, (k ->> 'known')::bigint,\n            'insufficient',\n            '[]'\n        FROM source\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9bccb622f638de16e33b98cf0f22479cc5d75ef1c4790cf9ca3b7fa0d94fa802"
+}

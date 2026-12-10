@@ -1,0 +1,59 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            WITH clock AS MATERIALIZED (\n                SELECT floor(extract(epoch FROM transaction_timestamp()) * 1000)::bigint AS now),\n            replay AS MATERIALIZED (\n                SELECT *\n                FROM ingestion.replay_work\n                WHERE tenant_id = $1\n                    AND status <> 'completed'\n                ORDER BY message_id\n                LIMIT 65),\n            calculator AS MATERIALIZED (\n                SELECT *\n                FROM analytics.calculator_work\n                WHERE tenant_id = $1\n                    AND status <> 'done'\n                ORDER BY evaluation_id\n                LIMIT 65),\n            rules AS MATERIALIZED (\n                SELECT *\n                FROM analytics.alert_rules\n                WHERE tenant_id = $1\n                    AND active_revision IS NOT NULL\n                ORDER BY rule_id\n                LIMIT 65\n            ),\n            notification_positions AS (\n                SELECT encode(d.destination, 'hex') || ':' || d.rule_id || ':' || d.revision || ':' || d.firing_version AS id,\n                    d.attempts::bigint AS attempts,\n                    CASE WHEN d.lease_until > transaction_timestamp() THEN\n                        'leased'\n                    WHEN n.transition_version > d.target_version THEN\n                        CASE WHEN EXISTS (\n                            SELECT 1\n                            FROM analytics.work_controls c\n                            WHERE c.tenant_id = d.tenant_id\n                                AND c.kind = 'notification'\n                                AND c.paused) THEN\n                            'blocked'\n                        ELSE\n                            'eligible'\n                        END\n                    WHEN d.attempts >= 5 THEN\n                        'failed'\n                    WHEN d.accepted_version = d.target_version\n                        AND d.resolved_until <= transaction_timestamp() THEN\n                        'idle'\n                    WHEN EXISTS (\n                        SELECT 1\n                        FROM analytics.work_controls c\n                        WHERE c.tenant_id = d.tenant_id\n                            AND c.kind = 'notification'\n                            AND c.paused) THEN\n                        'blocked'\n                    WHEN d.next_attempt_at > transaction_timestamp() THEN\n                        'deferred'\n                    ELSE\n                        'eligible'\n                    END AS state,\n                    floor(extract(epoch FROM CASE WHEN n.transition_version > d.target_version THEN\n                                n.recorded_at\n                            ELSE\n                                d.next_attempt_at\n                            END) * 1000)::bigint AS since,\n                    CASE d.last_failure\n                    WHEN 'transport' THEN\n                        'transport'\n                    WHEN 'rejected' THEN\n                        'rejected'\n                    WHEN 'response_limit' THEN\n                        'response_limit'\n                    WHEN 'invalid_payload' THEN\n                        'invalid_payload'\n                    END AS failure\n                FROM analytics.alert_notification_delivery d\n                    LEFT JOIN LATERAL (\n                        SELECT transition_version,\n                            recorded_at\n                        FROM analytics.alert_notification_intents i\n                        WHERE (i.tenant_id, i.rule_id, i.revision) = (d.tenant_id, d.rule_id, d.revision)\n                        AND i.transition_version > d.firing_version\n                    ORDER BY transition_version\n                    LIMIT 1) n ON TRUE\n                WHERE d.tenant_id = $1\n            ), notification AS MATERIALIZED (\n                SELECT *\n                FROM notification_positions\n                WHERE state <> 'idle'\n                ORDER BY CASE state\n                    WHEN 'failed' THEN\n                        0\n                    WHEN 'eligible' THEN\n                        1\n                    ELSE\n                        2\n                    END,\n                    id\n                LIMIT 65),\n            positions AS (\n                SELECT 'replay' AS kind,\n                    w.message_id AS id,\n                    w.attempts::bigint AS attempts,\n                    CASE WHEN w.status = 'completed' THEN\n                        'idle'\n                    WHEN w.status = 'poisoned' THEN\n                        'failed'\n                    WHEN w.lease_until_ms > clock.now THEN\n                        'leased'\n                    WHEN w.attempts >= 3 THEN\n                        'failed'\n                    WHEN EXISTS (\n                        SELECT 1\n                        FROM analytics.work_controls c\n                        WHERE c.tenant_id = w.tenant_id\n                            AND c.kind = 'replay'\n                            AND c.paused)\n                        OR w.sequence <> s.current_sequence + 1\n                        OR s.execution_sha256 <> $2\n                        OR s.execution_policy <> 1\n                        OR s.admission_policy <> 1 THEN\n                        'blocked'\n                    ELSE\n                        'eligible'\n                    END AS state,\n                    m.received_at_ms AS since,\n                    NULL::text AS failure\n                FROM replay w\n                    JOIN ingestion.replay_sessions s USING (tenant_id, session_id)\n                    JOIN ingestion.accepted_messages m USING (tenant_id, message_id)\n                    CROSS JOIN clock\n            UNION ALL\n            SELECT 'calculator', w.evaluation_id, w.attempts::bigint, CASE WHEN w.status = 'done' THEN\n                    'idle'\n                WHEN w.status = 'exhausted' THEN\n                    'failed'\n                WHEN w.lease_until_ms > clock.now THEN\n                    'leased'\n                WHEN w.attempts >= 3 THEN\n                    'failed'\n                WHEN EXISTS (\n                    SELECT 1\n                    FROM analytics.work_controls control\n                    WHERE control.tenant_id = w.tenant_id\n                        AND control.kind = 'calculator'\n                        AND control.paused)\n                    OR NOT EXISTS (\n                        SELECT 1\n                        FROM analytics.calculator_configuration_revisions r\n                            JOIN analytics.calculator_configurations c ON (c.tenant_id, c.configuration_id, c.active_revision) = (r.tenant_id, r.configuration_id, r.revision)\n                        WHERE r.tenant_id = w.tenant_id\n                            AND r.schedule_id = w.schedule_id) THEN\n                    'blocked'\n                ELSE\n                    'eligible'\n                END, (w.start_ms::numeric + s.window_ms + s.lateness_ms)::bigint, NULL::text\n            FROM calculator w\n                JOIN analytics.calculator_schedules s USING (tenant_id, schedule_id)\n                    CROSS JOIN clock\n            UNION ALL\n            SELECT 'alert_evaluation', h.rule_id, 0::bigint, CASE WHEN e.evaluation_id IS NULL THEN\n                    'idle'\n                WHEN EXISTS (\n                    SELECT 1\n                    FROM analytics.work_controls c\n                    WHERE c.tenant_id = h.tenant_id\n                        AND c.kind = 'alert_evaluation'\n                        AND c.paused) THEN\n                    'blocked'\n                ELSE\n                    'eligible'\n                END, e.evaluated_ms, NULL::text\n            FROM rules h\n                LEFT JOIN LATERAL analytics.next_alert_evidence (h.tenant_id, h.rule_id, h.active_revision) e ON TRUE\n            UNION ALL\n            SELECT 'notification', id, attempts, state, since, failure\n            FROM notification\n            )\n            SELECT clock.now AS \"now!\",\n                COALESCE(p.kind, '') AS \"kind!\",COALESCE(p.attempts,0) AS \"attempts!\",COALESCE(p.state,'') AS \"state!\",\n            p.since,\n            p.failure\n            FROM clock\n                LEFT JOIN positions p ON TRUE\n            ORDER BY p.kind,\n                CASE WHEN p.kind = 'notification' THEN\n                    CASE p.state\n                    WHEN 'failed' THEN\n                        0\n                    WHEN 'eligible' THEN\n                        1\n                    ELSE\n                        2\n                    END\n                ELSE\n                    0\n                END,\n                p.id\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "now!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "kind!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "attempts!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "state!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "since",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "failure",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Bytea"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "229367845301d9fdcfe38aaa65d08c9cd7f1f66d419cfed2b880320918c20a9c"
+}

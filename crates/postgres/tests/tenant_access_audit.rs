@@ -104,18 +104,22 @@ async fn manage_access(
 }
 
 async fn seed_tenant(pool: &PgPool, tenant_id: &str) -> sqlx::Result<()> {
-    sqlx::query("INSERT INTO metadata.tenants (tenant_id) VALUES ($1)")
-        .bind(tenant_id)
-        .execute(pool)
-        .await?;
+    sqlx::query!(
+        "INSERT INTO metadata.tenants ( tenant_id) VALUES ( $1)",
+        tenant_id
+    )
+    .execute(pool)
+    .await?;
     Ok(())
 }
 
 async fn seed_actor(pool: &PgPool, actor_id: &str) -> sqlx::Result<()> {
-    sqlx::query("INSERT INTO identity.actors (actor_id) VALUES ($1)")
-        .bind(actor_id)
-        .execute(pool)
-        .await?;
+    sqlx::query!(
+        "INSERT INTO identity.actors ( actor_id) VALUES ( $1)",
+        actor_id
+    )
+    .execute(pool)
+    .await?;
     Ok(())
 }
 
@@ -125,13 +129,7 @@ async fn seed_grant(
     actor_id: &str,
     action: &str,
 ) -> sqlx::Result<()> {
-    sqlx::query(
-        "INSERT INTO identity.tenant_action_grants (tenant_id, actor_id, action) \
-         VALUES ($1, $2, $3)",
-    )
-    .bind(tenant_id)
-    .bind(actor_id)
-    .bind(action)
+    sqlx::query!("INSERT INTO identity.tenant_action_grants ( tenant_id, actor_id, action) VALUES ( $1, $2, $3)", tenant_id, actor_id, action)
     .execute(pool)
     .await?;
     Ok(())
@@ -143,15 +141,31 @@ async fn seed_audit(
     change_id: &str,
     recorded_at: i64,
 ) -> sqlx::Result<()> {
-    sqlx::query(
-        "INSERT INTO identity.tenant_access_changes \
-         (tenant_id, change_id, administrator_actor_id, target_actor_id, action, \
-          change_kind, recorded_at_ms, state_changed) \
-         VALUES ($1, $2, 'admin-a', 'target-a', 'metadata.read', 'grant', $3, true)",
+    sqlx::query!(
+        r"
+        INSERT INTO identity.tenant_access_changes (
+            tenant_id,
+            change_id,
+            administrator_actor_id,
+            target_actor_id,
+            action,
+            change_kind,
+            recorded_at_ms,
+            state_changed)
+        VALUES (
+            $1,
+            $2,
+            'admin-a',
+            'target-a',
+            'metadata.read',
+            'grant',
+            $3,
+            TRUE)
+        ",
+        tenant_id,
+        change_id,
+        recorded_at
     )
-    .bind(tenant_id)
-    .bind(change_id)
-    .bind(recorded_at)
     .execute(pool)
     .await?;
     Ok(())

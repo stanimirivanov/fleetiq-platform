@@ -226,10 +226,7 @@ async fn final_active_recovery_authorities_are_preserved(
         )
     ));
 
-    sqlx::query(
-        "INSERT INTO identity.platform_action_grants (actor_id, action) VALUES ($1, 'identity.manage')",
-    )
-    .bind("actor-target")
+    sqlx::query!("INSERT INTO identity.platform_action_grants ( actor_id, action) VALUES ( $1, 'identity.manage')", "actor-target")
     .execute(&pool)
     .await?;
     let final_platform_manager = administration
@@ -288,7 +285,7 @@ async fn concurrent_exact_commands_have_one_winner_and_audit_is_immutable(
     );
 
     for statement in [
-        "UPDATE identity.actor_lifecycle_changes SET state_changed = false",
+        "UPDATE identity.actor_lifecycle_changes SET state_changed = FALSE",
         "DELETE FROM identity.actor_lifecycle_changes",
     ] {
         let error = sqlx::query(statement)
@@ -308,24 +305,49 @@ async fn seed(pool: &PgPool) -> Result<(), Box<dyn Error>> {
             UnixTimeMillis::new(100),
         ))
         .await?;
-    sqlx::query("INSERT INTO identity.actors (actor_id) VALUES ('actor-target')")
+    sqlx::query!("INSERT INTO identity.actors ( actor_id) VALUES ( 'actor-target')")
         .execute(pool)
         .await?;
-    sqlx::query(
-        "INSERT INTO identity.external_actor_identities (authority_id, subject, actor_id) VALUES ('workforce', 'target-subject', 'actor-target')",
+    sqlx::query!(
+        r"
+        INSERT INTO identity.external_actor_identities (
+            authority_id,
+            subject,
+            actor_id)
+        VALUES (
+            'workforce',
+            'target-subject',
+            'actor-target')
+        "
     )
     .execute(pool)
     .await?;
-    sqlx::query(
-        "INSERT INTO identity.platform_action_grants (actor_id, action) VALUES ('actor-target', 'tenant.provision')",
+    sqlx::query!(
+        r"
+        INSERT INTO identity.platform_action_grants (
+            actor_id,
+            action)
+        VALUES (
+            'actor-target',
+            'tenant.provision')
+        "
     )
     .execute(pool)
     .await?;
-    sqlx::query("INSERT INTO metadata.tenants (tenant_id) VALUES ('tenant-a')")
+    sqlx::query!("INSERT INTO metadata.tenants ( tenant_id) VALUES ( 'tenant-a')")
         .execute(pool)
         .await?;
-    sqlx::query(
-        "INSERT INTO identity.tenant_action_grants (tenant_id, actor_id, action) VALUES ('tenant-a', 'actor-target', 'metadata.read')",
+    sqlx::query!(
+        r"
+        INSERT INTO identity.tenant_action_grants (
+            tenant_id,
+            actor_id,
+            action)
+        VALUES (
+            'tenant-a',
+            'actor-target',
+            'metadata.read')
+        "
     )
     .execute(pool)
     .await?;
@@ -368,7 +390,7 @@ fn actor_id(value: &str) -> ActorId {
 }
 
 async fn audit_count(pool: &PgPool) -> sqlx::Result<i64> {
-    sqlx::query_scalar("SELECT COUNT(*) FROM identity.actor_lifecycle_changes")
+    sqlx::query_scalar!("SELECT COUNT(*) AS \"count!\" FROM identity.actor_lifecycle_changes")
         .fetch_one(pool)
         .await
 }
@@ -420,8 +442,8 @@ async fn delivery_retries_retain_first_time_and_effect_while_strict_commands_com
             .count(),
         1
     );
-    let stored: i64 = sqlx::query_scalar(
-        "SELECT recorded_at_ms FROM identity.actor_lifecycle_changes WHERE change_id='delivery-a'",
+    let stored: i64 = sqlx::query_scalar!(
+        "SELECT recorded_at_ms FROM identity.actor_lifecycle_changes WHERE change_id = 'delivery-a'"
     )
     .fetch_one(&pool)
     .await?;
@@ -446,8 +468,8 @@ async fn delivery_retries_retain_first_time_and_effect_while_strict_commands_com
             .await
             .is_err()
     );
-    let after: i64 = sqlx::query_scalar(
-        "SELECT recorded_at_ms FROM identity.actor_lifecycle_changes WHERE change_id='delivery-a'",
+    let after: i64 = sqlx::query_scalar!(
+        "SELECT recorded_at_ms FROM identity.actor_lifecycle_changes WHERE change_id = 'delivery-a'"
     )
     .fetch_one(&pool)
     .await?;

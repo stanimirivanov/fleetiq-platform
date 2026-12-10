@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE\n            metadata.asset_external_identifiers\n        SET identifier_value = 'Device-001'\n        WHERE tenant_id = 'tenant-a'\n            AND authority IS NULL\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "ab9d8fe314b3bed9e77827314b4fa7f3201dd6ec9173b33123a8fd3795229174"
+}

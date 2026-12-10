@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE identity.browser_sessions SET subject = ''",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "83cc46b7554f37905ad744ab07a3b9853df4539d4705f3c99cc2401574981fed"
+}

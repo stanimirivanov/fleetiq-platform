@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO identity.tenant_action_grants VALUES ( 'tenant-a', 'operator-a', 'alerts.read')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "7c65c58ec41b6c7cecff467437544a19bbf0672fb243621a079a2e82476205de"
+}

@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT is_active\n                AND EXISTS (\n                    SELECT 1\n                    FROM history.work_reservations r\n                    WHERE r.tenant_id = t.tenant_id\n                        AND r.reservation_id = $2\n                        AND r.expires_at > clock_timestamp()\n                        AND r.policy_revision = (\n                            SELECT max(revision)\n                            FROM history.lifecycle_policies\n                            WHERE tenant_id = t.tenant_id)) AS \"enabled!\"\n                FROM metadata.tenants t\n                WHERE tenant_id = $1\n                FOR UPDATE\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "enabled!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "4c50420def917f4e8a385732981ee053cf74249964b6c9115dae21f19ce6f441"
+}

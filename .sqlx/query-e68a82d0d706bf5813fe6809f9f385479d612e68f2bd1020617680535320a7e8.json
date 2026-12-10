@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM metadata.assets WHERE tenant_id = 'tenant-a' AND asset_id = 'result'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "e68a82d0d706bf5813fe6809f9f385479d612e68f2bd1020617680535320a7e8"
+}

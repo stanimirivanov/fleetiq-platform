@@ -72,7 +72,7 @@ async fn platform_access_commands_require_browser_guard_and_recheck_authority(
         StatusCode::UNAUTHORIZED
     );
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM identity.platform_access_changes")
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM identity.platform_access_changes")
             .fetch_one(&pool)
             .await?,
         0
@@ -97,7 +97,15 @@ async fn platform_access_commands_require_browser_guard_and_recheck_authority(
         );
     }
     // Fixtures model a concurrent authority revocation; possession of the session is insufficient.
-    sqlx::query("DELETE FROM identity.platform_action_grants WHERE actor_id='actor-a' AND action='platform.access.manage'").execute(&pool).await?;
+    sqlx::query!(
+        r"
+        DELETE FROM identity.platform_action_grants
+        WHERE actor_id = 'actor-a'
+            AND action = 'platform.access.manage'
+        "
+    )
+    .execute(&pool)
+    .await?;
     for mut req in [
         mutation(&payload),
         request(

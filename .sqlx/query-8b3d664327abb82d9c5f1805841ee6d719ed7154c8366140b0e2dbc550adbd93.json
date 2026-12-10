@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        ALTER TABLE identity.external_identity_changes\n            ADD CONSTRAINT test_reject_audit CHECK (change_id <> 'reject-audit')\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "8b3d664327abb82d9c5f1805841ee6d719ed7154c8366140b0e2dbc550adbd93"
+}

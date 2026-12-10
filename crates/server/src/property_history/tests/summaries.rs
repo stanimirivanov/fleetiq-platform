@@ -20,7 +20,29 @@ fn selection() -> NumericRequest {
 }
 async fn published(pool: &PgPool) -> Router {
     let app = setup(pool).await;
-    sqlx::query("INSERT INTO history.lifecycle_policies(tenant_id,revision,actor_id,hot_days,archive_days,max_jobs,max_bytes) VALUES('tenant-a',1,'operator-a',7,30,3,8388608)").execute(pool).await.unwrap();
+    sqlx::query!(
+        r"
+        INSERT INTO history.lifecycle_policies (
+            tenant_id,
+            revision,
+            actor_id,
+            hot_days,
+            archive_days,
+            max_jobs,
+            max_bytes)
+        VALUES (
+            'tenant-a',
+            1,
+            'operator-a',
+            7,
+            30,
+            3,
+            8388608)
+        "
+    )
+    .execute(pool)
+    .await
+    .unwrap();
     crate::produce_numeric_summary_once(pool.clone(), &selection())
         .await
         .unwrap();
@@ -41,7 +63,26 @@ async fn summary_pages_keep_exact_numbers_coverage_and_original_revision(pool: P
     assert_eq!(first["coverage"]["scope"], "hot_snapshot");
     assert_eq!(first["buckets"][0]["count"], 0);
     let cursor = first["next_after"].as_str().unwrap();
-    sqlx::query("INSERT INTO history.asset_property_changes VALUES('tenant-a','message-1','vendor.protocol','1',1,'binding-1',1,'device_recorded',500,500,150)").execute(&pool).await.unwrap();
+    sqlx::query!(
+        r"
+        INSERT INTO history.asset_property_changes
+        VALUES (
+            'tenant-a',
+            'message-1',
+            'vendor.protocol',
+            '1',
+            1,
+            'binding-1',
+            1,
+            'device_recorded',
+            500,
+            500,
+            150)
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     crate::produce_numeric_summary_once(pool.clone(), &selection())
         .await
         .unwrap();
@@ -123,7 +164,7 @@ async fn summary_authorization_is_current_before_validation_and_every_page(pool:
         response(&app, &url.replace("tenant-a", "tenant-b")).await.0,
         StatusCode::FORBIDDEN
     );
-    sqlx::query("DELETE FROM identity.tenant_action_grants WHERE tenant_id='tenant-a' AND action='telemetry.read'").execute(&pool).await.unwrap();
+    sqlx::query!("DELETE FROM identity.tenant_action_grants WHERE tenant_id = 'tenant-a' AND action = 'telemetry.read'").execute(&pool).await.unwrap();
     for path in [
         url.clone(),
         format!("{url}&after={cursor}"),
@@ -136,11 +177,100 @@ async fn summary_authorization_is_current_before_validation_and_every_page(pool:
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
 async fn summary_decimal_precision_and_excluded_quality_are_preserved(pool: PgPool) {
     let app = published(&pool).await;
-    sqlx::raw_sql("INSERT INTO ingestion.accepted_messages(tenant_id,message_id,device_asset_id,protocol_package_id,protocol_package_version,received_at_ms,payload) SELECT tenant_id,'decimal-message',device_asset_id,protocol_package_id,protocol_package_version,received_at_ms,payload FROM ingestion.accepted_messages;
- INSERT INTO ingestion.decoded_message_results VALUES ('tenant-a','decimal-message','vendor.protocol','1',2);
- INSERT INTO ingestion.decoded_observations(tenant_id,message_id,protocol_package_id,protocol_package_version,output_index,endpoint_id,signal_id,device_recorded_at_ms,value_kind,value_decimal,quality)
- VALUES ('tenant-a','decimal-message','vendor.protocol','1',0,'can-primary','exact',1000,'decimal',9007199254740993.00000000000000000001,'good'),('tenant-a','decimal-message','vendor.protocol','1',1,'can-primary','exact',2000,'decimal',0.00000000000000000002,'uncertain');
- INSERT INTO history.asset_property_changes VALUES ('tenant-a','decimal-message','vendor.protocol','1',0,'binding-decimal',1,'device_recorded',1000,1000,150),('tenant-a','decimal-message','vendor.protocol','1',1,'binding-decimal',1,'device_recorded',2000,1000,150)").execute(&pool).await.unwrap();
+    sqlx::raw_sql(indoc::indoc! { r"
+        INSERT INTO ingestion.accepted_messages (
+            tenant_id,
+            message_id,
+            device_asset_id,
+            protocol_package_id,
+            protocol_package_version,
+            received_at_ms,
+            payload)
+        SELECT tenant_id,
+            'decimal-message',
+            device_asset_id,
+            protocol_package_id,
+            protocol_package_version,
+            received_at_ms,
+            payload
+        FROM ingestion.accepted_messages;
+
+        INSERT INTO ingestion.decoded_message_results
+        VALUES (
+            'tenant-a',
+            'decimal-message',
+            'vendor.protocol',
+            '1',
+            2);
+
+        INSERT INTO ingestion.decoded_observations (
+            tenant_id,
+            message_id,
+            protocol_package_id,
+            protocol_package_version,
+            output_index,
+            endpoint_id,
+            signal_id,
+            device_recorded_at_ms,
+            value_kind,
+            value_decimal,
+            quality)
+        VALUES
+            (
+                'tenant-a',
+                'decimal-message',
+                'vendor.protocol',
+                '1',
+                0,
+                'can-primary',
+                'exact',
+                1000,
+                'decimal',
+                9007199254740993.00000000000000000001,
+                'good'),
+            (
+                'tenant-a',
+                'decimal-message',
+                'vendor.protocol',
+                '1',
+                1,
+                'can-primary',
+                'exact',
+                2000,
+                'decimal',
+                0.00000000000000000002,
+                'uncertain');
+
+        INSERT INTO history.asset_property_changes
+        VALUES
+            (
+                'tenant-a',
+                'decimal-message',
+                'vendor.protocol',
+                '1',
+                0,
+                'binding-decimal',
+                1,
+                'device_recorded',
+                1000,
+                1000,
+                150),
+            (
+                'tenant-a',
+                'decimal-message',
+                'vendor.protocol',
+                '1',
+                1,
+                'binding-decimal',
+                1,
+                'device_recorded',
+                2000,
+                1000,
+                150)
+        " })
+    .execute(&pool)
+    .await
+    .unwrap();
     let req = NumericRequest::new(
         TenantId::new("tenant-a").unwrap(),
         SignalTarget::new(
@@ -183,7 +313,29 @@ async fn summary_budget_denial_and_inactive_tenant_do_not_serve_evidence(pool: P
         crate::cursor_codec::decode(page["next_after"].as_str().unwrap()).unwrap();
     cursor["offset"] = json!(3);
     let invalid_position = crate::cursor_codec::encode(&cursor).unwrap();
-    sqlx::query("INSERT INTO history.lifecycle_policies(tenant_id,revision,actor_id,hot_days,archive_days,max_jobs,max_bytes) VALUES('tenant-a',2,'operator-a',7,30,1,1)").execute(&pool).await.unwrap();
+    sqlx::query!(
+        r"
+        INSERT INTO history.lifecycle_policies (
+            tenant_id,
+            revision,
+            actor_id,
+            hot_days,
+            archive_days,
+            max_jobs,
+            max_bytes)
+        VALUES (
+            'tenant-a',
+            2,
+            'operator-a',
+            7,
+            30,
+            1,
+            1)
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     assert_eq!(
         response(&app, &url()).await.0,
         StatusCode::TOO_MANY_REQUESTS
@@ -194,7 +346,7 @@ async fn summary_budget_denial_and_inactive_tenant_do_not_serve_evidence(pool: P
             .0,
         StatusCode::BAD_REQUEST
     );
-    sqlx::query("UPDATE metadata.tenants SET is_active=false WHERE tenant_id='tenant-a'")
+    sqlx::query!("UPDATE metadata.tenants SET is_active = FALSE WHERE tenant_id = 'tenant-a'")
         .execute(&pool)
         .await
         .unwrap();
@@ -231,10 +383,12 @@ async fn published_selected_coverage_and_continuation_survive_staging_expiry(poo
     );
     assert_eq!(first["coverage"]["manifest_id"], manifest.to_string());
     let cursor = first["next_after"].as_str().unwrap();
-    sqlx::query("UPDATE history.restore_jobs SET expires_at=clock_timestamp()-interval '1 second'")
-        .execute(&pool)
-        .await
-        .unwrap();
+    sqlx::query!(
+        "UPDATE history.restore_jobs SET expires_at = clock_timestamp() - interval '1 second'"
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     let (status, next) = response(&app, &format!("{url}&after={cursor}")).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(next["coverage"], first["coverage"]);

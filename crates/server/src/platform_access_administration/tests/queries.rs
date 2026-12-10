@@ -193,7 +193,16 @@ async fn invalid_queries_methods_and_unconfigured_routes_are_bounded(pool: PgPoo
 async fn current_exact_authority_precedes_validation_for_every_operation(pool: PgPool) {
     let app = setup(&pool).await;
     // identity.manage and tenant.provision remain present but cannot authorize these routes.
-    sqlx::query("DELETE FROM identity.platform_action_grants WHERE actor_id='operator-a' AND action='platform.access.manage'").execute(&pool).await.unwrap();
+    sqlx::query!(
+        r"
+        DELETE FROM identity.platform_action_grants
+        WHERE actor_id = 'operator-a'
+            AND action = 'platform.access.manage'
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     for (method, path, payload) in [
         ("GET", format!("{GRANTS}?limit=0"), Value::Null),
         ("GET", AUDIT.to_owned(), Value::Null),

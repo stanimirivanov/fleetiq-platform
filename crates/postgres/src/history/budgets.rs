@@ -27,36 +27,77 @@ impl PostgresHistoryBudgets {
         }
         let mut tx = self.0.begin().await?;
         // Waiting for the tenant lock must not preserve a pre-winner reservation snapshot.
-        sqlx::query("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
+        sqlx::query!("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
             .execute(&mut *tx)
             .await?;
-        sqlx::query("SET LOCAL statement_timeout = '2s'")
+        sqlx::query!("SET LOCAL statement_timeout = '2s'")
             .execute(&mut *tx)
             .await?;
-        let active: bool = sqlx::query_scalar(
+        let active: bool = sqlx::query_scalar!(
+            // sql-style: preserve bytes because the hot-retention isolation test identifies these waiting queries in pg_stat_activity.
             "SELECT is_active FROM metadata.tenants WHERE tenant_id=$1 FOR UPDATE",
+            tenant.as_str()
         )
-        .bind(tenant.as_str())
         .fetch_one(&mut *tx)
         .await?;
         if !active {
             return Ok(BudgetAdmission::Disabled);
         }
-        sqlx::query("DELETE FROM history.work_reservations WHERE tenant_id=$1 AND expires_at<=clock_timestamp()").bind(tenant.as_str()).execute(&mut *tx).await?;
-        let policy=sqlx::query("SELECT revision,max_jobs,max_bytes FROM history.lifecycle_policies WHERE tenant_id=$1 ORDER BY revision DESC LIMIT 1").bind(tenant.as_str()).fetch_optional(&mut *tx).await?;
+        sqlx::query!("DELETE FROM history.work_reservations WHERE tenant_id = $1 AND expires_at <= clock_timestamp()", tenant.as_str()).execute(&mut *tx).await?;
+        let policy = sqlx::query(indoc::indoc! { r"
+            SELECT revision,
+                max_jobs,
+                max_bytes
+            FROM history.lifecycle_policies
+            WHERE tenant_id = $1
+            ORDER BY revision DESC
+            LIMIT 1
+            " })
+        .bind(tenant.as_str())
+        .fetch_optional(&mut *tx)
+        .await?;
         let outcome = if let Some(policy) = policy {
             if let Some(jobs) = policy.try_get::<Option<i32>, _>("max_jobs")? {
                 let max_bytes: i64 = policy.try_get("max_bytes")?;
-                let allowed: bool = sqlx::query_scalar("SELECT count(*)+history.export_slots($1) < $2::integer AND COALESCE(sum(reserved_bytes::numeric),0)+history.export_bytes($1)+$3::numeric+(SELECT COALESCE(sum(octet_length(payload)::numeric),0) FROM history.restore_jobs WHERE tenant_id=$1 AND status='ready' AND expires_at>clock_timestamp()) <= $4::bigint FROM history.work_reservations WHERE tenant_id=$1")
-                    .bind(tenant.as_str())
-                    .bind(jobs)
-                    .bind(bytes)
-                    .bind(max_bytes)
-                    .fetch_one(&mut *tx)
-                    .await?;
+                let allowed: bool = sqlx::query_scalar!(
+                    r#"
+                    SELECT count(*) + history.export_slots ($1) < $2::integer
+                        AND COALESCE(sum(reserved_bytes::numeric), 0) + history.export_bytes ($1) + $3::numeric + (
+                            SELECT COALESCE(sum(octet_length(payload)::numeric), 0)
+                            FROM history.restore_jobs
+                            WHERE tenant_id = $1
+                                AND status = 'ready'
+                                AND expires_at > clock_timestamp()) <= $4::bigint AS "allowed!"
+                    FROM history.work_reservations
+                    WHERE tenant_id = $1
+                    "#,
+                    tenant.as_str(),
+                    jobs,
+                    bytes as _,
+                    max_bytes
+                )
+                .fetch_one(&mut *tx)
+                .await?;
                 if allowed {
                     let revision: i64 = policy.try_get("revision")?;
-                    let id=sqlx::query_scalar("INSERT INTO history.work_reservations (tenant_id,policy_revision,reserved_bytes) VALUES ($1,$2,$3) RETURNING reservation_id").bind(tenant.as_str()).bind(revision).bind(bytes).fetch_one(&mut *tx).await?;
+                    let id = sqlx::query_scalar!(
+                        r"
+                        INSERT INTO history.work_reservations (
+                            tenant_id,
+                            policy_revision,
+                            reserved_bytes)
+                        VALUES (
+                            $1,
+                            $2,
+                            $3)
+                        RETURNING reservation_id
+                        ",
+                        tenant.as_str(),
+                        revision,
+                        bytes
+                    )
+                    .fetch_one(&mut *tx)
+                    .await?;
                     BudgetAdmission::Reserved(id)
                 } else {
                     BudgetAdmission::Denied
@@ -75,14 +116,14 @@ impl PostgresHistoryBudgets {
     /// Returns storage failures; expiry remains a conservative recovery path.
     pub async fn release(&self, tenant: &TenantId, id: i64) -> Result<(), sqlx::Error> {
         let mut tx = self.0.begin().await?;
-        sqlx::query("SET LOCAL statement_timeout = '2s'")
+        sqlx::query!("SET LOCAL statement_timeout = '2s'")
             .execute(&mut *tx)
             .await?;
-        sqlx::query(
-            "DELETE FROM history.work_reservations WHERE tenant_id=$1 AND reservation_id=$2",
+        sqlx::query!(
+            "DELETE FROM history.work_reservations WHERE tenant_id = $1 AND reservation_id = $2",
+            tenant.as_str(),
+            id
         )
-        .bind(tenant.as_str())
-        .bind(id)
         .execute(&mut *tx)
         .await?;
         tx.commit().await

@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO identity.actors ( actor_id) VALUES ( 'actor-direct')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "c4a7c76359b9106600a987a6b5363e49b3da86bdd30cbfa77622b12605980aec"
+}

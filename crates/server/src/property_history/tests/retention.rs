@@ -93,7 +93,7 @@ async fn reclaimed_history_requires_explicit_restore_and_preserves_provenance(
     }
     let cross_tenant = lookup.replace("/tenants/tenant-a/", "/tenants/tenant-b/");
     assert_eq!(response(&app, &cross_tenant).await.0, StatusCode::FORBIDDEN);
-    sqlx::query("INSERT INTO identity.tenant_action_grants VALUES('tenant-b','operator-a','telemetry.read')").execute(&pool).await?;
+    sqlx::query!("INSERT INTO identity.tenant_action_grants VALUES ( 'tenant-b', 'operator-a', 'telemetry.read')").execute(&pool).await?;
     assert_eq!(response(&app, &cross_tenant).await.0, StatusCode::NOT_FOUND);
 
     let (status, restored) = response(&app, &selected).await;
@@ -173,16 +173,14 @@ async fn reclaimed_history_requires_explicit_restore_and_preserves_provenance(
         response(&app, &format!("{hot_lookup}?{query}")).await.0,
         StatusCode::NOT_FOUND
     );
-    sqlx::query(
-        "UPDATE history.restore_jobs SET expires_at=clock_timestamp() WHERE tenant_id='tenant-a'",
-    )
+    sqlx::query!("UPDATE history.restore_jobs SET expires_at = clock_timestamp() WHERE tenant_id = 'tenant-a'")
     .execute(&pool)
     .await?;
     assert_eq!(response(&app, &lookup).await.0, StatusCode::NOT_FOUND);
     let (status, expired) = response(&app, &opted).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(expired["restored_row_indices"], serde_json::json!([]));
-    sqlx::query("DELETE FROM identity.tenant_action_grants WHERE action='telemetry.read'")
+    sqlx::query!("DELETE FROM identity.tenant_action_grants WHERE action = 'telemetry.read'")
         .execute(&pool)
         .await?;
     assert_eq!(response(&app, &root).await.0, StatusCode::FORBIDDEN);

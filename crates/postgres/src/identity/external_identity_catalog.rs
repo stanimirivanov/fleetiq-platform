@@ -32,18 +32,23 @@ impl ExternalIdentityCatalogRepository for PostgresExternalIdentityCatalogReposi
         let fetch_limit = requested + 1;
 
         let rows = sqlx::query!(
-            r#"
-            SELECT authority_id, subject
+            r"
+            SELECT authority_id,
+                subject
             FROM identity.external_actor_identities
             WHERE actor_id = $1
-              AND ($2::text IS NULL OR (authority_id, subject) > ($2, $3))
-            ORDER BY authority_id ASC, subject ASC
+                AND ($2::text IS NULL
+                    OR (authority_id,
+                        subject) > ($2,
+                        $3))
+            ORDER BY authority_id ASC,
+                subject ASC
             LIMIT $4
-            "#,
+            ",
             query.actor_id().as_str(),
             after_authority,
             after_subject,
-            fetch_limit,
+            fetch_limit
         )
         .fetch_all(&self.pool)
         .await

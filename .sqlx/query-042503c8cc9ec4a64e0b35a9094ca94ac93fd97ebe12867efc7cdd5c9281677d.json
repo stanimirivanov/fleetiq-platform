@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT EXISTS (\n                SELECT 1\n                FROM metadata.assets a\n                    JOIN metadata.asset_type_properties p ON p.tenant_id = a.tenant_id\n                        AND p.type_id = a.type_id\n                        AND p.type_version = a.type_version\n                WHERE a.tenant_id = 'tenant-a'\n                    AND a.asset_id = 'asset-a'\n                    AND p.property_id = 'electrical.voltage'\n                    AND p.property_version = 2) AS \"exists!\"\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "exists!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "042503c8cc9ec4a64e0b35a9094ca94ac93fd97ebe12867efc7cdd5c9281677d"
+}

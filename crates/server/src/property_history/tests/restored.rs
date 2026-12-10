@@ -8,7 +8,29 @@ use fleetiq_history::{
 use fleetiq_postgres::{PostgresArchiveWork, PostgresRestore};
 use sha2::{Digest, Sha256};
 pub(super) async fn publish(pool: &PgPool) -> (i64, RestoredSegment) {
-    sqlx::query("INSERT INTO history.lifecycle_policies (tenant_id,revision,actor_id,hot_days,archive_days,max_jobs,max_bytes) VALUES ('tenant-a',1,'operator-a',7,30,2,8388608)").execute(pool).await.unwrap();
+    sqlx::query!(
+        r"
+        INSERT INTO history.lifecycle_policies (
+            tenant_id,
+            revision,
+            actor_id,
+            hot_days,
+            archive_days,
+            max_jobs,
+            max_bytes)
+        VALUES (
+            'tenant-a',
+            1,
+            'operator-a',
+            7,
+            30,
+            2,
+            8388608)
+        "
+    )
+    .execute(pool)
+    .await
+    .unwrap();
     let tenant = TenantId::new("tenant-a").unwrap();
     let archive = PostgresArchiveWork::new(pool.clone());
     let ArchiveClaim::Claimed(lease) = archive.claim(&tenant).await.unwrap() else {
@@ -101,10 +123,12 @@ async fn coverage_and_restore_scoped_pages_remain_explicit(pool: PgPool) {
         .0,
         StatusCode::BAD_REQUEST
     );
-    sqlx::query("UPDATE history.restore_jobs SET expires_at=clock_timestamp()-interval '1 second'")
-        .execute(&pool)
-        .await
-        .unwrap();
+    sqlx::query!(
+        "UPDATE history.restore_jobs SET expires_at = clock_timestamp() - interval '1 second'"
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     assert_eq!(
         response(&app, &format!("{first_url}&after={after}"))
             .await
@@ -117,7 +141,7 @@ async fn coverage_and_restore_scoped_pages_remain_explicit(pool: PgPool) {
     for body in [&archived, &pending, &first, &expired] {
         assert_contract(body);
     }
-    sqlx::query("DELETE FROM identity.tenant_action_grants WHERE tenant_id='tenant-a'")
+    sqlx::query!("DELETE FROM identity.tenant_action_grants WHERE tenant_id = 'tenant-a'")
         .execute(&pool)
         .await
         .unwrap();
@@ -142,7 +166,29 @@ fn assert_contract(body: &Value) {
 async fn invalid_ready_file_is_unavailable_not_complete_empty_history(pool: PgPool) {
     let app = setup(&pool).await;
     let tenant = TenantId::new("tenant-a").unwrap();
-    sqlx::query("INSERT INTO history.lifecycle_policies (tenant_id,revision,actor_id,hot_days,archive_days,max_jobs,max_bytes) VALUES ('tenant-a',1,'operator-a',7,30,2,8388608)").execute(&pool).await.unwrap();
+    sqlx::query!(
+        r"
+        INSERT INTO history.lifecycle_policies (
+            tenant_id,
+            revision,
+            actor_id,
+            hot_days,
+            archive_days,
+            max_jobs,
+            max_bytes)
+        VALUES (
+            'tenant-a',
+            1,
+            'operator-a',
+            7,
+            30,
+            2,
+            8388608)
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     let archive = PostgresArchiveWork::new(pool.clone());
     let ArchiveClaim::Claimed(lease) = archive.claim(&tenant).await.unwrap() else {
         panic!("selection")

@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT actor_id AS \"actor_id!\"\n        FROM metadata.relationship_revision_records\n        UNION ALL\n        SELECT actor_id\n        FROM metadata.signal_binding_revision_records\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "actor_id!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "6e851bda0bd8ecff3307dbfb4bee5ed55fc851500cf901dc450f88e4db869a40"
+}

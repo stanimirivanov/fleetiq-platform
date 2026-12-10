@@ -42,12 +42,17 @@ async fn creates_tenant_initial_grants_and_audit_with_exact_retry(
     assert_eq!(tenant_grant_count(&pool).await?, 3);
     assert_eq!(provisioning_count(&pool).await?, 1);
 
-    let grants = sqlx::query_scalar::<_, String>(
-        "SELECT action FROM identity.tenant_action_grants \
-         WHERE tenant_id = $1 AND actor_id = $2 ORDER BY action",
+    let grants = sqlx::query_scalar!(
+        r"
+        SELECT action
+        FROM identity.tenant_action_grants
+        WHERE tenant_id = $1
+            AND actor_id = $2
+        ORDER BY action
+        ",
+        "tenant-a",
+        "admin-a"
     )
-    .bind("tenant-a")
-    .bind("admin-a")
     .fetch_all(&pool)
     .await?;
     assert_eq!(
@@ -56,13 +61,15 @@ async fn creates_tenant_initial_grants_and_audit_with_exact_retry(
     );
 
     let audit = sqlx::query!(
-        r#"
-        SELECT tenant_id, provisioner_actor_id,
-               initial_administrator_actor_id, recorded_at_ms
+        r"
+        SELECT tenant_id,
+            provisioner_actor_id,
+            initial_administrator_actor_id,
+            recorded_at_ms
         FROM identity.tenant_provisionings
         WHERE provisioning_id = $1
-        "#,
-        "provisioning-a",
+        ",
+        "provisioning-a"
     )
     .fetch_one(&pool)
     .await?;
@@ -231,38 +238,36 @@ fn request(
 }
 
 async fn seed_actor(pool: &PgPool, actor_id: &str) -> sqlx::Result<()> {
-    sqlx::query("INSERT INTO identity.actors (actor_id) VALUES ($1)")
-        .bind(actor_id)
-        .execute(pool)
-        .await?;
+    sqlx::query!(
+        "INSERT INTO identity.actors ( actor_id) VALUES ( $1)",
+        actor_id
+    )
+    .execute(pool)
+    .await?;
     Ok(())
 }
 
 async fn seed_platform_grant(pool: &PgPool, actor_id: &str) -> sqlx::Result<()> {
-    sqlx::query(
-        "INSERT INTO identity.platform_action_grants (actor_id, action) \
-         VALUES ($1, 'tenant.provision')",
-    )
-    .bind(actor_id)
+    sqlx::query!("INSERT INTO identity.platform_action_grants ( actor_id, action) VALUES ( $1, 'tenant.provision')", actor_id)
     .execute(pool)
     .await?;
     Ok(())
 }
 
 async fn tenant_count(pool: &PgPool) -> sqlx::Result<i64> {
-    sqlx::query_scalar("SELECT COUNT(*) FROM metadata.tenants")
+    sqlx::query_scalar!("SELECT COUNT(*) AS \"count!\" FROM metadata.tenants")
         .fetch_one(pool)
         .await
 }
 
 async fn tenant_grant_count(pool: &PgPool) -> sqlx::Result<i64> {
-    sqlx::query_scalar("SELECT COUNT(*) FROM identity.tenant_action_grants")
+    sqlx::query_scalar!("SELECT COUNT(*) AS \"count!\" FROM identity.tenant_action_grants")
         .fetch_one(pool)
         .await
 }
 
 async fn provisioning_count(pool: &PgPool) -> sqlx::Result<i64> {
-    sqlx::query_scalar("SELECT COUNT(*) FROM identity.tenant_provisionings")
+    sqlx::query_scalar!("SELECT COUNT(*) AS \"count!\" FROM identity.tenant_provisionings")
         .fetch_one(pool)
         .await
 }
@@ -306,7 +311,7 @@ async fn delivery_retry_keeps_first_time_but_strict_time_and_provisioner_still_m
             .count(),
         1
     );
-    let time=sqlx::query_scalar::<_,i64>("SELECT recorded_at_ms FROM identity.tenant_provisionings WHERE provisioning_id='delivery-a'").fetch_one(&pool).await?;
+    let time=sqlx::query_scalar!("SELECT recorded_at_ms FROM identity.tenant_provisionings WHERE provisioning_id = 'delivery-a'").fetch_one(&pool).await?;
     assert!([1000, 2000].contains(&time));
     assert_eq!(
         service

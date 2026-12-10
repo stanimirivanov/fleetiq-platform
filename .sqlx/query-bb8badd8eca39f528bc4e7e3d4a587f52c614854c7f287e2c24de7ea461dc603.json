@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "ANALYZE ingestion.accepted_messages",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "bb8badd8eca39f528bc4e7e3d4a587f52c614854c7f287e2c24de7ea461dc603"
+}

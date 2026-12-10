@@ -1,0 +1,37 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            WITH tenant AS (\n                SELECT tenant_id\n                FROM metadata.tenants\n                WHERE tenant_id = $2\n                    AND is_active FOR SHARE)\n            UPDATE\n                analytics.alert_notification_delivery d\n            SET accepted_version = CASE WHEN $8 THEN\n                    d.target_version\n                ELSE\n                    d.accepted_version\n                END,\n                attempts = CASE WHEN $8 THEN\n                    0\n                ELSE\n                    d.attempts\n                END,\n                lease_until = NULL,\n                last_failure = $9,\n                next_attempt_at = clock_timestamp() + CASE WHEN $8 THEN\n                    interval '30 seconds'\n                ELSE\n                    make_interval(secs => LEAST (30, power(2, d.attempts)::int))\n                END,\n                resolved_until = CASE WHEN $8\n                    AND $10 THEN\n                    COALESCE(d.resolved_until, clock_timestamp() + interval '3 minutes')\n                ELSE\n                    d.resolved_until\n                END\n            FROM tenant\n            WHERE d.destination = $1\n                AND d.tenant_id = $2\n                AND d.rule_id = $3\n                AND d.revision = $4\n                AND d.firing_version = $5\n                AND d.target_version = $6\n                AND d.generation = $7\n                AND d.lease_until > clock_timestamp()\n                AND tenant.tenant_id = d.tenant_id\n            RETURNING d.generation\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "generation",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "analytics.alert_notification_delivery",
+            "name": "generation"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Text",
+        "Text",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Bool",
+        "Text",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "3e7009aa98e9009c3c03ef4c37bed8dae14290a9754d9ca79467e66545c10d1e"
+}

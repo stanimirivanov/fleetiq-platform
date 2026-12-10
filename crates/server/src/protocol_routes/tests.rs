@@ -38,14 +38,84 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 const TOKEN: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const ROOT: &str = "/api/v1/tenants/tenant-a/assets/device-a/protocol-routes/tcp-a";
+#[expect(
+    clippy::too_many_lines,
+    reason = "Keep the setup SQL beside the assertions that exercise the fixture."
+)]
 async fn setup(pool: &PgPool, mutation: MutationGuard) -> Router {
-    sqlx::raw_sql("INSERT INTO metadata.tenants(tenant_id) VALUES ('tenant-a'),('tenant-b');
-        INSERT INTO identity.actors(actor_id) VALUES ('operator-a');
-        INSERT INTO identity.external_actor_identities(authority_id,subject,actor_id) VALUES ('workload','operator','operator-a');
-        INSERT INTO identity.tenant_action_grants(tenant_id,actor_id,action) VALUES ('tenant-a','operator-a','protocol.manage'),('tenant-b','operator-a','metadata.manage');
-        INSERT INTO metadata.asset_type_definitions(tenant_id,type_id,version,display_name,property_count) VALUES ('tenant-a','equipment',1,'Equipment',0);
-        INSERT INTO metadata.assets(tenant_id,asset_id,type_id,type_version,display_name) VALUES ('tenant-a','device-a','equipment',1,'Device');
-        INSERT INTO metadata.communication_devices(tenant_id,device_asset_id) VALUES ('tenant-a','device-a');").execute(pool).await.unwrap();
+    sqlx::raw_sql(indoc::indoc! { r"
+        INSERT INTO metadata.tenants (
+            tenant_id)
+        VALUES
+            (
+                'tenant-a'),
+            (
+                'tenant-b');
+
+        INSERT INTO identity.actors (
+            actor_id)
+        VALUES (
+            'operator-a');
+
+        INSERT INTO identity.external_actor_identities (
+            authority_id,
+            subject,
+            actor_id)
+        VALUES (
+            'workload',
+            'operator',
+            'operator-a');
+
+        INSERT INTO identity.tenant_action_grants (
+            tenant_id,
+            actor_id,
+            action)
+        VALUES
+            (
+                'tenant-a',
+                'operator-a',
+                'protocol.manage'),
+            (
+                'tenant-b',
+                'operator-a',
+                'metadata.manage');
+
+        INSERT INTO metadata.asset_type_definitions (
+            tenant_id,
+            type_id,
+            version,
+            display_name,
+            property_count)
+        VALUES (
+            'tenant-a',
+            'equipment',
+            1,
+            'Equipment',
+            0);
+
+        INSERT INTO metadata.assets (
+            tenant_id,
+            asset_id,
+            type_id,
+            type_version,
+            display_name)
+        VALUES (
+            'tenant-a',
+            'device-a',
+            'equipment',
+            1,
+            'Device');
+
+        INSERT INTO metadata.communication_devices (
+            tenant_id,
+            device_asset_id)
+        VALUES (
+            'tenant-a',
+            'device-a');
+        " })
+    .execute(pool)
+    .await
+    .unwrap();
     let artifact = ProtocolArtifact::new(b"fixture".to_vec()).unwrap();
     let package = ProtocolPackageRef::new(
         ProtocolPackageId::new("custom.binary").unwrap(),
@@ -161,7 +231,7 @@ async fn protected_route_commands_preserve_receipts_and_expose_retirement(pool: 
         .await,
         retired
     );
-    sqlx::query("DELETE FROM identity.tenant_action_grants WHERE tenant_id='tenant-a'")
+    sqlx::query!("DELETE FROM identity.tenant_action_grants WHERE tenant_id = 'tenant-a'")
         .execute(&pool)
         .await
         .unwrap();
@@ -241,7 +311,7 @@ async fn route_denials_precede_body_diagnostics_and_never_configure_a_device(poo
             .status(),
         StatusCode::NOT_FOUND
     );
-    sqlx::query("UPDATE metadata.tenants SET is_active=false WHERE tenant_id='tenant-a'")
+    sqlx::query!("UPDATE metadata.tenants SET is_active = FALSE WHERE tenant_id = 'tenant-a'")
         .execute(&pool)
         .await
         .unwrap();
@@ -252,10 +322,11 @@ async fn route_denials_precede_body_diagnostics_and_never_configure_a_device(poo
             .status(),
         StatusCode::FORBIDDEN
     );
-    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM ingestion.protocol_route_heads")
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+    let count: i64 =
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM ingestion.protocol_route_heads")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert_eq!(count, 0);
 }
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]

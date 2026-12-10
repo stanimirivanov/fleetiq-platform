@@ -64,7 +64,7 @@ async fn setup(pool: &PgPool) -> Router {
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::CREATED);
-    sqlx::query("INSERT INTO metadata.tenants (tenant_id) VALUES ('tenant-b')")
+    sqlx::query!("INSERT INTO metadata.tenants ( tenant_id) VALUES ( 'tenant-b')")
         .execute(pool)
         .await
         .unwrap();
@@ -96,7 +96,7 @@ async fn send(app: &Router, method: &str, path: &str, payload: &Value) -> Value 
     body(response).await
 }
 async fn audit_count(pool: &PgPool) -> i64 {
-    sqlx::query_scalar("SELECT count(*) FROM identity.tenant_access_changes")
+    sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM identity.tenant_access_changes")
         .fetch_one(pool)
         .await
         .unwrap()

@@ -18,7 +18,21 @@ async fn tenant_scope_applies_to_commands_catalogues_audit_and_change_ids(pool: 
         body(response).await;
     }
     // A second explicit tenant grant is needed even for a platform administrator.
-    sqlx::query("INSERT INTO identity.tenant_action_grants (tenant_id,actor_id,action) VALUES ('tenant-b','operator-a','access.manage')").execute(&pool).await.unwrap();
+    sqlx::query!(
+        r"
+        INSERT INTO identity.tenant_action_grants (
+            tenant_id,
+            actor_id,
+            action)
+        VALUES (
+            'tenant-b',
+            'operator-a',
+            'access.manage')
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     assert_eq!(
         send(&app, "GET", &b_grants, &Value::Null).await["grants"],
         json!([])
@@ -51,7 +65,7 @@ async fn exact_current_tenant_authority_precedes_validation_and_platform_grants_
     pool: PgPool,
 ) {
     let app = setup(&pool).await;
-    sqlx::query("DELETE FROM identity.tenant_action_grants WHERE actor_id='operator-a' AND action='access.manage'").execute(&pool).await.unwrap();
+    sqlx::query!("DELETE FROM identity.tenant_action_grants WHERE actor_id = 'operator-a' AND action = 'access.manage'").execute(&pool).await.unwrap();
     for (method, path) in [
         ("GET", format!("{GRANTS}?limit=0")),
         ("GET", AUDIT.into()),
@@ -89,8 +103,22 @@ async fn self_revocation_and_suspension_deny_fresh_requests_without_erasing_evid
     }
     // Existing tenant policy allows a final self-revocation. No platform bypass is introduced.
     assert_eq!(audit_count(&pool).await, 1);
-    sqlx::query("INSERT INTO identity.tenant_action_grants (tenant_id,actor_id,action) VALUES ('tenant-a','operator-a','access.manage')").execute(&pool).await.unwrap();
-    sqlx::query("UPDATE metadata.tenants SET is_active=false WHERE tenant_id='tenant-a'")
+    sqlx::query!(
+        r"
+        INSERT INTO identity.tenant_action_grants (
+            tenant_id,
+            actor_id,
+            action)
+        VALUES (
+            'tenant-a',
+            'operator-a',
+            'access.manage')
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query!("UPDATE metadata.tenants SET is_active = FALSE WHERE tenant_id = 'tenant-a'")
         .execute(&pool)
         .await
         .unwrap();
@@ -108,7 +136,7 @@ async fn self_revocation_and_suspension_deny_fresh_requests_without_erasing_evid
         body(response).await;
     }
     assert_eq!(audit_count(&pool).await, 1);
-    sqlx::query("UPDATE metadata.tenants SET is_active=true WHERE tenant_id='tenant-a'")
+    sqlx::query!("UPDATE metadata.tenants SET is_active = TRUE WHERE tenant_id = 'tenant-a'")
         .execute(&pool)
         .await
         .unwrap();
@@ -183,7 +211,7 @@ async fn grants_change_live_access_and_retry_identity_includes_the_administrator
         StatusCode::FORBIDDEN
     );
     // Retained grants remain visible to an administrator even when the target is inactive.
-    sqlx::query("UPDATE identity.actors SET is_active=false WHERE actor_id='actor-b'")
+    sqlx::query!("UPDATE identity.actors SET is_active = FALSE WHERE actor_id = 'actor-b'")
         .execute(&pool)
         .await
         .unwrap();

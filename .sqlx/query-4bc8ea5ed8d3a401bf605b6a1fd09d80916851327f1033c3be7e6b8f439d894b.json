@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE metadata.signal_binding_revisions SET effective_start_ms = 1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "4bc8ea5ed8d3a401bf605b6a1fd09d80916851327f1033c3be7e6b8f439d894b"
+}

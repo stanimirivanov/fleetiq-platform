@@ -14,13 +14,46 @@ use tower::ServiceExt;
 const TOKEN: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const ROOT: &str = "/api/v1/tenants/tenant-a";
 async fn setup(pool: &PgPool) -> Router {
-    sqlx::raw_sql("
-        INSERT INTO metadata.tenants (tenant_id) VALUES ('tenant-a'),('tenant-b');
-        INSERT INTO identity.actors (actor_id) VALUES ('operator-a');
-        INSERT INTO identity.external_actor_identities (authority_id,subject,actor_id) VALUES ('workload','operator','operator-a');
-        INSERT INTO identity.tenant_action_grants (tenant_id,actor_id,action) VALUES
-          ('tenant-a','operator-a','metadata.read'),('tenant-a','operator-a','metadata.manage');
-    ").execute(pool).await.unwrap();
+    sqlx::raw_sql(indoc::indoc! { r"
+        INSERT INTO metadata.tenants (
+            tenant_id)
+        VALUES
+            (
+                'tenant-a'),
+            (
+                'tenant-b');
+
+        INSERT INTO identity.actors (
+            actor_id)
+        VALUES (
+            'operator-a');
+
+        INSERT INTO identity.external_actor_identities (
+            authority_id,
+            subject,
+            actor_id)
+        VALUES (
+            'workload',
+            'operator',
+            'operator-a');
+
+        INSERT INTO identity.tenant_action_grants (
+            tenant_id,
+            actor_id,
+            action)
+        VALUES
+            (
+                'tenant-a',
+                'operator-a',
+                'metadata.read'),
+            (
+                'tenant-a',
+                'operator-a',
+                'metadata.manage');
+        " })
+    .execute(pool)
+    .await
+    .unwrap();
     let config = crate::ServerConfig::from_values("postgres://localhost/test", "127.0.0.1:0")
         .unwrap()
         .with_bearer_identity(TOKEN, "workload", "operator")

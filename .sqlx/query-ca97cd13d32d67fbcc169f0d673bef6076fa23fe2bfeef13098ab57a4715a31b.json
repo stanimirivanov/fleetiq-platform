@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT (replay_key = $3\n                AND evaluated_at_ms = $4\n                AND outcome = $5\n                AND outputs = $6\n                AND minimum_samples = $7) AS \"matches!\"\n        FROM analytics.evaluations\n        WHERE tenant_id = $1\n            AND evaluation_id = $2\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "matches!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Jsonb",
+        "Int8",
+        "Text",
+        "Jsonb",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "ca97cd13d32d67fbcc169f0d673bef6076fa23fe2bfeef13098ab57a4715a31b"
+}

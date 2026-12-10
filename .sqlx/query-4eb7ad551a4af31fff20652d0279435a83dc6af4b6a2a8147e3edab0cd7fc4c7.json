@@ -1,0 +1,54 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT relationship_type_id,\n                version,\n                display_name\n            FROM metadata.relationship_type_definitions\n            WHERE tenant_id = $1\n                AND relationship_type_id = $2\n                AND version = $3\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "relationship_type_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "metadata.relationship_type_definitions",
+            "name": "relationship_type_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "version",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "metadata.relationship_type_definitions",
+            "name": "version"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "display_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "metadata.relationship_type_definitions",
+            "name": "display_name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "4eb7ad551a4af31fff20652d0279435a83dc6af4b6a2a8147e3edab0cd7fc4c7"
+}

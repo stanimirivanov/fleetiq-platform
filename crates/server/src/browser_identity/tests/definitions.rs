@@ -20,8 +20,28 @@ async fn definition_publication_requires_browser_guard_and_fresh_manage_metadata
 ) -> Result<(), Box<dyn Error>> {
     seed_identity(&pool).await?;
     seed_session(&pool, UnixTimeMillis::new(now().unwrap().get() + 60_000)).await?;
-    sqlx::raw_sql("INSERT INTO metadata.tenants (tenant_id) VALUES ('tenant-a');
-        INSERT INTO identity.tenant_action_grants (tenant_id,actor_id,action) VALUES ('tenant-a','actor-a','metadata.read'),('tenant-a','actor-a','metadata.manage');").execute(&pool).await?;
+    sqlx::raw_sql(indoc::indoc! { r"
+        INSERT INTO metadata.tenants (
+            tenant_id)
+        VALUES (
+            'tenant-a');
+
+        INSERT INTO identity.tenant_action_grants (
+            tenant_id,
+            actor_id,
+            action)
+        VALUES
+            (
+                'tenant-a',
+                'actor-a',
+                'metadata.read'),
+            (
+                'tenant-a',
+                'actor-a',
+                'metadata.manage');
+        " })
+    .execute(&pool)
+    .await?;
     let app = crate::protected_application_router(
         pool.clone(),
         BrowserRequestAuthenticator::new(pool.clone(), &config()),
@@ -67,7 +87,7 @@ async fn definition_publication_requires_browser_guard_and_fresh_manage_metadata
         StatusCode::UNAUTHORIZED
     );
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM metadata.property_definitions")
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM metadata.property_definitions")
             .fetch_one(&pool)
             .await?,
         0
@@ -94,7 +114,7 @@ async fn definition_publication_requires_browser_guard_and_fresh_manage_metadata
             .status(),
         StatusCode::OK
     );
-    sqlx::query("DELETE FROM identity.tenant_action_grants WHERE actor_id='actor-a' AND action='metadata.manage'").execute(&pool).await?;
+    sqlx::query!("DELETE FROM identity.tenant_action_grants WHERE actor_id = 'actor-a' AND action = 'metadata.manage'").execute(&pool).await?;
     let denied = app.clone().oneshot(publication(path, &payload)).await?;
     assert_eq!(denied.status(), StatusCode::FORBIDDEN);
     assert_eq!(denied.headers()[header::CACHE_CONTROL], "no-store");

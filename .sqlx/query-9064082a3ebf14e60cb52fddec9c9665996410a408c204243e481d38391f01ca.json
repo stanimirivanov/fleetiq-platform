@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE analytics.calculator_work SET request = '{}'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "9064082a3ebf14e60cb52fddec9c9665996410a408c204243e481d38391f01ca"
+}

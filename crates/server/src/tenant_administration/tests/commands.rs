@@ -17,7 +17,7 @@ async fn concurrent_provisioning_is_atomic_and_retry_does_not_restore_state(pool
     );
     assert_eq!(statuses.iter().filter(|s| **s == StatusCode::OK).count(), 1);
     let grants = sqlx::query_as::<_, (String, String)>(
-        "SELECT actor_id,action FROM identity.tenant_action_grants ORDER BY action",
+        "SELECT actor_id, action FROM identity.tenant_action_grants ORDER BY action",
     )
     .fetch_all(&pool)
     .await
@@ -27,7 +27,15 @@ async fn concurrent_provisioning_is_atomic_and_retry_does_not_restore_state(pool
         ["access.manage", "metadata.manage", "metadata.read"]
             .map(|a| ("admin-a".to_owned(), a.to_owned()))
     );
-    let audit=sqlx::query_as::<_,(String,String,i64)>("SELECT provisioner_actor_id,initial_administrator_actor_id,recorded_at_ms FROM identity.tenant_provisionings").fetch_one(&pool).await.unwrap();
+    let audit = sqlx::query_as::<_, (String, String, i64)>(indoc::indoc! { r"
+        SELECT provisioner_actor_id,
+            initial_administrator_actor_id,
+            recorded_at_ms
+        FROM identity.tenant_provisionings
+        " })
+    .fetch_one(&pool)
+    .await
+    .unwrap();
     assert_eq!((&*audit.0, &*audit.1), ("operator-a", "admin-a"));
     assert!(audit.2 > 100);
     // Later administration is never replayed by the original provisioning command.
@@ -43,7 +51,7 @@ async fn concurrent_provisioning_is_atomic_and_retry_does_not_restore_state(pool
             .status(),
         StatusCode::OK
     );
-    sqlx::query("DELETE FROM identity.tenant_action_grants WHERE tenant_id='tenant-a'")
+    sqlx::query!("DELETE FROM identity.tenant_action_grants WHERE tenant_id = 'tenant-a'")
         .execute(&pool)
         .await
         .unwrap();
@@ -58,22 +66,20 @@ async fn concurrent_provisioning_is_atomic_and_retry_does_not_restore_state(pool
         json!({"outcome":"already_provisioned"})
     );
     assert!(
-        !sqlx::query_scalar::<_, bool>(
-            "SELECT is_active FROM metadata.tenants WHERE tenant_id='tenant-a'"
-        )
-        .fetch_one(&pool)
-        .await
-        .unwrap()
+        !sqlx::query_scalar!("SELECT is_active FROM metadata.tenants WHERE tenant_id = 'tenant-a'")
+            .fetch_one(&pool)
+            .await
+            .unwrap()
     );
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM identity.tenant_action_grants")
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM identity.tenant_action_grants")
             .fetch_one(&pool)
             .await
             .unwrap(),
         0
     );
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT recorded_at_ms FROM identity.tenant_provisionings")
+        sqlx::query_scalar!("SELECT recorded_at_ms FROM identity.tenant_provisionings")
             .fetch_one(&pool)
             .await
             .unwrap(),
@@ -137,12 +143,10 @@ async fn lifecycle_retries_return_original_effect_after_later_transitions(pool: 
         json!({"outcome":"already_recorded","state_changed":true})
     );
     assert!(
-        sqlx::query_scalar::<_, bool>(
-            "SELECT is_active FROM metadata.tenants WHERE tenant_id='tenant-a'"
-        )
-        .fetch_one(&pool)
-        .await
-        .unwrap()
+        sqlx::query_scalar!("SELECT is_active FROM metadata.tenants WHERE tenant_id = 'tenant-a'")
+            .fetch_one(&pool)
+            .await
+            .unwrap()
     );
     assert_eq!(
         body(
@@ -283,13 +287,21 @@ async fn missing_admin_and_database_failure_roll_back_with_safe_problems(pool: P
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
     assert_eq!(body(response).await["title"], "Resource not found");
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM identity.tenant_provisionings")
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM identity.tenant_provisionings")
             .fetch_one(&pool)
             .await
             .unwrap(),
         0
     );
-    sqlx::query("ALTER TABLE identity.tenant_action_grants ADD CONSTRAINT private_fixture CHECK (actor_id <> 'admin-a')").execute(&pool).await.unwrap();
+    sqlx::query!(
+        r"
+        ALTER TABLE identity.tenant_action_grants
+            ADD CONSTRAINT private_fixture CHECK (actor_id <> 'admin-a')
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     let response = app
         .clone()
         .oneshot(request("POST", TENANTS, &provision("failed", "tenant-a")))
@@ -298,14 +310,14 @@ async fn missing_admin_and_database_failure_roll_back_with_safe_problems(pool: P
     assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
     assert!(!body(response).await.to_string().contains("private_fixture"));
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM metadata.tenants")
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM metadata.tenants")
             .fetch_one(&pool)
             .await
             .unwrap(),
         0
     );
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM identity.tenant_provisionings")
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM identity.tenant_provisionings")
             .fetch_one(&pool)
             .await
             .unwrap(),
@@ -317,7 +329,15 @@ async fn missing_admin_and_database_failure_roll_back_with_safe_problems(pool: P
 async fn lifecycle_audit_failure_rolls_back_state_and_redacts_storage_details(pool: PgPool) {
     let app = setup(&pool).await;
     create(&app, "tenant-a").await;
-    sqlx::query("ALTER TABLE identity.tenant_lifecycle_changes ADD CONSTRAINT private_lifecycle_fixture CHECK (change_id <> 'blocked')").execute(&pool).await.unwrap();
+    sqlx::query!(
+        r"
+        ALTER TABLE identity.tenant_lifecycle_changes
+            ADD CONSTRAINT private_lifecycle_fixture CHECK (change_id <> 'blocked')
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     let response = app
         .clone()
         .oneshot(request(
@@ -335,15 +355,13 @@ async fn lifecycle_audit_failure_rolls_back_state_and_redacts_storage_details(po
             .contains("private_lifecycle_fixture")
     );
     assert!(
-        sqlx::query_scalar::<_, bool>(
-            "SELECT is_active FROM metadata.tenants WHERE tenant_id='tenant-a'"
-        )
-        .fetch_one(&pool)
-        .await
-        .unwrap()
+        sqlx::query_scalar!("SELECT is_active FROM metadata.tenants WHERE tenant_id = 'tenant-a'")
+            .fetch_one(&pool)
+            .await
+            .unwrap()
     );
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM identity.tenant_lifecycle_changes")
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM identity.tenant_lifecycle_changes")
             .fetch_one(&pool)
             .await
             .unwrap(),

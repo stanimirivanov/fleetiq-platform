@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO public._sqlx_migrations (\n            version,\n            description,\n            checksum,\n            success,\n            execution_time)\n        VALUES (\n            $1,\n            'fixture',\n            $2,\n            TRUE,\n            0)\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "927b18829031ea0cfdb4e3df9b277fa793c3ba6917c87a7d685caf53fe6cf015"
+}

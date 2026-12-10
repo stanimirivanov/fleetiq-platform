@@ -38,13 +38,29 @@ impl PostgresRestore {
             tx.commit().await?;
             return Ok(RestoreClaim::Denied);
         }
-        let attempt: Option<i64> = sqlx::query_scalar("UPDATE history.restore_jobs SET attempt=attempt+1,lease_until=clock_timestamp()+interval '30 seconds',reservation_id=$4 WHERE tenant_id=$1 AND manifest_id=$2 AND request_generation=$3 AND status='pending' AND expires_at>clock_timestamp()+interval '20 seconds' AND (lease_until IS NULL OR lease_until<=clock_timestamp()) RETURNING attempt")
-            .bind(tenant.as_str())
-            .bind(ticket.manifest())
-            .bind(ticket.generation())
-            .bind(reservation)
-            .fetch_optional(&mut *tx)
-            .await?;
+        let attempt: Option<i64> = sqlx::query_scalar!(
+            r"
+            UPDATE
+                history.restore_jobs
+            SET attempt = attempt + 1,
+                lease_until = clock_timestamp() + interval '30 seconds',
+                reservation_id = $4
+            WHERE tenant_id = $1
+                AND manifest_id = $2
+                AND request_generation = $3
+                AND status = 'pending'
+                AND expires_at > clock_timestamp() + interval '20 seconds'
+                AND (lease_until IS NULL
+                    OR lease_until <= clock_timestamp())
+            RETURNING attempt
+            ",
+            tenant.as_str(),
+            ticket.manifest(),
+            ticket.generation(),
+            reservation
+        )
+        .fetch_optional(&mut *tx)
+        .await?;
         tx.commit().await?;
         Ok(attempt.map_or(RestoreClaim::Idle, |attempt| {
             RestoreClaim::Claimed(RestoreLease {
@@ -92,18 +108,34 @@ impl PostgresRestore {
         .rows_affected()
             > 0;
         if changed {
-            sqlx::query(
-                "DELETE FROM history.work_reservations WHERE tenant_id=$1 AND reservation_id=$2",
-            )
-            .bind(lease.tenant.as_str())
-            .bind(lease.reservation)
+            sqlx::query!("DELETE FROM history.work_reservations WHERE tenant_id = $1 AND reservation_id = $2", lease.tenant.as_str(), lease.reservation)
             .execute(&mut *tx)
             .await?;
         }
         let exact = if changed {
             true
         } else {
-            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM history.restore_jobs WHERE tenant_id=$1 AND manifest_id=$2 AND request_generation=$3 AND attempt=$4 AND status='ready' AND expires_at>clock_timestamp() AND payload=$5)").bind(lease.tenant.as_str()).bind(lease.ticket.manifest()).bind(lease.ticket.generation()).bind(lease.attempt).bind(segment.bytes()).fetch_one(&mut *tx).await?
+            sqlx::query_scalar!(
+                r#"
+                SELECT EXISTS (
+                        SELECT 1
+                        FROM history.restore_jobs
+                        WHERE tenant_id = $1
+                            AND manifest_id = $2
+                            AND request_generation = $3
+                            AND attempt = $4
+                            AND status = 'ready'
+                            AND expires_at > clock_timestamp()
+                            AND payload = $5) AS "exact!"
+                "#,
+                lease.tenant.as_str(),
+                lease.ticket.manifest(),
+                lease.ticket.generation(),
+                lease.attempt,
+                segment.bytes()
+            )
+            .fetch_one(&mut *tx)
+            .await?
         };
         tx.commit().await?;
         Ok(exact)
@@ -160,12 +192,32 @@ impl RestoreRepository for PostgresRestore {
         lock(&mut tx, &lease.tenant)
             .await
             .map_err(|_| RestoreFailure)?;
-        sqlx::query("UPDATE history.restore_jobs SET lease_until=clock_timestamp() WHERE tenant_id=$1 AND manifest_id=$2 AND request_generation=$3 AND attempt=$4 AND reservation_id=$5 AND status='pending'").bind(lease.tenant.as_str()).bind(lease.ticket.manifest()).bind(lease.ticket.generation()).bind(lease.attempt).bind(lease.reservation).execute(&mut *tx).await.map_err(|_|RestoreFailure)?;
-        sqlx::query(
-            "DELETE FROM history.work_reservations WHERE tenant_id=$1 AND reservation_id=$2",
+        sqlx::query!(
+            r"
+            UPDATE
+                history.restore_jobs
+            SET lease_until = clock_timestamp()
+            WHERE tenant_id = $1
+                AND manifest_id = $2
+                AND request_generation = $3
+                AND attempt = $4
+                AND reservation_id = $5
+                AND status = 'pending'
+            ",
+            lease.tenant.as_str(),
+            lease.ticket.manifest(),
+            lease.ticket.generation(),
+            lease.attempt,
+            lease.reservation
         )
-        .bind(lease.tenant.as_str())
-        .bind(lease.reservation)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| RestoreFailure)?;
+        sqlx::query!(
+            "DELETE FROM history.work_reservations WHERE tenant_id = $1 AND reservation_id = $2",
+            lease.tenant.as_str(),
+            lease.reservation
+        )
         .execute(&mut *tx)
         .await
         .map_err(|_| RestoreFailure)?;

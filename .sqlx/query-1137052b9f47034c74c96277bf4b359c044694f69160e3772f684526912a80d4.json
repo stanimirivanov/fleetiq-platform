@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                UPDATE\n                    ingestion.replay_work\n                SET status = 'completed',\n                    next_state = $3\n                WHERE tenant_id = $1\n                    AND message_id = $2\n                ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1137052b9f47034c74c96277bf4b359c044694f69160e3772f684526912a80d4"
+}

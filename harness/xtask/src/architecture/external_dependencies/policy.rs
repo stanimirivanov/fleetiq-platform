@@ -165,6 +165,7 @@ pub(super) const PACKAGE_POLICIES: &[ExternalPackagePolicy] = &[
             "url",
         ],
         development: &[
+            "indoc",
             "jsonschema",
             "object_store",
             "rcgen",
@@ -185,6 +186,7 @@ pub(super) const PACKAGE_POLICIES: &[ExternalPackagePolicy] = &[
         normal: &[
             "cargo_metadata",
             "percent-encoding",
+            "proc-macro2",
             "pulldown-cmark",
             "serde_json",
             "sha2",

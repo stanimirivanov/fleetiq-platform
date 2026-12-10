@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE history.restore_jobs SET expires_at = clock_timestamp() WHERE tenant_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4783bd986002189c6da621c0e954bc4cc9b967f4ae4e624475e2cbdd2a0a7bff"
+}

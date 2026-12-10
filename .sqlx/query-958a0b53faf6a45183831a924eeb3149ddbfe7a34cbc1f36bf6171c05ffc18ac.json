@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "CREATE SCHEMA metadata",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "958a0b53faf6a45183831a924eeb3149ddbfe7a34cbc1f36bf6171c05ffc18ac"
+}

@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO ingestion.decoded_message_results (\n                tenant_id,\n                message_id,\n                protocol_package_id,\n                protocol_package_version,\n                observation_count)\n            SELECT $1,\n                $2,\n                $3,\n                $4,\n                $5\n            FROM ingestion.accepted_messages\n            WHERE tenant_id = $1\n                AND message_id = $2\n                AND protocol_package_id = $3\n                AND protocol_package_version = $4\n                AND device_asset_id = $6\n                AND received_at_ms = $7\n                AND payload = $8\n            ON CONFLICT (tenant_id,\n                message_id,\n                protocol_package_id,\n                protocol_package_version)\n                DO NOTHING\n            RETURNING TRUE AS \"inserted!\"\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "inserted!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Int8",
+        "Text",
+        "Int8",
+        "Bytea"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "19b69db3891e77d24a99c91c98fbe07a8d71226343998628c1ff421dda40bf8d"
+}

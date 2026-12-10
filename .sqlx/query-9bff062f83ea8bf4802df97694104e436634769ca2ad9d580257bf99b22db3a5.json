@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            UPDATE\n                history.export_jobs\n            SET status = 'cancelled',\n                payload = NULL\n            WHERE tenant_id = $1\n                AND job_id = $2\n                AND status IN ('pending', 'ready')\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9bff062f83ea8bf4802df97694104e436634769ca2ad9d580257bf99b22db3a5"
+}

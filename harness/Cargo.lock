@@ -102,6 +102,7 @@ version = "0.1.0"
 dependencies = [
  "cargo_metadata",
  "percent-encoding",
+ "proc-macro2",
  "pulldown-cmark",
  "serde_json",
  "sha2",

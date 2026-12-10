@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            WITH replay AS MATERIALIZED (\n                SELECT jsonb_build_object('id', w.message_id) AS target,\n                    w.generation\n                FROM ingestion.replay_work w\n                    JOIN ingestion.replay_sessions s USING (tenant_id, session_id)\n                WHERE $2 = 'replay'\n                    AND w.tenant_id = $1\n                    AND (w.status = 'poisoned'\n                        OR (w.status = 'pending'\n                            AND w.attempts = 3))\n                    AND (w.lease_until_ms IS NULL\n                        OR w.lease_until_ms <= floor(extract(epoch FROM transaction_timestamp()) * 1000)::bigint)\n                    AND w.generation <= 9223372036854775807 - 4\n                    AND s.current_sequence + 1 = w.sequence\n                    AND s.execution_sha256 = $3\n                    AND s.execution_policy = 1\n                    AND s.admission_policy = 1\n                ORDER BY w.message_id\n                LIMIT 33),\n            calculator AS MATERIALIZED (\n                SELECT jsonb_build_object('id', w.evaluation_id) AS target,\n                    w.generation::bigint\n                FROM analytics.calculator_work w\n                WHERE $2 = 'calculator'\n                    AND w.tenant_id = $1\n                    AND (w.status = 'exhausted'\n                        OR (w.status = 'pending'\n                            AND w.attempts = 3))\n                    AND (w.lease_until_ms IS NULL\n                        OR w.lease_until_ms <= floor(extract(epoch FROM transaction_timestamp()) * 1000)::bigint)\n                    AND w.generation <= 2147483647 - 4\n                    AND EXISTS (\n                        SELECT 1\n                        FROM analytics.calculator_configuration_revisions r\n                            JOIN analytics.calculator_configurations c ON (c.tenant_id,\n                                c.configuration_id,\n                                c.active_revision) = (r.tenant_id,\n                                r.configuration_id,\n                                r.revision)\n                        WHERE r.tenant_id = w.tenant_id\n                            AND r.schedule_id = w.schedule_id)\n                    ORDER BY w.evaluation_id\n                    LIMIT 33),\n            notification AS MATERIALIZED (\n                SELECT jsonb_build_object('destination', encode(d.destination, 'hex'), 'rule_id', d.rule_id, 'revision', d.revision::text, 'firing_version', d.firing_version::text) AS target,\n                    d.generation\n                FROM analytics.alert_notification_delivery d\n                WHERE $2 = 'notification'\n                    AND d.tenant_id = $1\n                    AND d.attempts = 5\n                    AND d.generation <= 9223372036854775807 - 6\n                    AND (d.lease_until IS NULL\n                        OR d.lease_until <= transaction_timestamp())\n                    AND (d.accepted_version < d.target_version\n                        OR d.resolved_until IS NULL\n                        OR d.resolved_until > transaction_timestamp())\n                    AND NOT COALESCE((\n                            SELECT min(i.transition_version) > d.target_version\n                            FROM analytics.alert_notification_intents i\n                        WHERE (i.tenant_id, i.rule_id, i.revision) = (d.tenant_id, d.rule_id, d.revision)\n                        AND i.transition_version > d.firing_version), FALSE)\n                ORDER BY d.destination,\n                    d.rule_id,\n                    d.revision,\n                    d.firing_version\n                LIMIT 33\n            )\n            SELECT target AS \"target!\",\n                generation AS \"generation!\"\n            FROM replay\n            UNION ALL\n            SELECT *\n            FROM calculator\n            UNION ALL\n            SELECT *\n            FROM notification\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "target!",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "generation!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Bytea"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "6a4e4f695d34281e4ce10b1f913a0622bcc945820d1b3abea4bd49fe396aa4b0"
+}

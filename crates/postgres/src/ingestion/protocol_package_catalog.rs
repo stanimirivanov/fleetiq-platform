@@ -42,18 +42,27 @@ impl PostgresProtocolPackageCatalog {
         let size = BigDecimal::from(release.artifact_size_bytes().get());
         let inserted = sqlx::query_scalar!(
             r#"
-            INSERT INTO metadata.protocol_package_releases
-                (tenant_id, protocol_package_id, protocol_package_version,
-                 artifact_sha256, artifact_size_bytes)
-            VALUES ($1, $2, $3, $4, $5)
-            ON CONFLICT DO NOTHING
+            INSERT INTO metadata.protocol_package_releases (
+                tenant_id,
+                protocol_package_id,
+                protocol_package_version,
+                artifact_sha256,
+                artifact_size_bytes)
+            VALUES (
+                $1,
+                $2,
+                $3,
+                $4,
+                $5)
+            ON CONFLICT
+                DO NOTHING
             RETURNING TRUE AS "inserted!"
             "#,
             release.tenant_id().as_str(),
             release.package().id().as_str(),
             release.package().version().as_str(),
             digest.as_bytes().as_slice(),
-            size,
+            size
         )
         .fetch_optional(&self.pool)
         .await
@@ -177,16 +186,19 @@ impl ProtocolPackageReleaseRow {
         sqlx::query_as!(
             Self,
             r"
-            SELECT tenant_id, protocol_package_id, protocol_package_version,
-                   artifact_sha256, artifact_size_bytes
+            SELECT tenant_id,
+                protocol_package_id,
+                protocol_package_version,
+                artifact_sha256,
+                artifact_size_bytes
             FROM metadata.protocol_package_releases
             WHERE tenant_id = $1
-              AND protocol_package_id = $2
-              AND protocol_package_version = $3
+                AND protocol_package_id = $2
+                AND protocol_package_version = $3
             ",
             tenant_id.as_str(),
             package.id().as_str(),
-            package.version().as_str(),
+            package.version().as_str()
         )
         .fetch_optional(pool)
         .await

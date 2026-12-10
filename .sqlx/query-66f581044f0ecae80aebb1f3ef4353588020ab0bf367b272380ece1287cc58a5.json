@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM identity.tenant_action_grants WHERE tenant_id = 'tenant-a' AND action = 'metadata.read'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "66f581044f0ecae80aebb1f3ef4353588020ab0bf367b272380ece1287cc58a5"
+}

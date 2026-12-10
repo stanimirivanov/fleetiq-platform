@@ -12,26 +12,119 @@ use std::error::Error;
 fn definition(hold: u32, resolve: u32) -> Value {
     json!({"kind":"numeric-threshold-v1","calculator":"mean","version":"1","scope":"asset-a","target":"result","output_property":"mean.voltage","output_version":1,"output_index":0,"comparison":"gt","threshold":"50","threshold_unit":"volt","hold_ms":hold,"resolution":"resolve_on_false","resolve_after_ms":resolve})
 }
+#[expect(
+    clippy::too_many_lines,
+    reason = "Keep the setup SQL beside the assertions that exercise the fixture."
+)]
 async fn setup(pool: &PgPool, hold: u32, resolve: u32) -> Result<i64, Box<dyn Error>> {
     sqlx::raw_sql(include_str!("property_history/topology.sql"))
         .execute(pool)
         .await?;
-    sqlx::raw_sql("INSERT INTO identity.tenant_action_grants VALUES ('tenant-a','operator-a','alerts.manage');
-      INSERT INTO metadata.property_definitions (tenant_id,property_id,version,display_name,value_kind,canonical_unit) VALUES ('tenant-a','mean.voltage',1,'Mean','decimal','volt');
-      INSERT INTO metadata.asset_type_definitions (tenant_id,type_id,version,display_name,property_count) VALUES ('tenant-a','calculated',1,'Calculated',1);
-      INSERT INTO metadata.asset_type_properties (tenant_id,type_id,type_version,property_id,property_version,property_ordinal) VALUES ('tenant-a','calculated',1,'mean.voltage',1,1);
-      INSERT INTO metadata.assets (tenant_id,asset_id,type_id,type_version,display_name) VALUES ('tenant-a','result','calculated',1,'Result'),('tenant-a','other','calculated',1,'Other');
-      INSERT INTO analytics.calculator_definitions VALUES ('tenant-a','mean','1','window-mean-v1','electrical.voltage',1,'mean.voltage',1);").execute(pool).await?;
-    sqlx::query("SELECT analytics.create_alert_rule_revision('tenant-a','high',1,'operator-a',$1)")
-        .bind(definition(hold, resolve))
-        .execute(pool)
-        .await?;
-    sqlx::query(
-        "SELECT analytics.change_alert_rule_activation('tenant-a','high',0,1,'operator-a')",
+    sqlx::raw_sql(indoc::indoc! { r"
+        INSERT INTO identity.tenant_action_grants
+        VALUES (
+            'tenant-a',
+            'operator-a',
+            'alerts.manage');
+
+        INSERT INTO metadata.property_definitions (
+            tenant_id,
+            property_id,
+            version,
+            display_name,
+            value_kind,
+            canonical_unit)
+        VALUES (
+            'tenant-a',
+            'mean.voltage',
+            1,
+            'Mean',
+            'decimal',
+            'volt');
+
+        INSERT INTO metadata.asset_type_definitions (
+            tenant_id,
+            type_id,
+            version,
+            display_name,
+            property_count)
+        VALUES (
+            'tenant-a',
+            'calculated',
+            1,
+            'Calculated',
+            1);
+
+        INSERT INTO metadata.asset_type_properties (
+            tenant_id,
+            type_id,
+            type_version,
+            property_id,
+            property_version,
+            property_ordinal)
+        VALUES (
+            'tenant-a',
+            'calculated',
+            1,
+            'mean.voltage',
+            1,
+            1);
+
+        INSERT INTO metadata.assets (
+            tenant_id,
+            asset_id,
+            type_id,
+            type_version,
+            display_name)
+        VALUES
+            (
+                'tenant-a',
+                'result',
+                'calculated',
+                1,
+                'Result'),
+            (
+                'tenant-a',
+                'other',
+                'calculated',
+                1,
+                'Other');
+
+        INSERT INTO analytics.calculator_definitions
+        VALUES (
+            'tenant-a',
+            'mean',
+            '1',
+            'window-mean-v1',
+            'electrical.voltage',
+            1,
+            'mean.voltage',
+            1);
+        " })
+    .execute(pool)
+    .await?;
+    sqlx::query!(
+        "SELECT analytics.create_alert_rule_revision ('tenant-a', 'high', 1, 'operator-a', $1)",
+        definition(hold, resolve)
     )
     .execute(pool)
     .await?;
-    Ok(sqlx::query_scalar("SELECT recorded_at_ms FROM analytics.alert_rule_activation_changes WHERE tenant_id='tenant-a' AND rule_id='high' AND generation=1").fetch_one(pool).await?)
+    sqlx::query(
+        "SELECT analytics.change_alert_rule_activation ('tenant-a', 'high', 0, 1, 'operator-a')",
+    )
+    .execute(pool)
+    .await?;
+    Ok(sqlx::query_scalar!(
+        r"
+        SELECT recorded_at_ms
+        FROM analytics.alert_rule_activation_changes
+        WHERE tenant_id = 'tenant-a'
+            AND rule_id = 'high'
+            AND generation = 1
+        "
+    )
+    .fetch_one(pool)
+    .await?)
 }
 fn record(
     id: &str,
@@ -138,8 +231,33 @@ async fn append_live(
         "evaluated":evaluation.evaluated_at().get(),"minimum":1,"target":target});
     // Simulate an issued unexpired claim; complete exercises the production atomic
     // append/status boundary that identifies scheduled (rather than one-shot) work.
-    sqlx::query("INSERT INTO analytics.calculator_work(tenant_id,evaluation_id,schedule_id,start_ms,request,generation,lease_until_ms) VALUES('tenant-a',$1,$1,$2,$3,1,floor(extract(epoch FROM clock_timestamp())*1000)::bigint+30000)")
-        .bind(evaluation.id().as_str()).bind(window.start().get()).bind(json).execute(pool).await?;
+    sqlx::query!(
+        r"
+        INSERT INTO analytics.calculator_work (
+            tenant_id,
+            evaluation_id,
+            schedule_id,
+            start_ms,
+            request,
+            generation,
+            lease_until_ms)
+        VALUES (
+            'tenant-a',
+            $1,
+            $1,
+            $2,
+            $3,
+            1,
+            floor(
+                extract(
+                    epoch FROM clock_timestamp()) * 1000) ::bigint + 30000)
+        ",
+        evaluation.id().as_str(),
+        window.start().get(),
+        json
+    )
+    .execute(pool)
+    .await?;
     work.complete(
         &CalculatorWorkLease {
             request,
@@ -159,10 +277,34 @@ async fn append(
     append_live(pool, &record(id, start, value, "result", "c1"), "result").await
 }
 async fn phase(pool: &PgPool) -> String {
-    sqlx::query_scalar("SELECT phase FROM analytics.alert_lifecycles WHERE tenant_id='tenant-a' AND rule_id='high' AND revision=1").fetch_one(pool).await.unwrap()
+    sqlx::query_scalar!(
+        r"
+        SELECT phase
+        FROM analytics.alert_lifecycles
+        WHERE tenant_id = 'tenant-a'
+            AND rule_id = 'high'
+            AND revision = 1
+        "
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap()
 }
 async fn counts(pool: &PgPool) -> (i64, i64, i64) {
-    sqlx::query_as("SELECT (SELECT count(*) FROM analytics.alert_evaluation_receipts),(SELECT count(*) FROM analytics.alert_transitions),(SELECT count(*) FROM analytics.alert_notification_intents)").fetch_one(pool).await.unwrap()
+    sqlx::query_as(indoc::indoc! { r"
+        SELECT (
+                SELECT count(*)
+                FROM analytics.alert_evaluation_receipts),
+            (
+                SELECT count(*)
+                FROM analytics.alert_transitions),
+            (
+                SELECT count(*)
+                FROM analytics.alert_notification_intents)
+        " })
+    .fetch_one(pool)
+    .await
+    .unwrap()
 }
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
 async fn pending_firing_resolution_restart_and_duplicate_retries_are_atomic(
@@ -191,13 +333,19 @@ async fn pending_firing_resolution_restart_and_duplicate_retries_are_atomic(
     );
     assert_eq!(counts(&pool).await, (4, 3, 2));
     let phases: Vec<String> =
-        sqlx::query_scalar("SELECT phase FROM analytics.alert_transitions ORDER BY version")
+        sqlx::query_scalar!("SELECT phase FROM analytics.alert_transitions ORDER BY version")
             .fetch_all(&pool)
             .await?;
     assert_eq!(phases, ["pending", "firing", "resolved"]);
-    let scope: String = sqlx::query_scalar("SELECT r.scope_asset_id FROM analytics.alert_lifecycles a JOIN analytics.alert_rule_revisions r USING(tenant_id,rule_id,revision)")
-        .fetch_one(&pool)
-        .await?;
+    let scope: String = sqlx::query_scalar!(
+        r"
+        SELECT r.scope_asset_id
+        FROM analytics.alert_lifecycles a
+            JOIN analytics.alert_rule_revisions r USING (tenant_id, rule_id, revision)
+        "
+    )
+    .fetch_one(&pool)
+    .await?;
     assert_eq!(scope, "asset-a");
     Ok(())
 }
@@ -223,8 +371,8 @@ async fn missing_and_window_gaps_interrupt_timers_but_never_resolve_firing(
         assert_eq!(phase(&pool).await, expected);
     }
     assert_eq!(counts(&pool).await, (9, 5, 2));
-    let missing: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM analytics.alert_evaluation_receipts WHERE disposition='missing'",
+    let missing: i64 = sqlx::query_scalar!(
+        "SELECT count(*) AS \"count!\" FROM analytics.alert_evaluation_receipts WHERE disposition = 'missing'"
     )
     .fetch_one(&pool)
     .await?;
@@ -256,8 +404,8 @@ async fn historical_and_late_commits_are_receipted_without_fresh_notifications(
     assert!(!worker.advance_one().await?);
     assert_eq!(phase(&pool).await, "firing");
     assert_eq!(counts(&pool).await, (4, 1, 1));
-    let dispositions: Vec<String> = sqlx::query_scalar(
-        "SELECT disposition FROM analytics.alert_evaluation_receipts ORDER BY evaluation_id",
+    let dispositions: Vec<String> = sqlx::query_scalar!(
+        "SELECT disposition FROM analytics.alert_evaluation_receipts ORDER BY evaluation_id"
     )
     .fetch_all(&pool)
     .await?;
@@ -280,8 +428,8 @@ async fn concurrent_consumers_and_visible_order_do_not_duplicate_or_reorder_tran
     assert!(x? || y?);
     while a.advance_one().await? {}
     assert_eq!(counts(&pool).await, (2, 2, 1));
-    let events: Vec<String> = sqlx::query_scalar(
-        "SELECT evaluation_id FROM analytics.alert_transitions ORDER BY version",
+    let events: Vec<String> = sqlx::query_scalar!(
+        "SELECT evaluation_id FROM analytics.alert_transitions ORDER BY version"
     )
     .fetch_all(&pool)
     .await?;
@@ -294,12 +442,28 @@ async fn failed_outbox_leaves_every_checkpoint_retryable(
 ) -> Result<(), Box<dyn Error>> {
     let base = setup(&pool, 0, 0).await?;
     append(&pool, "fire", base, Some("51")).await?;
-    sqlx::raw_sql("CREATE FUNCTION analytics.reject_test_intent() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected outbox failure'; END $$; CREATE TRIGGER reject_test_intent BEFORE INSERT ON analytics.alert_notification_intents FOR EACH ROW EXECUTE FUNCTION analytics.reject_test_intent();").execute(&pool).await?;
+    sqlx::raw_sql(indoc::indoc! { r"
+        CREATE FUNCTION analytics.reject_test_intent ()
+            RETURNS TRIGGER
+            LANGUAGE plpgsql
+            AS $$
+        BEGIN
+            RAISE EXCEPTION 'injected outbox failure';
+        END
+        $$;
+
+        CREATE TRIGGER reject_test_intent
+            BEFORE INSERT ON analytics.alert_notification_intents
+            FOR EACH ROW
+            EXECUTE FUNCTION analytics.reject_test_intent ();
+        " })
+    .execute(&pool)
+    .await?;
     let worker = PostgresAlertLifecycle::new(pool.clone());
     assert!(worker.advance_one().await.is_err());
     assert_eq!(phase(&pool).await, "inactive");
     assert_eq!(counts(&pool).await, (0, 0, 0));
-    sqlx::query("DROP TRIGGER reject_test_intent ON analytics.alert_notification_intents")
+    sqlx::query!("DROP TRIGGER reject_test_intent ON analytics.alert_notification_intents")
         .execute(&pool)
         .await?;
     assert!(worker.advance_one().await?);
@@ -324,32 +488,34 @@ async fn only_active_tenant_and_exact_revision_release_scope_target_are_consumed
         .await?;
     assert!(!worker.advance_one().await?);
     sqlx::query(
-        "SELECT analytics.change_alert_rule_activation('tenant-a','high',1,NULL,'operator-a')",
+        "SELECT analytics.change_alert_rule_activation ('tenant-a', 'high', 1, NULL, 'operator-a')",
     )
     .execute(&pool)
     .await?;
     append(&pool, "fire", base, Some("51")).await?;
     assert!(!worker.advance_one().await?);
-    sqlx::query("SELECT analytics.create_alert_rule_revision('tenant-a','high',2,'operator-a',$1)")
-        .bind(definition(0, 0))
-        .execute(&pool)
-        .await?;
-    assert!(!worker.advance_one().await?);
-    sqlx::query(
-        "SELECT analytics.change_alert_rule_activation('tenant-a','high',2,1,'operator-a')",
+    sqlx::query!(
+        "SELECT analytics.create_alert_rule_revision ('tenant-a', 'high', 2, 'operator-a', $1)",
+        definition(0, 0)
     )
     .execute(&pool)
     .await?;
-    sqlx::query("UPDATE metadata.tenants SET is_active=false WHERE tenant_id='tenant-a'")
+    assert!(!worker.advance_one().await?);
+    sqlx::query(
+        "SELECT analytics.change_alert_rule_activation ('tenant-a', 'high', 2, 1, 'operator-a')",
+    )
+    .execute(&pool)
+    .await?;
+    sqlx::query!("UPDATE metadata.tenants SET is_active = FALSE WHERE tenant_id = 'tenant-a'")
         .execute(&pool)
         .await?;
     assert!(!worker.advance_one().await?);
-    sqlx::query("UPDATE metadata.tenants SET is_active=true WHERE tenant_id='tenant-a'")
+    sqlx::query!("UPDATE metadata.tenants SET is_active = TRUE WHERE tenant_id = 'tenant-a'")
         .execute(&pool)
         .await?;
     assert!(worker.advance_one().await?);
     let untouched: (String, i64) =
-        sqlx::query_as("SELECT phase,version FROM analytics.alert_lifecycles WHERE revision=2")
+        sqlx::query_as("SELECT phase, version FROM analytics.alert_lifecycles WHERE revision = 2")
             .fetch_one(&pool)
             .await?;
     assert_eq!(untouched, ("inactive".into(), 0));
@@ -376,14 +542,14 @@ async fn one_shot_replay_and_reactivation_do_not_satisfy_old_hold_candidates(
     append(&pool, "first", base, Some("51")).await?;
     assert!(worker.advance_one().await?);
     sqlx::query(
-        "SELECT analytics.change_alert_rule_activation('tenant-a','high',1,NULL,'operator-a')",
+        "SELECT analytics.change_alert_rule_activation ('tenant-a', 'high', 1, NULL, 'operator-a')",
     )
     .execute(&pool)
     .await?;
     append(&pool, "next", base + 1000, Some("51")).await?;
     assert!(!worker.advance_one().await?);
     sqlx::query(
-        "SELECT analytics.change_alert_rule_activation('tenant-a','high',2,1,'operator-a')",
+        "SELECT analytics.change_alert_rule_activation ('tenant-a', 'high', 2, 1, 'operator-a')",
     )
     .execute(&pool)
     .await?;
@@ -394,7 +560,22 @@ async fn one_shot_replay_and_reactivation_do_not_satisfy_old_hold_candidates(
     assert!(worker.advance_one().await?);
     assert_eq!(phase(&pool).await, "firing");
     assert_eq!(counts(&pool).await, (4, 2, 1));
-    assert!(sqlx::query("INSERT INTO analytics.alert_notification_intents VALUES('tenant-a','high',1,1,clock_timestamp())").execute(&pool).await.is_err());
+    assert!(
+        sqlx::query!(
+            r"
+            INSERT INTO analytics.alert_notification_intents
+            VALUES (
+                'tenant-a',
+                'high',
+                1,
+                1,
+                clock_timestamp())
+            "
+        )
+        .execute(&pool)
+        .await
+        .is_err()
+    );
     Ok(())
 }
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
@@ -403,27 +584,60 @@ async fn cancellation_at_the_outbox_boundary_rolls_back_before_restart(
 ) -> Result<(), Box<dyn Error>> {
     let base = setup(&pool, 0, 0).await?;
     append(&pool, "fire", base, Some("51")).await?;
-    sqlx::raw_sql("CREATE FUNCTION analytics.block_test_intent() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_advisory_xact_lock(74423); RETURN NEW; END $$; CREATE TRIGGER block_test_intent BEFORE INSERT ON analytics.alert_notification_intents FOR EACH ROW EXECUTE FUNCTION analytics.block_test_intent();").execute(&pool).await?;
+    sqlx::raw_sql(indoc::indoc! { r"
+        CREATE FUNCTION analytics.block_test_intent ()
+            RETURNS TRIGGER
+            LANGUAGE plpgsql
+            AS $$
+        BEGIN
+            PERFORM pg_advisory_xact_lock(74423);
+            RETURN NEW;
+        END
+        $$;
+
+        CREATE TRIGGER block_test_intent
+            BEFORE INSERT ON analytics.alert_notification_intents
+            FOR EACH ROW
+            EXECUTE FUNCTION analytics.block_test_intent ();
+        " })
+    .execute(&pool)
+    .await?;
     let mut barrier = pool.begin().await?;
-    sqlx::query("SELECT pg_advisory_xact_lock(74423)")
+    sqlx::query!("SELECT pg_advisory_xact_lock(74423)")
         .execute(&mut *barrier)
         .await?;
     let worker = PostgresAlertLifecycle::new(pool.clone());
     let task = tokio::spawn(async move { worker.advance_one().await });
-    tokio::time::timeout(std::time::Duration::from_secs(5),async {
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
         loop {
-            let blocked: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM pg_locks WHERE locktype='advisory' AND objid=74423 AND NOT granted AND database=(SELECT oid FROM pg_database WHERE datname=current_database()))")
-                .fetch_one(&pool)
-                .await
-                .unwrap();
-            if blocked { break; }
+            let blocked: bool = sqlx::query_scalar!(
+                r#"
+                SELECT EXISTS (
+                        SELECT 1
+                        FROM pg_locks
+                        WHERE locktype = 'advisory'
+                            AND objid = 74423
+                            AND NOT granted
+                            AND DATABASE = (
+                                SELECT oid
+                                FROM pg_database
+                                WHERE datname = current_database())) AS "exists!"
+                "#
+            )
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            if blocked {
+                break;
+            }
             tokio::task::yield_now().await;
         }
-    }).await?;
+    })
+    .await?;
     task.abort();
     assert!(task.await.unwrap_err().is_cancelled());
     barrier.rollback().await?;
-    sqlx::query("DROP TRIGGER block_test_intent ON analytics.alert_notification_intents")
+    sqlx::query!("DROP TRIGGER block_test_intent ON analytics.alert_notification_intents")
         .execute(&pool)
         .await?;
     assert_eq!(counts(&pool).await, (0, 0, 0));
@@ -442,19 +656,109 @@ async fn equal_rule_and_evaluation_ids_in_another_tenant_never_share_state(
 ) -> Result<(), Box<dyn Error>> {
     let base = setup(&pool, 0, 0).await?;
     append(&pool, "shared", base, Some("51")).await?;
-    sqlx::raw_sql("INSERT INTO identity.tenant_action_grants VALUES ('tenant-b','operator-a','alerts.manage');
-      INSERT INTO metadata.property_definitions (tenant_id,property_id,version,display_name,value_kind,canonical_unit)
-        SELECT 'tenant-b',property_id,version,display_name,value_kind,canonical_unit FROM metadata.property_definitions WHERE tenant_id='tenant-a' AND property_id IN ('electrical.voltage','mean.voltage');
-      INSERT INTO metadata.asset_type_definitions (tenant_id,type_id,version,display_name,property_count) VALUES ('tenant-b','calculated',1,'Calculated',1);
-      INSERT INTO metadata.asset_type_properties (tenant_id,type_id,type_version,property_id,property_version,property_ordinal) VALUES ('tenant-b','calculated',1,'mean.voltage',1,1);
-      INSERT INTO metadata.assets (tenant_id,asset_id,type_id,type_version,display_name) VALUES ('tenant-b','asset-a','calculated',1,'Scope'),('tenant-b','result','calculated',1,'Result');
-      INSERT INTO analytics.calculator_definitions VALUES ('tenant-b','mean','1','window-mean-v1','electrical.voltage',1,'mean.voltage',1),('tenant-a','mean','2','window-mean-v1','electrical.voltage',1,'mean.voltage',1);").execute(&pool).await?;
-    sqlx::query("SELECT analytics.create_alert_rule_revision('tenant-b','high',1,'operator-a',$1)")
-        .bind(definition(0, 0))
-        .execute(&pool)
-        .await?;
+    sqlx::raw_sql(indoc::indoc! { r"
+        INSERT INTO identity.tenant_action_grants
+        VALUES (
+            'tenant-b',
+            'operator-a',
+            'alerts.manage');
+
+        INSERT INTO metadata.property_definitions (
+            tenant_id,
+            property_id,
+            version,
+            display_name,
+            value_kind,
+            canonical_unit)
+        SELECT 'tenant-b',
+            property_id,
+            version,
+            display_name,
+            value_kind,
+            canonical_unit
+        FROM metadata.property_definitions
+        WHERE tenant_id = 'tenant-a'
+            AND property_id IN ('electrical.voltage', 'mean.voltage');
+
+        INSERT INTO metadata.asset_type_definitions (
+            tenant_id,
+            type_id,
+            version,
+            display_name,
+            property_count)
+        VALUES (
+            'tenant-b',
+            'calculated',
+            1,
+            'Calculated',
+            1);
+
+        INSERT INTO metadata.asset_type_properties (
+            tenant_id,
+            type_id,
+            type_version,
+            property_id,
+            property_version,
+            property_ordinal)
+        VALUES (
+            'tenant-b',
+            'calculated',
+            1,
+            'mean.voltage',
+            1,
+            1);
+
+        INSERT INTO metadata.assets (
+            tenant_id,
+            asset_id,
+            type_id,
+            type_version,
+            display_name)
+        VALUES
+            (
+                'tenant-b',
+                'asset-a',
+                'calculated',
+                1,
+                'Scope'),
+            (
+                'tenant-b',
+                'result',
+                'calculated',
+                1,
+                'Result');
+
+        INSERT INTO analytics.calculator_definitions
+        VALUES
+            (
+                'tenant-b',
+                'mean',
+                '1',
+                'window-mean-v1',
+                'electrical.voltage',
+                1,
+                'mean.voltage',
+                1),
+            (
+                'tenant-a',
+                'mean',
+                '2',
+                'window-mean-v1',
+                'electrical.voltage',
+                1,
+                'mean.voltage',
+                1);
+        " })
+    .execute(&pool)
+    .await?;
+    sqlx::query!(
+        "SELECT analytics.create_alert_rule_revision ('tenant-b', 'high', 1, 'operator-a', $1)",
+        definition(0, 0)
+    )
+    .execute(&pool)
+    .await?;
     sqlx::query(
-        "SELECT analytics.change_alert_rule_activation('tenant-b','high',0,1,'operator-a')",
+        "SELECT analytics.change_alert_rule_activation ('tenant-b', 'high', 0, 1, 'operator-a')",
     )
     .execute(&pool)
     .await?;
@@ -467,16 +771,44 @@ async fn equal_rule_and_evaluation_ids_in_another_tenant_never_share_state(
         ),
         ("tenant-b", "shared", json!({})),
     ] {
-        sqlx::query("INSERT INTO analytics.evaluations(tenant_id,evaluation_id,replay_key,key_digest,evaluated_at_ms,outcome,outputs,minimum_samples) SELECT $1,$2,replay_key||$3,sha256(convert_to((replay_key||$3)::text,'UTF8')),evaluated_at_ms,outcome,outputs,minimum_samples FROM analytics.evaluations WHERE tenant_id='tenant-a' AND evaluation_id='shared'")
-            .bind(tenant).bind(id).bind(patch).execute(&pool).await?;
+        sqlx::query!(
+            r"
+            INSERT INTO analytics.evaluations (
+                tenant_id,
+                evaluation_id,
+                replay_key,
+                key_digest,
+                evaluated_at_ms,
+                outcome,
+                outputs,
+                minimum_samples)
+            SELECT $1,
+                $2,
+                replay_key || $3,
+                sha256 (convert_to((replay_key || $3)::text, 'UTF8')),
+                evaluated_at_ms,
+                outcome,
+                outputs,
+                minimum_samples
+            FROM analytics.evaluations
+            WHERE tenant_id = 'tenant-a'
+                AND evaluation_id = 'shared'
+            ",
+            tenant,
+            id,
+            patch
+        )
+        .execute(&pool)
+        .await?;
     }
     let worker = PostgresAlertLifecycle::new(pool.clone());
     while worker.advance_one().await? {}
     assert_eq!(counts(&pool).await, (2, 1, 1));
-    let states: Vec<(String, String)> =
-        sqlx::query_as("SELECT tenant_id,phase FROM analytics.alert_lifecycles ORDER BY tenant_id")
-            .fetch_all(&pool)
-            .await?;
+    let states: Vec<(String, String)> = sqlx::query_as(
+        "SELECT tenant_id, phase FROM analytics.alert_lifecycles ORDER BY tenant_id",
+    )
+    .fetch_all(&pool)
+    .await?;
     assert_eq!(
         states,
         [
@@ -484,7 +816,22 @@ async fn equal_rule_and_evaluation_ids_in_another_tenant_never_share_state(
             ("tenant-b".into(), "inactive".into())
         ]
     );
-    assert!(sqlx::query("INSERT INTO analytics.alert_notification_intents VALUES('tenant-b','high',1,1,clock_timestamp())").execute(&pool).await.is_err());
+    assert!(
+        sqlx::query!(
+            r"
+            INSERT INTO analytics.alert_notification_intents
+            VALUES (
+                'tenant-b',
+                'high',
+                1,
+                1,
+                clock_timestamp())
+            "
+        )
+        .execute(&pool)
+        .await
+        .is_err()
+    );
     Ok(())
 }
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
@@ -493,7 +840,31 @@ async fn checkpoint_creation_boundary_suppresses_a_predeployment_active_rule_bac
 ) -> Result<(), Box<dyn Error>> {
     setup(&pool, 0, 0).await?;
     // A rule could already have been selected before the lifecycle migration.
-    sqlx::raw_sql("INSERT INTO analytics.alert_rule_activation_changes(tenant_id,rule_id,generation,revision,actor_id,recorded_at_ms) VALUES('tenant-a','high',2,1,'operator-a',0); UPDATE analytics.alert_rules SET generation=2,active_revision=1 WHERE tenant_id='tenant-a' AND rule_id='high';").execute(&pool).await?;
+    sqlx::raw_sql(indoc::indoc! { r"
+        INSERT INTO analytics.alert_rule_activation_changes (
+            tenant_id,
+            rule_id,
+            generation,
+            revision,
+            actor_id,
+            recorded_at_ms)
+        VALUES (
+            'tenant-a',
+            'high',
+            2,
+            1,
+            'operator-a',
+            0);
+
+        UPDATE
+            analytics.alert_rules
+        SET generation = 2,
+            active_revision = 1
+        WHERE tenant_id = 'tenant-a'
+            AND rule_id = 'high';
+        " })
+    .execute(&pool)
+    .await?;
     append(&pool, "old-scheduled", 1000, Some("51")).await?;
     assert!(
         PostgresAlertLifecycle::new(pool.clone())
@@ -503,12 +874,12 @@ async fn checkpoint_creation_boundary_suppresses_a_predeployment_active_rule_bac
     assert_eq!(counts(&pool).await, (1, 0, 0));
     assert_eq!(phase(&pool).await, "inactive");
     let disposition: String =
-        sqlx::query_scalar("SELECT disposition FROM analytics.alert_evaluation_receipts")
+        sqlx::query_scalar!("SELECT disposition FROM analytics.alert_evaluation_receipts")
             .fetch_one(&pool)
             .await?;
     assert_eq!(disposition, "historical");
     assert!(
-        sqlx::query("UPDATE analytics.alert_lifecycles SET live_from_ms=0")
+        sqlx::query!("UPDATE analytics.alert_lifecycles SET live_from_ms = 0")
             .execute(&pool)
             .await
             .is_err()

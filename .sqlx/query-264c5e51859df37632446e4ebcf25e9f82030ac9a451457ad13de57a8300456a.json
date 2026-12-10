@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SET LOCAL enable_seqscan = OFF",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "264c5e51859df37632446e4ebcf25e9f82030ac9a451457ad13de57a8300456a"
+}

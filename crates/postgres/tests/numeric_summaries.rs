@@ -32,7 +32,28 @@ async fn summary_revisions_are_exact_immutable_and_retryable(
     sqlx::raw_sql(include_str!("property_history/topology.sql"))
         .execute(&pool)
         .await?;
-    sqlx::query("INSERT INTO history.lifecycle_policies (tenant_id,revision,actor_id,hot_days,archive_days,max_jobs,max_bytes) VALUES ('tenant-a',1,'operator-a',7,30,3,8388608)").execute(&pool).await?;
+    sqlx::query!(
+        r"
+        INSERT INTO history.lifecycle_policies (
+            tenant_id,
+            revision,
+            actor_id,
+            hot_days,
+            archive_days,
+            max_jobs,
+            max_bytes)
+        VALUES (
+            'tenant-a',
+            1,
+            'operator-a',
+            7,
+            30,
+            3,
+            8388608)
+        "
+    )
+    .execute(&pool)
+    .await?;
     let req = request();
     let budgets = PostgresHistoryBudgets::new(pool.clone());
     let fleetiq_history::lifecycle::BudgetAdmission::Reserved(id) =
@@ -48,26 +69,44 @@ async fn summary_revisions_are_exact_immutable_and_retryable(
         .publish(repo.capture(&req, id).await?, &HotOnly)
         .await?;
     assert_eq!(first, retry);
-    sqlx::query("INSERT INTO history.asset_property_changes VALUES ('tenant-a','message-1','vendor.protocol','1',1,'binding-1',1,'device_recorded',500,1000,150)").execute(&pool).await?;
+    sqlx::query!(
+        r"
+        INSERT INTO history.asset_property_changes
+        VALUES (
+            'tenant-a',
+            'message-1',
+            'vendor.protocol',
+            '1',
+            1,
+            'binding-1',
+            1,
+            'device_recorded',
+            500,
+            1000,
+            150)
+        "
+    )
+    .execute(&pool)
+    .await?;
     let later = repo
         .publish(repo.capture(&req, id).await?, &HotOnly)
         .await?;
     assert_eq!(later.revision, first.revision + 1);
     assert_eq!(later.series, first.series);
     assert!(
-        sqlx::query("UPDATE history.numeric_summaries SET observed_at_ms=0")
+        sqlx::query!("UPDATE history.numeric_summaries SET observed_at_ms = 0")
             .execute(&pool)
             .await
             .is_err()
     );
     assert!(
-        sqlx::query("DELETE FROM history.numeric_summaries")
+        sqlx::query!("DELETE FROM history.numeric_summaries")
             .execute(&pool)
             .await
             .is_err()
     );
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM history.numeric_summaries")
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM history.numeric_summaries")
             .fetch_one(&pool)
             .await?,
         2
@@ -97,7 +136,28 @@ async fn captured_inputs_are_frozen_and_expired_admission_cannot_publish(
     sqlx::raw_sql(include_str!("property_history/topology.sql"))
         .execute(&pool)
         .await?;
-    sqlx::query("INSERT INTO history.lifecycle_policies (tenant_id,revision,actor_id,hot_days,archive_days,max_jobs,max_bytes) VALUES ('tenant-a',1,'operator-a',7,30,3,8388608)").execute(&pool).await?;
+    sqlx::query!(
+        r"
+        INSERT INTO history.lifecycle_policies (
+            tenant_id,
+            revision,
+            actor_id,
+            hot_days,
+            archive_days,
+            max_jobs,
+            max_bytes)
+        VALUES (
+            'tenant-a',
+            1,
+            'operator-a',
+            7,
+            30,
+            3,
+            8388608)
+        "
+    )
+    .execute(&pool)
+    .await?;
     let req = request();
     let budgets = PostgresHistoryBudgets::new(pool.clone());
     let fleetiq_history::lifecycle::BudgetAdmission::Reserved(id) =
@@ -107,13 +167,36 @@ async fn captured_inputs_are_frozen_and_expired_admission_cannot_publish(
     };
     let repo = PostgresNumericSummaries::new(pool.clone());
     let frozen = repo.capture(&req, id).await?;
-    sqlx::query("INSERT INTO history.asset_property_changes VALUES ('tenant-a','message-1','vendor.protocol','1',1,'binding-1',1,'device_recorded',500,1000,150)").execute(&pool).await?;
-    let first = repo.publish(frozen, &HotOnly).await?;
-    let counts: serde_json::Value = sqlx::query_scalar(
-        "SELECT body->'inputs' FROM history.numeric_summaries WHERE series_id=$1 AND revision=$2",
+    sqlx::query!(
+        r"
+        INSERT INTO history.asset_property_changes
+        VALUES (
+            'tenant-a',
+            'message-1',
+            'vendor.protocol',
+            '1',
+            1,
+            'binding-1',
+            1,
+            'device_recorded',
+            500,
+            1000,
+            150)
+        "
     )
-    .bind(first.series)
-    .bind(first.revision)
+    .execute(&pool)
+    .await?;
+    let first = repo.publish(frozen, &HotOnly).await?;
+    let counts: serde_json::Value = sqlx::query_scalar!(
+        r#"
+        SELECT body -> 'inputs' AS "inputs!"
+        FROM history.numeric_summaries
+        WHERE series_id = $1
+            AND revision = $2
+        "#,
+        first.series,
+        first.revision
+    )
     .fetch_one(&pool)
     .await?;
     assert_eq!(
@@ -122,8 +205,8 @@ async fn captured_inputs_are_frozen_and_expired_admission_cannot_publish(
         "late input never leaks into a captured snapshot"
     );
     let stale = repo.capture(&req, id).await?;
-    sqlx::query(
-        "UPDATE history.work_reservations SET expires_at=clock_timestamp()-interval '1 second'",
+    sqlx::query!(
+        "UPDATE history.work_reservations SET expires_at = clock_timestamp() - interval '1 second'"
     )
     .execute(&pool)
     .await?;
@@ -132,7 +215,7 @@ async fn captured_inputs_are_frozen_and_expired_admission_cannot_publish(
         Err(fleetiq_history::downsampling::SummaryFailure::BudgetDenied)
     );
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM history.numeric_summaries")
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM history.numeric_summaries")
             .fetch_one(&pool)
             .await?,
         1
@@ -146,7 +229,28 @@ async fn ready(
     sqlx::raw_sql(include_str!("property_history/topology.sql"))
         .execute(pool)
         .await?;
-    sqlx::query("INSERT INTO history.lifecycle_policies (tenant_id,revision,actor_id,hot_days,archive_days,max_jobs,max_bytes) VALUES ('tenant-a',1,'operator-a',7,30,3,8388608)").execute(pool).await?;
+    sqlx::query!(
+        r"
+        INSERT INTO history.lifecycle_policies (
+            tenant_id,
+            revision,
+            actor_id,
+            hot_days,
+            archive_days,
+            max_jobs,
+            max_bytes)
+        VALUES (
+            'tenant-a',
+            1,
+            'operator-a',
+            7,
+            30,
+            3,
+            8388608)
+        "
+    )
+    .execute(pool)
+    .await?;
     let req = request();
     let fleetiq_history::lifecycle::BudgetAdmission::Reserved(id) =
         PostgresHistoryBudgets::new(pool.clone())
@@ -159,11 +263,12 @@ async fn ready(
     let receipt = repo
         .publish(repo.capture(&req, id).await?, &HotOnly)
         .await?;
-    let mut body: serde_json::Value =
-        sqlx::query_scalar("SELECT body FROM history.numeric_summaries WHERE series_id=$1")
-            .bind(receipt.series)
-            .fetch_one(pool)
-            .await?;
+    let mut body: serde_json::Value = sqlx::query_scalar!(
+        "SELECT body FROM history.numeric_summaries WHERE series_id = $1",
+        receipt.series
+    )
+    .fetch_one(pool)
+    .await?;
     body["buckets"] = serde_json::json!([{"start_ms":"0","end_ms":"3000","total":2,"count":2,"excluded":0,"min":"9223372036854775807","max":"9223372036854775807","sum":"18446744073709551614"}]);
     Ok((req, id, body))
 }
@@ -174,19 +279,67 @@ async fn direct_revision(
     action: Option<&'static str>,
 ) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin().await?;
-    let series: i64 = sqlx::query_scalar("INSERT INTO history.numeric_summary_series(tenant_id,asset_id,property_id,property_version,start_ms,end_ms,width_ms) VALUES ('tenant-a','asset-a','electrical.voltage',1,0,3000,3000) RETURNING series_id")
-        .fetch_one(&mut *tx)
-        .await?;
-    sqlx::query("INSERT INTO history.numeric_summaries(tenant_id,series_id,revision,observed_at_ms,reservation_id,body,fingerprint) VALUES ('tenant-a',$1,1,12345,$2,$3,sha256(convert_to($3::jsonb::text,'UTF8')))").bind(series).bind(reservation).bind(body).execute(&mut *tx).await?;
-    sqlx::query("UPDATE history.numeric_summary_series SET revision=1 WHERE series_id=$1")
-        .bind(series)
-        .execute(&mut *tx)
-        .await?;
+    let series: i64 = sqlx::query_scalar!(
+        r"
+        INSERT INTO history.numeric_summary_series (
+            tenant_id,
+            asset_id,
+            property_id,
+            property_version,
+            start_ms,
+            end_ms,
+            width_ms)
+        VALUES (
+            'tenant-a',
+            'asset-a',
+            'electrical.voltage',
+            1,
+            0,
+            3000,
+            3000)
+        RETURNING series_id
+        "
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    sqlx::query!(
+        r"
+        INSERT INTO history.numeric_summaries (
+            tenant_id,
+            series_id,
+            revision,
+            observed_at_ms,
+            reservation_id,
+            body,
+            fingerprint)
+        VALUES (
+            'tenant-a',
+            $1,
+            1,
+            12345,
+            $2,
+            $3,
+            sha256 (
+                convert_to(
+                    $3 ::jsonb::text, 'UTF8')))
+        ",
+        series,
+        reservation,
+        body
+    )
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query!(
+        "UPDATE history.numeric_summary_series SET revision = 1 WHERE series_id = $1",
+        series
+    )
+    .execute(&mut *tx)
+    .await?;
     if let Some(action) = action {
         sqlx::query(action).execute(&mut *tx).await?;
         tx.commit().await
     } else {
-        sqlx::query("SET CONSTRAINTS ALL IMMEDIATE")
+        sqlx::query!("SET CONSTRAINTS ALL IMMEDIATE")
             .execute(&mut *tx)
             .await?;
         tx.rollback().await
@@ -238,9 +391,18 @@ async fn commit_rechecks_complete_admission_and_current_tenant_policy(
     let (_, id, body) = ready(&pool).await?;
     direct_revision(&pool, id, &body, None).await?;
     for action in [
-        "UPDATE history.work_reservations SET reserved_bytes=1",
-        "INSERT INTO history.lifecycle_policies(tenant_id,revision,actor_id) VALUES ('tenant-a',2,'operator-a')",
-        "UPDATE metadata.tenants SET is_active=false WHERE tenant_id='tenant-a'",
+        "UPDATE history.work_reservations SET reserved_bytes = 1",
+        indoc::indoc! { r"
+            INSERT INTO history.lifecycle_policies (
+                tenant_id,
+                revision,
+                actor_id)
+            VALUES (
+                'tenant-a',
+                2,
+                'operator-a')
+            " },
+        "UPDATE metadata.tenants SET is_active = FALSE WHERE tenant_id = 'tenant-a'",
     ] {
         assert!(
             direct_revision(&pool, id, &body, Some(action))
@@ -250,7 +412,7 @@ async fn commit_rechecks_complete_admission_and_current_tenant_policy(
         );
     }
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM history.numeric_summaries")
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM history.numeric_summaries")
             .fetch_one(&pool)
             .await?,
         1
@@ -265,7 +427,28 @@ async fn older_unpublished_snapshot_cannot_replace_more_complete_evidence(
     sqlx::raw_sql(include_str!("property_history/topology.sql"))
         .execute(&pool)
         .await?;
-    sqlx::query("INSERT INTO history.lifecycle_policies (tenant_id,revision,actor_id,hot_days,archive_days,max_jobs,max_bytes) VALUES ('tenant-a',1,'operator-a',7,30,3,8388608)").execute(&pool).await?;
+    sqlx::query!(
+        r"
+        INSERT INTO history.lifecycle_policies (
+            tenant_id,
+            revision,
+            actor_id,
+            hot_days,
+            archive_days,
+            max_jobs,
+            max_bytes)
+        VALUES (
+            'tenant-a',
+            1,
+            'operator-a',
+            7,
+            30,
+            3,
+            8388608)
+        "
+    )
+    .execute(&pool)
+    .await?;
     let req = request();
     let budgets = PostgresHistoryBudgets::new(pool.clone());
     let fleetiq_history::lifecycle::BudgetAdmission::Reserved(id) =
@@ -275,7 +458,25 @@ async fn older_unpublished_snapshot_cannot_replace_more_complete_evidence(
     };
     let repo = PostgresNumericSummaries::new(pool.clone());
     let older = repo.capture(&req, id).await?;
-    sqlx::query("INSERT INTO history.asset_property_changes VALUES ('tenant-a','message-1','vendor.protocol','1',1,'binding-1',1,'device_recorded',500,1000,150)").execute(&pool).await?;
+    sqlx::query!(
+        r"
+        INSERT INTO history.asset_property_changes
+        VALUES (
+            'tenant-a',
+            'message-1',
+            'vendor.protocol',
+            '1',
+            1,
+            'binding-1',
+            1,
+            'device_recorded',
+            500,
+            1000,
+            150)
+        "
+    )
+    .execute(&pool)
+    .await?;
     let newest = repo
         .publish(repo.capture(&req, id).await?, &HotOnly)
         .await?;
@@ -284,10 +485,10 @@ async fn older_unpublished_snapshot_cannot_replace_more_complete_evidence(
         Err(SummaryFailure::StaleSnapshot),
         "a slower old snapshot must not advance the head after newer evidence"
     );
-    let head: i64 = sqlx::query_scalar(
-        "SELECT revision FROM history.numeric_summary_series WHERE series_id=$1",
+    let head: i64 = sqlx::query_scalar!(
+        "SELECT revision FROM history.numeric_summary_series WHERE series_id = $1",
+        newest.series
     )
-    .bind(newest.series)
     .fetch_one(&pool)
     .await?;
     assert_eq!(head, newest.revision);

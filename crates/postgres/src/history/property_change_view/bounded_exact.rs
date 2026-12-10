@@ -19,7 +19,7 @@ impl PostgresAssetPropertyChangeView {
         let observation = id.observation_id();
         let package = observation.decoded_by();
         let mut tx = self.pool.begin().await.map_err(classify_database_error)?;
-        sqlx::query("SET LOCAL statement_timeout = '5s'")
+        sqlx::query!("SET LOCAL statement_timeout = '5s'")
             .execute(&mut *tx)
             .await
             .map_err(classify_database_error)?;

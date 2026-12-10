@@ -10,6 +10,7 @@ use std::{
 };
 
 const SOURCE: &str = "crates/postgres/src/history/hot_retention.rs";
+const OUTSIDE_PILOT: &str = "examples/example/build.rs";
 
 struct Fixture(PathBuf);
 
@@ -21,13 +22,40 @@ impl Fixture {
             std::process::id()
         ));
         fs::create_dir(&root).unwrap();
-        Self(root)
+        assert!(
+            Command::new("git")
+                .args(["init", "--quiet"])
+                .current_dir(&root)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let fixture = Self(root);
+        fixture.write(
+            "target/tools/pgformatter/pg_format",
+            r#"if ($ARGV[0] eq "--version") {
+                print "pg_format version 5.11\n";
+            } else {
+                while (<STDIN>) { print; }
+            }"#,
+        );
+        fixture.write("harness/sql-style/pg_format.conf", "spaces=4\n");
+        fixture
     }
 
     fn write(&self, path: &str, content: &str) {
-        let path = self.0.join(path);
+        let relative = path;
+        let path = self.0.join(relative);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, content).unwrap();
+        assert!(
+            Command::new("git")
+                .args(["add", "--", relative])
+                .current_dir(&self.0)
+                .status()
+                .unwrap()
+                .success()
+        );
     }
 
     fn check(&self) -> Output {
@@ -68,7 +96,8 @@ fn rejects_long_and_multiline_inline_queries() {
 }
 
 #[test]
-fn rejects_moving_the_runtime_query_out_of_rust() {
+#[cfg(unix)]
+fn leaves_an_existing_file_backed_query_at_its_call_site() {
     let fixture = Fixture::new();
     fixture.write(
         SOURCE,
@@ -77,9 +106,7 @@ fn rejects_moving_the_runtime_query_out_of_rust() {
         }"#,
     );
     let result = fixture.check();
-    assert!(!result.status.success());
-    let stderr = String::from_utf8_lossy(&result.stderr);
-    assert!(stderr.contains("keep SQL inline"), "{stderr}");
+    assert!(result.status.success(), "{result:?}");
 }
 
 #[test]
@@ -142,4 +169,86 @@ fn accepts_canonical_inline_indoc_sql_and_rejects_bad_spacing() {
         stderr.contains("-SET LOCAL statement_timeout='2s';"),
         "{stderr}"
     );
+}
+
+#[test]
+#[cfg(unix)]
+fn tracks_checked_queries_and_rust_chains_outside_the_pilot() {
+    let fixture = Fixture::new();
+    fixture.write(SOURCE, "fn retention() {}");
+    fixture.write(
+        "target/tools/pgformatter/pg_format",
+        r#"if ($ARGV[0] eq "--version") {
+            print "pg_format version 5.11\n";
+        } else {
+            while (<STDIN>) { print; }
+        }"#,
+    );
+    fixture.write("harness/sql-style/pg_format.conf", "spaces=4\n");
+    let source = r##"async fn validate() {
+        let valid: Option<i64> = sqlx::query_scalar!(
+            r#"
+            SELECT
+                j.job_id
+            FROM
+                history.archive_jobs j
+            WHERE
+                j.tenant_id = $1
+                AND j.job_id = $2
+                AND j.generation = $3
+                AND j.reservation_id = $4
+            FOR UPDATE OF j
+            "#,
+            tenant,
+            job,
+            generation,
+            reservation
+        )
+        .fetch_optional(&mut *tx)
+        .await?;
+    }"##;
+
+    fixture.write(OUTSIDE_PILOT, source);
+    let valid = fixture.check();
+    assert!(valid.status.success(), "{valid:?}");
+
+    fixture.write(
+        OUTSIDE_PILOT,
+        &source.replace(
+            ".fetch_optional(&mut *tx)\n        .await?",
+            ".fetch_optional(&mut *tx).await?",
+        ),
+    );
+    let packed = fixture.check();
+    assert!(!packed.status.success());
+    let stderr = String::from_utf8_lossy(&packed.stderr);
+    assert!(stderr.contains(OUTSIDE_PILOT), "{stderr}");
+    assert!(stderr.contains("Rust chain"), "{stderr}");
+}
+
+#[test]
+#[cfg(unix)]
+fn rejects_compressed_sql_in_a_tracked_dynamic_fragment() {
+    let fixture = Fixture::new();
+    fixture.write(
+        "target/tools/pgformatter/pg_format",
+        r#"if ($ARGV[0] eq "--version") {
+            print "pg_format version 5.11\n";
+        } else {
+            print 'WHERE job_id = $1', "\n";
+        }"#,
+    );
+    let compressed = r#"const PREDICATE: &str = "where job_id=$1";"#;
+    let path = "examples/example/src/main.rs";
+    fixture.write(path, compressed);
+    let result = fixture.check();
+    assert!(!result.status.success());
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(stderr.contains(path), "{stderr}");
+    assert!(stderr.contains("SQL fragment"), "{stderr}");
+    assert!(stderr.contains("+WHERE job_id = $1"), "{stderr}");
+
+    fixture.write(path, r#"const PREDICATE: &str = "WHERE job_id = $1";"#);
+    let result = fixture.check();
+    assert!(result.status.success(), "{result:?}");
 }

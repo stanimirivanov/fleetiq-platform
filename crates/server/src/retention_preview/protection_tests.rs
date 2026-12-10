@@ -13,7 +13,33 @@ use sqlx::PgPool;
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
 async fn publication_floor_and_live_restore_remain_protected(pool: PgPool) {
     let app = setup(&pool).await;
-    sqlx::raw_sql("INSERT INTO identity.tenant_action_grants VALUES ('tenant-a','operator-a','operations.read'); INSERT INTO history.lifecycle_policies (tenant_id,revision,actor_id,hot_days,archive_days,max_jobs,max_bytes) VALUES ('tenant-a',1,'operator-a',7,30,2,8388608)").execute(&pool).await.unwrap();
+    sqlx::raw_sql(indoc::indoc! { r"
+        INSERT INTO identity.tenant_action_grants
+        VALUES (
+            'tenant-a',
+            'operator-a',
+            'operations.read');
+
+        INSERT INTO history.lifecycle_policies (
+            tenant_id,
+            revision,
+            actor_id,
+            hot_days,
+            archive_days,
+            max_jobs,
+            max_bytes)
+        VALUES (
+            'tenant-a',
+            1,
+            'operator-a',
+            7,
+            30,
+            2,
+            8388608)
+        " })
+    .execute(&pool)
+    .await
+    .unwrap();
     let tenant = TenantId::new("tenant-a").unwrap();
     let archive = PostgresArchiveWork::new(pool.clone());
     let ArchiveClaim::Claimed(lease) = archive.claim(&tenant).await.unwrap() else {
@@ -83,7 +109,40 @@ async fn publication_floor_and_live_restore_remain_protected(pool: PgPool) {
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
 async fn previews_are_bounded_tenant_scoped_and_do_not_mutate_evidence(pool: PgPool) {
     let app = setup(&pool).await;
-    sqlx::raw_sql("INSERT INTO identity.tenant_action_grants VALUES ('tenant-a','operator-a','operations.read'),('tenant-b','operator-a','operations.read'); INSERT INTO history.asset_property_changes SELECT tenant_id,message_id,protocol_package_id,protocol_package_version,n,'binding-1',1,'device_recorded',CASE WHEN n=1 THEN 500 ELSE 1000 END,1000,150 FROM ingestion.accepted_messages CROSS JOIN generate_series(1,106) n").execute(&pool).await.unwrap();
+    sqlx::raw_sql(indoc::indoc! { r"
+        INSERT INTO identity.tenant_action_grants
+        VALUES
+            (
+                'tenant-a',
+                'operator-a',
+                'operations.read'),
+            (
+                'tenant-b',
+                'operator-a',
+                'operations.read');
+
+        INSERT INTO history.asset_property_changes
+        SELECT tenant_id,
+            message_id,
+            protocol_package_id,
+            protocol_package_version,
+            n,
+            'binding-1',
+            1,
+            'device_recorded',
+            CASE WHEN n = 1 THEN
+                500
+            ELSE
+                1000
+            END,
+            1000,
+            150
+        FROM ingestion.accepted_messages
+            CROSS JOIN generate_series(1, 106) n
+        " })
+    .execute(&pool)
+    .await
+    .unwrap();
     let (_, a) = read(&app, "", true).await;
     assert_eq!(a["candidates"].as_array().unwrap().len(), 100);
     assert_eq!(a["has_more"], true);
@@ -113,10 +172,11 @@ async fn previews_are_bounded_tenant_scoped_and_do_not_mutate_evidence(pool: PgP
         app.oneshot(request).await.unwrap().status(),
         StatusCode::BAD_REQUEST
     );
-    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM history.asset_property_changes")
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+    let count: i64 =
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM history.asset_property_changes")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert_eq!(count, 108);
 }
 use tower::ServiceExt;

@@ -65,7 +65,7 @@ impl PostgresCalculatorConfiguration {
         let p = parameters(schedule);
         let revision = i64::from(revision);
         sqlx::query!(
-            "SELECT analytics.create_configuration_revision($1,$2,$3,$4,$5)",
+            "SELECT analytics.create_configuration_revision ($1, $2, $3, $4, $5)",
             auth.tenant_id().as_str(),
             id.as_str(),
             revision,
@@ -87,7 +87,27 @@ impl PostgresCalculatorConfiguration {
         revision: u32,
     ) -> Result<Option<CalculatorConfigurationRecord>, CalculatorConfigurationError> {
         let revision = i64::from(revision);
-        let row=sqlx::query!("SELECT r.parameters,r.actor_id,r.recorded_at_ms,s.schedule_id,s.configuration_id AS execution_id FROM analytics.calculator_configuration_revisions r JOIN analytics.calculator_schedules s ON s.tenant_id=r.tenant_id AND s.schedule_id=r.schedule_id WHERE r.tenant_id=$1 AND r.configuration_id=$2 AND r.revision=$3",auth.tenant_id().as_str(),id.as_str(),revision).fetch_optional(&self.0).await.map_err(|error| classify(&error))?;
+        let row = sqlx::query!(
+            r"
+            SELECT r.parameters,
+                r.actor_id,
+                r.recorded_at_ms,
+                s.schedule_id,
+                s.configuration_id AS execution_id
+            FROM analytics.calculator_configuration_revisions r
+                JOIN analytics.calculator_schedules s ON s.tenant_id = r.tenant_id
+                    AND s.schedule_id = r.schedule_id
+            WHERE r.tenant_id = $1
+                AND r.configuration_id = $2
+                AND r.revision = $3
+            ",
+            auth.tenant_id().as_str(),
+            id.as_str(),
+            revision
+        )
+        .fetch_optional(&self.0)
+        .await
+        .map_err(|error| classify(&error))?;
         row.map(|r| {
             Ok(CalculatorConfigurationRecord {
                 schedule: decode(
@@ -126,14 +146,7 @@ impl PostgresCalculatorConfiguration {
     ) -> Result<CalculatorActivationRecord, CalculatorConfigurationError> {
         let expected = i64::from(expected);
         let revision = revision.map(i64::from);
-        let generation = sqlx::query_scalar!(
-            r#"SELECT analytics.change_configuration_activation($1,$2,$3,$4,$5) AS "generation!""#,
-            auth.tenant_id().as_str(),
-            id.as_str(),
-            expected,
-            revision,
-            auth.actor_id().as_str()
-        )
+        let generation = sqlx::query_scalar!("SELECT analytics.change_configuration_activation ($1, $2, $3, $4, $5) AS \"generation!\"", auth.tenant_id().as_str(), id.as_str(), expected, revision, auth.actor_id().as_str())
         .fetch_one(&self.0)
         .await
         .map_err(|error| classify(&error))?;
@@ -147,7 +160,26 @@ impl PostgresCalculatorConfiguration {
         id: &CalculatorConfigurationId,
         generation: Option<i64>,
     ) -> Result<Option<CalculatorActivationRecord>, CalculatorConfigurationError> {
-        let row=sqlx::query!("SELECT COALESCE($3,c.generation) AS generation,r.revision,r.actor_id,r.recorded_at_ms FROM analytics.calculator_configurations c LEFT JOIN analytics.calculator_activation_changes r ON r.tenant_id=c.tenant_id AND r.configuration_id=c.configuration_id AND r.generation=COALESCE($3,c.generation) WHERE c.tenant_id=$1 AND c.configuration_id=$2",tenant.as_str(),id.as_str(),generation).fetch_optional(&self.0).await.map_err(|error| classify(&error))?;
+        let row = sqlx::query!(
+            r"
+            SELECT COALESCE($3, c.generation) AS generation,
+                r.revision,
+                r.actor_id,
+                r.recorded_at_ms
+            FROM analytics.calculator_configurations c
+                LEFT JOIN analytics.calculator_activation_changes r ON r.tenant_id = c.tenant_id
+                    AND r.configuration_id = c.configuration_id
+                    AND r.generation = COALESCE($3, c.generation)
+            WHERE c.tenant_id = $1
+                AND c.configuration_id = $2
+            ",
+            tenant.as_str(),
+            id.as_str(),
+            generation
+        )
+        .fetch_optional(&self.0)
+        .await
+        .map_err(|error| classify(&error))?;
         row.map(|r| {
             Ok(CalculatorActivationRecord {
                 generation: u32::try_from(

@@ -69,8 +69,29 @@ async fn authorized_restore_replays_and_reports_exact_availability(pool: PgPool)
     .execute(&pool)
     .await
     .unwrap();
-    sqlx::query("INSERT INTO history.lifecycle_policies(tenant_id,revision,actor_id,hot_days,archive_days,max_jobs,max_bytes) VALUES('tenant-a',1,'operator-a',7,30,4,16777216)")
-        .execute(&pool).await.unwrap();
+    sqlx::query!(
+        r"
+        INSERT INTO history.lifecycle_policies (
+            tenant_id,
+            revision,
+            actor_id,
+            hot_days,
+            archive_days,
+            max_jobs,
+            max_bytes)
+        VALUES (
+            'tenant-a',
+            1,
+            'operator-a',
+            7,
+            30,
+            4,
+            16777216)
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     let fixture = provider::Provider::start().await;
     let tenant = TenantId::new("tenant-a").unwrap();
     let archive = PostgresArchiveWork::new(pool.clone());
@@ -88,7 +109,7 @@ async fn authorized_restore_replays_and_reports_exact_availability(pool: PgPool)
         send(&protected, Method::PUT, &put, true).await.0,
         StatusCode::FORBIDDEN
     );
-    sqlx::query("INSERT INTO identity.tenant_action_grants VALUES('tenant-a','operator-a','operations.manage')")
+    sqlx::query!("INSERT INTO identity.tenant_action_grants VALUES ( 'tenant-a', 'operator-a', 'operations.manage')")
         .execute(&pool).await.unwrap();
     assert_eq!(
         send(&protected, Method::PUT, &put, false).await.0,
@@ -156,15 +177,17 @@ async fn authorized_restore_replays_and_reports_exact_availability(pool: PgPool)
         .0,
         StatusCode::FORBIDDEN
     );
-    sqlx::query("UPDATE history.restore_jobs SET expires_at=clock_timestamp()-interval '1 second'")
-        .execute(&pool)
-        .await
-        .unwrap();
+    sqlx::query!(
+        "UPDATE history.restore_jobs SET expires_at = clock_timestamp() - interval '1 second'"
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     let (status, expired) = send(&protected, Method::PUT, &put, true).await;
     assert_eq!(status, StatusCode::ACCEPTED);
     assert_eq!(expired["state"], "expired");
     assert_eq!(expired["restore_generation"], "1");
-    sqlx::query("DELETE FROM identity.tenant_action_grants WHERE tenant_id='tenant-a' AND action='telemetry.read'")
+    sqlx::query!("DELETE FROM identity.tenant_action_grants WHERE tenant_id = 'tenant-a' AND action = 'telemetry.read'")
         .execute(&pool).await.unwrap();
     assert_eq!(
         send(&protected, Method::GET, &get, false).await.0,

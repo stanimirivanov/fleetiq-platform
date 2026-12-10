@@ -69,7 +69,9 @@ async fn explicit_process_migrates_without_http_or_identity_and_repeats_safely(
 async fn migration_failure_exits_and_releases_connections_for_reviewed_recovery(
     pool: PgPool,
 ) -> Result<(), Box<dyn Error>> {
-    sqlx::query("CREATE SCHEMA metadata").execute(&pool).await?;
+    sqlx::query!("CREATE SCHEMA metadata")
+        .execute(&pool)
+        .await?;
     let config = MigrationConfig::from_values(pool.connect_options().to_url_lossy().to_string())?;
     let error = migrate_database(config.clone())
         .await
@@ -77,7 +79,7 @@ async fn migration_failure_exits_and_releases_connections_for_reviewed_recovery(
     assert!(!format!("{error:?} {error}").contains("CREATE SCHEMA"));
     // Only our empty fixture schema is removed. A fresh migration process must
     // acquire the SQLx lock after the failed command closed its sole connection.
-    sqlx::query("DROP SCHEMA metadata").execute(&pool).await?;
+    sqlx::query!("DROP SCHEMA metadata").execute(&pool).await?;
     migrate_database(config).await?;
     fleetiq_postgres::check_schema(&pool).await?;
     Ok(())
@@ -119,7 +121,24 @@ fn additional_ca_configuration_without_browser_mode_is_rejected_before_database_
 async fn migration_session_ignores_a_shadow_ledger_and_pins_public_history(
     pool: PgPool,
 ) -> Result<(), Box<dyn Error>> {
-    sqlx::raw_sql("CREATE SCHEMA shadow_ledger; CREATE TABLE shadow_ledger._sqlx_migrations (version bigint PRIMARY KEY, checksum bytea NOT NULL, success boolean NOT NULL); INSERT INTO shadow_ledger._sqlx_migrations VALUES (999999, decode('00','hex'), FALSE);").execute(&pool).await?;
+    sqlx::raw_sql(indoc::indoc! { r"
+        CREATE SCHEMA shadow_ledger;
+
+        CREATE TABLE shadow_ledger._sqlx_migrations (
+            version bigint PRIMARY KEY,
+            checksum bytea NOT NULL,
+            success boolean NOT NULL
+        );
+
+        INSERT INTO shadow_ledger._sqlx_migrations
+        VALUES (
+            999999,
+            decode(
+                '00', 'hex'),
+            FALSE);
+        " })
+    .execute(&pool)
+    .await?;
     // Preserve startup options explicitly; to_url_lossy intentionally omits them.
     let mut url = pool.connect_options().to_url_lossy();
     url.query_pairs_mut()
@@ -129,7 +148,7 @@ async fn migration_session_ignores_a_shadow_ledger_and_pins_public_history(
         .max_connections(1)
         .connect(&url)
         .await?;
-    let selected: i64 = sqlx::query_scalar("SELECT version FROM _sqlx_migrations")
+    let selected: i64 = sqlx::query_scalar!("SELECT version FROM _sqlx_migrations")
         .fetch_one(&control)
         .await?;
     assert_eq!(

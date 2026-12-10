@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO metadata.asset_relationship_revisions (\n            tenant_id,\n            relationship_id,\n            revision,\n            recorded_at_ms,\n            relationship_type_id,\n            relationship_type_version,\n            source_asset_id,\n            target_asset_id,\n            effective_start_ms,\n            effective_end_ms)\n        VALUES (\n            $1,\n            $2,\n            $3,\n            $4,\n            $5,\n            $6,\n            $7,\n            $8,\n            $9,\n            $10)\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Numeric",
+        "Int8",
+        "Text",
+        "Int8",
+        "Text",
+        "Text",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "532921ccee60de5b41c8e4c4c76dbdfae85cbb5ae299657c937828041eefa685"
+}

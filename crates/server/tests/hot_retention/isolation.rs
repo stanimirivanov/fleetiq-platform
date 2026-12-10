@@ -9,7 +9,7 @@ async fn stale_snapshot_cannot_authorize_a_retention_receipt(pool: PgPool) -> Re
         .approve(target.tenant(), 1, "operator-a")
         .await?;
     let mut stale = pool.begin().await?;
-    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+    sqlx::query!("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
         .execute(&mut *stale)
         .await?;
     sqlx::query("SELECT count(*) FROM history.restore_jobs")
@@ -18,7 +18,26 @@ async fn stale_snapshot_cannot_authorize_a_retention_receipt(pool: PgPool) -> Re
     fleetiq_postgres::PostgresRestore::new(pool.clone())
         .request(target.tenant(), target.manifest(), 0)
         .await?;
-    let error=sqlx::query("INSERT INTO history.retention_receipts(tenant_id,manifest_id,policy_revision,actor_id,records) VALUES ('tenant-a',$1,1,'operator-a',2)").bind(target.manifest()).execute(&mut *stale).await.unwrap_err();
+    let error = sqlx::query!(
+        r"
+        INSERT INTO history.retention_receipts (
+            tenant_id,
+            manifest_id,
+            policy_revision,
+            actor_id,
+            records)
+        VALUES (
+            'tenant-a',
+            $1,
+            1,
+            'operator-a',
+            2)
+        ",
+        target.manifest()
+    )
+    .execute(&mut *stale)
+    .await
+    .unwrap_err();
     assert!(error.to_string().contains("read committed"), "{error}");
     stale.rollback().await?;
     Ok(())
@@ -34,14 +53,14 @@ async fn stale_snapshot_cannot_create_calculator_or_projection_references(
     repo.approve(target.tenant(), 1, "operator-a").await?;
     let key = calculator_key(&pool).await?;
     let mut stale = pool.begin().await?;
-    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+    sqlx::query!("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
         .execute(&mut *stale)
         .await?;
     sqlx::query("SELECT count(*) FROM history.asset_property_changes")
         .execute(&mut *stale)
         .await?;
     let mut projection_stale = pool.begin().await?;
-    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+    sqlx::query!("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
         .execute(&mut *projection_stale)
         .await?;
     sqlx::query("SELECT count(*) FROM history.asset_property_changes")
@@ -51,7 +70,34 @@ async fn stale_snapshot_cannot_create_calculator_or_projection_references(
         reclaim(&repo, &target, &RestoredSegment::new(bytes, original)?).await?,
         RetentionTick::Reclaimed(2)
     );
-    let error=sqlx::query("INSERT INTO analytics.evaluations(tenant_id,evaluation_id,replay_key,key_digest,minimum_samples,evaluated_at_ms,outcome,outputs) VALUES ('tenant-a','stale-evaluation',$1,sha256(convert_to($1::jsonb::text,'UTF8')),2,3500,'insufficient','[]')").bind(key).execute(&mut *stale).await.unwrap_err();
+    let error = sqlx::query!(
+        r"
+        INSERT INTO analytics.evaluations (
+            tenant_id,
+            evaluation_id,
+            replay_key,
+            key_digest,
+            minimum_samples,
+            evaluated_at_ms,
+            outcome,
+            outputs)
+        VALUES (
+            'tenant-a',
+            'stale-evaluation',
+            $1,
+            sha256 (
+                convert_to(
+                    $1 ::jsonb::text, 'UTF8')),
+            2,
+            3500,
+            'insufficient',
+            '[]')
+        ",
+        key
+    )
+    .execute(&mut *stale)
+    .await
+    .unwrap_err();
     assert_eq!(
         error
             .as_database_error()
@@ -60,7 +106,19 @@ async fn stale_snapshot_cannot_create_calculator_or_projection_references(
         Some("40001")
     );
     stale.rollback().await?;
-    let error=sqlx::query("UPDATE projection.current_properties SET output_index=0,event_time_basis='device_recorded',event_at_ms=1000 WHERE tenant_id='tenant-a'").execute(&mut *projection_stale).await.unwrap_err();
+    let error = sqlx::query!(
+        r"
+        UPDATE
+            projection.current_properties
+        SET output_index = 0,
+            event_time_basis = 'device_recorded',
+            event_at_ms = 1000
+        WHERE tenant_id = 'tenant-a'
+        "
+    )
+    .execute(&mut *projection_stale)
+    .await
+    .unwrap_err();
     assert_eq!(
         error
             .as_database_error()
@@ -82,7 +140,7 @@ async fn executor_pins_isolation_even_when_pool_defaults_to_repeatable_read(
         .max_connections(3)
         .after_connect(|connection, _| {
             Box::pin(async move {
-                sqlx::query("SET default_transaction_isolation='repeatable read'")
+                sqlx::query!("SET default_transaction_isolation = 'repeatable read'")
                     .execute(connection)
                     .await?;
                 Ok(())
@@ -112,8 +170,38 @@ async fn pending_projection_updates_cannot_target_reclaimed_anchors(
         reclaim(&repo, &target, &RestoredSegment::new(bytes, original)?).await?,
         RetentionTick::Reclaimed(2)
     );
-    sqlx::query("INSERT INTO history.asset_property_changes VALUES ('tenant-a','message-1','vendor.protocol','1',3,'binding-1',1,'received_at',2000,1000,150)").execute(&pool).await?;
-    let error=sqlx::query("UPDATE projection.pending_changes SET output_index=0,event_time_basis='device_recorded' WHERE tenant_id='tenant-a' AND output_index=3").execute(&pool).await.unwrap_err();
+    sqlx::query!(
+        r"
+        INSERT INTO history.asset_property_changes
+        VALUES (
+            'tenant-a',
+            'message-1',
+            'vendor.protocol',
+            '1',
+            3,
+            'binding-1',
+            1,
+            'received_at',
+            2000,
+            1000,
+            150)
+        "
+    )
+    .execute(&pool)
+    .await?;
+    let error = sqlx::query!(
+        r"
+        UPDATE
+            projection.pending_changes
+        SET output_index = 0,
+            event_time_basis = 'device_recorded'
+        WHERE tenant_id = 'tenant-a'
+            AND output_index = 3
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap_err();
     assert!(
         error.to_string().contains("hot original evidence"),
         "{error}"
@@ -128,7 +216,7 @@ async fn stale_preparations_cannot_persist_after_reclamation(pool: PgPool) -> Re
     let repo = PostgresHotRetention::new(pool.clone());
     repo.approve(target.tenant(), 1, "operator-a").await?;
     let mut stale = pool.begin().await?;
-    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+    sqlx::query!("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
         .execute(&mut *stale)
         .await?;
     sqlx::query("SELECT count(*) FROM history.asset_property_changes")
@@ -138,7 +226,7 @@ async fn stale_preparations_cannot_persist_after_reclamation(pool: PgPool) -> Re
         reclaim(&repo, &target, &RestoredSegment::new(bytes, original)?).await?,
         RetentionTick::Reclaimed(2)
     );
-    let error=sqlx::query("INSERT INTO analytics.prepared_evaluations VALUES ('tenant-a','stale-preparation','{}','{}')").execute(&mut *stale).await.unwrap_err();
+    let error=sqlx::query!("INSERT INTO analytics.prepared_evaluations VALUES ( 'tenant-a', 'stale-preparation', '{}', '{}')").execute(&mut *stale).await.unwrap_err();
     assert_eq!(
         error
             .as_database_error()
@@ -166,7 +254,7 @@ async fn expired_reservations_never_authorize_verified_removal(pool: PgPool) -> 
         RetentionTick::Protected
     );
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM history.retention_receipts")
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM history.retention_receipts")
             .fetch_one(&pool)
             .await?,
         0
@@ -178,13 +266,40 @@ async fn expired_reservations_never_authorize_verified_removal(pool: PgPool) -> 
 async fn concurrent_repeatable_read_admission_cannot_exceed_one_slot(
     pool: PgPool,
 ) -> Result<(), Error> {
-    sqlx::raw_sql("INSERT INTO metadata.tenants VALUES ('tenant-a'); INSERT INTO identity.actors VALUES ('operator-a'); INSERT INTO history.lifecycle_policies (tenant_id,revision,actor_id,hot_days,archive_days,max_jobs,max_bytes) VALUES ('tenant-a',1,'operator-a',7,30,1,2097152)").execute(&pool).await?;
+    sqlx::raw_sql(indoc::indoc! { r"
+        INSERT INTO metadata.tenants
+        VALUES (
+            'tenant-a');
+
+        INSERT INTO identity.actors
+        VALUES (
+            'operator-a');
+
+        INSERT INTO history.lifecycle_policies (
+            tenant_id,
+            revision,
+            actor_id,
+            hot_days,
+            archive_days,
+            max_jobs,
+            max_bytes)
+        VALUES (
+            'tenant-a',
+            1,
+            'operator-a',
+            7,
+            30,
+            1,
+            2097152)
+        " })
+    .execute(&pool)
+    .await?;
     let repeatable = sqlx::postgres::PgPoolOptions::new()
         .max_connections(2)
         .min_connections(2)
         .after_connect(|connection, _| {
             Box::pin(async move {
-                sqlx::query("SET default_transaction_isolation='repeatable read'")
+                sqlx::query!("SET default_transaction_isolation = 'repeatable read'")
                     .execute(connection)
                     .await?;
                 Ok(())
@@ -193,7 +308,7 @@ async fn concurrent_repeatable_read_admission_cannot_exceed_one_slot(
         .connect_with(pool.connect_options().as_ref().clone())
         .await?;
     let mut gate = pool.begin().await?;
-    sqlx::query("SELECT tenant_id FROM metadata.tenants WHERE tenant_id='tenant-a' FOR UPDATE")
+    sqlx::query("SELECT tenant_id FROM metadata.tenants WHERE tenant_id = 'tenant-a' FOR UPDATE")
         .execute(&mut *gate)
         .await?;
     let mut tasks = Vec::new();
@@ -209,15 +324,26 @@ async fn concurrent_repeatable_read_admission_cannot_exceed_one_slot(
         }));
     }
     // Observe both real database lock waits before releasing the first snapshot gate.
-    let observed=tokio::time::timeout(std::time::Duration::from_secs(1),async {
+    let observed = tokio::time::timeout(std::time::Duration::from_secs(1), async {
         loop {
-            let waiting: i64 = sqlx::query_scalar("SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%FROM metadata.tenants WHERE tenant_id=$1 FOR UPDATE%'")
-                .fetch_one(&pool)
-                .await?;
-            if waiting==2 {return Ok::<(),sqlx::Error>(());}
+            let waiting: i64 = sqlx::query_scalar!(
+                r#"
+                SELECT count(*) AS "count!"
+                FROM pg_stat_activity
+                WHERE datname = current_database()
+                    AND wait_event_type = 'Lock'
+                    AND query LIKE '%FROM metadata.tenants WHERE tenant_id=$1 FOR UPDATE%'
+                "#
+            )
+            .fetch_one(&pool)
+            .await?;
+            if waiting == 2 {
+                return Ok::<(), sqlx::Error>(());
+            }
             tokio::task::yield_now().await;
         }
-    }).await;
+    })
+    .await;
     gate.commit().await?;
     let mut admitted = 0;
     for task in tasks {
@@ -247,9 +373,7 @@ impl fleetiq_history::restore::ArchiveRestoreSource for ExpiringSource<'_> {
         _tenant: &fleetiq_domain::TenantId,
         _object: ArchiveObject,
     ) -> Result<RestoredSegment, fleetiq_history::restore::RestoreFailure> {
-        sqlx::query(
-            "UPDATE history.work_reservations SET expires_at=clock_timestamp()-interval '1 second'",
-        )
+        sqlx::query!("UPDATE history.work_reservations SET expires_at = clock_timestamp() - interval '1 second'")
         .execute(&self.pool)
         .await
         .map_err(|_| fleetiq_history::restore::RestoreFailure)?;

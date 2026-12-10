@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        DELETE FROM identity.external_actor_identities\n        WHERE authority_id = 'workforce'\n            AND subject = 'operator-1'\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "e2480625043789727e6f67ed2ce2ba7c8157e6a167b27902036edf435300cb5e"
+}

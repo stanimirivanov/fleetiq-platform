@@ -88,7 +88,17 @@ async fn tcp_reconnect_replaces_committed_state_and_revocation_stops_delivery(po
         update["snapshot"]["items"][0]["change"]["value"]["value"],
         "9223372036854775807"
     );
-    sqlx::query("DELETE FROM identity.tenant_action_grants WHERE tenant_id = 'tenant-a' AND actor_id = 'operator-a' AND action = 'telemetry.read'").execute(&pool).await.unwrap();
+    sqlx::query!(
+        r"
+        DELETE FROM identity.tenant_action_grants
+        WHERE tenant_id = 'tenant-a'
+            AND actor_id = 'operator-a'
+            AND action = 'telemetry.read'
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     // A previously authorized heartbeat may already be in the socket buffer.
     // It cannot be recalled; authority must still terminate the demanded stream.
     let mut ended = false;

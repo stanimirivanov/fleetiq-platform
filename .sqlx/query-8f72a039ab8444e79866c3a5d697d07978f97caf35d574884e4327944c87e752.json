@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        DELETE FROM identity.tenant_action_grants\n        WHERE tenant_id = 'tenant-a'\n            AND actor_id = 'operator-a'\n            AND action = 'telemetry.read'\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "8f72a039ab8444e79866c3a5d697d07978f97caf35d574884e4327944c87e752"
+}

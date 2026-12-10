@@ -39,16 +39,14 @@ async fn concurrent_provisioning_retries_have_one_winner_and_no_grants(pool: PgP
         .unwrap();
     assert_eq!(changed.status(), StatusCode::CONFLICT);
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM identity.actor_provisionings")
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM identity.actor_provisionings")
             .fetch_one(&pool)
             .await
             .unwrap(),
         1
     );
     assert_eq!(
-        sqlx::query_scalar::<_, i64>(
-            "SELECT count(*) FROM identity.platform_action_grants WHERE actor_id='actor-a'"
-        )
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM identity.platform_action_grants WHERE actor_id = 'actor-a'")
         .fetch_one(&pool)
         .await
         .unwrap(),
@@ -97,12 +95,10 @@ async fn lifecycle_retries_preserve_original_effect_and_do_not_reapply_state(poo
         json!({"outcome":"already_recorded","state_changed":true})
     );
     assert!(
-        sqlx::query_scalar::<_, bool>(
-            "SELECT is_active FROM identity.actors WHERE actor_id='actor-a'"
-        )
-        .fetch_one(&pool)
-        .await
-        .unwrap()
+        sqlx::query_scalar!("SELECT is_active FROM identity.actors WHERE actor_id = 'actor-a'")
+            .fetch_one(&pool)
+            .await
+            .unwrap()
     );
     assert_eq!(
         body(
@@ -151,7 +147,15 @@ async fn lockout_and_audit_write_failure_leave_state_and_history_unchanged(pool:
         .oneshot(request("POST", ACTORS, &provision("p-a", "actor-a")))
         .await
         .unwrap();
-    sqlx::query("ALTER TABLE identity.actor_lifecycle_changes ADD CONSTRAINT test_reject_audit CHECK (change_id <> 'reject-audit')").execute(&pool).await.unwrap();
+    sqlx::query!(
+        r"
+        ALTER TABLE identity.actor_lifecycle_changes
+            ADD CONSTRAINT test_reject_audit CHECK (change_id <> 'reject-audit')
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     let response = app
         .oneshot(request(
             "POST",
@@ -168,15 +172,13 @@ async fn lockout_and_audit_write_failure_leave_state_and_history_unchanged(pool:
             .contains("test_reject_audit")
     );
     assert!(
-        sqlx::query_scalar::<_, bool>(
-            "SELECT is_active FROM identity.actors WHERE actor_id='actor-a'"
-        )
-        .fetch_one(&pool)
-        .await
-        .unwrap()
+        sqlx::query_scalar!("SELECT is_active FROM identity.actors WHERE actor_id = 'actor-a'")
+            .fetch_one(&pool)
+            .await
+            .unwrap()
     );
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM identity.actor_lifecycle_changes")
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM identity.actor_lifecycle_changes")
             .fetch_one(&pool)
             .await
             .unwrap(),
@@ -186,13 +188,37 @@ async fn lockout_and_audit_write_failure_leave_state_and_history_unchanged(pool:
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
 async fn provisioning_mapping_collision_rolls_back_actor_and_audit(pool: PgPool) {
     let app = setup(&pool).await;
-    sqlx::query("INSERT INTO identity.external_actor_identities (authority_id,subject,actor_id) VALUES ('workforce','subject-actor-a','operator-a')").execute(&pool).await.unwrap();
+    sqlx::query!(
+        r"
+        INSERT INTO identity.external_actor_identities (
+            authority_id,
+            subject,
+            actor_id)
+        VALUES (
+            'workforce',
+            'subject-actor-a',
+            'operator-a')
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     let response = app
         .oneshot(request("POST", ACTORS, &provision("p-a", "actor-a")))
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::CONFLICT);
-    let counts=sqlx::query_as::<_,(i64,i64)>("SELECT (SELECT count(*) FROM identity.actors),(SELECT count(*) FROM identity.actor_provisionings)").fetch_one(&pool).await.unwrap();
+    let counts = sqlx::query_as::<_, (i64, i64)>(indoc::indoc! { r"
+        SELECT (
+                SELECT count(*)
+                FROM identity.actors),
+            (
+                SELECT count(*)
+                FROM identity.actor_provisionings)
+        " })
+    .fetch_one(&pool)
+    .await
+    .unwrap();
     assert_eq!(counts, (1, 0));
 }
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
@@ -220,7 +246,7 @@ async fn authenticated_mutations_reject_unknown_fields_invalid_subjects_and_over
         );
     }
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM identity.actor_provisionings")
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM identity.actor_provisionings")
             .fetch_one(&pool)
             .await
             .unwrap(),

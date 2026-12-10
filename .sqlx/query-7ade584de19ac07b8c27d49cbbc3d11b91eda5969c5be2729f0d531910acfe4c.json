@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT body -> 'inputs' AS \"inputs!\"\n        FROM history.numeric_summaries\n        WHERE series_id = $1\n            AND revision = $2\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "inputs!",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "7ade584de19ac07b8c27d49cbbc3d11b91eda5969c5be2729f0d531910acfe4c"
+}

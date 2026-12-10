@@ -123,8 +123,21 @@ async fn measured_bounded_tcp_envelope(pool: PgPool) {
             .iter()
             .all(|f| f.processing == fleetiq_ingestion::ProcessingEvidence::Decoded)
     );
-    let counts=sqlx::query_as::<_,(i64,i64,i64)>("SELECT (SELECT count(*) FROM ingestion.accepted_messages),(SELECT count(*) FROM ingestion.decoded_message_results),(SELECT count(*) FROM ingestion.replay_work WHERE status='pending')")
-        .fetch_one(&pool).await.unwrap();
+    let counts = sqlx::query_as::<_, (i64, i64, i64)>(indoc::indoc! { r"
+        SELECT (
+                SELECT count(*)
+                FROM ingestion.accepted_messages),
+            (
+                SELECT count(*)
+                FROM ingestion.decoded_message_results),
+            (
+                SELECT count(*)
+                FROM ingestion.replay_work
+                WHERE status = 'pending')
+        " })
+    .fetch_one(&pool)
+    .await
+    .unwrap();
     let expected = i64::try_from(frames).unwrap();
     assert_eq!(counts, (expected, expected, 0));
     stop.send(()).unwrap();

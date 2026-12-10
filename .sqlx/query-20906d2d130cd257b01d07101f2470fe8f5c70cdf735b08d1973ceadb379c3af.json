@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO analytics.calculator_definitions\n            VALUES (\n                'tenant-a',\n                'bad-mad',\n                '1',\n                'window-mad-v1',\n                'electrical.voltage',\n                1,\n                'mean.voltage',\n                1)\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "20906d2d130cd257b01d07101f2470fe8f5c70cdf735b08d1973ceadb379c3af"
+}

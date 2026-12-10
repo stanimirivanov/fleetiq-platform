@@ -77,9 +77,11 @@ async fn identity_replacement_requires_browser_guard_and_detached_login_fails_cl
         StatusCode::UNAUTHORIZED
     );
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM identity.external_identity_changes")
-            .fetch_one(&pool)
-            .await?,
+        sqlx::query_scalar!(
+            "SELECT count(*) AS \"count!\" FROM identity.external_identity_changes"
+        )
+        .fetch_one(&pool)
+        .await?,
         0
     );
     assert_eq!(

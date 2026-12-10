@@ -118,9 +118,7 @@ async fn replacement_is_explicit_case_sensitive_and_preserves_last_identity(pool
     )
     .await;
     assert_eq!(
-        sqlx::query_scalar::<_, i64>(
-            "SELECT count(*) FROM identity.actor_provisionings WHERE actor_id='actor-b'"
-        )
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM identity.actor_provisionings WHERE actor_id = 'actor-b'")
         .fetch_one(&pool)
         .await
         .unwrap(),
@@ -189,7 +187,15 @@ async fn invalid_payloads_and_failed_audit_never_change_mapping_or_echo_subject(
             .status(),
         StatusCode::BAD_REQUEST
     );
-    sqlx::query("ALTER TABLE identity.external_identity_changes ADD CONSTRAINT test_reject_audit CHECK (change_id <> 'reject-audit')").execute(&pool).await.unwrap();
+    sqlx::query!(
+        r"
+        ALTER TABLE identity.external_identity_changes
+            ADD CONSTRAINT test_reject_audit CHECK (change_id <> 'reject-audit')
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     let response = app
         .oneshot(request("POST", COMMANDS, &payload))
         .await
@@ -201,9 +207,7 @@ async fn invalid_payloads_and_failed_audit_never_change_mapping_or_echo_subject(
     }
     assert_eq!(audit_count(&pool).await, 0);
     assert_eq!(
-        sqlx::query_scalar::<_, i64>(
-            "SELECT count(*) FROM identity.external_actor_identities WHERE authority_id='recovery'"
-        )
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM identity.external_actor_identities WHERE authority_id = 'recovery'")
         .fetch_one(&pool)
         .await
         .unwrap(),

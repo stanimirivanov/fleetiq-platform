@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            UPDATE\n                history.semantic_work\n            SET binding_id = $6,\n                binding_revision = $7\n            WHERE tenant_id = $1\n                AND message_id = $2\n                AND protocol_package_id = $3\n                AND protocol_package_version = $4\n                AND output_index = $5\n                AND (binding_id IS NULL\n                    OR (binding_id = $6\n                        AND binding_revision = $7))\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Int8",
+        "Text",
+        "Numeric"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "13270ddacba9222630088a9e2f213e89e426852a3f5b54a0713c83207e4543c2"
+}

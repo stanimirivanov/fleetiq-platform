@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE history.archive_jobs SET object_sha256 = decode(repeat('00', 32), 'hex')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "44a345749bdb927698d01a6ffb39a50895fb376f69cbe213ec98c394624b9df4"
+}

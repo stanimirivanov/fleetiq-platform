@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO analytics.evaluations (\n            tenant_id,\n            evaluation_id,\n            replay_key,\n            key_digest,\n            evaluated_at_ms,\n            outcome,\n            outputs,\n            minimum_samples)\n        VALUES (\n            'tenant-a',\n            $1,\n            $2,\n            sha256 (\n                convert_to(\n                    $2 ::jsonb::text, 'UTF8')),\n            3500,\n            $3,\n            $4,\n            1)\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Jsonb",
+        "Text",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "eda782d3ff8f8afb5dfcae5dc79510a89d65b6b69ec2147fbb637b15752e302e"
+}

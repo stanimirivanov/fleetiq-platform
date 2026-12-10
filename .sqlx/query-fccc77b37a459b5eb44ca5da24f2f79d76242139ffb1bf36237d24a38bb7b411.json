@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO ingestion.protocol_route_heads (\n                tenant_id,\n                device_asset_id,\n                channel_id,\n                revision)\n            SELECT tenant_id,\n                device_asset_id,\n                $3,\n                0\n            FROM metadata.communication_devices\n            WHERE tenant_id = $1\n                AND device_asset_id = $2\n            ON CONFLICT (tenant_id,\n                device_asset_id,\n                channel_id)\n                DO NOTHING\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fccc77b37a459b5eb44ca5da24f2f79d76242139ffb1bf36237d24a38bb7b411"
+}

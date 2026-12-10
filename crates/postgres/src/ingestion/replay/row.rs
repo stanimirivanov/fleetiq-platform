@@ -29,17 +29,38 @@ impl WorkRow {
         tenant: &str,
         message: &str,
     ) -> Result<Option<Self>, PostgresReplayError> {
-        Ok(sqlx::query_as!(Self,r#"
-            SELECT m.tenant_id,m.message_id,m.device_asset_id,m.protocol_package_id,m.protocol_package_version,m.received_at_ms,m.payload,w.session_id,w.sequence,s.artifact_sha256,s.wit_world,s.execution_sha256,w.pre_state,w.generation
+        Ok(sqlx::query_as!(
+            Self,
+            r"
+            SELECT m.tenant_id,
+                m.message_id,
+                m.device_asset_id,
+                m.protocol_package_id,
+                m.protocol_package_version,
+                m.received_at_ms,
+                m.payload,
+                w.session_id,
+                w.sequence,
+                s.artifact_sha256,
+                s.wit_world,
+                s.execution_sha256,
+                w.pre_state,
+                w.generation
             FROM ingestion.replay_work w
-            JOIN ingestion.replay_sessions s USING(tenant_id,session_id)
-            JOIN ingestion.accepted_messages m ON m.tenant_id=w.tenant_id
-            AND m.message_id=w.message_id
-            WHERE w.tenant_id=$1
-            AND w.message_id=$2
-            AND s.execution_policy=1
-            AND s.admission_policy=1
-            "#,tenant,message).fetch_optional(&mut **tx).await.map_err(classify_database_error)?)
+                JOIN ingestion.replay_sessions s USING (tenant_id, session_id)
+                JOIN ingestion.accepted_messages m ON m.tenant_id = w.tenant_id
+                    AND m.message_id = w.message_id
+            WHERE w.tenant_id = $1
+                AND w.message_id = $2
+                AND s.execution_policy = 1
+                AND s.admission_policy = 1
+            ",
+            tenant,
+            message
+        )
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(classify_database_error)?)
     }
     pub(super) fn into_work(self) -> Result<ReplayWork, PostgresReplayError> {
         let message = AcceptedMessage::new(

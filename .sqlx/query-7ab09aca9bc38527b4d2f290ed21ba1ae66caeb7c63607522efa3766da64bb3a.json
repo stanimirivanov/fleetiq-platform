@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE analytics.alert_rule_revisions SET definition = definition",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "7ab09aca9bc38527b4d2f290ed21ba1ae66caeb7c63607522efa3766da64bb3a"
+}

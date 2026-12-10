@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                SELECT request_generation\n                FROM history.restore_jobs\n                WHERE tenant_id = $1\n                    AND manifest_id = $2\n                    AND request_generation = $3\n                ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "request_generation",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "history.restore_jobs",
+            "name": "request_generation"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "45922f787c17e12235349c0a50fe6e6f63622ac75cdcc1d0091e9da0c0db6daa"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO history.semantic_work (\n                tenant_id,\n                message_id,\n                protocol_package_id,\n                protocol_package_version,\n                output_index,\n                event_time_basis,\n                known_at_ms)\n            VALUES (\n                'tenant-b',\n                'message-1',\n                'vendor.protocol',\n                '1',\n                0,\n                'received_at',\n                0)\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "69e3a05be3de3872a26cc9f33e4a462a09f77ea528a23b98153f15e9a0abad96"
+}

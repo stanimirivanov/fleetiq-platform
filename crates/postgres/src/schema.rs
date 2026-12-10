@@ -21,7 +21,7 @@ pub async fn apply_migrations(pool: &PgPool) -> Result<(), MigrateError> {
     let mut connection = pool.acquire().await?;
     connection.close_on_drop();
     let result = async {
-        sqlx::query("SET search_path TO public")
+        sqlx::query!("SET search_path TO public")
             .execute(&mut *connection)
             .await?;
         MIGRATOR.run(&mut *connection).await
@@ -57,7 +57,14 @@ pub async fn check_schema(pool: &PgPool) -> Result<(), SchemaCompatibilityError>
     // SQLx 0.9 checksums are SHA-384 (48 bytes). Keep one extra byte to
     // reject oversized values with a correct prefix without downloading them.
     let applied = sqlx::query!(
-        r#"SELECT version, substring(checksum FROM 1 FOR 49) AS "checksum!", success FROM public._sqlx_migrations ORDER BY version LIMIT $1"#,
+        r#"
+        SELECT version,
+            substring(checksum FROM 1 FOR 49) AS "checksum!",
+            success
+        FROM public._sqlx_migrations
+        ORDER BY version
+        LIMIT $1
+        "#,
         limit
     )
     .fetch_all(pool)

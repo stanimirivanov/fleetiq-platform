@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "LOCK TABLE ingestion.decoded_message_results IN SHARE MODE",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "2a7ceb4ae71bcb5ca793527afbaf20aa35c247252b69fe71b308942adffdd157"
+}

@@ -60,12 +60,16 @@ async fn creates_an_actor_mapping_and_audit_without_granting_access(
     assert_eq!(actor_grant_count(&pool, "operator-a").await?, 4);
 
     let audit = sqlx::query!(
-        r#"
-        SELECT actor_id, authority_id, subject, provisioner_actor_id, recorded_at_ms
+        r"
+        SELECT actor_id,
+            authority_id,
+            subject,
+            provisioner_actor_id,
+            recorded_at_ms
         FROM identity.actor_provisionings
         WHERE provisioning_id = $1
-        "#,
-        "actor-provisioning-a",
+        ",
+        "actor-provisioning-a"
     )
     .fetch_one(&pool)
     .await?;
@@ -182,13 +186,20 @@ async fn existing_external_identity_rolls_back_actor_and_audit(
     pool: PgPool,
 ) -> Result<(), Box<dyn Error>> {
     bootstrap_operator(&pool).await?;
-    sqlx::query("INSERT INTO identity.actors (actor_id) VALUES ('legacy-actor')")
+    sqlx::query!("INSERT INTO identity.actors ( actor_id) VALUES ( 'legacy-actor')")
         .execute(&pool)
         .await?;
-    sqlx::query(
-        "INSERT INTO identity.external_actor_identities \
-         (authority_id, subject, actor_id) \
-         VALUES ('legacy-oidc', 'legacy-subject', 'legacy-actor')",
+    sqlx::query!(
+        r"
+        INSERT INTO identity.external_actor_identities (
+            authority_id,
+            subject,
+            actor_id)
+        VALUES (
+            'legacy-oidc',
+            'legacy-subject',
+            'legacy-actor')
+        "
     )
     .execute(&pool)
     .await?;
@@ -289,22 +300,24 @@ fn actor_id(value: &str) -> ActorId {
 }
 
 async fn actor_count(pool: &PgPool) -> sqlx::Result<i64> {
-    sqlx::query_scalar("SELECT COUNT(*) FROM identity.actors")
+    sqlx::query_scalar!("SELECT COUNT(*) AS \"count!\" FROM identity.actors")
         .fetch_one(pool)
         .await
 }
 
 async fn actor_provisioning_count(pool: &PgPool) -> sqlx::Result<i64> {
-    sqlx::query_scalar("SELECT COUNT(*) FROM identity.actor_provisionings")
+    sqlx::query_scalar!("SELECT COUNT(*) AS \"count!\" FROM identity.actor_provisionings")
         .fetch_one(pool)
         .await
 }
 
 async fn actor_grant_count(pool: &PgPool, actor_id: &str) -> sqlx::Result<i64> {
-    sqlx::query_scalar("SELECT COUNT(*) FROM identity.platform_action_grants WHERE actor_id = $1")
-        .bind(actor_id)
-        .fetch_one(pool)
-        .await
+    sqlx::query_scalar!(
+        "SELECT COUNT(*) AS \"count!\" FROM identity.platform_action_grants WHERE actor_id = $1",
+        actor_id
+    )
+    .fetch_one(pool)
+    .await
 }
 
 fn assert_constraint(error: &sqlx::Error, expected: &str) {
@@ -349,7 +362,7 @@ async fn delivery_retries_keep_first_host_time_but_strict_commands_still_compare
             .count(),
         1
     );
-    let stored: i64 = sqlx::query_scalar("SELECT recorded_at_ms FROM identity.actor_provisionings WHERE provisioning_id='delivery-a'")
+    let stored: i64 = sqlx::query_scalar!("SELECT recorded_at_ms FROM identity.actor_provisionings WHERE provisioning_id = 'delivery-a'")
         .fetch_one(&pool)
         .await?;
     assert!([1_000, 2_000].contains(&stored));
@@ -368,7 +381,7 @@ async fn delivery_retries_keep_first_host_time_but_strict_commands_still_compare
             .await
             .is_err()
     );
-    let after: i64 = sqlx::query_scalar("SELECT recorded_at_ms FROM identity.actor_provisionings WHERE provisioning_id='delivery-a'")
+    let after: i64 = sqlx::query_scalar!("SELECT recorded_at_ms FROM identity.actor_provisionings WHERE provisioning_id = 'delivery-a'")
         .fetch_one(&pool)
         .await?;
     assert_eq!(stored, after);

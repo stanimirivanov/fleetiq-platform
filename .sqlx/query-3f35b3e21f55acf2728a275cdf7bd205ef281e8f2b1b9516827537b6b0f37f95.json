@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                SELECT EXISTS (\n                        SELECT 1\n                        FROM history.export_jobs\n                        WHERE tenant_id = $1\n                            AND job_id = $2\n                            AND attempt = $3\n                            AND status = 'ready'\n                            AND expires_at > clock_timestamp()\n                            AND payload = $4) AS \"exact!\"\n                ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "exact!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8",
+        "Int8",
+        "Bytea"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "3f35b3e21f55acf2728a275cdf7bd205ef281e8f2b1b9516827537b6b0f37f95"
+}

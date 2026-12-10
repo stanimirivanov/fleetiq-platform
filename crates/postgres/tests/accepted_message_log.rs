@@ -18,39 +18,56 @@ async fn seed_communication_device(
     tenant_id: &str,
     device_asset_id: &str,
 ) -> sqlx::Result<()> {
-    sqlx::query("INSERT INTO metadata.tenants (tenant_id) VALUES ($1)")
-        .bind(tenant_id)
-        .execute(pool)
-        .await?;
-    sqlx::query(
-        r"
-        INSERT INTO metadata.asset_type_definitions
-            (tenant_id, type_id, version, display_name, property_count)
-        VALUES ($1, 'communication.gateway', 1, 'Communication gateway', 0)
-        ",
+    sqlx::query!(
+        "INSERT INTO metadata.tenants ( tenant_id) VALUES ( $1)",
+        tenant_id
     )
-    .bind(tenant_id)
     .execute(pool)
     .await?;
-    sqlx::query(
+    sqlx::query!(
         r"
-        INSERT INTO metadata.assets
-            (tenant_id, asset_id, type_id, type_version, display_name)
-        VALUES ($1, $2, 'communication.gateway', 1, 'Test gateway')
+        INSERT INTO metadata.asset_type_definitions (
+            tenant_id,
+            type_id,
+            version,
+            display_name,
+            property_count)
+        VALUES (
+            $1,
+            'communication.gateway',
+            1,
+            'Communication gateway',
+            0)
         ",
+        tenant_id
     )
-    .bind(tenant_id)
-    .bind(device_asset_id)
     .execute(pool)
     .await?;
-    sqlx::query(
+    sqlx::query!(
         r"
-        INSERT INTO metadata.communication_devices (tenant_id, device_asset_id)
-        VALUES ($1, $2)
+        INSERT INTO metadata.assets (
+            tenant_id,
+            asset_id,
+            type_id,
+            type_version,
+            display_name)
+        VALUES (
+            $1,
+            $2,
+            'communication.gateway',
+            1,
+            'Test gateway')
         ",
+        tenant_id,
+        device_asset_id
     )
-    .bind(tenant_id)
-    .bind(device_asset_id)
+    .execute(pool)
+    .await?;
+    sqlx::query!(
+        "INSERT INTO metadata.communication_devices ( tenant_id, device_asset_id) VALUES ( $1, $2)",
+        tenant_id,
+        device_asset_id
+    )
     .execute(pool)
     .await?;
     Ok(())
@@ -154,7 +171,7 @@ async fn reused_identity_with_different_content_is_a_collision(
 async fn missing_admitted_device_is_an_invalid_reference(
     pool: PgPool,
 ) -> Result<(), Box<dyn Error>> {
-    sqlx::query("INSERT INTO metadata.tenants (tenant_id) VALUES ('tenant-a')")
+    sqlx::query!("INSERT INTO metadata.tenants ( tenant_id) VALUES ( 'tenant-a')")
         .execute(&pool)
         .await?;
     let log = PostgresAcceptedMessageLog::new(pool);

@@ -34,9 +34,22 @@ async fn reclamation_is_disabled_and_ordinary_mutations_remain_forbidden(
         repo.reclaim(&target, &UnexpectedProvider).await?,
         RetentionTick::Disabled
     );
-    assert!(sqlx::query("UPDATE history.asset_property_changes SET event_at_ms=NULL,resolution_effective_at_ms=NULL,resolution_known_at_ms=NULL").execute(&pool).await.is_err());
     assert!(
-        sqlx::query("DELETE FROM history.asset_property_changes")
+        sqlx::query!(
+            r"
+            UPDATE
+                history.asset_property_changes
+            SET event_at_ms = NULL,
+                resolution_effective_at_ms = NULL,
+                resolution_known_at_ms = NULL
+            "
+        )
+        .execute(&pool)
+        .await
+        .is_err()
+    );
+    assert!(
+        sqlx::query!("DELETE FROM history.asset_property_changes")
             .execute(&pool)
             .await
             .is_err()

@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        WITH GENERATED AS (\n            SELECT 'page-' || n AS id,\n                e.replay_key || jsonb_build_object('configuration', 'page-' || n, 'inputs', '[]'::jsonb) AS key\n            FROM analytics.evaluations e\n                CROSS JOIN generate_series(0, 100) n\n            WHERE evaluation_id = 'maximum')\n        INSERT INTO analytics.evaluations (\n            tenant_id,\n            evaluation_id,\n            replay_key,\n            key_digest,\n            evaluated_at_ms,\n            outcome,\n            outputs,\n            minimum_samples)\n        SELECT 'tenant-a',\n            id,\n            key,\n            sha256 (convert_to(key::text, 'UTF8')),\n            3500,\n            'insufficient',\n            '[]'::jsonb,\n            1\n        FROM GENERATED;\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "0ee125226b44078c98cb382cffe58e3ba4ed210a252afbf3c7dd5ec4e885571b"
+}

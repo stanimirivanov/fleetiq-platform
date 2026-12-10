@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT analytics.semantic_evidence_id (tenant_id, message_id, protocol_package_id, protocol_package_version, output_index, binding_id, binding_revision, event_time_basis) AS \"evidence_id!\"\n        FROM history.asset_property_changes\n        WHERE output_index = 0\n            AND event_time_basis = 'device_recorded'\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "evidence_id!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "11b3b9706f8ecd8c9d5411564758495e3908c3f6be5bf90e24f3e2e21c2f8724"
+}

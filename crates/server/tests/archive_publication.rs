@@ -19,7 +19,28 @@ async fn verified_object_publication_survives_upload_commit_gap(
     ))
     .execute(&pool)
     .await?;
-    sqlx::query("INSERT INTO history.lifecycle_policies (tenant_id,revision,actor_id,hot_days,archive_days,max_jobs,max_bytes) VALUES ('tenant-a',1,'operator-a',7,30,1,2097152)").execute(&pool).await?;
+    sqlx::query!(
+        r"
+        INSERT INTO history.lifecycle_policies (
+            tenant_id,
+            revision,
+            actor_id,
+            hot_days,
+            archive_days,
+            max_jobs,
+            max_bytes)
+        VALUES (
+            'tenant-a',
+            1,
+            'operator-a',
+            7,
+            30,
+            1,
+            2097152)
+        "
+    )
+    .execute(&pool)
+    .await?;
     let fixture = provider::Provider::start().await;
     let tenant = TenantId::new("tenant-a")?;
     let repo = PostgresArchiveWork::new(pool.clone());
@@ -30,13 +51,13 @@ async fn verified_object_publication_survives_upload_commit_gap(
     let stored = objects.store(&tenant, &lease.changes).await?;
     assert!(repo.manifest(&tenant, lease.job_id).await?.is_none());
     // Process loss after a verified upload: no manifest commit, then lease expiry.
-    sqlx::query(
-        "UPDATE history.archive_jobs SET lease_until=clock_timestamp()-interval '1 second'",
+    sqlx::query!(
+        "UPDATE history.archive_jobs SET lease_until = clock_timestamp() - interval '1 second'"
     )
     .execute(&pool)
     .await?;
-    sqlx::query(
-        "UPDATE history.work_reservations SET expires_at=clock_timestamp()-interval '1 second'",
+    sqlx::query!(
+        "UPDATE history.work_reservations SET expires_at = clock_timestamp() - interval '1 second'"
     )
     .execute(&pool)
     .await?;
@@ -55,13 +76,13 @@ async fn verified_object_publication_survives_upload_commit_gap(
     fixture.resume();
     assert!(interrupted.is_err());
     assert!(repo.manifest(&tenant, lease.job_id).await?.is_none());
-    sqlx::query(
-        "UPDATE history.archive_jobs SET lease_until=clock_timestamp()-interval '1 second'",
+    sqlx::query!(
+        "UPDATE history.archive_jobs SET lease_until = clock_timestamp() - interval '1 second'"
     )
     .execute(&pool)
     .await?;
-    sqlx::query(
-        "UPDATE history.work_reservations SET expires_at=clock_timestamp()-interval '1 second'",
+    sqlx::query!(
+        "UPDATE history.work_reservations SET expires_at = clock_timestamp() - interval '1 second'"
     )
     .execute(&pool)
     .await?;
@@ -151,8 +172,28 @@ async fn archive_worker_restarts_the_same_frozen_selection(
     ))
     .execute(&pool)
     .await?;
-    sqlx::query("INSERT INTO history.lifecycle_policies (tenant_id,revision,actor_id,hot_days,archive_days,max_jobs,max_bytes) VALUES ('tenant-a',1,'operator-a',7,30,1,2097152)")
-        .execute(&pool).await?;
+    sqlx::query!(
+        r"
+        INSERT INTO history.lifecycle_policies (
+            tenant_id,
+            revision,
+            actor_id,
+            hot_days,
+            archive_days,
+            max_jobs,
+            max_bytes)
+        VALUES (
+            'tenant-a',
+            1,
+            'operator-a',
+            7,
+            30,
+            1,
+            2097152)
+        "
+    )
+    .execute(&pool)
+    .await?;
     let fixture = provider::Provider::start().await;
     let start = || {
         Command::new(env!("CARGO_BIN_EXE_fleetiq-server"))
@@ -178,7 +219,7 @@ async fn archive_worker_restarts_the_same_frozen_selection(
     let id = tokio::time::timeout(Duration::from_secs(10), async {
         loop {
             assert!(first.try_wait()?.is_none(), "archive worker exited before claiming work");
-            if let Some(id) = sqlx::query_scalar::<_, i64>("SELECT job_id FROM history.archive_jobs WHERE tenant_id='tenant-a' AND lease_until IS NOT NULL")
+            if let Some(id) = sqlx::query_scalar!("SELECT job_id FROM history.archive_jobs WHERE tenant_id = 'tenant-a' AND lease_until IS NOT NULL")
                 .fetch_optional(&pool).await? {
                 break Ok::<_, Box<dyn std::error::Error>>(id);
             }
@@ -189,8 +230,17 @@ async fn archive_worker_restarts_the_same_frozen_selection(
     let tenant = TenantId::new("tenant-a")?;
     let repo = PostgresArchiveWork::new(pool.clone());
     assert!(repo.manifest(&tenant, id).await?.is_none());
-    sqlx::raw_sql("UPDATE history.archive_jobs SET lease_until=clock_timestamp()-interval '1 second'; UPDATE history.work_reservations SET expires_at=clock_timestamp()-interval '1 second'")
-        .execute(&pool).await?;
+    sqlx::raw_sql(indoc::indoc! { r"
+        UPDATE
+            history.archive_jobs
+        SET lease_until = clock_timestamp() - interval '1 second';
+
+        UPDATE
+            history.work_reservations
+        SET expires_at = clock_timestamp() - interval '1 second'
+        " })
+    .execute(&pool)
+    .await?;
     fixture.resume();
     let mut restarted = start()?;
     let manifest = tokio::time::timeout(Duration::from_secs(10), async {
@@ -208,8 +258,17 @@ async fn archive_worker_restarts_the_same_frozen_selection(
     .await??;
     stop(&mut restarted).await?;
     assert_eq!(manifest.members, 2);
-    let (jobs, reclaimed): (i64, i64) = sqlx::query_as("SELECT (SELECT count(*) FROM history.archive_jobs), (SELECT count(*) FROM history.asset_property_changes WHERE event_at_ms IS NULL)")
-        .fetch_one(&pool).await?;
+    let (jobs, reclaimed): (i64, i64) = sqlx::query_as(indoc::indoc! { r"
+        SELECT (
+                SELECT count(*)
+                FROM history.archive_jobs),
+            (
+                SELECT count(*)
+                FROM history.asset_property_changes
+                WHERE event_at_ms IS NULL)
+        " })
+    .fetch_one(&pool)
+    .await?;
     assert_eq!((jobs, reclaimed), (1, 0));
     fixture.close();
     Ok(())

@@ -41,18 +41,28 @@ impl TenantLifecycleAdministrationRepository for PostgresTenantLifecycleAdminist
 
         let state_changed = mutate_tenant_state(&mut transaction, change).await?;
         sqlx::query!(
-            r#"
-            INSERT INTO identity.tenant_lifecycle_changes
-                (change_id, administrator_actor_id, tenant_id,
-                 change_kind, recorded_at_ms, state_changed)
-            VALUES ($1, $2, $3, $4, $5, $6)
-            "#,
+            r"
+            INSERT INTO identity.tenant_lifecycle_changes (
+                change_id,
+                administrator_actor_id,
+                tenant_id,
+                change_kind,
+                recorded_at_ms,
+                state_changed)
+            VALUES (
+                $1,
+                $2,
+                $3,
+                $4,
+                $5,
+                $6)
+            ",
             change.change_id().as_str(),
             change.administrator_actor_id().as_str(),
             change.tenant_id().as_str(),
             kind_name(change.kind()),
             change.recorded_at().get(),
-            state_changed,
+            state_changed
         )
         .execute(&mut *transaction)
         .await
@@ -69,12 +79,7 @@ async fn lock_platform_scope(
     transaction: &mut Transaction<'_, Postgres>,
 ) -> Result<(), PostgresTenantLifecycleAdministrationError> {
     sqlx::query!(
-        r#"
-        SELECT singleton
-        FROM identity.platform_bootstrap
-        WHERE singleton = TRUE
-        FOR UPDATE
-        "#,
+        "SELECT singleton FROM identity.platform_bootstrap WHERE singleton = TRUE FOR UPDATE"
     )
     .fetch_one(&mut **transaction)
     .await
@@ -87,13 +92,16 @@ async fn resolve_existing(
     change: &TenantLifecycleChange,
 ) -> Result<Option<TenantLifecycleChangeOutcome>, PostgresTenantLifecycleAdministrationError> {
     let Some(existing) = sqlx::query!(
-        r#"
-        SELECT administrator_actor_id, tenant_id, change_kind,
-               recorded_at_ms, state_changed
+        r"
+        SELECT administrator_actor_id,
+            tenant_id,
+            change_kind,
+            recorded_at_ms,
+            state_changed
         FROM identity.tenant_lifecycle_changes
         WHERE change_id = $1
-        "#,
-        change.change_id().as_str(),
+        ",
+        change.change_id().as_str()
     )
     .fetch_optional(&mut **transaction)
     .await
@@ -124,12 +132,8 @@ async fn mutate_tenant_state(
     change: &TenantLifecycleChange,
 ) -> Result<bool, PostgresTenantLifecycleAdministrationError> {
     let current = sqlx::query_scalar!(
-        r#"
-        SELECT is_active
-        FROM metadata.tenants
-        WHERE tenant_id = $1
-        "#,
-        change.tenant_id().as_str(),
+        "SELECT is_active FROM metadata.tenants WHERE tenant_id = $1",
+        change.tenant_id().as_str()
     )
     .fetch_optional(&mut **transaction)
     .await
@@ -146,13 +150,9 @@ async fn mutate_tenant_state(
     }
 
     sqlx::query!(
-        r#"
-        UPDATE metadata.tenants
-        SET is_active = $2
-        WHERE tenant_id = $1
-        "#,
+        "UPDATE metadata.tenants SET is_active = $2 WHERE tenant_id = $1",
         change.tenant_id().as_str(),
-        desired,
+        desired
     )
     .execute(&mut **transaction)
     .await

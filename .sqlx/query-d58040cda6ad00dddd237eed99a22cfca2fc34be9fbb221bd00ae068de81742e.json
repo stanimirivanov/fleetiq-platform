@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO metadata.property_definitions (\n            tenant_id,\n            property_id,\n            version,\n            display_name,\n            value_kind)\n        VALUES (\n            'tenant-b',\n            'foreign',\n            1,\n            'Foreign',\n            'decimal')\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "d58040cda6ad00dddd237eed99a22cfca2fc34be9fbb221bd00ae068de81742e"
+}

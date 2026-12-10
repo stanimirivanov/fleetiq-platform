@@ -114,23 +114,64 @@ impl PostgresAlertReads {
         });
         let phase = phase.map(AlertPhase::as_str);
         let count = i64::from(limit) + 1;
-        let rows=sqlx::query_as!(Row,r#"
-          SELECT a.rule_id,a.revision,a.phase,t.phase AS transition_phase,a.version,a.candidate_since_ms,a.last_event_at_ms,
-            COALESCE(h.active_revision=a.revision,false) AS "selected!",r.definition,
-            t.event_at_ms,(floor(extract(epoch FROM t.recorded_at)*1000)::bigint) AS "recorded_at_ms!",
-            p.activation_generation,t.evaluation_id,p.disposition,k.actor_id AS "ack_actor_id?",
-            (floor(extract(epoch FROM k.recorded_at)*1000)::bigint) AS "ack_recorded_at_ms?"
-          FROM analytics.alert_lifecycles a
-          JOIN analytics.alert_rules h USING(tenant_id,rule_id)
-          JOIN analytics.alert_rule_revisions r ON r.tenant_id=a.tenant_id AND r.rule_id=a.rule_id AND r.revision=a.revision
-          JOIN analytics.alert_transitions t ON t.tenant_id=a.tenant_id AND t.rule_id=a.rule_id AND t.revision=a.revision AND t.version=a.version
-          JOIN analytics.alert_evaluation_receipts p ON p.tenant_id=t.tenant_id AND p.rule_id=t.rule_id AND p.revision=t.revision AND p.evaluation_id=t.evaluation_id
-          LEFT JOIN analytics.alert_acknowledgements k ON k.tenant_id=t.tenant_id AND k.rule_id=t.rule_id AND k.revision=t.revision AND k.version=t.version
-          WHERE a.tenant_id=$1 AND a.version>0
-            AND (($2::text IS NULL AND a.phase IN ('pending','firing')) OR a.phase=$2)
-            AND ($3::text IS NULL OR (a.rule_id COLLATE "C",a.revision)>($3 COLLATE "C",$4))
-          ORDER BY a.rule_id COLLATE "C",a.revision LIMIT $5
-        "#,auth.tenant_id().as_str(),phase,id,revision,count).fetch_all(&self.0).await.map_err(AlertReadError::Database)?;
+        let rows = sqlx::query_as!(
+            Row,
+            r#"
+            SELECT a.rule_id,
+                a.revision,
+                a.phase,
+                t.phase AS transition_phase,
+                a.version,
+                a.candidate_since_ms,
+                a.last_event_at_ms,
+                COALESCE(h.active_revision = a.revision, FALSE) AS "selected!",
+                r.definition,
+                t.event_at_ms,
+                (floor(extract(epoch FROM t.recorded_at) * 1000)::bigint) AS "recorded_at_ms!",
+                p.activation_generation,
+                t.evaluation_id,
+                p.disposition,
+                k.actor_id AS "ack_actor_id?",
+                (floor(extract(epoch FROM k.recorded_at) * 1000)::bigint) AS "ack_recorded_at_ms?"
+            FROM analytics.alert_lifecycles a
+                JOIN analytics.alert_rules h USING (tenant_id, rule_id)
+                JOIN analytics.alert_rule_revisions r ON r.tenant_id = a.tenant_id
+                    AND r.rule_id = a.rule_id
+                    AND r.revision = a.revision
+                JOIN analytics.alert_transitions t ON t.tenant_id = a.tenant_id
+                    AND t.rule_id = a.rule_id
+                    AND t.revision = a.revision
+                    AND t.version = a.version
+                JOIN analytics.alert_evaluation_receipts p ON p.tenant_id = t.tenant_id
+                    AND p.rule_id = t.rule_id
+                    AND p.revision = t.revision
+                    AND p.evaluation_id = t.evaluation_id
+                LEFT JOIN analytics.alert_acknowledgements k ON k.tenant_id = t.tenant_id
+                    AND k.rule_id = t.rule_id
+                    AND k.revision = t.revision
+                    AND k.version = t.version
+            WHERE a.tenant_id = $1
+                AND a.version > 0
+                AND (($2::text IS NULL
+                        AND a.phase IN ('pending', 'firing'))
+                    OR a.phase = $2)
+                AND ($3::text IS NULL
+                    OR (a.rule_id COLLATE "C",
+                        a.revision) > ($3 COLLATE "C",
+                        $4))
+            ORDER BY a.rule_id COLLATE "C",
+                a.revision
+            LIMIT $5
+            "#,
+            auth.tenant_id().as_str(),
+            phase,
+            id,
+            revision,
+            count
+        )
+        .fetch_all(&self.0)
+        .await
+        .map_err(AlertReadError::Database)?;
         rows.into_iter().map(convert).collect()
     }
     /// Reads an observed exact revision; unobserved/foreign/missing rows return none.
@@ -143,20 +184,54 @@ impl PostgresAlertReads {
         revision: u32,
     ) -> Result<Option<AlertRead>, AlertReadError> {
         let revision = i64::from(revision);
-        let row=sqlx::query_as!(Row,r#"
-          SELECT a.rule_id,a.revision,a.phase,t.phase AS transition_phase,a.version,a.candidate_since_ms,a.last_event_at_ms,
-            COALESCE(h.active_revision=a.revision,false) AS "selected!",r.definition,
-            t.event_at_ms,(floor(extract(epoch FROM t.recorded_at)*1000)::bigint) AS "recorded_at_ms!",
-            p.activation_generation,t.evaluation_id,p.disposition,k.actor_id AS "ack_actor_id?",
-            (floor(extract(epoch FROM k.recorded_at)*1000)::bigint) AS "ack_recorded_at_ms?"
-          FROM analytics.alert_lifecycles a
-          JOIN analytics.alert_rules h USING(tenant_id,rule_id)
-          JOIN analytics.alert_rule_revisions r ON r.tenant_id=a.tenant_id AND r.rule_id=a.rule_id AND r.revision=a.revision
-          JOIN analytics.alert_transitions t ON t.tenant_id=a.tenant_id AND t.rule_id=a.rule_id AND t.revision=a.revision AND t.version=a.version
-          JOIN analytics.alert_evaluation_receipts p ON p.tenant_id=t.tenant_id AND p.rule_id=t.rule_id AND p.revision=t.revision AND p.evaluation_id=t.evaluation_id
-          LEFT JOIN analytics.alert_acknowledgements k ON k.tenant_id=t.tenant_id AND k.rule_id=t.rule_id AND k.revision=t.revision AND k.version=t.version
-          WHERE a.tenant_id=$1 AND a.rule_id=$2 AND a.revision=$3 AND a.version>0
-        "#,auth.tenant_id().as_str(),rule.as_str(),revision).fetch_optional(&self.0).await.map_err(AlertReadError::Database)?;
+        let row = sqlx::query_as!(
+            Row,
+            r#"
+            SELECT a.rule_id,
+                a.revision,
+                a.phase,
+                t.phase AS transition_phase,
+                a.version,
+                a.candidate_since_ms,
+                a.last_event_at_ms,
+                COALESCE(h.active_revision = a.revision, FALSE) AS "selected!",
+                r.definition,
+                t.event_at_ms,
+                (floor(extract(epoch FROM t.recorded_at) * 1000)::bigint) AS "recorded_at_ms!",
+                p.activation_generation,
+                t.evaluation_id,
+                p.disposition,
+                k.actor_id AS "ack_actor_id?",
+                (floor(extract(epoch FROM k.recorded_at) * 1000)::bigint) AS "ack_recorded_at_ms?"
+            FROM analytics.alert_lifecycles a
+                JOIN analytics.alert_rules h USING (tenant_id, rule_id)
+                JOIN analytics.alert_rule_revisions r ON r.tenant_id = a.tenant_id
+                    AND r.rule_id = a.rule_id
+                    AND r.revision = a.revision
+                JOIN analytics.alert_transitions t ON t.tenant_id = a.tenant_id
+                    AND t.rule_id = a.rule_id
+                    AND t.revision = a.revision
+                    AND t.version = a.version
+                JOIN analytics.alert_evaluation_receipts p ON p.tenant_id = t.tenant_id
+                    AND p.rule_id = t.rule_id
+                    AND p.revision = t.revision
+                    AND p.evaluation_id = t.evaluation_id
+                LEFT JOIN analytics.alert_acknowledgements k ON k.tenant_id = t.tenant_id
+                    AND k.rule_id = t.rule_id
+                    AND k.revision = t.revision
+                    AND k.version = t.version
+            WHERE a.tenant_id = $1
+                AND a.rule_id = $2
+                AND a.revision = $3
+                AND a.version > 0
+            "#,
+            auth.tenant_id().as_str(),
+            rule.as_str(),
+            revision
+        )
+        .fetch_optional(&self.0)
+        .await
+        .map_err(AlertReadError::Database)?;
         row.map(convert).transpose()
     }
     /// Reads limit+1 immutable transitions strictly after a positive version.
@@ -177,17 +252,43 @@ impl PostgresAlertReads {
         let revision = i64::from(revision);
         let count = i64::from(limit) + 1;
         let after = after.unwrap_or(0);
-        let rows=sqlx::query_as!(TransitionRow,r#"
-          SELECT t.version,t.phase,t.event_at_ms,
-            (floor(extract(epoch FROM t.recorded_at)*1000)::bigint) AS "recorded_at_ms!",
-            p.activation_generation,t.evaluation_id,p.disposition,k.actor_id AS "ack_actor_id?",
-            (floor(extract(epoch FROM k.recorded_at)*1000)::bigint) AS "ack_recorded_at_ms?"
-          FROM analytics.alert_transitions t JOIN analytics.alert_evaluation_receipts p
-            ON p.tenant_id=t.tenant_id AND p.rule_id=t.rule_id AND p.revision=t.revision AND p.evaluation_id=t.evaluation_id
-          LEFT JOIN analytics.alert_acknowledgements k ON k.tenant_id=t.tenant_id AND k.rule_id=t.rule_id AND k.revision=t.revision AND k.version=t.version
-          WHERE t.tenant_id=$1 AND t.rule_id=$2 AND t.revision=$3 AND t.version>$4
-          ORDER BY t.version LIMIT $5
-        "#,auth.tenant_id().as_str(),rule.as_str(),revision,after,count).fetch_all(&self.0).await.map_err(AlertReadError::Database)?;
+        let rows = sqlx::query_as!(
+            TransitionRow,
+            r#"
+            SELECT t.version,
+                t.phase,
+                t.event_at_ms,
+                (floor(extract(epoch FROM t.recorded_at) * 1000)::bigint) AS "recorded_at_ms!",
+                p.activation_generation,
+                t.evaluation_id,
+                p.disposition,
+                k.actor_id AS "ack_actor_id?",
+                (floor(extract(epoch FROM k.recorded_at) * 1000)::bigint) AS "ack_recorded_at_ms?"
+            FROM analytics.alert_transitions t
+                JOIN analytics.alert_evaluation_receipts p ON p.tenant_id = t.tenant_id
+                    AND p.rule_id = t.rule_id
+                    AND p.revision = t.revision
+                    AND p.evaluation_id = t.evaluation_id
+                LEFT JOIN analytics.alert_acknowledgements k ON k.tenant_id = t.tenant_id
+                    AND k.rule_id = t.rule_id
+                    AND k.revision = t.revision
+                    AND k.version = t.version
+            WHERE t.tenant_id = $1
+                AND t.rule_id = $2
+                AND t.revision = $3
+                AND t.version > $4
+            ORDER BY t.version
+            LIMIT $5
+            "#,
+            auth.tenant_id().as_str(),
+            rule.as_str(),
+            revision,
+            after,
+            count
+        )
+        .fetch_all(&self.0)
+        .await
+        .map_err(AlertReadError::Database)?;
         rows.into_iter().map(transition).collect()
     }
 }

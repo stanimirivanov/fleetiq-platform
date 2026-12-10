@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                UPDATE\n                    identity.external_actor_identities\n                SET actor_id = 'replacement'\n                WHERE authority_id = 'workload'\n                    AND subject = 'operator'\n                ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "dae1fe162f256a88987b35a522f5ce7f915c9582f295f1c1bf1e1d5cf1470771"
+}

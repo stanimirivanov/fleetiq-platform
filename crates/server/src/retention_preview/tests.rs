@@ -48,8 +48,17 @@ async fn preview_requires_independent_authority_and_rechecks_context(pool: PgPoo
         read(&app, "?preview=invalid", true).await.0,
         StatusCode::FORBIDDEN
     );
-    sqlx::query("INSERT INTO identity.tenant_action_grants VALUES ('tenant-a','operator-a','operations.read')").execute(&pool).await.unwrap();
-    sqlx::query("DELETE FROM identity.tenant_action_grants WHERE tenant_id='tenant-a' AND action<>'operations.read'").execute(&pool).await.unwrap();
+    sqlx::query!("INSERT INTO identity.tenant_action_grants VALUES ( 'tenant-a', 'operator-a', 'operations.read')").execute(&pool).await.unwrap();
+    sqlx::query!(
+        r"
+        DELETE FROM identity.tenant_action_grants
+        WHERE tenant_id = 'tenant-a'
+            AND action <> 'operations.read'
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     let (status, initial) = read(&app, "", true).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(initial["policy_revision"], "0");
@@ -70,9 +79,7 @@ async fn preview_requires_independent_authority_and_rechecks_context(pool: PgPoo
         read(&app, &format!("?preview={token}"), true).await.0,
         StatusCode::OK
     );
-    sqlx::query(
-        "INSERT INTO analytics.prepared_evaluations VALUES ('tenant-a','new-consumer','{}','{}')",
-    )
+    sqlx::query!("INSERT INTO analytics.prepared_evaluations VALUES ( 'tenant-a', 'new-consumer', '{}', '{}')")
     .execute(&pool)
     .await
     .unwrap();
@@ -87,7 +94,29 @@ async fn preview_requires_independent_authority_and_rechecks_context(pool: PgPoo
             .unwrap()
             .contains(&serde_json::json!("calculator"))
     );
-    sqlx::query("INSERT INTO history.lifecycle_policies (tenant_id,revision,actor_id,hot_days,archive_days,max_jobs,max_bytes) VALUES ('tenant-a',1,'operator-a',7,30,2,8388608)").execute(&pool).await.unwrap();
+    sqlx::query!(
+        r"
+        INSERT INTO history.lifecycle_policies (
+            tenant_id,
+            revision,
+            actor_id,
+            hot_days,
+            archive_days,
+            max_jobs,
+            max_bytes)
+        VALUES (
+            'tenant-a',
+            1,
+            'operator-a',
+            7,
+            30,
+            2,
+            8388608)
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     assert_eq!(
         read(
             &app,
@@ -113,7 +142,7 @@ async fn preview_requires_independent_authority_and_rechecks_context(pool: PgPoo
         read(&app, "?preview=invalid", true).await.0,
         StatusCode::BAD_REQUEST
     );
-    sqlx::query("DELETE FROM identity.tenant_action_grants WHERE action='operations.read'")
+    sqlx::query!("DELETE FROM identity.tenant_action_grants WHERE action = 'operations.read'")
         .execute(&pool)
         .await
         .unwrap();

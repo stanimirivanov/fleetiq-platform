@@ -114,7 +114,7 @@ metadata-only evidence.
 | `cargo machete --with-metadata --skip-target-dir` | No unused direct dependency remains in a workspace manifest | T2; pinned CLI and Cargo metadata; reported findings require review |
 | `cargo fmt --all --check` | Application Rust formatting is stable | T1 during editing and T2 in acceptance; pinned Rust toolchain |
 | `cargo fmt --manifest-path harness/Cargo.toml --all --check` | Harness Rust formatting is stable | T1 during editing and T2 in acceptance; pinned Rust toolchain |
-| `cargo xtask verify --group sql-style` | SQL formatting and inline query bounds for hot retention | T1 focused feedback and T2 in acceptance; pinned pgFormatter |
+| `cargo xtask verify --group sql-style` | PostgreSQL and Rust chain layout across tracked Rust source | T1 focused feedback and T2 in acceptance; pinned pgFormatter |
 | `cargo sqlx prepare --check --workspace -- --all-targets --all-features` | Checked SQL matches the migrated database and committed `.sqlx` descriptions | T2; SQLx CLI and migrated PostgreSQL |
 | `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` | Workspace code passes the configured Rust static analysis | T2; migrated PostgreSQL for checked queries |
 | `cargo nextest run --workspace --all-features --locked --profile ci` | Complete unit/integration behavior with bounded database concurrency | T2; migrated PostgreSQL and pinned Nextest |
@@ -258,7 +258,7 @@ implementation, before the next item, and between statements.
 ### SQL formatting
 
 Install the checksummed PostgreSQL formatter and run the database-independent
-pilot from the repository root.
+workspace check from the repository root.
 
 ```bash
 bash scripts/install-pgformatter.sh
@@ -271,17 +271,40 @@ the same version and selects the same catalogue entry. Local acceptance runs
 it too. See the [tool release](https://github.com/darold/pgFormatter/releases/tag/v5.11)
 and [checked-in configuration](../../harness/sql-style/pg_format.conf).
 
-The pilot walks direct `sqlx::` calls and inline query macros in
-`crates/postgres/src/history/hot_retention.rs`. Single-line SQL literals fit
-within 100 characters. Long runtime queries and `raw_sql` statements use an
-indented multiline raw
-string in `indoc::indoc!`. Compile-time query macros can use a multiline raw
-literal directly. The check compares the SQL after removing the Rust
-indentation with pgFormatter output and reports the call and first changed
-SQL line. The Rust formatter checks the surrounding method chains. Existing
-file-backed queries, other adapters, fixtures, and published migrations are
-outside this pilot. Review line length in the SQL block because hard wrapping
-can change literal values.
+The audit covers every Git-tracked Rust file, including application crates,
+integration and unit tests, examples, build scripts, and the harness. The check
+reads the working copy of those files and inspects SQLx calls and macros plus
+fixed SQL literals in constants, collections, conditional branches, and
+dynamic templates. Simple SQL can fit on a single line of up to 100 SQL
+characters. Longer or complex runtime statements use an indented multiline raw
+string in `indoc::indoc!`. Checked macros take a multiline raw literal
+directly. The check compares SQL after removing the Rust indentation with
+pgFormatter output. It reports the Rust path, line and call or fragment, and
+the first SQL line the formatter would change. It separately checks the
+surrounding Rust bind, execution, fetch, await, and error-mapping steps after
+multiline SQL. Review line length in the SQL block because hard wrapping can
+change literal values.
+
+Use runtime SQL where its execution or decoding is part of the existing
+contract:
+
+- Keep multiple statements in a single `raw_sql` operation, including fixture
+  setup, trigger definitions, and migration execution. Existing
+  `query_file!` and `include_str!` uses stay at their call sites. Published
+  migrations and file-backed fixture bytes are outside inline formatting.
+- Keep fixed fragments formatted where tests choose among constraint probes,
+  add an `EXPLAIN` prefix to a file-backed query, or substitute a fixture role
+  identifier. The shadow migration ledger in the migration command tests exists
+  only in that fixture, outside the schema that SQLx describes.
+- Preserve runtime row decoding for positional tuples, custom row decoders, and
+  calls that inspect columns by name at runtime. Keep `execute` for operations
+  that discard rows, such as lock probes and tests invoking row-returning
+  functions solely for their effects. SQLx checked row mappings use fetch APIs.
+- Keep byte-sensitive literals unchanged. The history-budget tenant lock query
+  retains its exact text because the hot-retention isolation test identifies its
+  waiting statements in `pg_stat_activity`. A local comment immediately above
+  an affected literal records the reason when the SQL style check must preserve
+  its bytes.
 
 To preview formatting for a flagged block, send its SQL body to the pinned
 formatter and review the result before updating the Rust literal.

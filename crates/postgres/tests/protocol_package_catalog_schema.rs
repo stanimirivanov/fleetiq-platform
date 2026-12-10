@@ -5,10 +5,12 @@ use std::error::Error;
 use sqlx::{PgPool, Row};
 
 async fn seed_tenant(pool: &PgPool, tenant_id: &str) -> sqlx::Result<()> {
-    sqlx::query("INSERT INTO metadata.tenants (tenant_id) VALUES ($1)")
-        .bind(tenant_id)
-        .execute(pool)
-        .await?;
+    sqlx::query!(
+        "INSERT INTO metadata.tenants ( tenant_id) VALUES ( $1)",
+        tenant_id
+    )
+    .execute(pool)
+    .await?;
     Ok(())
 }
 
@@ -20,19 +22,27 @@ async fn insert_release(
     digest: &[u8],
     size: &str,
 ) -> sqlx::Result<()> {
-    sqlx::query(
+    sqlx::query!(
         r"
-        INSERT INTO metadata.protocol_package_releases
-            (tenant_id, protocol_package_id, protocol_package_version,
-             artifact_sha256, artifact_size_bytes)
-        VALUES ($1, $2, $3, $4, $5::numeric)
+        INSERT INTO metadata.protocol_package_releases (
+            tenant_id,
+            protocol_package_id,
+            protocol_package_version,
+            artifact_sha256,
+            artifact_size_bytes)
+        VALUES (
+            $1,
+            $2,
+            $3,
+            $4,
+            $5 ::numeric)
         ",
+        tenant_id,
+        package_id,
+        version,
+        digest,
+        size as _
     )
-    .bind(tenant_id)
-    .bind(package_id)
-    .bind(version)
-    .bind(digest)
-    .bind(size)
     .execute(pool)
     .await?;
     Ok(())
@@ -52,13 +62,14 @@ async fn release_preserves_exact_content_metadata(pool: PgPool) -> Result<(), Bo
     )
     .await?;
 
-    let row = sqlx::query(
-        r"
-        SELECT tenant_id, protocol_package_id, protocol_package_version,
-               artifact_sha256, artifact_size_bytes::text AS artifact_size_text
+    let row = sqlx::query(indoc::indoc! { r"
+        SELECT tenant_id,
+            protocol_package_id,
+            protocol_package_version,
+            artifact_sha256,
+            artifact_size_bytes::text AS artifact_size_text
         FROM metadata.protocol_package_releases
-        ",
-    )
+        " })
     .fetch_one(&pool)
     .await?;
 
@@ -86,8 +97,12 @@ async fn release_identity_is_tenant_scoped(pool: PgPool) -> Result<(), Box<dyn E
     insert_release(&pool, "tenant-a", "shared", "1", &[1; 32], "10").await?;
     insert_release(&pool, "tenant-b", "shared", "1", &[2; 32], "20").await?;
 
-    let count: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM metadata.protocol_package_releases WHERE protocol_package_id = 'shared'",
+    let count: i64 = sqlx::query_scalar!(
+        r#"
+        SELECT count(*) AS "count!"
+        FROM metadata.protocol_package_releases
+        WHERE protocol_package_id = 'shared'
+        "#
     )
     .fetch_one(&pool)
     .await?;
@@ -150,21 +165,23 @@ async fn release_key_is_unique_and_rows_are_immutable(pool: PgPool) -> Result<()
             .is_err()
     );
     assert!(
-        sqlx::query("UPDATE metadata.protocol_package_releases SET artifact_size_bytes = 11",)
+        sqlx::query!("UPDATE metadata.protocol_package_releases SET artifact_size_bytes = 11")
             .execute(&pool)
             .await
             .is_err()
     );
     assert!(
-        sqlx::query("DELETE FROM metadata.protocol_package_releases")
+        sqlx::query!("DELETE FROM metadata.protocol_package_releases")
             .execute(&pool)
             .await
             .is_err()
     );
 
-    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM metadata.protocol_package_releases")
-        .fetch_one(&pool)
-        .await?;
+    let count: i64 = sqlx::query_scalar!(
+        "SELECT count(*) AS \"count!\" FROM metadata.protocol_package_releases"
+    )
+    .fetch_one(&pool)
+    .await?;
     assert_eq!(count, 1);
     Ok(())
 }

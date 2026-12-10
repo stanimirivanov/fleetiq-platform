@@ -65,7 +65,7 @@ pub async fn register_calculator_definition() -> Result<(), Box<dyn Error>> {
         .acquire_timeout(Duration::from_secs(3))
         .after_connect(|connection, _| {
             Box::pin(async move {
-                sqlx::query("SET statement_timeout = '5s'")
+                sqlx::query!("SET statement_timeout = '5s'")
                     .execute(connection)
                     .await?;
                 Ok(())

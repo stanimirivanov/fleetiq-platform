@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE\n            history.export_jobs\n        SET lease_until = clock_timestamp()\n        WHERE tenant_id = $1\n            AND request_key = 'cleanup-2'\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "364f6f779147472465fa2fe22181677f8f0d0d1843f033326b42491eb85e8c3d"
+}

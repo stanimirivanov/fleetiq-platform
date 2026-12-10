@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM history.numeric_summaries",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "335421a25c6468b9c77e5fdb1734594d8672d69da73703159d099e237c47db37"
+}

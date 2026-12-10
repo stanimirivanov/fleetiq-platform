@@ -195,10 +195,12 @@ async fn paged_snapshot_preserves_latest_known_revision_and_exclusive_cursor(
 }
 
 async fn seed_tenant_graph(pool: &PgPool, tenant: &TenantId) -> Result<(), Box<dyn Error>> {
-    sqlx::query("INSERT INTO metadata.tenants (tenant_id) VALUES ($1)")
-        .bind(tenant.as_str())
-        .execute(pool)
-        .await?;
+    sqlx::query!(
+        "INSERT INTO metadata.tenants ( tenant_id) VALUES ( $1)",
+        tenant.as_str()
+    )
+    .execute(pool)
+    .await?;
 
     let definitions = PostgresDefinitionRepository::new(pool.clone());
     definitions
@@ -344,10 +346,12 @@ async fn endpoint_and_type_references_are_tenant_scoped(
     let second_tenant = tenant_id("tenant-b");
     seed_tenant_graph(&pool, &first_tenant).await?;
     seed_tenant_graph(&pool, &second_tenant).await?;
-    sqlx::query("DELETE FROM metadata.assets WHERE tenant_id = $1 AND asset_id = 'component-b'")
-        .bind(first_tenant.as_str())
-        .execute(&pool)
-        .await?;
+    sqlx::query!(
+        "DELETE FROM metadata.assets WHERE tenant_id = $1 AND asset_id = 'component-b'",
+        first_tenant.as_str()
+    )
+    .execute(&pool)
+    .await?;
     let repository = PostgresRelationshipRepository::new(pool.clone());
 
     let error = repository
@@ -370,10 +374,10 @@ async fn endpoint_and_type_references_are_tenant_scoped(
             ..
         } if constraint == "fk_asset_relationship_revisions_target"
     ));
-    let identity_count: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM metadata.asset_relationships WHERE tenant_id = $1",
+    let identity_count: i64 = sqlx::query_scalar!(
+        "SELECT count(*) AS \"count!\" FROM metadata.asset_relationships WHERE tenant_id = $1",
+        first_tenant.as_str()
     )
-    .bind(first_tenant.as_str())
     .fetch_one(&pool)
     .await?;
     assert_eq!(
@@ -506,14 +510,16 @@ async fn stored_relationship_revisions_are_immutable(pool: PgPool) -> Result<(),
         ))
         .await?;
 
-    let error = sqlx::query(
+    let error = sqlx::query!(
         r"
-        UPDATE metadata.asset_relationship_revisions
+        UPDATE
+            metadata.asset_relationship_revisions
         SET effective_start_ms = 1
-        WHERE tenant_id = $1 AND relationship_id = 'relationship-1'
+        WHERE tenant_id = $1
+            AND relationship_id = 'relationship-1'
         ",
+        tenant.as_str()
     )
-    .bind(tenant.as_str())
     .execute(&pool)
     .await
     .expect_err("stored relationship revisions must not be rewritten");
@@ -535,32 +541,48 @@ async fn database_rejects_a_non_contiguous_revision_history(
     seed_tenant_graph(&pool, &tenant).await?;
     let mut transaction = pool.begin().await?;
 
-    sqlx::query(
+    sqlx::query!(
         r"
-        INSERT INTO metadata.asset_relationships
-            (tenant_id, relationship_id, latest_revision)
-        VALUES ($1, 'relationship-gap', 2)
+        INSERT INTO metadata.asset_relationships (
+            tenant_id,
+            relationship_id,
+            latest_revision)
+        VALUES (
+            $1,
+            'relationship-gap',
+            2)
         ",
+        tenant.as_str()
     )
-    .bind(tenant.as_str())
     .execute(&mut *transaction)
     .await?;
-    sqlx::query(
+    sqlx::query!(
         r"
-        INSERT INTO metadata.asset_relationship_revisions
-            (tenant_id, relationship_id, revision, recorded_at_ms,
-             relationship_type_id, relationship_type_version,
-             source_asset_id, target_asset_id,
-             effective_start_ms, effective_end_ms)
+        INSERT INTO metadata.asset_relationship_revisions (
+            tenant_id,
+            relationship_id,
+            revision,
+            recorded_at_ms,
+            relationship_type_id,
+            relationship_type_version,
+            source_asset_id,
+            target_asset_id,
+            effective_start_ms,
+            effective_end_ms)
         VALUES (
-            $1, 'relationship-gap', 2, 2_000,
-            'physical.contains', 1,
-            'assembly-a', 'component-b',
-            1_000, NULL
-        )
+            $1,
+            'relationship-gap',
+            2,
+            2_000,
+            'physical.contains',
+            1,
+            'assembly-a',
+            'component-b',
+            1_000,
+            NULL)
         ",
+        tenant.as_str()
     )
-    .bind(tenant.as_str())
     .execute(&mut *transaction)
     .await?;
 

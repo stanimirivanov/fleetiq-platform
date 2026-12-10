@@ -42,57 +42,51 @@ impl PostgresAssetPropertyChangeLog {
         let matches = sqlx::query_scalar!(
             r#"
             SELECT EXISTS (
-                SELECT 1
-                FROM ingestion.decoded_observations AS observation
-                JOIN ingestion.accepted_messages AS message
-                  USING (tenant_id, message_id, protocol_package_id,
-                         protocol_package_version)
-                JOIN metadata.signal_binding_revisions AS binding
-                  ON binding.tenant_id = observation.tenant_id
-                 AND binding.binding_id = $18
-                 AND binding.revision = $19
-                JOIN metadata.property_definitions AS property
-                  ON property.tenant_id = binding.tenant_id
-                 AND property.property_id = binding.target_property_id
-                 AND property.version = binding.target_property_version
-                WHERE observation.tenant_id = $1
-                  AND observation.message_id = $2
-                  AND observation.protocol_package_id = $3
-                  AND observation.protocol_package_version = $4
-                  AND observation.output_index = $5
-                  AND message.device_asset_id = $6
-                  AND message.received_at_ms = $7
-                  AND observation.endpoint_id = $8
-                  AND observation.signal_id = $9
-                  AND observation.device_recorded_at_ms IS NOT DISTINCT FROM $10::bigint
-                  AND observation.value_kind = $11
-                  AND observation.value_boolean IS NOT DISTINCT FROM $12::boolean
-                  AND observation.value_integer IS NOT DISTINCT FROM $13::bigint
-                  AND observation.value_decimal IS NOT DISTINCT FROM $14::numeric
-                  AND observation.value_text IS NOT DISTINCT FROM $15::text
-                  AND observation.source_unit IS NOT DISTINCT FROM $16::text
-                  AND observation.quality = $17
-                  AND binding.source_device_asset_id = message.device_asset_id
-                  AND binding.source_endpoint_id = observation.endpoint_id
-                  AND binding.source_signal_id = observation.signal_id
-                  AND binding.target_asset_id = $20
-                  AND binding.target_property_id = $21
-                  AND binding.target_property_version = $22
-                  AND property.value_kind = observation.value_kind
-                  AND property.canonical_unit IS NOT DISTINCT FROM observation.source_unit
-                  AND binding.recorded_at_ms <= $23
-                  AND binding.effective_start_ms <= $24
-                  AND (binding.effective_end_ms IS NULL
-                       OR $24 < binding.effective_end_ms)
-                  AND NOT EXISTS (
-                      SELECT 1
-                      FROM metadata.signal_binding_revisions AS later
-                      WHERE later.tenant_id = binding.tenant_id
-                        AND later.binding_id = binding.binding_id
-                        AND later.revision > binding.revision
-                        AND later.recorded_at_ms <= $23
-                  )
-            ) AS "matches!"
+                    SELECT 1
+                    FROM ingestion.decoded_observations AS observation
+                        JOIN ingestion.accepted_messages AS message USING (tenant_id, message_id, protocol_package_id, protocol_package_version)
+                        JOIN metadata.signal_binding_revisions AS binding ON binding.tenant_id = observation.tenant_id
+                            AND binding.binding_id = $18
+                            AND binding.revision = $19
+                        JOIN metadata.property_definitions AS property ON property.tenant_id = binding.tenant_id
+                            AND property.property_id = binding.target_property_id
+                            AND property.version = binding.target_property_version
+                    WHERE observation.tenant_id = $1
+                        AND observation.message_id = $2
+                        AND observation.protocol_package_id = $3
+                        AND observation.protocol_package_version = $4
+                        AND observation.output_index = $5
+                        AND message.device_asset_id = $6
+                        AND message.received_at_ms = $7
+                        AND observation.endpoint_id = $8
+                        AND observation.signal_id = $9
+                        AND observation.device_recorded_at_ms IS NOT DISTINCT FROM $10::bigint
+                        AND observation.value_kind = $11
+                        AND observation.value_boolean IS NOT DISTINCT FROM $12::boolean
+                        AND observation.value_integer IS NOT DISTINCT FROM $13::bigint
+                        AND observation.value_decimal IS NOT DISTINCT FROM $14::numeric
+                        AND observation.value_text IS NOT DISTINCT FROM $15::text
+                        AND observation.source_unit IS NOT DISTINCT FROM $16::text
+                        AND observation.quality = $17
+                        AND binding.source_device_asset_id = message.device_asset_id
+                        AND binding.source_endpoint_id = observation.endpoint_id
+                        AND binding.source_signal_id = observation.signal_id
+                        AND binding.target_asset_id = $20
+                        AND binding.target_property_id = $21
+                        AND binding.target_property_version = $22
+                        AND property.value_kind = observation.value_kind
+                        AND property.canonical_unit IS NOT DISTINCT FROM observation.source_unit
+                        AND binding.recorded_at_ms <= $23
+                        AND binding.effective_start_ms <= $24
+                        AND (binding.effective_end_ms IS NULL
+                            OR $24 < binding.effective_end_ms)
+                        AND NOT EXISTS (
+                            SELECT 1
+                            FROM metadata.signal_binding_revisions AS later
+                            WHERE later.tenant_id = binding.tenant_id
+                                AND later.binding_id = binding.binding_id
+                                AND later.revision > binding.revision
+                                AND later.recorded_at_ms <= $23)) AS "matches!"
             "#,
             change.tenant_id().as_str(),
             identity.message_id().as_str(),
@@ -119,7 +113,7 @@ impl PostgresAssetPropertyChangeLog {
             target.property().id().as_str(),
             i64::from(target.property().version().get()),
             context.known_at().get(),
-            context.effective_at().get(),
+            context.effective_at().get()
         )
         .fetch_one(&mut **transaction)
         .await
@@ -157,13 +151,32 @@ impl PostgresAssetPropertyChangeLog {
         let basis = basis_name(id.event_time_basis());
         let inserted = sqlx::query_scalar!(
             r#"
-            INSERT INTO history.asset_property_changes
-                (tenant_id, message_id, protocol_package_id,
-                 protocol_package_version, output_index, binding_id,
-                 binding_revision, event_time_basis, event_at_ms,
-                 resolution_effective_at_ms, resolution_known_at_ms)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-            ON CONFLICT ON CONSTRAINT pk_asset_property_changes DO NOTHING
+            INSERT INTO history.asset_property_changes (
+                tenant_id,
+                message_id,
+                protocol_package_id,
+                protocol_package_version,
+                output_index,
+                binding_id,
+                binding_revision,
+                event_time_basis,
+                event_at_ms,
+                resolution_effective_at_ms,
+                resolution_known_at_ms)
+            VALUES (
+                $1,
+                $2,
+                $3,
+                $4,
+                $5,
+                $6,
+                $7,
+                $8,
+                $9,
+                $10,
+                $11)
+            ON CONFLICT ON CONSTRAINT pk_asset_property_changes
+                DO NOTHING
             RETURNING TRUE AS "inserted!"
             "#,
             change.tenant_id().as_str(),
@@ -176,7 +189,7 @@ impl PostgresAssetPropertyChangeLog {
             basis,
             change.event_at().get(),
             context.effective_at().get(),
-            context.known_at().get(),
+            context.known_at().get()
         )
         .fetch_optional(&mut **transaction)
         .await
@@ -192,10 +205,14 @@ impl PostgresAssetPropertyChangeLog {
             r"
             SELECT event_at_ms
             FROM history.asset_property_changes
-            WHERE tenant_id = $1 AND message_id = $2
-              AND protocol_package_id = $3 AND protocol_package_version = $4
-              AND output_index = $5 AND binding_id = $6
-              AND binding_revision = $7 AND event_time_basis = $8
+            WHERE tenant_id = $1
+                AND message_id = $2
+                AND protocol_package_id = $3
+                AND protocol_package_version = $4
+                AND output_index = $5
+                AND binding_id = $6
+                AND binding_revision = $7
+                AND event_time_basis = $8
             ",
             change.tenant_id().as_str(),
             observation.message_id().as_str(),
@@ -204,7 +221,7 @@ impl PostgresAssetPropertyChangeLog {
             i64::from(observation.output_index()),
             id.binding_id().as_str(),
             BigDecimal::from(id.binding_revision().get()),
-            basis,
+            basis
         )
         .fetch_optional(&mut **transaction)
         .await

@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT jsonb_build_array(analytics.semantic_evidence_id (tenant_id, message_id, protocol_package_id, protocol_package_version, output_index, binding_id, binding_revision, event_time_basis), event_at_ms) AS \"member!\"\n        FROM history.asset_property_changes\n        ORDER BY event_at_ms,\n            analytics.semantic_evidence_id (tenant_id, message_id, protocol_package_id, protocol_package_version, output_index, binding_id, binding_revision, event_time_basis)\n            COLLATE \"C\"\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "member!",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "460f7714537cd49d06e089bca1ad13cc2e25d8760d19069d89dc0b235c151a98"
+}

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO analytics.calculator_work (\n            tenant_id,\n            evaluation_id,\n            schedule_id,\n            start_ms,\n            request)\n        SELECT 'tenant-a',\n            'pending-' || g,\n            'e',\n            $1 + g,\n            '{}'\n        FROM generate_series(1, 65) g\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7b0ad9f63e39bef3dadac141b46870d75e08aba809658f8ea5b061ad7ff5f657"
+}

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            WITH expired_attempts AS (\n                DELETE FROM identity.browser_login_attempts\n                WHERE expires_at_ms <= $1)\n            DELETE FROM identity.browser_sessions\n            WHERE expires_at_ms <= $1\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5dc4a1f0608d358d6321f04eb79cc7c41bcb1679fd2b52139d33f799a63cf095"
+}

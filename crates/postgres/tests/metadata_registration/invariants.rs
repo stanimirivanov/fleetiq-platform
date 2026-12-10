@@ -30,7 +30,24 @@ async fn every_creation_field_and_endpoint_order_participates_in_retry_equality(
         .await?,
         RegistrationOutcome::Conflict
     );
-    sqlx::query("INSERT INTO metadata.asset_type_definitions (tenant_id,type_id,version,display_name,property_count) VALUES ('tenant-a','equipment',2,'V2',0)").execute(&pool).await?;
+    sqlx::query!(
+        r"
+        INSERT INTO metadata.asset_type_definitions (
+            tenant_id,
+            type_id,
+            version,
+            display_name,
+            property_count)
+        VALUES (
+            'tenant-a',
+            'equipment',
+            2,
+            'V2',
+            0)
+        "
+    )
+    .execute(&pool)
+    .await?;
     let changed_type = Asset::new(
         TenantId::new("tenant-a")?,
         AssetId::new("asset-a")?,
@@ -78,10 +95,38 @@ async fn tenant_and_authority_namespaces_remain_independent(pool: PgPool) -> Res
 async fn invalid_references_and_failed_audit_leave_no_parent_or_children(pool: PgPool) -> Result {
     // A definition exists only in the other tenant; published definitions cannot
     // be deleted just to manufacture absence in a test fixture.
-    sqlx::raw_sql("INSERT INTO metadata.tenants (tenant_id) VALUES ('tenant-a'),('tenant-b');
-        INSERT INTO identity.actors (actor_id) VALUES ('operator-a'),('operator-b');
-        INSERT INTO metadata.asset_type_definitions (tenant_id,type_id,version,display_name,property_count)
-        VALUES ('tenant-b','equipment',1,'Equipment',0);").execute(&pool).await?;
+    sqlx::raw_sql(indoc::indoc! { r"
+        INSERT INTO metadata.tenants (
+            tenant_id)
+        VALUES
+            (
+                'tenant-a'),
+            (
+                'tenant-b');
+
+        INSERT INTO identity.actors (
+            actor_id)
+        VALUES
+            (
+                'operator-a'),
+            (
+                'operator-b');
+
+        INSERT INTO metadata.asset_type_definitions (
+            tenant_id,
+            type_id,
+            version,
+            display_name,
+            property_count)
+        VALUES (
+            'tenant-b',
+            'equipment',
+            1,
+            'Equipment',
+            0);
+        " })
+    .execute(&pool)
+    .await?;
     assert!(matches!(
         PostgresRegistrationRepository::new(pool.clone())
             .register(
@@ -162,7 +207,7 @@ async fn evidence_is_immutable_and_device_evidence_requires_capability(pool: PgP
     )
     .await?;
     for statement in [
-        "UPDATE metadata.registration_records SET recorded_at_ms=999",
+        "UPDATE metadata.registration_records SET recorded_at_ms = 999",
         "DELETE FROM metadata.registration_records",
         "TRUNCATE metadata.registration_records",
     ] {
@@ -172,7 +217,25 @@ async fn evidence_is_immutable_and_device_evidence_requires_capability(pool: PgP
             Some("23514")
         );
     }
-    let error = sqlx::query("INSERT INTO metadata.registration_records (tenant_id,asset_id,registration_kind,actor_id,recorded_at_ms) VALUES ('tenant-a','asset-a','device','operator-a',123)").execute(&pool).await.unwrap_err();
+    let error = sqlx::query!(
+        r"
+        INSERT INTO metadata.registration_records (
+            tenant_id,
+            asset_id,
+            registration_kind,
+            actor_id,
+            recorded_at_ms)
+        VALUES (
+            'tenant-a',
+            'asset-a',
+            'device',
+            'operator-a',
+            123)
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap_err();
     assert_eq!(
         error.as_database_error().unwrap().code().as_deref(),
         Some("23503")
@@ -191,11 +254,24 @@ async fn evidence_is_immutable_and_device_evidence_requires_capability(pool: PgP
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
 async fn deferred_commit_failure_is_an_error_and_exact_retry_can_recover(pool: PgPool) -> Result {
     seed(&pool).await?;
-    sqlx::raw_sql("CREATE FUNCTION metadata.fail_registration_commit() RETURNS TRIGGER LANGUAGE plpgsql AS $$
-        BEGIN RAISE EXCEPTION 'synthetic deferred failure' USING ERRCODE='23514'; END; $$;
-        CREATE CONSTRAINT TRIGGER tr_registration_commit_fixture AFTER INSERT ON metadata.registration_records
-        DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION metadata.fail_registration_commit();")
-        .execute(&pool).await?;
+    sqlx::raw_sql(indoc::indoc! { r"
+        CREATE FUNCTION metadata.fail_registration_commit ()
+            RETURNS TRIGGER
+            LANGUAGE plpgsql
+            AS $$
+        BEGIN
+            RAISE EXCEPTION 'synthetic deferred failure'
+                USING ERRCODE = '23514';
+        END;
+        $$;
+
+        CREATE CONSTRAINT TRIGGER tr_registration_commit_fixture
+            AFTER INSERT ON metadata.registration_records DEFERRABLE INITIALLY DEFERRED
+            FOR EACH ROW
+            EXECUTE FUNCTION metadata.fail_registration_commit ();
+        " })
+    .execute(&pool)
+    .await?;
     let value = MetadataRegistration::Asset(asset("tenant-a", "asset-a"));
     let error = PostgresRegistrationRepository::new(pool.clone())
         .register(&value, &actor(), UnixTimeMillis::new(123))
@@ -206,7 +282,7 @@ async fn deferred_commit_failure_is_an_error_and_exact_retry_can_recover(pool: P
         PostgresRepositoryError::InvariantViolation { .. }
     ));
     assert_eq!(counts(&pool).await?, (0, 0, 0, 0, 0));
-    sqlx::query("DROP TRIGGER tr_registration_commit_fixture ON metadata.registration_records")
+    sqlx::query!("DROP TRIGGER tr_registration_commit_fixture ON metadata.registration_records")
         .execute(&pool)
         .await?;
     assert_eq!(

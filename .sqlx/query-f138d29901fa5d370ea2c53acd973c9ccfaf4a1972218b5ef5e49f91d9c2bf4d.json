@@ -1,0 +1,53 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT identifier_kind,\n                authority,\n                identifier_value\n            FROM metadata.asset_external_identifiers\n            WHERE tenant_id = $1\n                AND asset_id = $2\n            ORDER BY identifier_kind,\n                authority NULLS FIRST,\n                identifier_value\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "identifier_kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "metadata.asset_external_identifiers",
+            "name": "identifier_kind"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "authority",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "metadata.asset_external_identifiers",
+            "name": "authority"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "identifier_value",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "metadata.asset_external_identifiers",
+            "name": "identifier_value"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "f138d29901fa5d370ea2c53acd973c9ccfaf4a1972218b5ef5e49f91d9c2bf4d"
+}

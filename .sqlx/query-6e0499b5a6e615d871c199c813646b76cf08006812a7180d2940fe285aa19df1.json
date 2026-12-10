@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO history.lifecycle_policies (\n            tenant_id,\n            revision,\n            actor_id,\n            hot_days,\n            archive_days,\n            max_jobs,\n            max_bytes)\n        VALUES (\n            'tenant-a',\n            2,\n            'operator-a',\n            7,\n            30,\n            2,\n            $1)\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6e0499b5a6e615d871c199c813646b76cf08006812a7180d2940fe285aa19df1"
+}

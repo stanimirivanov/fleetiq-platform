@@ -44,8 +44,8 @@ async fn readiness_tracks_postgresql_availability(pool: PgPool) -> Result<(), Bo
 async fn readiness_rejects_schema_drift_while_liveness_remains_available(
     pool: PgPool,
 ) -> Result<(), Box<dyn Error>> {
-    sqlx::query(
-        "UPDATE public._sqlx_migrations SET checksum = decode('00', 'hex') WHERE version = 1",
+    sqlx::query!(
+        "UPDATE public._sqlx_migrations SET checksum = decode('00', 'hex') WHERE version = 1"
     )
     .execute(&pool)
     .await?;

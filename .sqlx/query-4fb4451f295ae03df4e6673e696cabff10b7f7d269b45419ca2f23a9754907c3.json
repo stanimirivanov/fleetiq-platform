@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE history.export_jobs SET payload = 'forged'::bytea WHERE job_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4fb4451f295ae03df4e6673e696cabff10b7f7d269b45419ca2f23a9754907c3"
+}

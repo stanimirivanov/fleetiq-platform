@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO metadata.tenants ( tenant_id) VALUES ( 'tenant-a'), ( 'tenant-b'), ( 'tenant-c')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "1b3bd07805eda3402bf0cad16a0b88b5de710666cdc7e908cbbfc12fb37cea9a"
+}

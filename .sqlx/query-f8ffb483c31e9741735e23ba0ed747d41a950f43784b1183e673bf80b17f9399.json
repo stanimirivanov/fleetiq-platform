@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE\n            analytics.alert_notification_delivery\n        SET attempts = 5,\n            lease_until = clock_timestamp() - interval '1 second',\n            last_failure = 'transport'\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "f8ffb483c31e9741735e23ba0ed747d41a950f43784b1183e673bf80b17f9399"
+}

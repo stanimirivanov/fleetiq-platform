@@ -2,7 +2,7 @@ use super::*;
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
 async fn exact_current_manage_authority_precedes_body_errors_and_does_not_imply_read(pool: PgPool) {
     let app = setup(&pool).await;
-    sqlx::query("DELETE FROM identity.tenant_action_grants WHERE action='metadata.manage'")
+    sqlx::query!("DELETE FROM identity.tenant_action_grants WHERE action = 'metadata.manage'")
         .execute(&pool)
         .await
         .unwrap();
@@ -27,8 +27,22 @@ async fn exact_current_manage_authority_precedes_body_errors_and_does_not_imply_
         app.clone().oneshot(anonymous).await.unwrap().status(),
         StatusCode::UNAUTHORIZED
     );
-    sqlx::raw_sql("INSERT INTO identity.tenant_action_grants (tenant_id,actor_id,action) VALUES ('tenant-a','operator-a','metadata.manage');
-        DELETE FROM identity.tenant_action_grants WHERE action='metadata.read';").execute(&pool).await.unwrap();
+    sqlx::raw_sql(indoc::indoc! { r"
+        INSERT INTO identity.tenant_action_grants (
+            tenant_id,
+            actor_id,
+            action)
+        VALUES (
+            'tenant-a',
+            'operator-a',
+            'metadata.manage');
+
+        DELETE FROM identity.tenant_action_grants
+        WHERE action = 'metadata.read';
+        " })
+    .execute(&pool)
+    .await
+    .unwrap();
     send(&app, "POST", ROOT, &asset(), StatusCode::CREATED).await;
     send(
         &app,
@@ -38,7 +52,7 @@ async fn exact_current_manage_authority_precedes_body_errors_and_does_not_imply_
         StatusCode::FORBIDDEN,
     )
     .await;
-    sqlx::query("UPDATE metadata.tenants SET is_active=FALSE WHERE tenant_id='tenant-a'")
+    sqlx::query!("UPDATE metadata.tenants SET is_active = FALSE WHERE tenant_id = 'tenant-a'")
         .execute(&pool)
         .await
         .unwrap();
@@ -55,7 +69,7 @@ async fn exact_current_manage_authority_precedes_body_errors_and_does_not_imply_
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
 async fn storage_failure_is_neither_a_clean_registration_nor_a_database_detail_leak(pool: PgPool) {
     let app = setup(&pool).await;
-    sqlx::query("DROP TABLE metadata.registration_records")
+    sqlx::query!("DROP TABLE metadata.registration_records")
         .execute(&pool)
         .await
         .unwrap();
@@ -70,7 +84,7 @@ async fn storage_failure_is_neither_a_clean_registration_nor_a_database_detail_l
     assert_eq!(response["title"], "Internal server error");
     assert!(!response.to_string().contains("registration_records"));
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM metadata.assets")
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM metadata.assets")
             .fetch_one(&pool)
             .await
             .unwrap(),

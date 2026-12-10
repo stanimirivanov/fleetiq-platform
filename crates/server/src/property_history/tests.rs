@@ -117,7 +117,7 @@ async fn history_and_provenance_match_contract_and_keep_large_integer_precision(
     );
     // All telemetry reads reauthorize; possessing a cursor or provenance key
     // never survives revocation, tenant suspension or actor suspension.
-    sqlx::query("DELETE FROM identity.tenant_action_grants WHERE action='telemetry.read'")
+    sqlx::query!("DELETE FROM identity.tenant_action_grants WHERE action = 'telemetry.read'")
         .execute(&pool)
         .await
         .unwrap();
@@ -168,7 +168,7 @@ async fn authorization_precedes_inputs_and_failures_never_become_empty_history(p
     let (status, body) = response(&app, &format!("{ROOT}/interpretations/v1.00")).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(body["title"], "Invalid request");
-    sqlx::query("ALTER TABLE history.asset_property_changes RENAME TO unavailable_history")
+    sqlx::query!("ALTER TABLE history.asset_property_changes RENAME TO unavailable_history")
         .execute(&pool)
         .await
         .unwrap();
@@ -250,16 +250,16 @@ async fn suspended_tenant_or_actor_cannot_read_with_an_existing_telemetry_grant(
     let app = setup(&pool).await;
     let url = format!("{ROOT}/history?start_at_ms=0&end_at_ms=3000");
     assert_eq!(response(&app, &url).await.0, StatusCode::OK);
-    sqlx::query("UPDATE metadata.tenants SET is_active=false WHERE tenant_id='tenant-a'")
+    sqlx::query!("UPDATE metadata.tenants SET is_active = FALSE WHERE tenant_id = 'tenant-a'")
         .execute(&pool)
         .await
         .unwrap();
     assert_eq!(response(&app, &url).await.0, StatusCode::FORBIDDEN);
-    sqlx::query("UPDATE metadata.tenants SET is_active=true WHERE tenant_id='tenant-a'")
+    sqlx::query!("UPDATE metadata.tenants SET is_active = TRUE WHERE tenant_id = 'tenant-a'")
         .execute(&pool)
         .await
         .unwrap();
-    sqlx::query("UPDATE identity.actors SET is_active=false WHERE actor_id='operator-a'")
+    sqlx::query!("UPDATE identity.actors SET is_active = FALSE WHERE actor_id = 'operator-a'")
         .execute(&pool)
         .await
         .unwrap();
@@ -314,14 +314,14 @@ async fn configured_history_budgets_reject_explicitly_and_release(pool: PgPool) 
         StatusCode::OK
     );
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM history.work_reservations")
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM history.work_reservations")
             .fetch_one(&pool)
             .await
             .unwrap(),
         0
     );
     let mut lock = pool.begin().await.unwrap();
-    sqlx::query("LOCK TABLE history.asset_property_changes IN ACCESS EXCLUSIVE MODE")
+    sqlx::query!("LOCK TABLE history.asset_property_changes IN ACCESS EXCLUSIVE MODE")
         .execute(&mut *lock)
         .await
         .unwrap();

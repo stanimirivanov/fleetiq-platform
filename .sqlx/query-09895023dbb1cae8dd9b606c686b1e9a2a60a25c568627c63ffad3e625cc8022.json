@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO identity.actor_lifecycle_changes (\n            change_id,\n            administrator_actor_id,\n            target_actor_id,\n            change_kind,\n            recorded_at_ms,\n            state_changed)\n        VALUES (\n            $1,\n            'operator-a',\n            'target-a',\n            $2,\n            $3,\n            $4)\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int8",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "09895023dbb1cae8dd9b606c686b1e9a2a60a25c568627c63ffad3e625cc8022"
+}

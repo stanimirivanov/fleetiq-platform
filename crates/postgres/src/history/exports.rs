@@ -22,8 +22,16 @@ impl PostgresExports {
         tenant: &TenantId,
     ) -> Result<Transaction<'_, Postgres>, sqlx::Error> {
         let mut tx = self.0.begin().await?;
-        sqlx::raw_sql("SET TRANSACTION ISOLATION LEVEL READ COMMITTED; SET LOCAL statement_timeout='2s'; SET LOCAL lock_timeout='2s';").execute(&mut *tx).await?;
-        sqlx::query("SELECT tenant_id FROM metadata.tenants WHERE tenant_id=$1 FOR UPDATE")
+        sqlx::raw_sql(indoc::indoc! { r"
+            SET TRANSACTION ISOLATION LEVEL READ COMMITTED;
+
+            SET LOCAL statement_timeout = '2s';
+
+            SET LOCAL lock_timeout = '2s';
+            " })
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query("SELECT tenant_id FROM metadata.tenants WHERE tenant_id = $1 FOR UPDATE")
             .bind(tenant.as_str())
             .fetch_one(&mut *tx)
             .await?;
@@ -96,8 +104,33 @@ impl PostgresExports {
         let q = req.query();
         let t = q.target();
         let restore = req.restore();
-        let row=sqlx::query("SELECT j.job_id,t.is_active,(j.asset_id=$3 AND j.property_id=$4 AND j.property_version=$5 AND j.start_ms=$6 AND j.end_ms=$7 AND j.manifest_id IS NOT DISTINCT FROM $8 AND j.restore_generation IS NOT DISTINCT FROM $9) AS matches FROM history.export_jobs j JOIN metadata.tenants t USING(tenant_id) WHERE j.tenant_id=$1 AND j.request_key=$2")
-   .bind(req.tenant().as_str()).bind(key.as_str()).bind(t.asset_id().as_str()).bind(t.property().id().as_str()).bind(i64::from(t.property().version().get())).bind(q.start().get()).bind(q.end().get()).bind(restore.map(fleetiq_history::restore::RestoreTicket::manifest)).bind(restore.map(fleetiq_history::restore::RestoreTicket::generation)).fetch_optional(&mut *connection).await.map_err(|_|ExportFailure::Storage)?;
+        let row = sqlx::query(indoc::indoc! { r"
+            SELECT j.job_id,
+                t.is_active,
+                (j.asset_id = $3
+                    AND j.property_id = $4
+                    AND j.property_version = $5
+                    AND j.start_ms = $6
+                    AND j.end_ms = $7
+                    AND j.manifest_id IS NOT DISTINCT FROM $8
+                    AND j.restore_generation IS NOT DISTINCT FROM $9) AS matches
+            FROM history.export_jobs j
+                JOIN metadata.tenants t USING (tenant_id)
+            WHERE j.tenant_id = $1
+                AND j.request_key = $2
+            " })
+        .bind(req.tenant().as_str())
+        .bind(key.as_str())
+        .bind(t.asset_id().as_str())
+        .bind(t.property().id().as_str())
+        .bind(i64::from(t.property().version().get()))
+        .bind(q.start().get())
+        .bind(q.end().get())
+        .bind(restore.map(fleetiq_history::restore::RestoreTicket::manifest))
+        .bind(restore.map(fleetiq_history::restore::RestoreTicket::generation))
+        .fetch_optional(&mut *connection)
+        .await
+        .map_err(|_| ExportFailure::Storage)?;
         row.map(|r| {
             if !r
                 .try_get::<bool, _>("is_active")
@@ -135,27 +168,63 @@ impl PostgresExports {
         let q = req.query();
         let target = q.target();
         let ticket = req.restore();
-        let id: i64 = sqlx::query_scalar("INSERT INTO history.export_jobs(tenant_id,request_key,asset_id,property_id,property_version,start_ms,end_ms,manifest_id,restore_generation,row_count,payload,fingerprint,file_bytes,admitted_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,sha256($11::bytea),octet_length($11::bytea),$12) RETURNING job_id")
-            .bind(req.tenant().as_str())
-            .bind(key.as_str())
-            .bind(target.asset_id().as_str())
-            .bind(target.property().id().as_str())
-            .bind(i64::from(target.property().version().get()))
-            .bind(q.start().get())
-            .bind(q.end().get())
-            .bind(ticket.map(fleetiq_history::restore::RestoreTicket::manifest))
-            .bind(ticket.map(fleetiq_history::restore::RestoreTicket::generation))
-            .bind(rows)
-            .bind(payload)
-            .bind(reservation)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(|_| ExportFailure::Storage)?;
-        sqlx::query(
-            "DELETE FROM history.work_reservations WHERE tenant_id=$1 AND reservation_id=$2",
+        let id: i64 = sqlx::query_scalar!(
+            r"
+            INSERT INTO history.export_jobs (
+                tenant_id,
+                request_key,
+                asset_id,
+                property_id,
+                property_version,
+                start_ms,
+                end_ms,
+                manifest_id,
+                restore_generation,
+                row_count,
+                payload,
+                fingerprint,
+                file_bytes,
+                admitted_by)
+            VALUES (
+                $1,
+                $2,
+                $3,
+                $4,
+                $5,
+                $6,
+                $7,
+                $8,
+                $9,
+                $10,
+                $11,
+                sha256 (
+                    $11 ::bytea),
+                octet_length(
+                    $11 ::bytea),
+                $12)
+            RETURNING job_id
+            ",
+            req.tenant().as_str(),
+            key.as_str(),
+            target.asset_id().as_str(),
+            target.property().id().as_str(),
+            i64::from(target.property().version().get()),
+            q.start().get(),
+            q.end().get(),
+            ticket.map(fleetiq_history::restore::RestoreTicket::manifest),
+            ticket.map(fleetiq_history::restore::RestoreTicket::generation),
+            rows,
+            payload,
+            reservation
         )
-        .bind(req.tenant().as_str())
-        .bind(reservation)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|_| ExportFailure::Storage)?;
+        sqlx::query!(
+            "DELETE FROM history.work_reservations WHERE tenant_id = $1 AND reservation_id = $2",
+            req.tenant().as_str(),
+            reservation
+        )
         .execute(&mut *tx)
         .await
         .map_err(|_| ExportFailure::Storage)?;
@@ -170,12 +239,25 @@ impl PostgresExports {
         tenant: &TenantId,
         ticket: ExportTicket,
     ) -> Result<ExportStatus, ExportFailure> {
-        let state: Option<String> = sqlx::query_scalar("SELECT CASE WHEN expires_at<=clock_timestamp() THEN 'expired' ELSE status END FROM history.export_jobs j JOIN metadata.tenants t USING(tenant_id) WHERE j.tenant_id=$1 AND job_id=$2 AND t.is_active")
-            .bind(tenant.as_str())
-            .bind(ticket.id())
-            .fetch_optional(&self.0)
-            .await
-            .map_err(|_| ExportFailure::Storage)?;
+        let state: Option<String> = sqlx::query_scalar!(
+            r#"
+            SELECT CASE WHEN expires_at <= clock_timestamp() THEN
+                    'expired'
+                ELSE
+                    status
+                END AS "state!"
+            FROM history.export_jobs j
+                JOIN metadata.tenants t USING (tenant_id)
+            WHERE j.tenant_id = $1
+                AND job_id = $2
+                AND t.is_active
+            "#,
+            tenant.as_str(),
+            ticket.id()
+        )
+        .fetch_optional(&self.0)
+        .await
+        .map_err(|_| ExportFailure::Storage)?;
         Ok(match state.as_deref() {
             None => ExportStatus::Missing,
             Some("pending") => ExportStatus::Pending,
@@ -196,7 +278,28 @@ impl PostgresExports {
             .transaction(tenant)
             .await
             .map_err(|_| ExportFailure::Storage)?;
-        let row=sqlx::query!("SELECT payload AS \"payload!\",floor(extract(epoch FROM expires_at)*1000)::bigint AS \"expires!\",manifest_id,restore_generation FROM history.export_jobs j JOIN metadata.tenants t USING(tenant_id) WHERE j.tenant_id=$1 AND job_id=$2 AND t.is_active AND status='ready' AND expires_at>clock_timestamp() AND octet_length(payload)=file_bytes AND sha256(payload)=fingerprint",tenant.as_str(),ticket.id()).fetch_optional(&mut *tx).await.map_err(|_|ExportFailure::Storage)?;
+        let row = sqlx::query!(
+            r#"
+            SELECT payload AS "payload!",
+                floor(extract(epoch FROM expires_at) * 1000)::bigint AS "expires!",
+                manifest_id,
+                restore_generation
+            FROM history.export_jobs j
+                JOIN metadata.tenants t USING (tenant_id)
+            WHERE j.tenant_id = $1
+                AND job_id = $2
+                AND t.is_active
+                AND status = 'ready'
+                AND expires_at > clock_timestamp()
+                AND octet_length(payload) = file_bytes
+                AND sha256 (payload) = fingerprint
+            "#,
+            tenant.as_str(),
+            ticket.id()
+        )
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|_| ExportFailure::Storage)?;
         tx.commit().await.map_err(|_| ExportFailure::Storage)?;
         row.map(|r| {
             let restore = match (r.manifest_id, r.restore_generation) {
@@ -224,7 +327,22 @@ impl PostgresExports {
             .transaction(tenant)
             .await
             .map_err(|_| ExportFailure::Storage)?;
-        sqlx::query("UPDATE history.export_jobs SET status='cancelled',payload=NULL WHERE tenant_id=$1 AND job_id=$2 AND status IN ('pending','ready')").bind(tenant.as_str()).bind(ticket.id()).execute(&mut *tx).await.map_err(|_|ExportFailure::Storage)?;
+        sqlx::query!(
+            r"
+            UPDATE
+                history.export_jobs
+            SET status = 'cancelled',
+                payload = NULL
+            WHERE tenant_id = $1
+                AND job_id = $2
+                AND status IN ('pending', 'ready')
+            ",
+            tenant.as_str(),
+            ticket.id()
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| ExportFailure::Storage)?;
         tx.commit().await.map_err(|_| ExportFailure::Storage)
     }
     /// Reconciles at most sixteen expired copies, preserving identity and running-attempt fences.
@@ -243,8 +361,48 @@ impl PostgresExports {
             .transaction(tenant)
             .await
             .map_err(|_| ExportFailure::Storage)?;
-        let expired = sqlx::query("UPDATE history.export_jobs SET status='expired',payload=NULL WHERE tenant_id=$1 AND job_id IN (SELECT job_id FROM history.export_jobs WHERE tenant_id=$1 AND expires_at<=statement_timestamp() AND status IN ('pending','ready') ORDER BY expires_at,job_id LIMIT 16)").bind(tenant.as_str()).execute(&mut *tx).await.map_err(|_|ExportFailure::Storage)?;
-        let leases = sqlx::query("UPDATE history.export_jobs SET lease_until=NULL WHERE tenant_id=$1 AND job_id IN (SELECT job_id FROM history.export_jobs WHERE tenant_id=$1 AND lease_until<=statement_timestamp() ORDER BY lease_until,job_id LIMIT 16)").bind(tenant.as_str()).execute(&mut *tx).await.map_err(|_|ExportFailure::Storage)?;
+        let expired = sqlx::query!(
+            r"
+            UPDATE
+                history.export_jobs
+            SET status = 'expired',
+                payload = NULL
+            WHERE tenant_id = $1
+                AND job_id IN (
+                    SELECT job_id
+                    FROM history.export_jobs
+                    WHERE tenant_id = $1
+                        AND expires_at <= statement_timestamp()
+                        AND status IN ('pending', 'ready')
+                    ORDER BY expires_at,
+                        job_id
+                    LIMIT 16)
+            ",
+            tenant.as_str()
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| ExportFailure::Storage)?;
+        let leases = sqlx::query!(
+            r"
+            UPDATE
+                history.export_jobs
+            SET lease_until = NULL
+            WHERE tenant_id = $1
+                AND job_id IN (
+                    SELECT job_id
+                    FROM history.export_jobs
+                    WHERE tenant_id = $1
+                        AND lease_until <= statement_timestamp()
+                    ORDER BY lease_until,
+                        job_id
+                    LIMIT 16)
+            ",
+            tenant.as_str()
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| ExportFailure::Storage)?;
         tx.commit().await.map_err(|_| ExportFailure::Storage)?;
         Ok((expired.rows_affected(), leases.rows_affected()))
     }

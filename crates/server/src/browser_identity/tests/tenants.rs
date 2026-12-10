@@ -77,13 +77,13 @@ async fn tenant_commands_require_browser_guard_and_fresh_operation_authority(
         );
     }
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM identity.tenant_provisionings")
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM identity.tenant_provisionings")
             .fetch_one(&pool)
             .await?,
         0
     );
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM identity.tenant_lifecycle_changes")
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM identity.tenant_lifecycle_changes")
             .fetch_one(&pool)
             .await?,
         0
@@ -110,7 +110,15 @@ async fn tenant_commands_require_browser_guard_and_fresh_operation_authority(
             .status(),
         StatusCode::OK
     );
-    sqlx::query("DELETE FROM identity.platform_action_grants WHERE actor_id='actor-a' AND action='tenant.provision'").execute(&pool).await?;
+    sqlx::query!(
+        r"
+        DELETE FROM identity.platform_action_grants
+        WHERE actor_id = 'actor-a'
+            AND action = 'tenant.provision'
+        "
+    )
+    .execute(&pool)
+    .await?;
     assert_eq!(
         app.clone()
             .oneshot(mutation(tenants, &provision))
@@ -126,7 +134,15 @@ async fn tenant_commands_require_browser_guard_and_fresh_operation_authority(
             .status(),
         StatusCode::OK
     );
-    sqlx::query("DELETE FROM identity.platform_action_grants WHERE actor_id='actor-a' AND action='tenant.lifecycle.manage'").execute(&pool).await?;
+    sqlx::query!(
+        r"
+        DELETE FROM identity.platform_action_grants
+        WHERE actor_id = 'actor-a'
+            AND action = 'tenant.lifecycle.manage'
+        "
+    )
+    .execute(&pool)
+    .await?;
     for req in [
         mutation(lifecycle, &activate),
         request(tenants, Some(&cookie)),

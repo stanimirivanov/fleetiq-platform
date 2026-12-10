@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                INSERT INTO history.restore_jobs (\n                    tenant_id,\n                    manifest_id,\n                    request_generation)\n                VALUES (\n                    $1,\n                    $2,\n                    1)\n                ON CONFLICT\n                    DO NOTHING\n                RETURNING request_generation\n                ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "request_generation",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "history.restore_jobs",
+            "name": "request_generation"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "f20771ed222c042f03377f94c1dbfd9e951bf039aa0bdc2cdf68e9231eee6f42"
+}

@@ -24,9 +24,15 @@ impl PostgresSignalBindingRepository {
         query: &SignalBindingSnapshotPageQuery,
     ) -> Result<Option<SignalBindingSnapshotPage>, PostgresRepositoryError> {
         let exists = sqlx::query_scalar!(
-            "SELECT EXISTS(SELECT 1 FROM metadata.assets WHERE tenant_id = $1 AND asset_id = $2)",
+            r"
+            SELECT EXISTS (
+                    SELECT 1
+                    FROM metadata.assets
+                    WHERE tenant_id = $1
+                        AND asset_id = $2)
+            ",
             tenant_id.as_str(),
-            asset_id.as_str(),
+            asset_id.as_str()
         )
         .fetch_one(&self.pool)
         .await
@@ -43,31 +49,39 @@ impl PostgresSignalBindingRepository {
                 SELECT DISTINCT binding_id
                 FROM metadata.signal_binding_revisions
                 WHERE tenant_id = $1
-                  AND target_asset_id = $2
-                  AND recorded_at_ms <= $4
-                  AND ($5::text IS NULL OR binding_id > $5)
+                    AND target_asset_id = $2
+                    AND recorded_at_ms <= $4
+                    AND ($5::text IS NULL
+                        OR binding_id > $5)
             ),
             known_bindings AS (
                 SELECT revision.*
                 FROM candidate_bindings AS candidate
-                CROSS JOIN LATERAL (
-                    SELECT stored_revision.*
-                    FROM metadata.signal_binding_revisions AS stored_revision
-                    WHERE stored_revision.tenant_id = $1
-                      AND stored_revision.binding_id = candidate.binding_id
-                      AND stored_revision.recorded_at_ms <= $4
-                    ORDER BY stored_revision.revision DESC
-                    LIMIT 1
-                ) AS revision
+                    CROSS JOIN LATERAL (
+                        SELECT stored_revision.*
+                        FROM metadata.signal_binding_revisions AS stored_revision
+                        WHERE stored_revision.tenant_id = $1
+                            AND stored_revision.binding_id = candidate.binding_id
+                            AND stored_revision.recorded_at_ms <= $4
+                        ORDER BY stored_revision.revision DESC
+                        LIMIT 1) AS revision
             )
-            SELECT binding_id, revision, recorded_at_ms,
-                   source_device_asset_id, source_endpoint_id, source_signal_id,
-                   target_asset_id, target_property_id, target_property_version,
-                   effective_start_ms, effective_end_ms
+            SELECT binding_id,
+                revision,
+                recorded_at_ms,
+                source_device_asset_id,
+                source_endpoint_id,
+                source_signal_id,
+                target_asset_id,
+                target_property_id,
+                target_property_version,
+                effective_start_ms,
+                effective_end_ms
             FROM known_bindings
             WHERE target_asset_id = $2
-              AND effective_start_ms <= $3
-              AND (effective_end_ms IS NULL OR $3 < effective_end_ms)
+                AND effective_start_ms <= $3
+                AND (effective_end_ms IS NULL
+                    OR $3 < effective_end_ms)
             ORDER BY binding_id
             LIMIT $6
             ",
@@ -76,7 +90,7 @@ impl PostgresSignalBindingRepository {
             snapshot.effective_at().get(),
             snapshot.known_at().get(),
             query.after().map(SignalBindingId::as_str),
-            i64::from(query.limit()) + 1,
+            i64::from(query.limit()) + 1
         )
         .fetch_all(&self.pool)
         .await
@@ -102,35 +116,43 @@ impl PostgresSignalBindingRepository {
                 SELECT DISTINCT binding_id
                 FROM metadata.signal_binding_revisions
                 WHERE tenant_id = $1
-                  AND source_device_asset_id = $2
-                  AND source_endpoint_id = $3
-                  AND source_signal_id = $4
-                  AND recorded_at_ms <= $6
-                  AND ($7::text IS NULL OR binding_id > $7)
+                    AND source_device_asset_id = $2
+                    AND source_endpoint_id = $3
+                    AND source_signal_id = $4
+                    AND recorded_at_ms <= $6
+                    AND ($7::text IS NULL
+                        OR binding_id > $7)
             ),
             known_bindings AS (
                 SELECT revision.*
                 FROM candidate_bindings AS candidate
-                CROSS JOIN LATERAL (
-                    SELECT stored_revision.*
-                    FROM metadata.signal_binding_revisions AS stored_revision
-                    WHERE stored_revision.tenant_id = $1
-                      AND stored_revision.binding_id = candidate.binding_id
-                      AND stored_revision.recorded_at_ms <= $6
-                    ORDER BY stored_revision.revision DESC
-                    LIMIT 1
-                ) AS revision
+                    CROSS JOIN LATERAL (
+                        SELECT stored_revision.*
+                        FROM metadata.signal_binding_revisions AS stored_revision
+                        WHERE stored_revision.tenant_id = $1
+                            AND stored_revision.binding_id = candidate.binding_id
+                            AND stored_revision.recorded_at_ms <= $6
+                        ORDER BY stored_revision.revision DESC
+                        LIMIT 1) AS revision
             )
-            SELECT binding_id, revision, recorded_at_ms,
-                   source_device_asset_id, source_endpoint_id, source_signal_id,
-                   target_asset_id, target_property_id, target_property_version,
-                   effective_start_ms, effective_end_ms
+            SELECT binding_id,
+                revision,
+                recorded_at_ms,
+                source_device_asset_id,
+                source_endpoint_id,
+                source_signal_id,
+                target_asset_id,
+                target_property_id,
+                target_property_version,
+                effective_start_ms,
+                effective_end_ms
             FROM known_bindings
             WHERE source_device_asset_id = $2
-              AND source_endpoint_id = $3
-              AND source_signal_id = $4
-              AND effective_start_ms <= $5
-              AND (effective_end_ms IS NULL OR $5 < effective_end_ms)
+                AND source_endpoint_id = $3
+                AND source_signal_id = $4
+                AND effective_start_ms <= $5
+                AND (effective_end_ms IS NULL
+                    OR $5 < effective_end_ms)
             ORDER BY binding_id
             LIMIT $8
             ",
@@ -141,7 +163,7 @@ impl PostgresSignalBindingRepository {
             snapshot.effective_at().get(),
             snapshot.known_at().get(),
             query.after().map(SignalBindingId::as_str),
-            i64::from(query.limit()) + 1,
+            i64::from(query.limit()) + 1
         )
         .fetch_all(&self.pool)
         .await
@@ -160,12 +182,21 @@ impl PostgresSignalBindingRepository {
         let row = sqlx::query_as!(
             SignalBindingRevisionRow,
             r"
-            SELECT binding_id, revision, recorded_at_ms,
-                   source_device_asset_id, source_endpoint_id, source_signal_id,
-                   target_asset_id, target_property_id, target_property_version,
-                   effective_start_ms, effective_end_ms
+            SELECT binding_id,
+                revision,
+                recorded_at_ms,
+                source_device_asset_id,
+                source_endpoint_id,
+                source_signal_id,
+                target_asset_id,
+                target_property_id,
+                target_property_version,
+                effective_start_ms,
+                effective_end_ms
             FROM metadata.signal_binding_revisions
-            WHERE tenant_id = $1 AND binding_id = $2 AND revision = $3
+            WHERE tenant_id = $1
+                AND binding_id = $2
+                AND revision = $3
             ",
             tenant_id.as_str(),
             binding_id.as_str(),
@@ -197,34 +228,41 @@ impl PostgresSignalBindingRepository {
                 SELECT DISTINCT binding_id
                 FROM metadata.signal_binding_revisions
                 WHERE tenant_id = $1
-                  AND source_device_asset_id = $2
-                  AND source_endpoint_id = $3
-                  AND source_signal_id = $4
-                  AND recorded_at_ms <= $6
+                    AND source_device_asset_id = $2
+                    AND source_endpoint_id = $3
+                    AND source_signal_id = $4
+                    AND recorded_at_ms <= $6
             ),
             known_bindings AS (
                 SELECT revision.*
                 FROM candidate_bindings AS candidate
-                CROSS JOIN LATERAL (
-                    SELECT stored_revision.*
-                    FROM metadata.signal_binding_revisions AS stored_revision
-                    WHERE stored_revision.tenant_id = $1
-                      AND stored_revision.binding_id = candidate.binding_id
-                      AND stored_revision.recorded_at_ms <= $6
-                    ORDER BY stored_revision.revision DESC
-                    LIMIT 1
-                ) AS revision
+                    CROSS JOIN LATERAL (
+                        SELECT stored_revision.*
+                        FROM metadata.signal_binding_revisions AS stored_revision
+                        WHERE stored_revision.tenant_id = $1
+                            AND stored_revision.binding_id = candidate.binding_id
+                            AND stored_revision.recorded_at_ms <= $6
+                        ORDER BY stored_revision.revision DESC
+                        LIMIT 1) AS revision
             )
-            SELECT binding_id, revision, recorded_at_ms,
-                   source_device_asset_id, source_endpoint_id, source_signal_id,
-                   target_asset_id, target_property_id, target_property_version,
-                   effective_start_ms, effective_end_ms
+            SELECT binding_id,
+                revision,
+                recorded_at_ms,
+                source_device_asset_id,
+                source_endpoint_id,
+                source_signal_id,
+                target_asset_id,
+                target_property_id,
+                target_property_version,
+                effective_start_ms,
+                effective_end_ms
             FROM known_bindings
             WHERE source_device_asset_id = $2
-              AND source_endpoint_id = $3
-              AND source_signal_id = $4
-              AND effective_start_ms <= $5
-              AND (effective_end_ms IS NULL OR $5 < effective_end_ms)
+                AND source_endpoint_id = $3
+                AND source_signal_id = $4
+                AND effective_start_ms <= $5
+                AND (effective_end_ms IS NULL
+                    OR $5 < effective_end_ms)
             ORDER BY binding_id
             ",
             tenant_id.as_str(),

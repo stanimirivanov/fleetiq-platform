@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                        INSERT INTO history.work_reservations (\n                            tenant_id,\n                            policy_revision,\n                            reserved_bytes)\n                        VALUES (\n                            $1,\n                            $2,\n                            $3)\n                        RETURNING reservation_id\n                        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "reservation_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "history.work_reservations",
+            "name": "reservation_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "97e2dd3ecb4149e8adde27286e69cf77d5c8e064254643b5e403d005908bf4f4"
+}

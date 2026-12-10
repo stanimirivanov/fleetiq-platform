@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO analytics.calculator_definitions (\n                tenant_id,\n                calculator_id,\n                calculator_version,\n                implementation,\n                input_id,\n                input_version,\n                output_id,\n                output_version)\n            SELECT $1,\n                $2,\n                $3,\n                $4,\n                $5,\n                $6,\n                $7,\n                $8\n            FROM metadata.property_definitions i\n                JOIN metadata.property_definitions o ON o.tenant_id = i.tenant_id\n            WHERE i.tenant_id = $1\n                AND i.property_id = $5\n                AND i.version = $6\n                AND o.property_id = $7\n                AND o.version = $8\n                AND i.value_kind IN ('integer', 'decimal')\n                AND o.value_kind = 'decimal'\n                AND (($4 = 'window-mean-v1'\n                        AND i.canonical_unit IS NOT DISTINCT FROM o.canonical_unit)\n                    OR ($4 = 'window-mad-v1'\n                        AND o.canonical_unit IS NULL))\n            ON CONFLICT\n                DO NOTHING\n            RETURNING TRUE AS \"inserted!\"\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "inserted!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Int8",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "3a0522a2fa9da6d4d2e7f9c9159e3052714d10a5089ccb0b6f3274231c9de593"
+}

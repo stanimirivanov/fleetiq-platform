@@ -88,9 +88,64 @@ async fn diagnostics_bound_history_output_prefixes_and_distinct_source_coverage(
     let work = seed(&pool).await;
     // Realistic log cardinality: 5,000 receipts and 1,200 decoded positions per
     // selected frame. Handwritten fixture SQL is not production persistence.
-    sqlx::raw_sql("INSERT INTO ingestion.accepted_messages(tenant_id,message_id,device_asset_id,protocol_package_id,protocol_package_version,received_at_ms,payload) SELECT 'tenant-a','sample-'||n,'device-a','fixture.custom','1',n,'private-wire'::bytea FROM generate_series(1,5000) n;
-        INSERT INTO ingestion.decoded_message_results(tenant_id,message_id,protocol_package_id,protocol_package_version,observation_count) SELECT 'tenant-a','sample-'||n,'fixture.custom','1',1200 FROM generate_series(4937,5000) n;
-        INSERT INTO ingestion.decoded_observations(tenant_id,message_id,protocol_package_id,protocol_package_version,output_index,endpoint_id,signal_id,value_kind,value_text,quality) SELECT 'tenant-a','sample-'||n,'fixture.custom','1',p,'main','signal-'||n||'-'||p,'text','private-value','good' FROM generate_series(4937,5000) n CROSS JOIN generate_series(0,1199) p;").execute(&pool).await.unwrap();
+    sqlx::raw_sql(indoc::indoc! { r"
+        INSERT INTO ingestion.accepted_messages (
+            tenant_id,
+            message_id,
+            device_asset_id,
+            protocol_package_id,
+            protocol_package_version,
+            received_at_ms,
+            payload)
+        SELECT 'tenant-a',
+            'sample-' || n,
+            'device-a',
+            'fixture.custom',
+            '1',
+            n,
+            'private-wire'::bytea
+        FROM generate_series(1, 5000) n;
+
+        INSERT INTO ingestion.decoded_message_results (
+            tenant_id,
+            message_id,
+            protocol_package_id,
+            protocol_package_version,
+            observation_count)
+        SELECT 'tenant-a',
+            'sample-' || n,
+            'fixture.custom',
+            '1',
+            1200
+        FROM generate_series(4937, 5000) n;
+
+        INSERT INTO ingestion.decoded_observations (
+            tenant_id,
+            message_id,
+            protocol_package_id,
+            protocol_package_version,
+            output_index,
+            endpoint_id,
+            signal_id,
+            value_kind,
+            value_text,
+            quality)
+        SELECT 'tenant-a',
+            'sample-' || n,
+            'fixture.custom',
+            '1',
+            p,
+            'main',
+            'signal-' || n || '-' || p,
+            'text',
+            'private-value',
+            'good'
+        FROM generate_series(4937, 5000) n
+            CROSS JOIN generate_series(0, 1199) p;
+        " })
+    .execute(&pool)
+    .await
+    .unwrap();
     let read = PostgresIngestionDiagnostics::new(pool.clone());
     let snapshot = read
         .snapshot(work.message.tenant_id(), work.message.device_asset_id())
@@ -123,12 +178,24 @@ async fn diagnostics_bound_history_output_prefixes_and_distinct_source_coverage(
     assert_eq!(snapshot.frames, second.frames);
     assert_eq!(snapshot.sources, second.sources);
     // The matching ordered index supports a bounded seek, not a historical sort.
-    sqlx::query("ANALYZE ingestion.accepted_messages")
+    sqlx::query!("ANALYZE ingestion.accepted_messages")
         .execute(&pool)
         .await
         .unwrap();
-    let plan=sqlx::query_scalar::<_,String>("EXPLAIN SELECT message_id FROM ingestion.accepted_messages WHERE tenant_id='tenant-a' AND device_asset_id='device-a' ORDER BY received_at_ms DESC,message_id DESC LIMIT 65")
-        .fetch_all(&pool).await.unwrap().join("\n");
+    let plan = sqlx::query_scalar::<_, String>(indoc::indoc! { r"
+        EXPLAIN
+        SELECT message_id
+        FROM ingestion.accepted_messages
+        WHERE tenant_id = 'tenant-a'
+            AND device_asset_id = 'device-a'
+        ORDER BY received_at_ms DESC,
+            message_id DESC
+        LIMIT 65
+        " })
+    .fetch_all(&pool)
+    .await
+    .unwrap()
+    .join("\n");
     assert!(
         plan.contains("ix_accepted_messages_device_recent"),
         "{plan}"
@@ -141,17 +208,124 @@ async fn diagnostics_keep_colliding_tenant_message_ids_separate_and_deduplicate_
     pool: PgPool,
 ) {
     let work = seed(&pool).await;
-    sqlx::raw_sql("INSERT INTO ingestion.accepted_messages(tenant_id,message_id,device_asset_id,protocol_package_id,protocol_package_version,received_at_ms,payload) VALUES
-        ('tenant-a','shared-1','device-a','fixture.custom','1',1,'wire-a'::bytea),
-        ('tenant-a','shared-2','device-a','fixture.custom','1',2,'wire-a'::bytea),
-        ('tenant-a','raw-only','device-a','fixture.custom','1',3,'wire-a'::bytea),
-        ('tenant-b','shared-1','device-a','fixture.custom','1',9999,'wire-b'::bytea);
-        INSERT INTO ingestion.decoded_message_results(tenant_id,message_id,protocol_package_id,protocol_package_version,observation_count) VALUES
-        ('tenant-a','shared-1','fixture.custom','1',1),('tenant-a','shared-2','fixture.custom','1',1),('tenant-b','shared-1','fixture.custom','1',1);
-        INSERT INTO ingestion.decoded_observations(tenant_id,message_id,protocol_package_id,protocol_package_version,output_index,endpoint_id,signal_id,value_kind,value_text,quality) VALUES
-        ('tenant-a','shared-1','fixture.custom','1',0,'main','battery','text','private-a','good'),
-        ('tenant-a','shared-2','fixture.custom','1',0,'main','battery','text','private-a','good'),
-        ('tenant-b','shared-1','fixture.custom','1',0,'foreign','foreign-signal','text','private-b','good');").execute(&pool).await.unwrap();
+    sqlx::raw_sql(indoc::indoc! { r"
+        INSERT INTO ingestion.accepted_messages (
+            tenant_id,
+            message_id,
+            device_asset_id,
+            protocol_package_id,
+            protocol_package_version,
+            received_at_ms,
+            payload)
+        VALUES
+            (
+                'tenant-a',
+                'shared-1',
+                'device-a',
+                'fixture.custom',
+                '1',
+                1,
+                'wire-a' ::bytea),
+            (
+                'tenant-a',
+                'shared-2',
+                'device-a',
+                'fixture.custom',
+                '1',
+                2,
+                'wire-a' ::bytea),
+            (
+                'tenant-a',
+                'raw-only',
+                'device-a',
+                'fixture.custom',
+                '1',
+                3,
+                'wire-a' ::bytea),
+            (
+                'tenant-b',
+                'shared-1',
+                'device-a',
+                'fixture.custom',
+                '1',
+                9999,
+                'wire-b' ::bytea);
+
+        INSERT INTO ingestion.decoded_message_results (
+            tenant_id,
+            message_id,
+            protocol_package_id,
+            protocol_package_version,
+            observation_count)
+        VALUES
+            (
+                'tenant-a',
+                'shared-1',
+                'fixture.custom',
+                '1',
+                1),
+            (
+                'tenant-a',
+                'shared-2',
+                'fixture.custom',
+                '1',
+                1),
+            (
+                'tenant-b',
+                'shared-1',
+                'fixture.custom',
+                '1',
+                1);
+
+        INSERT INTO ingestion.decoded_observations (
+            tenant_id,
+            message_id,
+            protocol_package_id,
+            protocol_package_version,
+            output_index,
+            endpoint_id,
+            signal_id,
+            value_kind,
+            value_text,
+            quality)
+        VALUES
+            (
+                'tenant-a',
+                'shared-1',
+                'fixture.custom',
+                '1',
+                0,
+                'main',
+                'battery',
+                'text',
+                'private-a',
+                'good'),
+            (
+                'tenant-a',
+                'shared-2',
+                'fixture.custom',
+                '1',
+                0,
+                'main',
+                'battery',
+                'text',
+                'private-a',
+                'good'),
+            (
+                'tenant-b',
+                'shared-1',
+                'fixture.custom',
+                '1',
+                0,
+                'foreign',
+                'foreign-signal',
+                'text',
+                'private-b',
+                'good');
+        " })
+    .execute(&pool)
+    .await
+    .unwrap();
     let read = PostgresIngestionDiagnostics::new(pool);
     let snapshot = read
         .snapshot(work.message.tenant_id(), work.message.device_asset_id())
@@ -181,8 +355,25 @@ async fn diagnostics_do_not_hide_pending_or_poisoned_replay_behind_a_legacy_deco
     // The older decoded-log port can have persisted output before stateful
     // replay/checkpoint processing. This is valid durable evidence, not proof
     // that the newly queued worker turn has completed.
-    sqlx::query("INSERT INTO ingestion.decoded_message_results(tenant_id,message_id,protocol_package_id,protocol_package_version,observation_count) VALUES('tenant-a','message-1','fixture.custom','1',0)")
-        .execute(&pool).await.unwrap();
+    sqlx::query!(
+        r"
+        INSERT INTO ingestion.decoded_message_results (
+            tenant_id,
+            message_id,
+            protocol_package_id,
+            protocol_package_version,
+            observation_count)
+        VALUES (
+            'tenant-a',
+            'message-1',
+            'fixture.custom',
+            '1',
+            0)
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     let read = PostgresIngestionDiagnostics::new(pool);
     let queued = read
         .snapshot(work.message.tenant_id(), work.message.device_asset_id())

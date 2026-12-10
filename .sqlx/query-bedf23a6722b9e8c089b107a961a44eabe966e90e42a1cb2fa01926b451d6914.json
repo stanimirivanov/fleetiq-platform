@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT binding_revision FROM history.asset_property_changes",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "binding_revision",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "history.asset_property_changes",
+            "name": "binding_revision"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "bedf23a6722b9e8c089b107a961a44eabe966e90e42a1cb2fa01926b451d6914"
+}

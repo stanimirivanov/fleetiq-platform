@@ -120,7 +120,17 @@ async fn authorization_is_rechecked_before_the_first_body_payload(pool: PgPool) 
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
-    sqlx::query("DELETE FROM identity.tenant_action_grants WHERE tenant_id = 'tenant-a' AND actor_id = 'operator-a' AND action = 'telemetry.read'").execute(&pool).await.unwrap();
+    sqlx::query!(
+        r"
+        DELETE FROM identity.tenant_action_grants
+        WHERE tenant_id = 'tenant-a'
+            AND actor_id = 'operator-a'
+            AND action = 'telemetry.read'
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     let mut body = response.into_body().into_data_stream();
     let bytes = body.next().await.unwrap().unwrap();
     let text = std::str::from_utf8(&bytes).unwrap();
@@ -174,8 +184,30 @@ async fn identity_reassignment_cannot_switch_the_actor_of_an_open_stream(pool: P
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
-    sqlx::raw_sql("INSERT INTO identity.actors (actor_id) VALUES ('replacement-operator'); INSERT INTO identity.tenant_action_grants (tenant_id, actor_id, action) VALUES ('tenant-a', 'replacement-operator', 'telemetry.read'); UPDATE identity.external_actor_identities SET actor_id = 'replacement-operator' WHERE authority_id = 'workload' AND subject = 'operator';")
-        .execute(&pool).await.unwrap();
+    sqlx::raw_sql(indoc::indoc! { r"
+        INSERT INTO identity.actors (
+            actor_id)
+        VALUES (
+            'replacement-operator');
+
+        INSERT INTO identity.tenant_action_grants (
+            tenant_id,
+            actor_id,
+            action)
+        VALUES (
+            'tenant-a',
+            'replacement-operator',
+            'telemetry.read');
+
+        UPDATE
+            identity.external_actor_identities
+        SET actor_id = 'replacement-operator'
+        WHERE authority_id = 'workload'
+            AND subject = 'operator';
+        " })
+    .execute(&pool)
+    .await
+    .unwrap();
     let mut body = response.into_body().into_data_stream();
     let bytes = body.next().await.unwrap().unwrap();
     assert!(

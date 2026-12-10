@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT jsonb_build_object('condition', to_jsonb (lifecycle), 'transitions', (\n                    SELECT count(*)\n                    FROM analytics.alert_transitions\n                    WHERE tenant_id = $1\n                        AND rule_id = 'high'\n                        AND revision = 1), 'intents', COALESCE((\n                        SELECT jsonb_agg(transition_version ORDER BY transition_version)\n                        FROM analytics.alert_notification_intents\n                        WHERE tenant_id = $1\n                            AND rule_id = 'high'\n                            AND revision = 1), '[]'::jsonb)) AS \"snapshot!\"\n        FROM analytics.alert_lifecycles lifecycle\n        WHERE tenant_id = $1\n            AND rule_id = 'high'\n            AND revision = 1\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "snapshot!",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "afbe9c6a348e1f7be4d3c8a9f7abd7968ded449dcf97569d7d21fd6fc805c110"
+}

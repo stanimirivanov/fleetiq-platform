@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE history.restore_jobs SET lease_until = clock_timestamp() - interval '1 second'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "4ed271885cce281a9fe86f4b408b69bfa8e2d6b3c697e474bbc854e19f657874"
+}

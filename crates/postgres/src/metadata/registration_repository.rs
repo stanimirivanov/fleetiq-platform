@@ -51,11 +51,17 @@ impl PostgresRegistrationRepository {
             return Ok(RegistrationOutcome::Conflict);
         }
         let row = sqlx::query!(
-            "SELECT actor_id, recorded_at_ms FROM metadata.registration_records
-             WHERE tenant_id = $1 AND asset_id = $2 AND registration_kind = $3",
+            r"
+            SELECT actor_id,
+                recorded_at_ms
+            FROM metadata.registration_records
+            WHERE tenant_id = $1
+                AND asset_id = $2
+                AND registration_kind = $3
+            ",
             tenant.as_str(),
             asset.as_str(),
-            kind(requested),
+            kind(requested)
         )
         .fetch_optional(&self.pool)
         .await
@@ -123,14 +129,25 @@ impl RegistrationRepository for PostgresRegistrationRepository {
             };
         }
         sqlx::query!(
-            "INSERT INTO metadata.registration_records
-             (tenant_id, asset_id, registration_kind, actor_id, recorded_at_ms)
-             VALUES ($1, $2, $3, $4, $5)",
+            r"
+            INSERT INTO metadata.registration_records (
+                tenant_id,
+                asset_id,
+                registration_kind,
+                actor_id,
+                recorded_at_ms)
+            VALUES (
+                $1,
+                $2,
+                $3,
+                $4,
+                $5)
+            ",
             registration.tenant_id().as_str(),
             registration.asset_id().as_str(),
             kind(registration),
             actor.as_str(),
-            received_at.get(),
+            received_at.get()
         )
         .execute(&mut *transaction)
         .await

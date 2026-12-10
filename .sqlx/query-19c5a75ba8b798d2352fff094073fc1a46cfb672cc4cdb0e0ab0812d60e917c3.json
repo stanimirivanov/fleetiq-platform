@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                UPDATE\n                    history.archive_jobs\n                SET object_sha256 = $3,\n                    object_bytes = $4\n                WHERE tenant_id = $1\n                    AND job_id = $2\n                ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8",
+        "Bytea",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "19c5a75ba8b798d2352fff094073fc1a46cfb672cc4cdb0e0ab0812d60e917c3"
+}

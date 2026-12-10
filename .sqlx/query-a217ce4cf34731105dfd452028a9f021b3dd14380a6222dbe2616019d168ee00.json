@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE analytics.alert_notification_delivery SET attempts = 5",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "a217ce4cf34731105dfd452028a9f021b3dd14380a6222dbe2616019d168ee00"
+}

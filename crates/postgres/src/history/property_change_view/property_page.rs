@@ -33,7 +33,7 @@ impl PostgresAssetPropertyChangeView {
         // predicate indexable without an optional-cursor OR or OFFSET scan.
         // One expensive fan-out must not monopolize a pooled database session.
         // SET LOCAL is restored on commit, error, timeout and cancellation.
-        sqlx::query("SET LOCAL statement_timeout = '5s'")
+        sqlx::query!("SET LOCAL statement_timeout = '5s'")
             .execute(&mut **tx)
             .await
             .map_err(classify_database_error)?;
@@ -86,22 +86,36 @@ impl PropertyHistoryView for PostgresAssetPropertyChangeView {
         query: &PropertyHistoryQuery,
     ) -> Result<PropertyHistoryPage, PostgresRepositoryError> {
         let mut tx = self.pool.begin().await.map_err(classify_database_error)?;
-        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        sqlx::query!("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
             .execute(&mut *tx)
             .await
             .map_err(classify_database_error)?;
-        sqlx::query("SET LOCAL statement_timeout='2s'")
+        sqlx::query!("SET LOCAL statement_timeout = '2s'")
             .execute(&mut *tx)
             .await
             .map_err(classify_database_error)?;
-        let archived: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM history.asset_property_changes h JOIN metadata.signal_binding_revisions b ON b.tenant_id=h.tenant_id AND b.binding_id=h.binding_id AND b.revision=h.binding_revision WHERE h.tenant_id=$1 AND b.target_asset_id=$2 AND b.target_property_id=$3 AND b.target_property_version=$4 AND h.event_at_ms IS NULL)")
-            .bind(tenant.as_str())
-            .bind(query.target().asset_id().as_str())
-            .bind(query.target().property().id().as_str())
-            .bind(i64::from(query.target().property().version().get()))
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(classify_database_error)?;
+        let archived: bool = sqlx::query_scalar!(
+            r#"
+            SELECT EXISTS (
+                    SELECT 1
+                    FROM history.asset_property_changes h
+                        JOIN metadata.signal_binding_revisions b ON b.tenant_id = h.tenant_id
+                            AND b.binding_id = h.binding_id
+                            AND b.revision = h.binding_revision
+                    WHERE h.tenant_id = $1
+                        AND b.target_asset_id = $2
+                        AND b.target_property_id = $3
+                        AND b.target_property_version = $4
+                        AND h.event_at_ms IS NULL) AS "archived!"
+            "#,
+            tenant.as_str(),
+            query.target().asset_id().as_str(),
+            query.target().property().id().as_str(),
+            i64::from(query.target().property().version().get())
+        )
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(classify_database_error)?;
         if archived {
             return Err(PostgresRepositoryError::ArchivedPayload);
         }

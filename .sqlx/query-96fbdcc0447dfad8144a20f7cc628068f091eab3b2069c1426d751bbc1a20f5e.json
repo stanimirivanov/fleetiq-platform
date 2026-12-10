@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE\n            projection.pending_changes\n        SET output_index = 0,\n            event_time_basis = 'device_recorded'\n        WHERE tenant_id = 'tenant-a'\n            AND output_index = 3\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "96fbdcc0447dfad8144a20f7cc628068f091eab3b2069c1426d751bbc1a20f5e"
+}

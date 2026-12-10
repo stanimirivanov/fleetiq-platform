@@ -41,22 +41,30 @@ impl PostgresDecodedObservationLog {
 
         let inserted = sqlx::query_scalar!(
             r#"
-            INSERT INTO ingestion.decoded_message_results
-                (tenant_id, message_id, protocol_package_id,
-                 protocol_package_version, observation_count)
-            SELECT $1, $2, $3, $4, $5
+            INSERT INTO ingestion.decoded_message_results (
+                tenant_id,
+                message_id,
+                protocol_package_id,
+                protocol_package_version,
+                observation_count)
+            SELECT $1,
+                $2,
+                $3,
+                $4,
+                $5
             FROM ingestion.accepted_messages
             WHERE tenant_id = $1
-              AND message_id = $2
-              AND protocol_package_id = $3
-              AND protocol_package_version = $4
-              AND device_asset_id = $6
-              AND received_at_ms = $7
-              AND payload = $8
-            ON CONFLICT
-                (tenant_id, message_id, protocol_package_id,
-                 protocol_package_version)
-            DO NOTHING
+                AND message_id = $2
+                AND protocol_package_id = $3
+                AND protocol_package_version = $4
+                AND device_asset_id = $6
+                AND received_at_ms = $7
+                AND payload = $8
+            ON CONFLICT (tenant_id,
+                message_id,
+                protocol_package_id,
+                protocol_package_version)
+                DO NOTHING
             RETURNING TRUE AS "inserted!"
             "#,
             message.tenant_id().as_str(),
@@ -66,7 +74,7 @@ impl PostgresDecodedObservationLog {
             observation_count,
             message.device_asset_id().as_str(),
             message.received_at().get(),
-            message.payload().as_bytes(),
+            message.payload().as_bytes()
         )
         .fetch_optional(&mut **transaction)
         .await
@@ -224,21 +232,38 @@ impl<'a> EncodedObservationColumns<'a> {
 
         sqlx::query!(
             r"
-            INSERT INTO ingestion.decoded_observations
-                (tenant_id, message_id, protocol_package_id,
-                 protocol_package_version, output_index, endpoint_id, signal_id,
-                 device_recorded_at_ms, value_kind, value_boolean, value_integer,
-                 value_decimal, value_text, source_unit, quality)
-            SELECT $1, $2, $3, $4, observation.*
-            FROM UNNEST(
-                $5::bigint[], $6::text[], $7::text[], $8::bigint[],
-                $9::text[], $10::boolean[], $11::bigint[], $12::numeric[],
-                $13::text[], $14::text[], $15::text[]
-            ) AS observation(
-                output_index, endpoint_id, signal_id, device_recorded_at_ms,
-                value_kind, value_boolean, value_integer, value_decimal,
-                value_text, source_unit, quality
-            )
+            INSERT INTO ingestion.decoded_observations (
+                tenant_id,
+                message_id,
+                protocol_package_id,
+                protocol_package_version,
+                output_index,
+                endpoint_id,
+                signal_id,
+                device_recorded_at_ms,
+                value_kind,
+                value_boolean,
+                value_integer,
+                value_decimal,
+                value_text,
+                source_unit,
+                quality)
+            SELECT $1,
+                $2,
+                $3,
+                $4,
+                observation.*
+            FROM UNNEST($5::bigint[], $6::text[], $7::text[], $8::bigint[], $9::text[], $10::boolean[], $11::bigint[], $12::numeric[], $13::text[], $14::text[], $15::text[]) AS observation (output_index,
+                    endpoint_id,
+                    signal_id,
+                    device_recorded_at_ms,
+                    value_kind,
+                    value_boolean,
+                    value_integer,
+                    value_decimal,
+                    value_text,
+                    source_unit,
+                    quality)
             ",
             message.tenant_id().as_str(),
             message.id().as_str(),
@@ -254,7 +279,7 @@ impl<'a> EncodedObservationColumns<'a> {
             &self.decimal_values as &[Option<BigDecimal>],
             &self.text_values as &[Option<&str>],
             &self.source_units as &[Option<&str>],
-            &self.qualities as &[&str],
+            &self.qualities as &[&str]
         )
         .execute(&mut **transaction)
         .await

@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE ingestion.replay_work SET status = 'completed', next_state = ''::bytea",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "bd75635f6a3c32300297587f2ff4ab158436002ea88fea58c67e3c33ddd2bd6d"
+}

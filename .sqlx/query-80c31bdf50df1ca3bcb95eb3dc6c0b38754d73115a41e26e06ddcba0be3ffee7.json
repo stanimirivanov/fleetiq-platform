@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT to_jsonb (p) AS \"snapshot!\" FROM analytics.prepared_evaluations p",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "snapshot!",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "80c31bdf50df1ca3bcb95eb3dc6c0b38754d73115a41e26e06ddcba0be3ffee7"
+}

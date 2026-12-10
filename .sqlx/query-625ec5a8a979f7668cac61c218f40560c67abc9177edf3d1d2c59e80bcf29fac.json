@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO identity.browser_sessions (\n                credential_digest,\n                provider_digest,\n                authority_id,\n                subject,\n                actor_id,\n                expires_at_ms)\n            VALUES (\n                $1,\n                $2,\n                $3,\n                $4,\n                $5,\n                $6)\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "625ec5a8a979f7668cac61c218f40560c67abc9177edf3d1d2c59e80bcf29fac"
+}

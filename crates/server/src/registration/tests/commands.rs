@@ -89,7 +89,25 @@ async fn missing_references_and_collisions_are_redacted_and_atomic(pool: PgPool)
     changed["id"] = json!("other");
     send(&app, "POST", ROOT, &changed, StatusCode::CONFLICT).await;
     assert_eq!(audit_count(&pool).await, 1);
-    sqlx::query("INSERT INTO metadata.assets (tenant_id,asset_id,type_id,type_version,display_name) VALUES ('tenant-b','foreign','equipment',1,'Foreign')").execute(&pool).await.unwrap();
+    sqlx::query!(
+        r"
+        INSERT INTO metadata.assets (
+            tenant_id,
+            asset_id,
+            type_id,
+            type_version,
+            display_name)
+        VALUES (
+            'tenant-b',
+            'foreign',
+            'equipment',
+            1,
+            'Foreign')
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     send(
         &app,
         "POST",

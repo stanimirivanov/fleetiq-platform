@@ -15,7 +15,30 @@ impl PostgresExports {
             .transaction(tenant)
             .await
             .map_err(|_| ExportFailure::Storage)?;
-        let row=sqlx::query!("SELECT CASE WHEN expires_at<=clock_timestamp() THEN 'expired' ELSE status END AS \"state!\",floor(extract(epoch FROM expires_at)*1000)::bigint AS \"expires!\",row_count,file_bytes,manifest_id,restore_generation FROM history.export_jobs j JOIN metadata.tenants t USING(tenant_id) WHERE j.tenant_id=$1 AND job_id=$2 AND t.is_active",tenant.as_str(),ticket.id()).fetch_optional(&mut *tx).await.map_err(|_|ExportFailure::Storage)?;
+        let row = sqlx::query!(
+            r#"
+            SELECT CASE WHEN expires_at <= clock_timestamp() THEN
+                    'expired'
+                ELSE
+                    status
+                END AS "state!",
+                floor(extract(epoch FROM expires_at) * 1000)::bigint AS "expires!",
+                row_count,
+                file_bytes,
+                manifest_id,
+                restore_generation
+            FROM history.export_jobs j
+                JOIN metadata.tenants t USING (tenant_id)
+            WHERE j.tenant_id = $1
+                AND job_id = $2
+                AND t.is_active
+            "#,
+            tenant.as_str(),
+            ticket.id()
+        )
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|_| ExportFailure::Storage)?;
         tx.commit().await.map_err(|_| ExportFailure::Storage)?;
         row.map(|r| {
             let status = match r.state.as_str() {

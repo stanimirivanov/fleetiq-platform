@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE history.asset_property_changes SET event_at_ms = 999",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "8bfc118069ea9e1f87ab5fa875c4dc2f64df522718016610c3105d475eba8be6"
+}

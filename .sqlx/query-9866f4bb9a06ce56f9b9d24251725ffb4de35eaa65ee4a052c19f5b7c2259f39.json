@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT w.request\n            FROM analytics.calculator_work w\n                JOIN metadata.tenants t USING (tenant_id)\n            WHERE w.tenant_id = $1\n                AND w.evaluation_id = $2\n                AND w.generation = $3\n                AND w.status = 'pending'\n                AND t.is_active\n                AND w.lease_until_ms > floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint\n            FOR UPDATE\n                OF w FOR SHARE OF t\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "request",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "analytics.calculator_work",
+            "name": "request"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "9866f4bb9a06ce56f9b9d24251725ffb4de35eaa65ee4a052c19f5b7c2259f39"
+}

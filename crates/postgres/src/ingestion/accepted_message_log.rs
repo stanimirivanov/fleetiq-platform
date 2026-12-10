@@ -39,11 +39,24 @@ impl PostgresAcceptedMessageLog {
     ) -> Result<AcceptedMessageAppendOutcome, PostgresAcceptedMessageLogError> {
         let inserted = sqlx::query_scalar!(
             r#"
-            INSERT INTO ingestion.accepted_messages
-                (tenant_id, message_id, device_asset_id, protocol_package_id,
-                 protocol_package_version, received_at_ms, payload)
-            VALUES ($1, $2, $3, $4, $5, $6, $7)
-            ON CONFLICT DO NOTHING
+            INSERT INTO ingestion.accepted_messages (
+                tenant_id,
+                message_id,
+                device_asset_id,
+                protocol_package_id,
+                protocol_package_version,
+                received_at_ms,
+                payload)
+            VALUES (
+                $1,
+                $2,
+                $3,
+                $4,
+                $5,
+                $6,
+                $7)
+            ON CONFLICT
+                DO NOTHING
             RETURNING TRUE AS "inserted!"
             "#,
             candidate.tenant_id().as_str(),
@@ -52,7 +65,7 @@ impl PostgresAcceptedMessageLog {
             candidate.protocol_package().id().as_str(),
             candidate.protocol_package().version().as_str(),
             candidate.received_at().get(),
-            candidate.payload().as_bytes(),
+            candidate.payload().as_bytes()
         )
         .fetch_optional(&self.pool)
         .await
@@ -67,13 +80,19 @@ impl PostgresAcceptedMessageLog {
         let existing = sqlx::query_as!(
             AcceptedMessageRow,
             r"
-            SELECT tenant_id, message_id, device_asset_id, protocol_package_id,
-                   protocol_package_version, received_at_ms, payload
+            SELECT tenant_id,
+                message_id,
+                device_asset_id,
+                protocol_package_id,
+                protocol_package_version,
+                received_at_ms,
+                payload
             FROM ingestion.accepted_messages
-            WHERE tenant_id = $1 AND message_id = $2
+            WHERE tenant_id = $1
+                AND message_id = $2
             ",
             candidate.tenant_id().as_str(),
-            candidate.id().as_str(),
+            candidate.id().as_str()
         )
         .fetch_one(&self.pool)
         .await

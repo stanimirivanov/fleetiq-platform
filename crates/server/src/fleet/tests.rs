@@ -64,7 +64,21 @@ async fn fleet_requires_both_capabilities_before_mapping_discovery(pool: PgPool)
         StatusCode::UNAUTHORIZED
     );
     assert_eq!(response(&app, ROOT, true).await.0, StatusCode::FORBIDDEN);
-    sqlx::query("INSERT INTO identity.tenant_action_grants (tenant_id,actor_id,action) VALUES ('tenant-a','operator-a','metadata.read')").execute(&pool).await.unwrap();
+    sqlx::query!(
+        r"
+        INSERT INTO identity.tenant_action_grants (
+            tenant_id,
+            actor_id,
+            action)
+        VALUES (
+            'tenant-a',
+            'operator-a',
+            'metadata.read')
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     assert_eq!(
         response(&app, &format!("{ROOT}&limit=0"), true).await.0,
         StatusCode::BAD_REQUEST
@@ -96,7 +110,17 @@ async fn fleet_requires_both_capabilities_before_mapping_discovery(pool: PgPool)
         serde_json::from_str(include_str!("../../../../contracts/http/dist/openapi.json")).unwrap();
     let schema = json!({"$schema":"https://json-schema.org/draft/2020-12/schema","components":{"schemas":spec["components"]["schemas"]},"$ref":"#/components/schemas/FleetSnapshot"});
     assert!(jsonschema::validator_for(&schema).unwrap().is_valid(&body));
-    sqlx::query("DELETE FROM identity.tenant_action_grants WHERE tenant_id='tenant-a' AND actor_id='operator-a' AND action='telemetry.read'").execute(&pool).await.unwrap();
+    sqlx::query!(
+        r"
+        DELETE FROM identity.tenant_action_grants
+        WHERE tenant_id = 'tenant-a'
+            AND actor_id = 'operator-a'
+            AND action = 'telemetry.read'
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     assert_eq!(response(&app, ROOT, true).await.0, StatusCode::FORBIDDEN);
 }
 
@@ -110,7 +134,18 @@ impl RequestAuthenticator for SwitchingAuthentication {
         headers: &HeaderMap,
     ) -> Result<fleetiq_access::AuthenticatedActor, ProtectedRequestError> {
         if self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 1 {
-            sqlx::query("UPDATE identity.external_actor_identities SET actor_id='replacement' WHERE authority_id='workload' AND subject='operator'").execute(&self.pool).await.map_err(|_| ProtectedRequestError::Internal)?;
+            sqlx::query!(
+                r"
+                UPDATE
+                    identity.external_actor_identities
+                SET actor_id = 'replacement'
+                WHERE authority_id = 'workload'
+                    AND subject = 'operator'
+                "
+            )
+            .execute(&self.pool)
+            .await
+            .map_err(|_| ProtectedRequestError::Internal)?;
         }
         let config = crate::ServerConfig::from_values("postgres://localhost/test", "127.0.0.1:0")
             .unwrap()
@@ -128,7 +163,33 @@ impl RequestAuthenticator for SwitchingAuthentication {
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
 async fn independent_capability_proofs_cannot_be_mixed_across_actor_reassignment(pool: PgPool) {
     let _app = setup(&pool).await;
-    sqlx::raw_sql("INSERT INTO identity.tenant_action_grants (tenant_id,actor_id,action) VALUES ('tenant-a','operator-a','metadata.read'); INSERT INTO identity.actors (actor_id) VALUES ('replacement'); INSERT INTO identity.tenant_action_grants (tenant_id,actor_id,action) VALUES ('tenant-a','replacement','telemetry.read');").execute(&pool).await.unwrap();
+    sqlx::raw_sql(indoc::indoc! { r"
+        INSERT INTO identity.tenant_action_grants (
+            tenant_id,
+            actor_id,
+            action)
+        VALUES (
+            'tenant-a',
+            'operator-a',
+            'metadata.read');
+
+        INSERT INTO identity.actors (
+            actor_id)
+        VALUES (
+            'replacement');
+
+        INSERT INTO identity.tenant_action_grants (
+            tenant_id,
+            actor_id,
+            action)
+        VALUES (
+            'tenant-a',
+            'replacement',
+            'telemetry.read');
+        " })
+    .execute(&pool)
+    .await
+    .unwrap();
     let app = router(
         pool.clone(),
         SwitchingAuthentication {

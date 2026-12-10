@@ -41,18 +41,28 @@ impl ActorLifecycleAdministrationRepository for PostgresActorLifecycleAdministra
 
         let state_changed = mutate_actor_state(&mut transaction, change).await?;
         sqlx::query!(
-            r#"
-            INSERT INTO identity.actor_lifecycle_changes
-                (change_id, administrator_actor_id, target_actor_id,
-                 change_kind, recorded_at_ms, state_changed)
-            VALUES ($1, $2, $3, $4, $5, $6)
-            "#,
+            r"
+            INSERT INTO identity.actor_lifecycle_changes (
+                change_id,
+                administrator_actor_id,
+                target_actor_id,
+                change_kind,
+                recorded_at_ms,
+                state_changed)
+            VALUES (
+                $1,
+                $2,
+                $3,
+                $4,
+                $5,
+                $6)
+            ",
             change.change_id().as_str(),
             change.administrator_actor_id().as_str(),
             change.target_actor_id().as_str(),
             kind_name(change.kind()),
             change.recorded_at().get(),
-            state_changed,
+            state_changed
         )
         .execute(&mut *transaction)
         .await
@@ -67,12 +77,7 @@ async fn lock_identity_scope(
     transaction: &mut Transaction<'_, Postgres>,
 ) -> Result<(), PostgresActorLifecycleAdministrationError> {
     sqlx::query!(
-        r#"
-        SELECT singleton
-        FROM identity.platform_bootstrap
-        WHERE singleton = TRUE
-        FOR UPDATE
-        "#,
+        "SELECT singleton FROM identity.platform_bootstrap WHERE singleton = TRUE FOR UPDATE"
     )
     .fetch_one(&mut **transaction)
     .await
@@ -85,13 +90,16 @@ async fn resolve_existing(
     change: &ActorLifecycleChange,
 ) -> Result<Option<ActorLifecycleChangeOutcome>, PostgresActorLifecycleAdministrationError> {
     let Some(existing) = sqlx::query!(
-        r#"
-        SELECT administrator_actor_id, target_actor_id, change_kind,
-               recorded_at_ms, state_changed
+        r"
+        SELECT administrator_actor_id,
+            target_actor_id,
+            change_kind,
+            recorded_at_ms,
+            state_changed
         FROM identity.actor_lifecycle_changes
         WHERE change_id = $1
-        "#,
-        change.change_id().as_str(),
+        ",
+        change.change_id().as_str()
     )
     .fetch_optional(&mut **transaction)
     .await
@@ -122,12 +130,8 @@ async fn mutate_actor_state(
     change: &ActorLifecycleChange,
 ) -> Result<bool, PostgresActorLifecycleAdministrationError> {
     let current = sqlx::query_scalar!(
-        r#"
-        SELECT is_active
-        FROM identity.actors
-        WHERE actor_id = $1
-        "#,
-        change.target_actor_id().as_str(),
+        "SELECT is_active FROM identity.actors WHERE actor_id = $1",
+        change.target_actor_id().as_str()
     )
     .fetch_optional(&mut **transaction)
     .await
@@ -148,13 +152,9 @@ async fn mutate_actor_state(
     }
 
     sqlx::query!(
-        r#"
-        UPDATE identity.actors
-        SET is_active = $2
-        WHERE actor_id = $1
-        "#,
+        "UPDATE identity.actors SET is_active = $2 WHERE actor_id = $1",
         change.target_actor_id().as_str(),
-        desired,
+        desired
     )
     .execute(&mut **transaction)
     .await
@@ -168,31 +168,30 @@ async fn preserve_recovery_authority(
 ) -> Result<(), PostgresActorLifecycleAdministrationError> {
     let authority = sqlx::query!(
         r#"
-        SELECT
-            EXISTS (
-                SELECT 1 FROM identity.platform_action_grants
-                WHERE actor_id = $1 AND action = 'identity.manage'
-            ) AS "target_manages_identity!",
+        SELECT EXISTS (
+                SELECT 1
+                FROM identity.platform_action_grants
+                WHERE actor_id = $1
+                    AND action = 'identity.manage') AS "target_manages_identity!",
             (
-                SELECT COUNT(*) FROM identity.platform_action_grants AS grant_state
-                INNER JOIN identity.actors AS actor_state
-                    ON actor_state.actor_id = grant_state.actor_id
+                SELECT COUNT(*)
+                FROM identity.platform_action_grants AS grant_state
+                    INNER JOIN identity.actors AS actor_state ON actor_state.actor_id = grant_state.actor_id
                 WHERE grant_state.action = 'identity.manage'
-                  AND actor_state.is_active
-            ) AS "active_identity_managers!",
+                    AND actor_state.is_active) AS "active_identity_managers!",
             EXISTS (
-                SELECT 1 FROM identity.platform_action_grants
-                WHERE actor_id = $1 AND action = 'platform.access.manage'
-            ) AS "target_manages_platform_access!",
+                SELECT 1
+                FROM identity.platform_action_grants
+                WHERE actor_id = $1
+                    AND action = 'platform.access.manage') AS "target_manages_platform_access!",
             (
-                SELECT COUNT(*) FROM identity.platform_action_grants AS grant_state
-                INNER JOIN identity.actors AS actor_state
-                    ON actor_state.actor_id = grant_state.actor_id
+                SELECT COUNT(*)
+                FROM identity.platform_action_grants AS grant_state
+                    INNER JOIN identity.actors AS actor_state ON actor_state.actor_id = grant_state.actor_id
                 WHERE grant_state.action = 'platform.access.manage'
-                  AND actor_state.is_active
-            ) AS "active_platform_access_managers!"
+                    AND actor_state.is_active) AS "active_platform_access_managers!"
         "#,
-        target_actor_id.as_str(),
+        target_actor_id.as_str()
     )
     .fetch_one(&mut **transaction)
     .await

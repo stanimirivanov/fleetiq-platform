@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE metadata.signal_bindings SET latest_revision = $3 WHERE tenant_id = $1 AND binding_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Numeric"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1d28416ab8cd484bf9541725bd3199f9b9d1d93753c746a398b121aa646b62a1"
+}

@@ -28,12 +28,88 @@ async fn setup(pool: &PgPool, guard: MutationGuard) -> Router {
     .execute(pool)
     .await
     .unwrap();
-    sqlx::raw_sql("INSERT INTO identity.tenant_action_grants VALUES ('tenant-a','operator-a','analytics.manage'),('tenant-a','operator-a','metadata.read');
-      INSERT INTO metadata.property_definitions (tenant_id,property_id,version,display_name,value_kind,canonical_unit) VALUES ('tenant-a','mean.voltage',1,'Mean','decimal','volt');
-      INSERT INTO metadata.asset_type_definitions (tenant_id,type_id,version,display_name,property_count) VALUES ('tenant-a','calculated',1,'Calculated',1);
-      INSERT INTO metadata.asset_type_properties (tenant_id,type_id,type_version,property_id,property_version,property_ordinal) VALUES ('tenant-a','calculated',1,'mean.voltage',1,1);
-      INSERT INTO metadata.assets (tenant_id,asset_id,type_id,type_version,display_name) VALUES ('tenant-a','result','calculated',1,'Result');
-      INSERT INTO analytics.calculator_definitions VALUES ('tenant-a','mean','1','window-mean-v1','electrical.voltage',1,'mean.voltage',1);").execute(pool).await.unwrap();
+    sqlx::raw_sql(indoc::indoc! { r"
+        INSERT INTO identity.tenant_action_grants
+        VALUES
+            (
+                'tenant-a',
+                'operator-a',
+                'analytics.manage'),
+            (
+                'tenant-a',
+                'operator-a',
+                'metadata.read');
+
+        INSERT INTO metadata.property_definitions (
+            tenant_id,
+            property_id,
+            version,
+            display_name,
+            value_kind,
+            canonical_unit)
+        VALUES (
+            'tenant-a',
+            'mean.voltage',
+            1,
+            'Mean',
+            'decimal',
+            'volt');
+
+        INSERT INTO metadata.asset_type_definitions (
+            tenant_id,
+            type_id,
+            version,
+            display_name,
+            property_count)
+        VALUES (
+            'tenant-a',
+            'calculated',
+            1,
+            'Calculated',
+            1);
+
+        INSERT INTO metadata.asset_type_properties (
+            tenant_id,
+            type_id,
+            type_version,
+            property_id,
+            property_version,
+            property_ordinal)
+        VALUES (
+            'tenant-a',
+            'calculated',
+            1,
+            'mean.voltage',
+            1,
+            1);
+
+        INSERT INTO metadata.assets (
+            tenant_id,
+            asset_id,
+            type_id,
+            type_version,
+            display_name)
+        VALUES (
+            'tenant-a',
+            'result',
+            'calculated',
+            1,
+            'Result');
+
+        INSERT INTO analytics.calculator_definitions
+        VALUES (
+            'tenant-a',
+            'mean',
+            '1',
+            'window-mean-v1',
+            'electrical.voltage',
+            1,
+            'mean.voltage',
+            1);
+        " })
+    .execute(pool)
+    .await
+    .unwrap();
     router(pool.clone(), authenticator(pool), guard)
 }
 fn parameters() -> Value {
@@ -186,10 +262,11 @@ async fn competing_activation_and_revision_commands_have_one_outcome(pool: PgPoo
     );
     assert!([a.0, b.0].contains(&StatusCode::OK));
     assert!([a.0, b.0].contains(&StatusCode::CONFLICT));
-    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM analytics.calculator_schedules")
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+    let count: i64 =
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM analytics.calculator_schedules")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert_eq!(count, 1);
 }
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
@@ -250,11 +327,27 @@ async fn authorization_bounds_tenant_and_browser_protection_fail_closed(pool: Pg
         workload.clone().oneshot(foreign).await.unwrap().status(),
         StatusCode::FORBIDDEN
     );
-    sqlx::query("DELETE FROM identity.tenant_action_grants WHERE action='analytics.manage'")
+    sqlx::query!("DELETE FROM identity.tenant_action_grants WHERE action = 'analytics.manage'")
         .execute(&pool)
         .await
         .unwrap();
-    sqlx::query("INSERT INTO identity.tenant_action_grants VALUES ('tenant-a','operator-a','metadata.manage'),('tenant-a','operator-a','protocol.manage')").execute(&pool).await.unwrap();
+    sqlx::query!(
+        r"
+        INSERT INTO identity.tenant_action_grants
+        VALUES
+            (
+                'tenant-a',
+                'operator-a',
+                'metadata.manage'),
+            (
+                'tenant-a',
+                'operator-a',
+                'protocol.manage')
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     assert_eq!(
         send(&workload, "PUT", "/revisions/2", parameters()).await.0,
         StatusCode::FORBIDDEN
@@ -263,7 +356,7 @@ async fn authorization_bounds_tenant_and_browser_protection_fail_closed(pool: Pg
         send(&workload, "GET", "/revisions/1", Value::Null).await.0,
         StatusCode::OK
     );
-    sqlx::query("UPDATE metadata.tenants SET is_active=FALSE WHERE tenant_id='tenant-a'")
+    sqlx::query!("UPDATE metadata.tenants SET is_active = FALSE WHERE tenant_id = 'tenant-a'")
         .execute(&pool)
         .await
         .unwrap();
@@ -284,7 +377,7 @@ async fn revocation_between_authorization_and_storage_is_rechecked(pool: PgPool)
         .authorize::<ManageAnalytics>(actor, TenantId::new("tenant-a").unwrap())
         .await
         .unwrap();
-    sqlx::query("DELETE FROM identity.tenant_action_grants WHERE action='analytics.manage'")
+    sqlx::query!("DELETE FROM identity.tenant_action_grants WHERE action = 'analytics.manage'")
         .execute(&pool)
         .await
         .unwrap();
@@ -325,9 +418,7 @@ async fn deactivation_lock_excludes_new_claims_and_enumeration(pool: PgPool) {
     let work = PostgresCalculatorWork::new(pool.clone());
     work.seed().await.unwrap();
     let mut transaction = pool.begin().await.unwrap();
-    sqlx::query(
-        "SELECT analytics.change_configuration_activation('tenant-a','cfg',1,NULL,'operator-a')",
-    )
+    sqlx::query("SELECT analytics.change_configuration_activation ('tenant-a', 'cfg', 1, NULL, 'operator-a')")
     .execute(&mut *transaction)
     .await
     .unwrap();

@@ -13,7 +13,16 @@ async fn fire(pool: &PgPool) -> Result<i64, Box<dyn Error>> {
     Ok(base)
 }
 async fn due(pool: &PgPool) -> Result<(), sqlx::Error> {
-    sqlx::query("UPDATE analytics.alert_notification_delivery SET lease_until=clock_timestamp()-interval '1 second',next_attempt_at=clock_timestamp()-interval '1 second'").execute(pool).await?;
+    sqlx::query!(
+        r"
+        UPDATE
+            analytics.alert_notification_delivery
+        SET lease_until = clock_timestamp() - interval '1 second',
+            next_attempt_at = clock_timestamp() - interval '1 second'
+        "
+    )
+    .execute(pool)
+    .await?;
     Ok(())
 }
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
@@ -53,7 +62,15 @@ async fn restart_refresh_and_resolution_preserve_incident_and_immutable_intents(
     let healing = work.claim(&DEST).await?.ok_or("missing healing")?;
     assert_eq!(healing.version, resolved.version);
     assert!(work.finish(&healing, Ok(())).await?);
-    sqlx::query("UPDATE analytics.alert_notification_delivery SET resolved_until=clock_timestamp()-interval '1 second'").execute(&pool).await?;
+    sqlx::query!(
+        r"
+        UPDATE
+            analytics.alert_notification_delivery
+        SET resolved_until = clock_timestamp() - interval '1 second'
+        "
+    )
+    .execute(&pool)
+    .await?;
     due(&pool).await?;
     assert!(work.claim(&DEST).await?.is_none());
     let counts = counts(&pool).await;
@@ -129,21 +146,43 @@ async fn inactive_tenant_cannot_claim_or_commit_and_incident_identity_cannot_reg
     let mut foreign = lease.clone();
     foreign.tenant = TenantId::new("tenant-b")?;
     assert!(!work.finish(&foreign, Ok(())).await?);
-    assert!(sqlx::query("INSERT INTO analytics.alert_notification_delivery(destination,tenant_id,rule_id,revision,firing_version,target_version) SELECT destination,'tenant-b',rule_id,revision,firing_version,target_version FROM analytics.alert_notification_delivery").execute(&pool).await.is_err());
-    sqlx::query("UPDATE metadata.tenants SET is_active=false WHERE tenant_id='tenant-a'")
+    assert!(
+        sqlx::query!(
+            r"
+            INSERT INTO analytics.alert_notification_delivery (
+                destination,
+                tenant_id,
+                rule_id,
+                revision,
+                firing_version,
+                target_version)
+            SELECT destination,
+                'tenant-b',
+                rule_id,
+                revision,
+                firing_version,
+                target_version
+            FROM analytics.alert_notification_delivery
+            "
+        )
+        .execute(&pool)
+        .await
+        .is_err()
+    );
+    sqlx::query!("UPDATE metadata.tenants SET is_active = FALSE WHERE tenant_id = 'tenant-a'")
         .execute(&pool)
         .await?;
     assert!(!work.finish(&lease, Ok(())).await?);
     due(&pool).await?;
     assert!(work.claim(&DEST).await?.is_none());
     assert!(
-        sqlx::query("UPDATE analytics.alert_notification_delivery SET generation=0")
+        sqlx::query!("UPDATE analytics.alert_notification_delivery SET generation = 0")
             .execute(&pool)
             .await
             .is_err()
     );
     assert!(
-        sqlx::query("DELETE FROM analytics.alert_notification_delivery")
+        sqlx::query!("DELETE FROM analytics.alert_notification_delivery")
             .execute(&pool)
             .await
             .is_err()
@@ -161,28 +200,36 @@ async fn populated_48_to_49_upgrade_retains_intents_and_requires_explicit_seed(
     // The current evaluator checks pause controls. Supply an empty compatibility
     // fixture only while creating the historical intents, then remove it before
     // testing either migration; it does not change the historical business rows.
-    sqlx::raw_sql("CREATE TABLE analytics.work_controls(tenant_id TEXT,kind TEXT,paused BOOLEAN)")
-        .execute(&pool)
-        .await?;
+    sqlx::raw_sql(indoc::indoc! { r"
+        CREATE TABLE analytics.work_controls (
+            tenant_id TEXT,
+            kind TEXT,
+            paused BOOLEAN)
+        " })
+    .execute(&pool)
+    .await?;
     let base = fire(&pool).await?;
     append(&pool, "resolve", base + 1000, Some("49")).await?;
     PostgresAlertLifecycle::new(pool.clone())
         .advance_one()
         .await?;
     let before = counts(&pool).await;
-    sqlx::raw_sql("DROP TABLE analytics.work_controls")
-        .execute(&pool)
-        .await?;
+    sqlx::raw_sql(indoc::indoc! { r"
+        DROP TABLE analytics.work_controls
+        " })
+    .execute(&pool)
+    .await?;
     sqlx::raw_sql(include_str!(
         "../../../../migrations/0049_alert_notification_delivery.sql"
     ))
     .execute(&pool)
     .await?;
     assert_eq!(before, counts(&pool).await);
-    let queued: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM analytics.alert_notification_delivery")
-            .fetch_one(&pool)
-            .await?;
+    let queued: i64 = sqlx::query_scalar!(
+        "SELECT count(*) AS \"count!\" FROM analytics.alert_notification_delivery"
+    )
+    .fetch_one(&pool)
+    .await?;
     assert_eq!(queued, 0);
     // The 0049 assertions above are historical. Current adapters require the
     // complete current schema before exercising explicit worker seeding.

@@ -204,7 +204,7 @@ async fn concurrent_exact_commands_have_one_winner_and_audit_is_immutable(
     );
 
     for statement in [
-        "UPDATE identity.tenant_lifecycle_changes SET state_changed = false",
+        "UPDATE identity.tenant_lifecycle_changes SET state_changed = FALSE",
         "DELETE FROM identity.tenant_lifecycle_changes",
     ] {
         let error = sqlx::query(statement)
@@ -224,14 +224,23 @@ async fn seed(pool: &PgPool) -> Result<(), Box<dyn Error>> {
             UnixTimeMillis::new(100),
         ))
         .await?;
-    sqlx::query("INSERT INTO identity.actors (actor_id) VALUES ('tenant-user')")
+    sqlx::query!("INSERT INTO identity.actors ( actor_id) VALUES ( 'tenant-user')")
         .execute(pool)
         .await?;
-    sqlx::query("INSERT INTO metadata.tenants (tenant_id) VALUES ('tenant-a')")
+    sqlx::query!("INSERT INTO metadata.tenants ( tenant_id) VALUES ( 'tenant-a')")
         .execute(pool)
         .await?;
-    sqlx::query(
-        "INSERT INTO identity.tenant_action_grants (tenant_id, actor_id, action) VALUES ('tenant-a', 'tenant-user', 'metadata.read')",
+    sqlx::query!(
+        r"
+        INSERT INTO identity.tenant_action_grants (
+            tenant_id,
+            actor_id,
+            action)
+        VALUES (
+            'tenant-a',
+            'tenant-user',
+            'metadata.read')
+        "
     )
     .execute(pool)
     .await?;
@@ -292,19 +301,19 @@ fn tenant_id(value: &str) -> TenantId {
 }
 
 async fn tenant_count(pool: &PgPool) -> sqlx::Result<i64> {
-    sqlx::query_scalar("SELECT COUNT(*) FROM metadata.tenants")
+    sqlx::query_scalar!("SELECT COUNT(*) AS \"count!\" FROM metadata.tenants")
         .fetch_one(pool)
         .await
 }
 
 async fn tenant_grant_count(pool: &PgPool) -> sqlx::Result<i64> {
-    sqlx::query_scalar("SELECT COUNT(*) FROM identity.tenant_action_grants")
+    sqlx::query_scalar!("SELECT COUNT(*) AS \"count!\" FROM identity.tenant_action_grants")
         .fetch_one(pool)
         .await
 }
 
 async fn audit_count(pool: &PgPool) -> sqlx::Result<i64> {
-    sqlx::query_scalar("SELECT COUNT(*) FROM identity.tenant_lifecycle_changes")
+    sqlx::query_scalar!("SELECT COUNT(*) AS \"count!\" FROM identity.tenant_lifecycle_changes")
         .fetch_one(pool)
         .await
 }
@@ -361,9 +370,7 @@ async fn delivery_retries_keep_original_time_and_do_not_undo_later_activation(
             .count(),
         1
     );
-    let time = sqlx::query_scalar::<_, i64>(
-        "SELECT recorded_at_ms FROM identity.tenant_lifecycle_changes WHERE change_id='delivery-a'",
-    )
+    let time = sqlx::query_scalar!("SELECT recorded_at_ms FROM identity.tenant_lifecycle_changes WHERE change_id = 'delivery-a'")
     .fetch_one(&pool)
     .await?;
     assert!([1000, 2000].contains(&time));
@@ -401,7 +408,7 @@ async fn delivery_retries_keep_original_time_and_do_not_undo_later_activation(
         TenantLifecycleChangeOutcome::AlreadyRecorded(TenantLifecycleChangeEffect::StateChanged)
     );
     assert!(tenant_authorization(&pool).await.is_ok());
-    assert_eq!(sqlx::query_scalar::<_,i64>("SELECT recorded_at_ms FROM identity.tenant_lifecycle_changes WHERE change_id='delivery-a'").fetch_one(&pool).await?,time);
+    assert_eq!(sqlx::query_scalar!("SELECT recorded_at_ms FROM identity.tenant_lifecycle_changes WHERE change_id = 'delivery-a'").fetch_one(&pool).await?,time);
     assert_eq!(audit_count(&pool).await?, 2);
     Ok(())
 }

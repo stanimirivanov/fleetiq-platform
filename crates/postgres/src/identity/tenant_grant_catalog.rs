@@ -40,18 +40,20 @@ impl TenantGrantCatalogRepository for PostgresTenantGrantCatalogRepository {
         let fetch_limit = requested + 1;
 
         let rows = sqlx::query!(
-            r#"
+            r"
             SELECT action
             FROM identity.tenant_action_grants
-            WHERE tenant_id = $1 AND actor_id = $2
-              AND ($3::text IS NULL OR action > $3)
+            WHERE tenant_id = $1
+                AND actor_id = $2
+                AND ($3::text IS NULL
+                    OR action > $3)
             ORDER BY action ASC
             LIMIT $4
-            "#,
+            ",
             tenant_id.as_str(),
             query.actor_id().as_str(),
             after_action,
-            fetch_limit,
+            fetch_limit
         )
         .fetch_all(&self.pool)
         .await

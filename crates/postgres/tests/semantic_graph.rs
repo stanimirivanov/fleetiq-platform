@@ -53,7 +53,20 @@ async fn cycles_bindings_and_self_links_have_unique_closed_tenant_owned_endpoint
                     .any(|a| a.id() == edge.target().asset_id())
         );
     }
-    sqlx::query("INSERT INTO identity.tenant_action_grants (tenant_id,actor_id,action) VALUES ('tenant-b','operator-a','metadata.read')").execute(&pool).await?;
+    sqlx::query!(
+        r"
+        INSERT INTO identity.tenant_action_grants (
+            tenant_id,
+            actor_id,
+            action)
+        VALUES (
+            'tenant-b',
+            'operator-a',
+            'metadata.read')
+        "
+    )
+    .execute(&pool)
+    .await?;
     let foreign = service
         .explore(
             grant(&pool, "tenant-b").await?,
@@ -72,10 +85,71 @@ async fn latest_known_corrections_are_applied_before_endpoint_and_effective_filt
     pool: PgPool,
 ) -> Result<(), Box<dyn Error>> {
     setup(&pool).await?;
-    sqlx::raw_sql("UPDATE metadata.asset_relationships SET latest_revision=2 WHERE tenant_id='tenant-a' AND relationship_id='ab';
-        INSERT INTO metadata.asset_relationship_revisions (tenant_id,relationship_id,revision,recorded_at_ms,relationship_type_id,relationship_type_version,source_asset_id,target_asset_id,effective_start_ms,effective_end_ms) VALUES ('tenant-a','ab',2,40,'connected',1,'asset-d','detached',0,NULL);
-        UPDATE metadata.signal_bindings SET latest_revision=2 WHERE tenant_id='tenant-a' AND binding_id='bind-1';
-        INSERT INTO metadata.signal_binding_revisions (tenant_id,binding_id,revision,recorded_at_ms,source_device_asset_id,source_endpoint_id,source_signal_id,target_asset_id,target_property_id,target_property_version,effective_start_ms,effective_end_ms) VALUES ('tenant-a','bind-1',2,40,'gateway-2','can','bus.voltage','asset-d','voltage',1,0,NULL);").execute(&pool).await?;
+    sqlx::raw_sql(indoc::indoc! { r"
+        UPDATE
+            metadata.asset_relationships
+        SET latest_revision = 2
+        WHERE tenant_id = 'tenant-a'
+            AND relationship_id = 'ab';
+
+        INSERT INTO metadata.asset_relationship_revisions (
+            tenant_id,
+            relationship_id,
+            revision,
+            recorded_at_ms,
+            relationship_type_id,
+            relationship_type_version,
+            source_asset_id,
+            target_asset_id,
+            effective_start_ms,
+            effective_end_ms)
+        VALUES (
+            'tenant-a',
+            'ab',
+            2,
+            40,
+            'connected',
+            1,
+            'asset-d',
+            'detached',
+            0,
+            NULL);
+
+        UPDATE
+            metadata.signal_bindings
+        SET latest_revision = 2
+        WHERE tenant_id = 'tenant-a'
+            AND binding_id = 'bind-1';
+
+        INSERT INTO metadata.signal_binding_revisions (
+            tenant_id,
+            binding_id,
+            revision,
+            recorded_at_ms,
+            source_device_asset_id,
+            source_endpoint_id,
+            source_signal_id,
+            target_asset_id,
+            target_property_id,
+            target_property_version,
+            effective_start_ms,
+            effective_end_ms)
+        VALUES (
+            'tenant-a',
+            'bind-1',
+            2,
+            40,
+            'gateway-2',
+            'can',
+            'bus.voltage',
+            'asset-d',
+            'voltage',
+            1,
+            0,
+            NULL);
+        " })
+    .execute(&pool)
+    .await?;
     let service = SemanticGraphService::new(PostgresSemanticGraphRepository::new(pool.clone()));
     let before = service
         .explore(
@@ -147,9 +221,54 @@ async fn high_fan_out_and_depth_budgets_report_incompleteness_without_dangling_e
     pool: PgPool,
 ) -> Result<(), Box<dyn Error>> {
     setup(&pool).await?;
-    sqlx::raw_sql("INSERT INTO metadata.assets (tenant_id,asset_id,type_id,type_version,display_name) SELECT 'tenant-a','fan-'||lpad(n::text,3,'0'),'equipment',1,'Fan '||n::text FROM generate_series(1,110) AS n;
-        INSERT INTO metadata.asset_relationships (tenant_id,relationship_id,latest_revision) SELECT 'tenant-a','fan-'||lpad(n::text,3,'0'),1 FROM generate_series(1,110) AS n;
-        INSERT INTO metadata.asset_relationship_revisions (tenant_id,relationship_id,revision,recorded_at_ms,relationship_type_id,relationship_type_version,source_asset_id,target_asset_id,effective_start_ms,effective_end_ms) SELECT 'tenant-a','fan-'||lpad(n::text,3,'0'),1,10,'connected',1,'asset-a','fan-'||lpad(n::text,3,'0'),0,NULL FROM generate_series(1,110) AS n;").execute(&pool).await?;
+    sqlx::raw_sql(indoc::indoc! { r"
+        INSERT INTO metadata.assets (
+            tenant_id,
+            asset_id,
+            type_id,
+            type_version,
+            display_name)
+        SELECT 'tenant-a',
+            'fan-' || lpad(n::text, 3, '0'),
+            'equipment',
+            1,
+            'Fan ' || n::text
+        FROM generate_series(1, 110) AS n;
+
+        INSERT INTO metadata.asset_relationships (
+            tenant_id,
+            relationship_id,
+            latest_revision)
+        SELECT 'tenant-a',
+            'fan-' || lpad(n::text, 3, '0'),
+            1
+        FROM generate_series(1, 110) AS n;
+
+        INSERT INTO metadata.asset_relationship_revisions (
+            tenant_id,
+            relationship_id,
+            revision,
+            recorded_at_ms,
+            relationship_type_id,
+            relationship_type_version,
+            source_asset_id,
+            target_asset_id,
+            effective_start_ms,
+            effective_end_ms)
+        SELECT 'tenant-a',
+            'fan-' || lpad(n::text, 3, '0'),
+            1,
+            10,
+            'connected',
+            1,
+            'asset-a',
+            'fan-' || lpad(n::text, 3, '0'),
+            0,
+            NULL
+        FROM generate_series(1, 110) AS n;
+        " })
+    .execute(&pool)
+    .await?;
     let service = SemanticGraphService::new(PostgresSemanticGraphRepository::new(pool.clone()));
     let q = query(50, 50, GraphBudget::new(4, 100, 200, 200)?);
     let graph = service
@@ -202,8 +321,41 @@ async fn every_frontier_uses_the_same_repeatable_read_snapshot(
     assert_eq!(first.assets(&root).await?.len(), 1);
     // A committed backdated revision passes the fixed cutoff but must not enter
     // the already-open snapshot. No sleeps or process scheduling assumptions.
-    sqlx::raw_sql("INSERT INTO metadata.asset_relationships (tenant_id,relationship_id,latest_revision) VALUES ('tenant-a','late',1);
-        INSERT INTO metadata.asset_relationship_revisions (tenant_id,relationship_id,revision,recorded_at_ms,relationship_type_id,relationship_type_version,source_asset_id,target_asset_id,effective_start_ms,effective_end_ms) VALUES ('tenant-a','late',1,20,'connected',1,'asset-a','detached',0,NULL);").execute(&pool).await?;
+    sqlx::raw_sql(indoc::indoc! { r"
+        INSERT INTO metadata.asset_relationships (
+            tenant_id,
+            relationship_id,
+            latest_revision)
+        VALUES (
+            'tenant-a',
+            'late',
+            1);
+
+        INSERT INTO metadata.asset_relationship_revisions (
+            tenant_id,
+            relationship_id,
+            revision,
+            recorded_at_ms,
+            relationship_type_id,
+            relationship_type_version,
+            source_asset_id,
+            target_asset_id,
+            effective_start_ms,
+            effective_end_ms)
+        VALUES (
+            'tenant-a',
+            'late',
+            1,
+            20,
+            'connected',
+            1,
+            'asset-a',
+            'detached',
+            0,
+            NULL);
+        " })
+    .execute(&pool)
+    .await?;
     assert!(
         !first
             .relationships(&root, &[], 201)
@@ -227,7 +379,7 @@ async fn blocked_snapshot_read_times_out_instead_of_returning_an_empty_graph(
 ) -> Result<(), Box<dyn Error>> {
     setup(&pool).await?;
     let mut blocker = pool.begin().await?;
-    sqlx::query("LOCK TABLE metadata.assets IN ACCESS EXCLUSIVE MODE")
+    sqlx::query!("LOCK TABLE metadata.assets IN ACCESS EXCLUSIVE MODE")
         .execute(&mut *blocker)
         .await?;
     let repository = PostgresSemanticGraphRepository::new(pool.clone());

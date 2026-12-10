@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            UPDATE\n                ingestion.replay_work w\n            SET status = 'poisoned'\n            FROM (\n                SELECT w.tenant_id,\n                    w.message_id\n                FROM ingestion.replay_work w\n                    JOIN ingestion.replay_sessions s USING (tenant_id, session_id)\n                WHERE s.execution_sha256 = $1\n                    AND w.status = 'pending'\n                    AND ($2::text IS NULL\n                        OR w.tenant_id = $2)\n                    AND ($3::text IS NULL\n                        OR w.message_id = $3)\n                    AND w.attempts = 3\n                    AND lease_until_ms <= floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint\n                ORDER BY lease_until_ms\n                FOR UPDATE\n                    OF w SKIP LOCKED\n                LIMIT 32) expired\n            WHERE w.tenant_id = expired.tenant_id\n                AND w.message_id = expired.message_id\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "38b9b3cb914d81095ac0e0549ff5a8bf213a2850ec1e98ed26b69ed717087e9d"
+}

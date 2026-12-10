@@ -110,9 +110,11 @@ async fn concurrent_batches_are_bounded_and_rollback_keeps_queue_revision_and_va
 ) -> Result<(), Box<dyn Error>> {
     setup(&pool).await?;
     let mut tx = pool.begin().await?;
-    let count: i64 = sqlx::query_scalar("SELECT applied_count FROM projection.project_next()")
-        .fetch_one(&mut *tx)
-        .await?;
+    let count: i64 = sqlx::query_scalar!(
+        "SELECT applied_count AS \"applied_count!\" FROM projection.project_next ()"
+    )
+    .fetch_one(&mut *tx)
+    .await?;
     assert_eq!(count, 2);
     tx.rollback().await?;
     let repository = PostgresCurrentStateRepository::new(pool.clone());
@@ -126,7 +128,38 @@ async fn concurrent_batches_are_bounded_and_rollback_keeps_queue_revision_and_va
     assert_eq!(s.state().revision().get(), 0);
     assert_eq!(s.state().items(), []);
     assert!(s.pending());
-    sqlx::query("INSERT INTO history.asset_property_changes (tenant_id,message_id,protocol_package_id,protocol_package_version,output_index,binding_id,binding_revision,event_time_basis,event_at_ms,resolution_effective_at_ms,resolution_known_at_ms) SELECT 'tenant-a','message-1','vendor.protocol','1',n,'binding-1',1,'received_at',2000,1000,150 FROM generate_series(0,106) n ON CONFLICT DO NOTHING").execute(&pool).await?;
+    sqlx::query!(
+        r"
+        INSERT INTO history.asset_property_changes (
+            tenant_id,
+            message_id,
+            protocol_package_id,
+            protocol_package_version,
+            output_index,
+            binding_id,
+            binding_revision,
+            event_time_basis,
+            event_at_ms,
+            resolution_effective_at_ms,
+            resolution_known_at_ms)
+        SELECT 'tenant-a',
+            'message-1',
+            'vendor.protocol',
+            '1',
+            n,
+            'binding-1',
+            1,
+            'received_at',
+            2000,
+            1000,
+            150
+        FROM generate_series(0, 106) n
+        ON CONFLICT
+            DO NOTHING
+        "
+    )
+    .execute(&pool)
+    .await?;
     let a = repository.clone();
     let b = repository.clone();
     let left = tokio::spawn(async move { a.tick().await });
@@ -157,9 +190,67 @@ async fn corrected_targets_do_not_erase_original_interpretations_and_tenant_scop
     setup(&pool).await?;
     let repository = PostgresCurrentStateRepository::new(pool.clone());
     repository.tick().await?;
-    sqlx::raw_sql("UPDATE metadata.signal_bindings SET latest_revision=2 WHERE tenant_id='tenant-a' AND binding_id='binding-1';
-        INSERT INTO metadata.signal_binding_revisions (tenant_id,binding_id,revision,recorded_at_ms,source_device_asset_id,source_endpoint_id,source_signal_id,target_asset_id,target_property_id,target_property_version,effective_start_ms,effective_end_ms) VALUES ('tenant-a','binding-1',2,200,'gateway-1','can-primary','bus.voltage','asset-b','electrical.voltage',1,0,NULL);
-        INSERT INTO history.asset_property_changes (tenant_id,message_id,protocol_package_id,protocol_package_version,output_index,binding_id,binding_revision,event_time_basis,event_at_ms,resolution_effective_at_ms,resolution_known_at_ms) VALUES ('tenant-a','message-1','vendor.protocol','1',0,'binding-1',2,'device_recorded',1000,1000,250);").execute(&pool).await?;
+    sqlx::raw_sql(indoc::indoc! { r"
+        UPDATE
+            metadata.signal_bindings
+        SET latest_revision = 2
+        WHERE tenant_id = 'tenant-a'
+            AND binding_id = 'binding-1';
+
+        INSERT INTO metadata.signal_binding_revisions (
+            tenant_id,
+            binding_id,
+            revision,
+            recorded_at_ms,
+            source_device_asset_id,
+            source_endpoint_id,
+            source_signal_id,
+            target_asset_id,
+            target_property_id,
+            target_property_version,
+            effective_start_ms,
+            effective_end_ms)
+        VALUES (
+            'tenant-a',
+            'binding-1',
+            2,
+            200,
+            'gateway-1',
+            'can-primary',
+            'bus.voltage',
+            'asset-b',
+            'electrical.voltage',
+            1,
+            0,
+            NULL);
+
+        INSERT INTO history.asset_property_changes (
+            tenant_id,
+            message_id,
+            protocol_package_id,
+            protocol_package_version,
+            output_index,
+            binding_id,
+            binding_revision,
+            event_time_basis,
+            event_at_ms,
+            resolution_effective_at_ms,
+            resolution_known_at_ms)
+        VALUES (
+            'tenant-a',
+            'message-1',
+            'vendor.protocol',
+            '1',
+            0,
+            'binding-1',
+            2,
+            'device_recorded',
+            1000,
+            1000,
+            250);
+        " })
+    .execute(&pool)
+    .await?;
     repository.tick().await?;
     let tenant = TenantId::new("tenant-a")?;
     let old = repository
@@ -190,7 +281,7 @@ async fn corrected_targets_do_not_erase_original_interpretations_and_tenant_scop
             .is_none()
     );
     append(&pool, 2, "device_recorded", 1000).await?;
-    sqlx::query("UPDATE metadata.tenants SET is_active=false WHERE tenant_id='tenant-a'")
+    sqlx::query!("UPDATE metadata.tenants SET is_active = FALSE WHERE tenant_id = 'tenant-a'")
         .execute(&pool)
         .await?;
     assert_eq!(repository.tick().await?, ProjectionTick::Idle);
@@ -203,20 +294,21 @@ async fn rebuild_retains_later_commits_and_rejects_wrong_isolation_and_corrupt_l
 ) -> Result<(), Box<dyn Error>> {
     setup(&pool).await?;
     assert!(
-        sqlx::query("SELECT projection.rebuild_current('tenant-a')")
+        sqlx::query("SELECT projection.rebuild_current ('tenant-a')")
             .execute(&pool)
             .await
             .is_err()
     );
     let mut rebuild = pool.begin().await?;
-    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+    sqlx::query!("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
         .execute(&mut *rebuild)
         .await?;
-    let _: i64 = sqlx::query_scalar("SELECT count(*) FROM history.asset_property_changes")
-        .fetch_one(&mut *rebuild)
-        .await?;
+    let _: i64 =
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM history.asset_property_changes")
+            .fetch_one(&mut *rebuild)
+            .await?;
     append(&pool, 1, "device_recorded", 500).await?;
-    sqlx::query("SELECT projection.rebuild_current('tenant-a')")
+    sqlx::query!("SELECT projection.rebuild_current ('tenant-a')")
         .execute(&mut *rebuild)
         .await?;
     rebuild.commit().await?;
@@ -230,8 +322,8 @@ async fn rebuild_retains_later_commits_and_rejects_wrong_isolation_and_corrupt_l
     assert_eq!(s.processed_count(), 2);
     assert_eq!(repository.tick().await?, ProjectionTick::Applied(1));
     assert!(
-        sqlx::query(
-            "UPDATE projection.current_properties SET event_at_ms=0 WHERE tenant_id='tenant-a'"
+        sqlx::query!(
+            "UPDATE projection.current_properties SET event_at_ms = 0 WHERE tenant_id = 'tenant-a'"
         )
         .execute(&pool)
         .await
@@ -245,11 +337,129 @@ async fn latest_invalid_quality_is_visible_and_decimal_precision_is_exact(
     pool: PgPool,
 ) -> Result<(), Box<dyn Error>> {
     setup(&pool).await?;
-    sqlx::raw_sql("INSERT INTO ingestion.accepted_messages (tenant_id,message_id,device_asset_id,protocol_package_id,protocol_package_version,received_at_ms,payload) VALUES ('tenant-a','new-values','gateway-1','vendor.protocol','1',3000,'neutral'::bytea);
-        INSERT INTO ingestion.decoded_message_results (tenant_id,message_id,protocol_package_id,protocol_package_version,observation_count) VALUES ('tenant-a','new-values','vendor.protocol','1',2);
-        INSERT INTO ingestion.decoded_observations (tenant_id,message_id,protocol_package_id,protocol_package_version,output_index,endpoint_id,signal_id,device_recorded_at_ms,value_kind,value_integer,source_unit,quality) VALUES ('tenant-a','new-values','vendor.protocol','1',0,'can-primary','bus.voltage',3000,'integer',9,'volt','invalid');
-        INSERT INTO ingestion.decoded_observations (tenant_id,message_id,protocol_package_id,protocol_package_version,output_index,endpoint_id,signal_id,device_recorded_at_ms,value_kind,value_decimal,quality) VALUES ('tenant-a','new-values','vendor.protocol','1',1,'can-primary','exact',3000,'decimal',12345678901234567890.12345678901234567890123456789,'uncertain');
-        INSERT INTO history.asset_property_changes (tenant_id,message_id,protocol_package_id,protocol_package_version,output_index,binding_id,binding_revision,event_time_basis,event_at_ms,resolution_effective_at_ms,resolution_known_at_ms) VALUES ('tenant-a','new-values','vendor.protocol','1',0,'binding-1',1,'device_recorded',3000,3000,150),('tenant-a','new-values','vendor.protocol','1',1,'binding-decimal',1,'device_recorded',3000,3000,150);").execute(&pool).await?;
+    sqlx::raw_sql(indoc::indoc! { r"
+        INSERT INTO ingestion.accepted_messages (
+            tenant_id,
+            message_id,
+            device_asset_id,
+            protocol_package_id,
+            protocol_package_version,
+            received_at_ms,
+            payload)
+        VALUES (
+            'tenant-a',
+            'new-values',
+            'gateway-1',
+            'vendor.protocol',
+            '1',
+            3000,
+            'neutral' ::bytea);
+
+        INSERT INTO ingestion.decoded_message_results (
+            tenant_id,
+            message_id,
+            protocol_package_id,
+            protocol_package_version,
+            observation_count)
+        VALUES (
+            'tenant-a',
+            'new-values',
+            'vendor.protocol',
+            '1',
+            2);
+
+        INSERT INTO ingestion.decoded_observations (
+            tenant_id,
+            message_id,
+            protocol_package_id,
+            protocol_package_version,
+            output_index,
+            endpoint_id,
+            signal_id,
+            device_recorded_at_ms,
+            value_kind,
+            value_integer,
+            source_unit,
+            quality)
+        VALUES (
+            'tenant-a',
+            'new-values',
+            'vendor.protocol',
+            '1',
+            0,
+            'can-primary',
+            'bus.voltage',
+            3000,
+            'integer',
+            9,
+            'volt',
+            'invalid');
+
+        INSERT INTO ingestion.decoded_observations (
+            tenant_id,
+            message_id,
+            protocol_package_id,
+            protocol_package_version,
+            output_index,
+            endpoint_id,
+            signal_id,
+            device_recorded_at_ms,
+            value_kind,
+            value_decimal,
+            quality)
+        VALUES (
+            'tenant-a',
+            'new-values',
+            'vendor.protocol',
+            '1',
+            1,
+            'can-primary',
+            'exact',
+            3000,
+            'decimal',
+            12345678901234567890.12345678901234567890123456789,
+            'uncertain');
+
+        INSERT INTO history.asset_property_changes (
+            tenant_id,
+            message_id,
+            protocol_package_id,
+            protocol_package_version,
+            output_index,
+            binding_id,
+            binding_revision,
+            event_time_basis,
+            event_at_ms,
+            resolution_effective_at_ms,
+            resolution_known_at_ms)
+        VALUES
+            (
+                'tenant-a',
+                'new-values',
+                'vendor.protocol',
+                '1',
+                0,
+                'binding-1',
+                1,
+                'device_recorded',
+                3000,
+                3000,
+                150),
+            (
+                'tenant-a',
+                'new-values',
+                'vendor.protocol',
+                '1',
+                1,
+                'binding-decimal',
+                1,
+                'device_recorded',
+                3000,
+                3000,
+                150);
+        " })
+    .execute(&pool)
+    .await?;
     let repository = PostgresCurrentStateRepository::new(pool);
     drain(&repository).await?;
     let tenant = TenantId::new("tenant-a")?;

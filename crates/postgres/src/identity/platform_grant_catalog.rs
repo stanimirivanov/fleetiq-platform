@@ -36,17 +36,18 @@ impl PlatformGrantCatalogRepository for PostgresPlatformGrantCatalogRepository {
         let fetch_limit = requested + 1;
 
         let rows = sqlx::query!(
-            r#"
+            r"
             SELECT action
             FROM identity.platform_action_grants
             WHERE actor_id = $1
-              AND ($2::text IS NULL OR action > $2)
+                AND ($2::text IS NULL
+                    OR action > $2)
             ORDER BY action ASC
             LIMIT $3
-            "#,
+            ",
             query.actor_id().as_str(),
             after_action,
-            fetch_limit,
+            fetch_limit
         )
         .fetch_all(&self.pool)
         .await

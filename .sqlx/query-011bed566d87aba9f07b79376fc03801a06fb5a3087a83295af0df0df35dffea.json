@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            UPDATE\n                history.semantic_work w\n            SET status = 'exhausted'\n            FROM (\n                SELECT tenant_id,\n                    message_id,\n                    protocol_package_id,\n                    protocol_package_version,\n                    output_index\n                FROM history.semantic_work\n                WHERE status = 'pending'\n                    AND generation = 3\n                    AND lease_until_ms <= floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint\n                ORDER BY tenant_id,\n                    message_id,\n                    protocol_package_id,\n                    protocol_package_version,\n                    output_index\n                FOR UPDATE\n                    SKIP LOCKED\n                LIMIT 32) x\n            WHERE (w.tenant_id, w.message_id, w.protocol_package_id, w.protocol_package_version, w.output_index) = (x.tenant_id, x.message_id, x.protocol_package_id, x.protocol_package_version, x.output_index)\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "011bed566d87aba9f07b79376fc03801a06fb5a3087a83295af0df0df35dffea"
+}

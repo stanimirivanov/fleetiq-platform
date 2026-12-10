@@ -52,7 +52,14 @@ impl PostgresNumericSummaries {
         reservation: i64,
     ) -> Result<NumericSnapshot, SummaryFailure> {
         let mut tx = self.0.begin().await.map_err(|_| SummaryFailure::Storage)?;
-        sqlx::raw_sql("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY; SET LOCAL statement_timeout='2s';").execute(&mut *tx).await.map_err(|_|SummaryFailure::Storage)?;
+        sqlx::raw_sql(indoc::indoc! { r"
+            SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
+
+            SET LOCAL statement_timeout = '2s';
+            " })
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| SummaryFailure::Storage)?;
         let target = request.target();
         let spec = request.spec();
         let ticket = request.restore();
@@ -151,6 +158,10 @@ impl PostgresNumericSummaries {
     /// exceeds the [numeric envelope](validate_numeric_value) or the serialized
     /// output is too large.
     /// Rejects conflicting or missing lineage, quota changes, and persistence faults.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Keep the statements and Rust steps of the database operation together."
+    )]
     pub async fn publish<D: SummaryArchiveDecoder>(
         &self,
         mut snapshot: NumericSnapshot,
@@ -160,36 +171,134 @@ impl PostgresNumericSummaries {
         let req = &snapshot.request;
         let ticket = req.restore();
         let mut tx = self.0.begin().await.map_err(|_| SummaryFailure::Storage)?;
-        sqlx::raw_sql("SET TRANSACTION ISOLATION LEVEL READ COMMITTED; SET LOCAL statement_timeout='2s'; SET LOCAL lock_timeout='2s';").execute(&mut *tx).await.map_err(|_|SummaryFailure::Storage)?;
-        let active: bool = sqlx::query_scalar(
-            "SELECT is_active FROM metadata.tenants WHERE tenant_id=$1 FOR UPDATE",
+        sqlx::raw_sql(indoc::indoc! { r"
+            SET TRANSACTION ISOLATION LEVEL READ COMMITTED;
+
+            SET LOCAL statement_timeout = '2s';
+
+            SET LOCAL lock_timeout = '2s';
+            " })
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| SummaryFailure::Storage)?;
+        let active: bool = sqlx::query_scalar!(
+            "SELECT is_active FROM metadata.tenants WHERE tenant_id = $1 FOR UPDATE",
+            req.tenant().as_str()
         )
-        .bind(req.tenant().as_str())
         .fetch_one(&mut *tx)
         .await
         .map_err(|_| SummaryFailure::Storage)?;
         if !active {
             return Err(SummaryFailure::Disabled);
         }
-        let live: Option<i64> = sqlx::query_scalar("SELECT reservation_id FROM history.work_reservations WHERE tenant_id=$1 AND reservation_id=$2 AND reserved_bytes>=2097152 AND expires_at>clock_timestamp() AND policy_revision=(SELECT max(revision) FROM history.lifecycle_policies WHERE tenant_id=$1) FOR UPDATE")
-            .bind(req.tenant().as_str())
-            .bind(snapshot.reservation)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(|_| SummaryFailure::Storage)?;
+        let live: Option<i64> = sqlx::query_scalar!(
+            r"
+            SELECT reservation_id
+            FROM history.work_reservations
+            WHERE tenant_id = $1
+                AND reservation_id = $2
+                AND reserved_bytes >= 2097152
+                AND expires_at > clock_timestamp()
+                AND policy_revision = (
+                    SELECT max(revision)
+                    FROM history.lifecycle_policies
+                    WHERE tenant_id = $1)
+            FOR UPDATE
+            ",
+            req.tenant().as_str(),
+            snapshot.reservation
+        )
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|_| SummaryFailure::Storage)?;
         if live.is_none() {
             return Err(SummaryFailure::BudgetDenied);
         }
         let target = req.target();
         let spec = req.spec();
-        sqlx::query("INSERT INTO history.numeric_summary_series(tenant_id,asset_id,property_id,property_version,start_ms,end_ms,width_ms,manifest_id,restore_generation) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT ON CONSTRAINT uq_numeric_summary_scope DO NOTHING")
-   .bind(req.tenant().as_str()).bind(target.asset_id().as_str()).bind(target.property().id().as_str()).bind(i64::from(target.property().version().get())).bind(spec.start()).bind(spec.end()).bind(spec.width()).bind(ticket.map(RestoreTicket::manifest)).bind(ticket.map(RestoreTicket::generation)).execute(&mut *tx).await.map_err(|_|SummaryFailure::Storage)?;
-        let head=sqlx::query("SELECT series_id,revision FROM history.numeric_summary_series WHERE tenant_id=$1 AND asset_id=$2 AND property_id=$3 AND property_version=$4 AND start_ms=$5 AND end_ms=$6 AND width_ms=$7 AND algorithm=1 AND manifest_id IS NOT DISTINCT FROM $8 AND restore_generation IS NOT DISTINCT FROM $9 FOR UPDATE")
-   .bind(req.tenant().as_str()).bind(target.asset_id().as_str()).bind(target.property().id().as_str()).bind(i64::from(target.property().version().get())).bind(spec.start()).bind(spec.end()).bind(spec.width()).bind(ticket.map(RestoreTicket::manifest)).bind(ticket.map(RestoreTicket::generation)).fetch_one(&mut *tx).await.map_err(|_|SummaryFailure::Storage)?;
+        sqlx::query!(
+            r"
+            INSERT INTO history.numeric_summary_series (
+                tenant_id,
+                asset_id,
+                property_id,
+                property_version,
+                start_ms,
+                end_ms,
+                width_ms,
+                manifest_id,
+                restore_generation)
+            VALUES (
+                $1,
+                $2,
+                $3,
+                $4,
+                $5,
+                $6,
+                $7,
+                $8,
+                $9)
+            ON CONFLICT ON CONSTRAINT uq_numeric_summary_scope
+                DO NOTHING
+            ",
+            req.tenant().as_str(),
+            target.asset_id().as_str(),
+            target.property().id().as_str(),
+            i64::from(target.property().version().get()),
+            spec.start(),
+            spec.end(),
+            spec.width(),
+            ticket.map(RestoreTicket::manifest),
+            ticket.map(RestoreTicket::generation)
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| SummaryFailure::Storage)?;
+        let head = sqlx::query(indoc::indoc! { r"
+            SELECT series_id,
+                revision
+            FROM history.numeric_summary_series
+            WHERE tenant_id = $1
+                AND asset_id = $2
+                AND property_id = $3
+                AND property_version = $4
+                AND start_ms = $5
+                AND end_ms = $6
+                AND width_ms = $7
+                AND algorithm = 1
+                AND manifest_id IS NOT DISTINCT FROM $8
+                AND restore_generation IS NOT DISTINCT FROM $9
+            FOR UPDATE
+            " })
+        .bind(req.tenant().as_str())
+        .bind(target.asset_id().as_str())
+        .bind(target.property().id().as_str())
+        .bind(i64::from(target.property().version().get()))
+        .bind(spec.start())
+        .bind(spec.end())
+        .bind(spec.width())
+        .bind(ticket.map(RestoreTicket::manifest))
+        .bind(ticket.map(RestoreTicket::generation))
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|_| SummaryFailure::Storage)?;
         let series: i64 = head
             .try_get("series_id")
             .map_err(|_| SummaryFailure::Storage)?;
-        let previous=sqlx::query("SELECT revision,body FROM history.numeric_summaries WHERE tenant_id=$1 AND series_id=$2 AND fingerprint=sha256(convert_to($3::jsonb::text,'UTF8'))").bind(req.tenant().as_str()).bind(series).bind(&body).fetch_optional(&mut *tx).await.map_err(|_|SummaryFailure::Storage)?;
+        let previous = sqlx::query(indoc::indoc! { r"
+            SELECT revision,
+                body
+            FROM history.numeric_summaries
+            WHERE tenant_id = $1
+                AND series_id = $2
+                AND fingerprint = sha256 (convert_to($3::jsonb::text, 'UTF8'))
+            " })
+        .bind(req.tenant().as_str())
+        .bind(series)
+        .bind(&body)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|_| SummaryFailure::Storage)?;
         if let Some(row) = previous {
             if row
                 .try_get::<Value, _>("body")
@@ -207,13 +316,21 @@ impl PostgresNumericSummaries {
             tx.commit().await.map_err(|_| SummaryFailure::Storage)?;
             return Ok(receipt);
         }
-        let contains_previous: bool = sqlx::query_scalar("SELECT COALESCE((SELECT ($3::jsonb->'inputs') @> (body->'inputs') FROM history.numeric_summaries WHERE tenant_id=$1 AND series_id=$2 ORDER BY revision DESC LIMIT 1),true)")
-            .bind(req.tenant().as_str())
-            .bind(series)
-            .bind(&body)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(|_| SummaryFailure::Storage)?;
+        let contains_previous: bool = sqlx::query_scalar!(
+            r#"
+            SELECT COALESCE((
+                    SELECT ($3::jsonb -> 'inputs') @> (body -> 'inputs')
+                    FROM history.numeric_summaries
+                    WHERE tenant_id = $1
+                        AND series_id = $2 ORDER BY revision DESC LIMIT 1), TRUE) AS "contains_previous!"
+            "#,
+            req.tenant().as_str(),
+            series,
+            &body
+        )
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|_| SummaryFailure::Storage)?;
         if !contains_previous {
             return Err(SummaryFailure::StaleSnapshot);
         }
@@ -222,9 +339,38 @@ impl PostgresNumericSummaries {
             .map_err(|_| SummaryFailure::Storage)?
             .checked_add(1)
             .ok_or(SummaryFailure::Storage)?;
-        sqlx::query("INSERT INTO history.numeric_summaries(tenant_id,series_id,revision,observed_at_ms,reservation_id,body,fingerprint) VALUES($1,$2,$3,$4,$5,$6,sha256(convert_to($6::jsonb::text,'UTF8')))")
-   .bind(req.tenant().as_str()).bind(series).bind(revision).bind(snapshot.observed).bind(snapshot.reservation).bind(&body).execute(&mut *tx).await.map_err(|_|SummaryFailure::Storage)?;
-        sqlx::query("UPDATE history.numeric_summary_series SET revision=$3 WHERE tenant_id=$1 AND series_id=$2").bind(req.tenant().as_str()).bind(series).bind(revision).execute(&mut *tx).await.map_err(|_|SummaryFailure::Storage)?;
+        sqlx::query!(
+            r"
+            INSERT INTO history.numeric_summaries (
+                tenant_id,
+                series_id,
+                revision,
+                observed_at_ms,
+                reservation_id,
+                body,
+                fingerprint)
+            VALUES (
+                $1,
+                $2,
+                $3,
+                $4,
+                $5,
+                $6,
+                sha256 (
+                    convert_to(
+                        $6 ::jsonb::text, 'UTF8')))
+            ",
+            req.tenant().as_str(),
+            series,
+            revision,
+            snapshot.observed,
+            snapshot.reservation,
+            &body
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| SummaryFailure::Storage)?;
+        sqlx::query!("UPDATE history.numeric_summary_series SET revision = $3 WHERE tenant_id = $1 AND series_id = $2", req.tenant().as_str(), series, revision).execute(&mut *tx).await.map_err(|_|SummaryFailure::Storage)?;
         tx.commit().await.map_err(|_| SummaryFailure::Storage)?;
         Ok(SummaryReceipt { series, revision })
     }
@@ -250,12 +396,19 @@ async fn capture_restore(
             return Err(SummaryFailure::CoverageUnavailable);
         }
         let file = state.payload.ok_or(SummaryFailure::CoverageUnavailable)?;
-        let members: Vec<Value> = sqlx::query_scalar("SELECT jsonb_build_array(message_id,protocol_package_id,protocol_package_version,output_index,binding_id,trunc(binding_revision)::text,event_time_basis) FROM history.archive_members WHERE tenant_id=$1 AND job_id=$2")
-            .bind(request.tenant().as_str())
-            .bind(ticket.manifest())
-            .fetch_all(&mut **tx)
-            .await
-            .map_err(|_| SummaryFailure::Storage)?;
+        let members: Vec<Value> = sqlx::query_scalar!(
+            r#"
+            SELECT jsonb_build_array(message_id, protocol_package_id, protocol_package_version, output_index, binding_id, trunc(binding_revision)::text, event_time_basis) AS "member!"
+            FROM history.archive_members
+            WHERE tenant_id = $1
+                AND job_id = $2
+            "#,
+            request.tenant().as_str(),
+            ticket.manifest()
+        )
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(|_| SummaryFailure::Storage)?;
         (Some(file), members)
     } else {
         (None, vec![])

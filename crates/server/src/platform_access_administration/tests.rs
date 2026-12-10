@@ -84,7 +84,7 @@ async fn send(app: &Router, method: &str, path: &str, payload: &Value) -> Value 
     body(response).await
 }
 async fn audit_count(pool: &PgPool) -> i64 {
-    sqlx::query_scalar("SELECT count(*) FROM identity.platform_access_changes")
+    sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM identity.platform_access_changes")
         .fetch_one(pool)
         .await
         .unwrap()

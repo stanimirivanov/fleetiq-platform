@@ -60,7 +60,7 @@ async fn real_tcp_fragments_coalescing_reconnect_and_trusted_provenance(pool: Pg
     client.write_all(b"H").await.unwrap();
     assert_eq!(polls.recv().await, Some(1));
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM ingestion.accepted_messages")
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM ingestion.accepted_messages")
             .fetch_one(&pool)
             .await
             .unwrap(),
@@ -80,16 +80,29 @@ async fn real_tcp_fragments_coalescing_reconnect_and_trusted_provenance(pool: Pg
     reply(&mut reconnected, b'A').await;
     completed(&mut done, 1).await;
     completed(&mut done, 2).await;
-    assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM ingestion.accepted_messages WHERE tenant_id='tenant-a' AND device_asset_id='device-a'").fetch_one(&pool).await.unwrap(),5);
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM ingestion.decoded_observations")
+        sqlx::query_scalar!(
+            r#"
+            SELECT count(*) AS "count!"
+            FROM ingestion.accepted_messages
+            WHERE tenant_id = 'tenant-a'
+                AND device_asset_id = 'device-a'
+            "#
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap(),
+        5
+    );
+    assert_eq!(
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM ingestion.decoded_observations")
             .fetch_one(&pool)
             .await
             .unwrap(),
         3
     );
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM ingestion.replay_sessions")
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM ingestion.replay_sessions")
             .fetch_one(&pool)
             .await
             .unwrap(),
@@ -114,34 +127,62 @@ async fn failed_checkpoint_keeps_raw_input_for_reply_free_recovery(pool: PgPool)
     reply(&mut client, b'P').await;
     completed(&mut done, 1).await;
     // Failure after result insertion must roll back the complete result/checkpoint transaction.
-    sqlx::raw_sql("CREATE FUNCTION ingestion.reject_test_checkpoint() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic checkpoint failure'; END $$; CREATE TRIGGER reject_test_checkpoint BEFORE UPDATE ON ingestion.replay_sessions FOR EACH ROW WHEN (NEW.current_sequence > 1) EXECUTE FUNCTION ingestion.reject_test_checkpoint();").execute(&pool).await.unwrap();
+    sqlx::raw_sql(indoc::indoc! { r"
+        CREATE FUNCTION ingestion.reject_test_checkpoint ()
+            RETURNS TRIGGER
+            LANGUAGE plpgsql
+            AS $$
+        BEGIN
+            RAISE EXCEPTION 'synthetic checkpoint failure';
+        END
+        $$;
+
+        CREATE TRIGGER reject_test_checkpoint
+            BEFORE UPDATE ON ingestion.replay_sessions
+            FOR EACH ROW
+            WHEN (NEW.current_sequence > 1)
+            EXECUTE FUNCTION ingestion.reject_test_checkpoint ();
+        " })
+    .execute(&pool)
+    .await
+    .unwrap();
     client.write_all(b"D7").await.unwrap();
     reply(&mut client, b'A').await;
     closed(&mut client).await;
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT current_sequence FROM ingestion.replay_sessions")
+        sqlx::query_scalar!("SELECT current_sequence FROM ingestion.replay_sessions")
             .fetch_one(&pool)
             .await
             .unwrap(),
         1
     );
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM ingestion.decoded_observations")
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM ingestion.decoded_observations")
             .fetch_one(&pool)
             .await
             .unwrap(),
         0
     );
     assert_eq!(
-        sqlx::query_scalar::<_, i64>(
-            "SELECT count(*) FROM ingestion.replay_work WHERE status='pending'"
+        sqlx::query_scalar!(
+            "SELECT count(*) AS \"count!\" FROM ingestion.replay_work WHERE status = 'pending'"
         )
         .fetch_one(&pool)
         .await
         .unwrap(),
         1
     );
-    sqlx::raw_sql("DROP TRIGGER reject_test_checkpoint ON ingestion.replay_sessions; UPDATE ingestion.replay_work SET lease_until_ms=0 WHERE status='pending'").execute(&pool).await.unwrap();
+    sqlx::raw_sql(indoc::indoc! { r"
+        DROP TRIGGER reject_test_checkpoint ON ingestion.replay_sessions;
+
+        UPDATE
+            ingestion.replay_work
+        SET lease_until_ms = 0
+        WHERE status = 'pending'
+        " })
+    .execute(&pool)
+    .await
+    .unwrap();
     let (polls, _) = mpsc::channel(1);
     let execution = Execution { polls };
     let repository = PostgresReplayRepository::new(pool.clone());
@@ -153,14 +194,14 @@ async fn failed_checkpoint_keeps_raw_input_for_reply_free_recovery(pool: PgPool)
         ReplayTick::Completed
     );
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT current_sequence FROM ingestion.replay_sessions")
+        sqlx::query_scalar!("SELECT current_sequence FROM ingestion.replay_sessions")
             .fetch_one(&pool)
             .await
             .unwrap(),
         2
     );
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM ingestion.decoded_observations")
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM ingestion.decoded_observations")
             .fetch_one(&pool)
             .await
             .unwrap(),
@@ -193,7 +234,7 @@ async fn unknown_claims_overload_and_shutdown_are_fail_closed(pool: PgPool) {
     let mut excess = TcpStream::connect(address).await.unwrap();
     closed(&mut excess).await;
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM ingestion.accepted_messages")
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM ingestion.accepted_messages")
             .fetch_one(&pool)
             .await
             .unwrap(),
@@ -218,14 +259,14 @@ async fn tenant_suspension_prevents_an_existing_socket_next_turn(pool: PgPool) {
     client.write_all(b"H0").await.unwrap();
     reply(&mut client, b'P').await;
     completed(&mut done, 1).await;
-    sqlx::query("UPDATE metadata.tenants SET is_active=false WHERE tenant_id='tenant-a'")
+    sqlx::query!("UPDATE metadata.tenants SET is_active = FALSE WHERE tenant_id = 'tenant-a'")
         .execute(&pool)
         .await
         .unwrap();
     client.write_all(b"D1").await.unwrap();
     closed(&mut client).await;
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM ingestion.accepted_messages")
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM ingestion.accepted_messages")
             .fetch_one(&pool)
             .await
             .unwrap(),

@@ -32,7 +32,69 @@ pub(super) fn channel() -> RegisteredIdentityChannel {
     }
 }
 pub(super) async fn seed(pool: &sqlx::PgPool) -> RegisteredIdentityChannel {
-    sqlx::raw_sql("INSERT INTO metadata.tenants(tenant_id) VALUES('tenant-a'),('tenant-b'); INSERT INTO identity.actors(actor_id) VALUES('operator-a'); INSERT INTO metadata.asset_type_definitions(tenant_id,type_id,version,display_name,property_count) VALUES('tenant-a','equipment',1,'Equipment',0); INSERT INTO metadata.assets(tenant_id,asset_id,type_id,type_version,display_name) VALUES('tenant-a','device-a','equipment',1,'Device'); INSERT INTO metadata.communication_devices(tenant_id,device_asset_id) VALUES('tenant-a','device-a'); INSERT INTO metadata.asset_external_identifiers(tenant_id,asset_id,identifier_kind,authority,identifier_value) VALUES('tenant-a','device-a','serial',NULL,'registered');").execute(pool).await.unwrap();
+    sqlx::raw_sql(indoc::indoc! { r"
+        INSERT INTO metadata.tenants (
+            tenant_id)
+        VALUES
+            (
+                'tenant-a'),
+            (
+                'tenant-b');
+
+        INSERT INTO identity.actors (
+            actor_id)
+        VALUES (
+            'operator-a');
+
+        INSERT INTO metadata.asset_type_definitions (
+            tenant_id,
+            type_id,
+            version,
+            display_name,
+            property_count)
+        VALUES (
+            'tenant-a',
+            'equipment',
+            1,
+            'Equipment',
+            0);
+
+        INSERT INTO metadata.assets (
+            tenant_id,
+            asset_id,
+            type_id,
+            type_version,
+            display_name)
+        VALUES (
+            'tenant-a',
+            'device-a',
+            'equipment',
+            1,
+            'Device');
+
+        INSERT INTO metadata.communication_devices (
+            tenant_id,
+            device_asset_id)
+        VALUES (
+            'tenant-a',
+            'device-a');
+
+        INSERT INTO metadata.asset_external_identifiers (
+            tenant_id,
+            asset_id,
+            identifier_kind,
+            authority,
+            identifier_value)
+        VALUES (
+            'tenant-a',
+            'device-a',
+            'serial',
+            NULL,
+            'registered');
+        " })
+    .execute(pool)
+    .await
+    .unwrap();
     let channel = channel();
     let artifact = ProtocolArtifact::new(b"synthetic-live-fixture".to_vec()).unwrap();
     let release = ProtocolPackageRelease::new(

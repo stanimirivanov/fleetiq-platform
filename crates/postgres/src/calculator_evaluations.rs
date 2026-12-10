@@ -23,7 +23,7 @@ impl CalculatorEvaluationStore for PostgresCalculatorEvaluationStore {
         record: &CalculatorEvaluationRecord,
     ) -> Result<EvaluationAppendOutcome, Self::Error> {
         let mut transaction = self.0.begin().await.map_err(|error| classify(&error))?;
-        sqlx::query("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
+        sqlx::query!("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
             .execute(&mut *transaction)
             .await
             .map_err(|error| classify(&error))?;
@@ -37,6 +37,10 @@ impl CalculatorEvaluationStore for PostgresCalculatorEvaluationStore {
 }
 // Shared transaction boundary lets scheduled completion hold its current fence
 // while appending outputs and checkpointing; ordinary one-shot semantics stay intact.
+#[expect(
+    clippy::too_many_lines,
+    reason = "Keep the statements and Rust steps of the database operation together."
+)]
 pub(crate) async fn append_record(
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     record: &CalculatorEvaluationRecord,
@@ -85,19 +89,69 @@ pub(crate) async fn append_record(
     let id = record.evaluation().id().as_str();
     let evaluated = record.evaluation().evaluated_at().get();
     let minimum_samples = i32::from(record.minimum_samples());
-    let inserted=sqlx::query_scalar!(r#"
-            INSERT INTO analytics.evaluations (tenant_id,evaluation_id,replay_key,key_digest,evaluated_at_ms,outcome,outputs,minimum_samples)
-            VALUES ($1,$2,$3,sha256(convert_to($3::jsonb::text,'UTF8')),$4,$5,$6,$7)
-            ON CONFLICT DO NOTHING RETURNING TRUE AS "inserted!"
-        "#,tenant,id,key,evaluated,outcome,outputs,minimum_samples).fetch_optional(&mut **transaction).await.map_err(|error| classify(&error))?;
+    let inserted = sqlx::query_scalar!(
+        r#"
+        INSERT INTO analytics.evaluations (
+            tenant_id,
+            evaluation_id,
+            replay_key,
+            key_digest,
+            evaluated_at_ms,
+            outcome,
+            outputs,
+            minimum_samples)
+        VALUES (
+            $1,
+            $2,
+            $3,
+            sha256 (
+                convert_to(
+                    $3 ::jsonb::text, 'UTF8')),
+            $4,
+            $5,
+            $6,
+            $7)
+        ON CONFLICT
+            DO NOTHING
+        RETURNING TRUE AS "inserted!"
+        "#,
+        tenant,
+        id,
+        key,
+        evaluated,
+        outcome,
+        outputs,
+        minimum_samples
+    )
+    .fetch_optional(&mut **transaction)
+    .await
+    .map_err(|error| classify(&error))?;
     if inserted.is_some() {
         return Ok(EvaluationAppendOutcome::Appended);
     }
     // A new statement sees a concurrent committed winner at READ COMMITTED.
-    let matches=sqlx::query_scalar!(r#"
-            SELECT (replay_key=$3 AND evaluated_at_ms=$4 AND outcome=$5 AND outputs=$6 AND minimum_samples=$7) AS "matches!"
-            FROM analytics.evaluations WHERE tenant_id=$1 AND evaluation_id=$2
-        "#,tenant,id,key,evaluated,outcome,outputs,minimum_samples).fetch_optional(&mut **transaction).await.map_err(|error| classify(&error))?;
+    let matches = sqlx::query_scalar!(
+        r#"
+        SELECT (replay_key = $3
+                AND evaluated_at_ms = $4
+                AND outcome = $5
+                AND outputs = $6
+                AND minimum_samples = $7) AS "matches!"
+        FROM analytics.evaluations
+        WHERE tenant_id = $1
+            AND evaluation_id = $2
+        "#,
+        tenant,
+        id,
+        key,
+        evaluated,
+        outcome,
+        outputs,
+        minimum_samples
+    )
+    .fetch_optional(&mut **transaction)
+    .await
+    .map_err(|error| classify(&error))?;
     if matches != Some(true) {
         return Err(EvaluationStoreError::IdentityCollision);
     }

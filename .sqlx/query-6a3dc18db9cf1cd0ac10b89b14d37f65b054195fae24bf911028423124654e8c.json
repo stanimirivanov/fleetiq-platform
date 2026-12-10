@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                INSERT INTO metadata.relationship_revision_records (\n                    tenant_id,\n                    relationship_id,\n                    revision,\n                    actor_id)\n                VALUES (\n                    $1,\n                    $2,\n                    $3,\n                    $4)\n                ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Numeric",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6a3dc18db9cf1cd0ac10b89b14d37f65b054195fae24bf911028423124654e8c"
+}

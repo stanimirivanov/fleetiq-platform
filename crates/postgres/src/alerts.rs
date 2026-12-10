@@ -17,27 +17,56 @@ impl PostgresAlertLifecycle {
     /// A new statement after the head lock observes the current pinned selection.
     /// # Errors
     /// Fails closed on malformed checkpoints, invalid evidence or storage failures.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Keep the statements and Rust steps of the database operation together."
+    )]
     pub async fn advance_one(&self) -> Result<bool, AlertProcessingError> {
         let mut tx = self.0.begin().await?;
-        sqlx::query("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
+        sqlx::query!("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
             .execute(&mut *tx)
             .await?;
         let Some((tenant, rule)) = lock_candidate(&mut tx).await? else {
             return Ok(false);
         };
-        let row = sqlx::query!(r#"
-            SELECT a.revision,a.phase,a.candidate_since_ms,a.last_event_at_ms,
-              a.activation_generation,a.version,h.generation,r.definition,
-              GREATEST(a.live_from_ms,c.recorded_at_ms) AS "live_from_ms!",
-              e.evaluation_id AS "evaluation_id!",e.start_ms AS "start_ms!",
-              e.end_ms AS "end_ms!",e.evaluated_ms AS "evaluated_ms!",e.value,e.scheduled AS "scheduled!"
+        let row = sqlx::query!(
+            r#"
+            SELECT a.revision,
+                a.phase,
+                a.candidate_since_ms,
+                a.last_event_at_ms,
+                a.activation_generation,
+                a.version,
+                h.generation,
+                r.definition,
+                GREATEST (a.live_from_ms, c.recorded_at_ms) AS "live_from_ms!",
+                e.evaluation_id AS "evaluation_id!",
+                e.start_ms AS "start_ms!",
+                e.end_ms AS "end_ms!",
+                e.evaluated_ms AS "evaluated_ms!",
+                e.value,
+                e.scheduled AS "scheduled!"
             FROM analytics.alert_rules h
-            JOIN analytics.alert_rule_revisions r ON r.tenant_id=h.tenant_id AND r.rule_id=h.rule_id AND r.revision=h.active_revision
-            JOIN analytics.alert_lifecycles a ON a.tenant_id=r.tenant_id AND a.rule_id=r.rule_id AND a.revision=r.revision
-            JOIN analytics.alert_rule_activation_changes c ON c.tenant_id=h.tenant_id AND c.rule_id=h.rule_id AND c.generation=h.generation
-            CROSS JOIN LATERAL analytics.next_alert_evidence(h.tenant_id,h.rule_id,h.active_revision) e
-            WHERE h.tenant_id=$1 AND h.rule_id=$2 FOR UPDATE OF a
-        "#,tenant,rule).fetch_one(&mut *tx).await?;
+                JOIN analytics.alert_rule_revisions r ON r.tenant_id = h.tenant_id
+                    AND r.rule_id = h.rule_id
+                    AND r.revision = h.active_revision
+                JOIN analytics.alert_lifecycles a ON a.tenant_id = r.tenant_id
+                    AND a.rule_id = r.rule_id
+                    AND a.revision = r.revision
+                JOIN analytics.alert_rule_activation_changes c ON c.tenant_id = h.tenant_id
+                    AND c.rule_id = h.rule_id
+                    AND c.generation = h.generation
+                CROSS JOIN LATERAL analytics.next_alert_evidence (h.tenant_id, h.rule_id, h.active_revision) e
+            WHERE h.tenant_id = $1
+                AND h.rule_id = $2
+            FOR UPDATE
+                OF a
+            "#,
+            tenant,
+            rule
+        )
+        .fetch_one(&mut *tx)
+        .await?;
         let definition = crate::alert_rules::decode(&row.definition)
             .map_err(|_| AlertProcessingError::InvalidCheckpoint)?;
         let state = decode_checkpoint(&row.phase, row.candidate_since_ms, row.last_event_at_ms)?;
@@ -89,23 +118,104 @@ impl PostgresAlertLifecycle {
         let phase = next.phase().as_str();
         let since = next.candidate_since().map(UnixTimeMillis::get);
         let last = next.last_event().map(UnixTimeMillis::get);
-        sqlx::query!(r#"
-            INSERT INTO analytics.alert_evaluation_receipts(tenant_id,rule_id,revision,evaluation_id,activation_generation,disposition)
-            VALUES($1,$2,$3,$4,$5,$6)
-        "#,&tenant,&rule,row.revision,row.evaluation_id,row.generation,disposition).execute(&mut *tx).await?;
-        sqlx::query!(r#"
-            UPDATE analytics.alert_lifecycles SET phase=$4,candidate_since_ms=$5,last_event_at_ms=$6,
-              activation_generation=$7,version=$8,last_turn_at=clock_timestamp()
-            WHERE tenant_id=$1 AND rule_id=$2 AND revision=$3
-        "#,&tenant,&rule,row.revision,phase,since,last,generation,version).execute(&mut *tx).await?;
+        sqlx::query!(
+            r"
+            INSERT INTO analytics.alert_evaluation_receipts (
+                tenant_id,
+                rule_id,
+                revision,
+                evaluation_id,
+                activation_generation,
+                disposition)
+            VALUES (
+                $1,
+                $2,
+                $3,
+                $4,
+                $5,
+                $6)
+            ",
+            &tenant,
+            &rule,
+            row.revision,
+            row.evaluation_id,
+            row.generation,
+            disposition
+        )
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query!(
+            r"
+            UPDATE
+                analytics.alert_lifecycles
+            SET phase = $4,
+                candidate_since_ms = $5,
+                last_event_at_ms = $6,
+                activation_generation = $7,
+                version = $8,
+                last_turn_at = clock_timestamp()
+            WHERE tenant_id = $1
+                AND rule_id = $2
+                AND revision = $3
+            ",
+            &tenant,
+            &rule,
+            row.revision,
+            phase,
+            since,
+            last,
+            generation,
+            version
+        )
+        .execute(&mut *tx)
+        .await?;
         if changed {
-            sqlx::query!(r#"
+            sqlx::query!(
+                r"
                 WITH transition AS (
-                  INSERT INTO analytics.alert_transitions(tenant_id,rule_id,revision,version,evaluation_id,phase,event_at_ms)
-                  VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING tenant_id,rule_id,revision,version,phase
-                ) INSERT INTO analytics.alert_notification_intents(tenant_id,rule_id,revision,transition_version)
-                  SELECT tenant_id,rule_id,revision,version FROM transition WHERE phase IN ('firing','resolved')
-            "#,&tenant,&rule,row.revision,version,row.evaluation_id,phase,row.end_ms).execute(&mut *tx).await?;
+                    INSERT INTO analytics.alert_transitions (
+                        tenant_id,
+                        rule_id,
+                        revision,
+                        version,
+                        evaluation_id,
+                        phase,
+                        event_at_ms)
+                    VALUES (
+                        $1,
+                        $2,
+                        $3,
+                        $4,
+                        $5,
+                        $6,
+                        $7)
+                RETURNING tenant_id,
+                    rule_id,
+                    revision,
+                    version,
+                    phase)
+                INSERT INTO analytics.alert_notification_intents (
+                    tenant_id,
+                    rule_id,
+                    revision,
+                    transition_version)
+                SELECT tenant_id,
+                    rule_id,
+                    revision,
+                    version
+                FROM transition
+                WHERE phase IN ('firing', 'resolved')
+                ",
+                &tenant,
+                &rule,
+                row.revision,
+                version,
+                row.evaluation_id,
+                phase,
+                row.end_ms
+            )
+            .execute(&mut *tx)
+            .await?;
         }
         tx.commit().await?;
         Ok(true)
@@ -114,15 +224,35 @@ impl PostgresAlertLifecycle {
 async fn lock_candidate(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
 ) -> Result<Option<(String, String)>, AlertProcessingError> {
-    let candidate = sqlx::query!(r#"
-            SELECT h.tenant_id,h.rule_id FROM analytics.alert_rules h
-            JOIN metadata.tenants t USING(tenant_id)
-            JOIN analytics.alert_lifecycles a ON a.tenant_id=h.tenant_id
-              AND a.rule_id=h.rule_id AND a.revision=h.active_revision
-            WHERE t.is_active AND NOT EXISTS(SELECT 1 FROM analytics.work_controls control WHERE control.tenant_id=h.tenant_id AND control.kind='alert_evaluation' AND control.paused) AND EXISTS(SELECT 1 FROM analytics.next_alert_evidence(h.tenant_id,h.rule_id,h.active_revision))
-            ORDER BY a.last_turn_at,h.tenant_id,h.rule_id
-            FOR SHARE OF t SKIP LOCKED FOR UPDATE OF h SKIP LOCKED LIMIT 1
-        "#).fetch_optional(&mut **tx).await?;
+    let candidate = sqlx::query!(
+        r"
+        SELECT h.tenant_id,
+            h.rule_id
+        FROM analytics.alert_rules h
+            JOIN metadata.tenants t USING (tenant_id)
+            JOIN analytics.alert_lifecycles a ON a.tenant_id = h.tenant_id
+                AND a.rule_id = h.rule_id
+                AND a.revision = h.active_revision
+        WHERE t.is_active
+            AND NOT EXISTS (
+                SELECT 1
+                FROM analytics.work_controls control
+                WHERE control.tenant_id = h.tenant_id
+                    AND control.kind = 'alert_evaluation'
+                    AND control.paused)
+            AND EXISTS (
+                SELECT 1
+                FROM analytics.next_alert_evidence (h.tenant_id, h.rule_id, h.active_revision))
+        ORDER BY a.last_turn_at,
+            h.tenant_id,
+            h.rule_id FOR SHARE OF t SKIP LOCKED
+        FOR UPDATE
+            OF h SKIP LOCKED
+        LIMIT 1
+        "
+    )
+    .fetch_optional(&mut **tx)
+    .await?;
     Ok(candidate.map(|c| (c.tenant_id, c.rule_id)))
 }
 fn decode_checkpoint(

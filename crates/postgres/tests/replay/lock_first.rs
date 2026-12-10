@@ -89,10 +89,11 @@ async fn recovery_reclaims_an_expired_replay_turn_after_completion_rolls_back(po
     phase(
         "removing the checkpoint fault",
         PHASE_TIMEOUT,
-        sqlx::raw_sql(
-            "DROP TRIGGER fixture_replay_checkpoint_rollback ON ingestion.replay_sessions;
-             DROP FUNCTION ingestion.fixture_replay_checkpoint_rollback();",
-        )
+        sqlx::raw_sql(indoc::indoc! { r"
+            DROP TRIGGER fixture_replay_checkpoint_rollback ON ingestion.replay_sessions;
+
+            DROP FUNCTION ingestion.fixture_replay_checkpoint_rollback ();
+            " })
         .execute(&pool),
     )
     .await
@@ -154,10 +155,10 @@ async fn complete_through_expiry(
         PHASE_TIMEOUT,
         async {
             let mut barrier = pool.begin().await?;
-            sqlx::query("LOCK TABLE ingestion.decoded_message_results IN SHARE MODE")
+            sqlx::query!("LOCK TABLE ingestion.decoded_message_results IN SHARE MODE")
                 .execute(&mut *barrier)
                 .await?;
-            let pid = sqlx::query_scalar("SELECT pg_backend_pid()")
+            let pid = sqlx::query_scalar!("SELECT pg_backend_pid() AS \"pid!\"")
                 .fetch_one(&mut *barrier)
                 .await?;
             Ok::<_, sqlx::Error>((barrier, pid))
@@ -207,20 +208,22 @@ async fn complete_through_expiry(
 
 async fn install_checkpoint_fault(pool: &PgPool) -> sqlx::Result<()> {
     // Defer this AFTER UPDATE trigger until commit so every completion write runs first.
-    sqlx::raw_sql(
-        r"
-        CREATE FUNCTION ingestion.fixture_replay_checkpoint_rollback()
-        RETURNS trigger LANGUAGE plpgsql AS $$
+    sqlx::raw_sql(indoc::indoc! { r"
+        CREATE FUNCTION ingestion.fixture_replay_checkpoint_rollback ()
+            RETURNS TRIGGER
+            LANGUAGE plpgsql
+            AS $$
         BEGIN
-            RAISE EXCEPTION 'fixture replay checkpoint rollback' USING ERRCODE = 'Z0499';
+            RAISE EXCEPTION 'fixture replay checkpoint rollback'
+                USING ERRCODE = 'Z0499';
         END;
         $$;
 
         CREATE CONSTRAINT TRIGGER fixture_replay_checkpoint_rollback
-        AFTER UPDATE ON ingestion.replay_sessions DEFERRABLE INITIALLY DEFERRED
-        FOR EACH ROW EXECUTE FUNCTION ingestion.fixture_replay_checkpoint_rollback();
-        ",
-    )
+            AFTER UPDATE ON ingestion.replay_sessions DEFERRABLE INITIALLY DEFERRED
+            FOR EACH ROW
+            EXECUTE FUNCTION ingestion.fixture_replay_checkpoint_rollback ();
+        " })
     .execute(pool)
     .await?;
     Ok(())
@@ -234,15 +237,18 @@ async fn wait_for_unlocked_generation(
     let mut ticks = interval(POLL_INTERVAL);
     loop {
         ticks.tick().await;
-        if let Some(generation) = sqlx::query_scalar(
+        if let Some(generation) = sqlx::query_scalar!(
             r"
-            SELECT generation FROM ingestion.replay_work
-            WHERE tenant_id = $1 AND message_id = $2
-            FOR UPDATE SKIP LOCKED
+            SELECT generation
+            FROM ingestion.replay_work
+            WHERE tenant_id = $1
+                AND message_id = $2
+            FOR UPDATE
+                SKIP LOCKED
             ",
+            lease.work.message.tenant_id().as_str(),
+            lease.work.message.id().as_str()
         )
-        .bind(lease.work.message.tenant_id().as_str())
-        .bind(lease.work.message.id().as_str())
         .fetch_optional(&mut *observer)
         .await?
         {
@@ -325,37 +331,44 @@ async fn parked_completion(
     observer: &mut PgConnection,
     controller_pid: i32,
 ) -> sqlx::Result<Option<i32>> {
-    sqlx::query_scalar(
-        r"
-        SELECT activity.pid
+    sqlx::query_scalar!(
+        r#"
+        SELECT activity.pid AS "pid!"
         FROM pg_stat_activity AS activity
-        JOIN pg_locks AS lock ON lock.pid = activity.pid
+            JOIN pg_locks AS lock ON lock.pid = activity.pid
         WHERE activity.datname = current_database()
-          AND lock.locktype = 'relation'
-          AND lock.relation = 'ingestion.decoded_message_results'::regclass
-          AND lock.mode = 'RowExclusiveLock' AND NOT lock.granted
-          AND $1 = ANY(pg_blocking_pids(activity.pid))
-        ",
+            AND lock.locktype = 'relation'
+            AND lock.relation = 'ingestion.decoded_message_results'::regclass
+            AND lock.mode = 'RowExclusiveLock'
+            AND NOT lock.granted
+            AND $1 = ANY (pg_blocking_pids (activity.pid))
+        "#,
+        controller_pid
     )
-    .bind(controller_pid)
     .fetch_optional(observer)
     .await
 }
 
 async fn lease_expired(observer: &mut PgConnection, lease: &ReplayLease) -> sqlx::Result<bool> {
-    sqlx::query_scalar(
-        r"
-        SELECT lease_until_ms <= floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint
+    sqlx::query_scalar!(
+        r#"
+        SELECT lease_until_ms <= floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint AS "expired!"
         FROM ingestion.replay_work
-        WHERE tenant_id = $1 AND message_id = $2 AND session_id = $3 AND sequence = $4
-          AND generation = $5 AND status = 'pending' AND lease_until_ms IS NOT NULL
-        ",
+        WHERE tenant_id = $1
+            AND message_id = $2
+            AND session_id = $3
+            AND SEQUENCE =
+                $4
+                AND generation = $5
+                AND status = 'pending'
+                AND lease_until_ms IS NOT NULL
+        "#,
+        lease.work.message.tenant_id().as_str(),
+        lease.work.message.id().as_str(),
+        &lease.work.session,
+        i64::from(lease.work.sequence),
+        lease.generation
     )
-    .bind(lease.work.message.tenant_id().as_str())
-    .bind(lease.work.message.id().as_str())
-    .bind(&lease.work.session)
-    .bind(i64::from(lease.work.sequence))
-    .bind(lease.generation)
     .fetch_one(observer)
     .await
 }

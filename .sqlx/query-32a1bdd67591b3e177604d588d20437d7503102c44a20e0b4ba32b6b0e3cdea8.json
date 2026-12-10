@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE analytics.alert_lifecycles SET phase = 'firing' WHERE rule_id = 'high'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "32a1bdd67591b3e177604d588d20437d7503102c44a20e0b4ba32b6b0e3cdea8"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE public._sqlx_migrations SET checksum = decode('00', 'hex') WHERE version = 1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "60ab7337c3b8870d46b84350e012d97ec35f37312d5ec8e7f383aa6463228d00"
+}

@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                    SELECT count(*) + history.export_slots ($1) < $2::integer\n                        AND COALESCE(sum(reserved_bytes::numeric), 0) + history.export_bytes ($1) + $3::numeric + (\n                            SELECT COALESCE(sum(octet_length(payload)::numeric), 0)\n                            FROM history.restore_jobs\n                            WHERE tenant_id = $1\n                                AND status = 'ready'\n                                AND expires_at > clock_timestamp()) <= $4::bigint AS \"allowed!\"\n                    FROM history.work_reservations\n                    WHERE tenant_id = $1\n                    ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "allowed!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int4",
+        "Numeric",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "b683540c8d7760d518b03cd5cadd290d2db5004d0d4d2d7be03b856f88c14f35"
+}

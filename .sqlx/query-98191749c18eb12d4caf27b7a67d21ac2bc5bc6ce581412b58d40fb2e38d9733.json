@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE\n            history.export_jobs\n        SET lease_until = clock_timestamp() + interval '3 seconds'\n        WHERE job_id = $1\n        RETURNING floor(extract(epoch FROM lease_until) * 1000)::bigint AS \"lease_until_ms!\"\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "lease_until_ms!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "98191749c18eb12d4caf27b7a67d21ac2bc5bc6ce581412b58d40fb2e38d9733"
+}

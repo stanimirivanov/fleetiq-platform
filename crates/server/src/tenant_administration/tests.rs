@@ -31,11 +31,25 @@ async fn setup(pool: &PgPool) -> Router {
         ))
         .await
         .unwrap();
-    sqlx::query("INSERT INTO identity.actors (actor_id) VALUES ('admin-a'), ('admin-b')")
+    sqlx::query!("INSERT INTO identity.actors ( actor_id) VALUES ( 'admin-a'), ( 'admin-b')")
         .execute(pool)
         .await
         .unwrap();
-    sqlx::query("INSERT INTO identity.external_actor_identities (authority_id, subject, actor_id) VALUES ('workload', 'administrator', 'admin-a')").execute(pool).await.unwrap();
+    sqlx::query!(
+        r"
+        INSERT INTO identity.external_actor_identities (
+            authority_id,
+            subject,
+            actor_id)
+        VALUES (
+            'workload',
+            'administrator',
+            'admin-a')
+        "
+    )
+    .execute(pool)
+    .await
+    .unwrap();
     router(pool, "operator")
 }
 fn router(pool: &PgPool, subject: &str) -> Router {

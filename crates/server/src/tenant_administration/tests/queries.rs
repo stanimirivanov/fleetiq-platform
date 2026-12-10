@@ -180,7 +180,7 @@ async fn malformed_pages_and_bodies_are_rejected_without_writes(pool: PgPool) {
         StatusCode::BAD_REQUEST
     );
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM identity.tenant_provisionings")
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM identity.tenant_provisionings")
             .fetch_one(&pool)
             .await
             .unwrap(),

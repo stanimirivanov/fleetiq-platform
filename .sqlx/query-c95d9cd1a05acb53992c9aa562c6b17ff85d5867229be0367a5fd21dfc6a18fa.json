@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO identity.platform_access_changes (\n            change_id,\n            administrator_actor_id,\n            target_actor_id,\n            action,\n            change_kind,\n            recorded_at_ms,\n            state_changed)\n        VALUES (\n            $1,\n            'operator-a',\n            'target-a',\n            $2,\n            $3,\n            $4,\n            $5)\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Int8",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c95d9cd1a05acb53992c9aa562c6b17ff85d5867229be0367a5fd21dfc6a18fa"
+}

@@ -1,0 +1,33 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO history.asset_property_changes (\n                tenant_id,\n                message_id,\n                protocol_package_id,\n                protocol_package_version,\n                output_index,\n                binding_id,\n                binding_revision,\n                event_time_basis,\n                event_at_ms,\n                resolution_effective_at_ms,\n                resolution_known_at_ms)\n            VALUES (\n                $1,\n                $2,\n                $3,\n                $4,\n                $5,\n                $6,\n                $7,\n                $8,\n                $9,\n                $10,\n                $11)\n            ON CONFLICT ON CONSTRAINT pk_asset_property_changes\n                DO NOTHING\n            RETURNING TRUE AS \"inserted!\"\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "inserted!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Int8",
+        "Text",
+        "Numeric",
+        "Text",
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "561c4cb01e3b7afdc7f5f3c2f46e2d0a46b90f72e1c778f73e4b9753c02f55be"
+}

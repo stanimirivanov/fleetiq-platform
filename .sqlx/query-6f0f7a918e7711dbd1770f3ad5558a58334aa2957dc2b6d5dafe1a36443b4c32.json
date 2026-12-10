@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE\n            history.restore_jobs\n        SET status = 'expired',\n            payload = NULL\n        WHERE tenant_id = $1\n            AND manifest_id IN (\n                SELECT manifest_id\n                FROM history.restore_jobs\n                WHERE tenant_id = $1\n                    AND expires_at <= clock_timestamp()\n                    AND status IN ('pending', 'ready')\n                ORDER BY (payload IS NULL),\n                    expires_at,\n                    manifest_id\n                FOR UPDATE\n                    SKIP LOCKED\n                LIMIT 16)\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6f0f7a918e7711dbd1770f3ad5558a58334aa2957dc2b6d5dafe1a36443b4c32"
+}

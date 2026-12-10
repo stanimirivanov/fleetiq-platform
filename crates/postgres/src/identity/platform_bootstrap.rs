@@ -38,29 +38,33 @@ impl PlatformBootstrapRepository for PostgresPlatformBootstrap {
         let identity = request.external_identity();
 
         let insert = sqlx::query!(
-            r#"
-            INSERT INTO identity.platform_bootstrap
-                (singleton, actor_id, authority_id, subject, recorded_at_ms)
-            VALUES (TRUE, $1, $2, $3, $4)
-            ON CONFLICT DO NOTHING
-            "#,
+            r"
+            INSERT INTO identity.platform_bootstrap (
+                singleton,
+                actor_id,
+                authority_id,
+                subject,
+                recorded_at_ms)
+            VALUES (
+                TRUE,
+                $1,
+                $2,
+                $3,
+                $4)
+            ON CONFLICT
+                DO NOTHING
+            ",
             request.actor_id().as_str(),
             identity.authority_id().as_str(),
             identity.subject().as_str(),
-            request.recorded_at().get(),
+            request.recorded_at().get()
         )
         .execute(&mut *transaction)
         .await
         .map_err(repository_error)?;
 
         if insert.rows_affected() == 0 {
-            let existing = sqlx::query!(
-                r#"
-                SELECT actor_id, authority_id, subject
-                FROM identity.platform_bootstrap
-                WHERE singleton = TRUE
-                "#,
-            )
+            let existing = sqlx::query!("SELECT actor_id, authority_id, subject FROM identity.platform_bootstrap WHERE singleton = TRUE")
             .fetch_one(&mut *transaction)
             .await
             .map_err(repository_error)?;
@@ -77,37 +81,52 @@ impl PlatformBootstrapRepository for PostgresPlatformBootstrap {
         }
 
         sqlx::query!(
-            "INSERT INTO identity.actors (actor_id) VALUES ($1)",
-            request.actor_id().as_str(),
+            "INSERT INTO identity.actors ( actor_id) VALUES ( $1)",
+            request.actor_id().as_str()
         )
         .execute(&mut *transaction)
         .await
         .map_err(repository_error)?;
 
         sqlx::query!(
-            r#"
-            INSERT INTO identity.external_actor_identities
-                (authority_id, subject, actor_id)
-            VALUES ($1, $2, $3)
-            "#,
+            r"
+            INSERT INTO identity.external_actor_identities (
+                authority_id,
+                subject,
+                actor_id)
+            VALUES (
+                $1,
+                $2,
+                $3)
+            ",
             identity.authority_id().as_str(),
             identity.subject().as_str(),
-            request.actor_id().as_str(),
+            request.actor_id().as_str()
         )
         .execute(&mut *transaction)
         .await
         .map_err(repository_error)?;
 
         sqlx::query!(
-            r#"
-            INSERT INTO identity.platform_action_grants (actor_id, action)
+            r"
+            INSERT INTO identity.platform_action_grants (
+                actor_id,
+                action)
             VALUES
-                ($1, 'platform.access.manage'),
-                ($1, 'identity.manage'),
-                ($1, 'tenant.provision'),
-                ($1, 'tenant.lifecycle.manage')
-            "#,
-            request.actor_id().as_str(),
+                (
+                    $1,
+                    'platform.access.manage'),
+                (
+                    $1,
+                    'identity.manage'),
+                (
+                    $1,
+                    'tenant.provision'),
+                (
+                    $1,
+                    'tenant.lifecycle.manage')
+            ",
+            request.actor_id().as_str()
         )
         .execute(&mut *transaction)
         .await

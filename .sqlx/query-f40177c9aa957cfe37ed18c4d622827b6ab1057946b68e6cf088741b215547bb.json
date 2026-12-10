@@ -1,0 +1,27 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO metadata.protocol_package_releases (\n                tenant_id,\n                protocol_package_id,\n                protocol_package_version,\n                artifact_sha256,\n                artifact_size_bytes)\n            VALUES (\n                $1,\n                $2,\n                $3,\n                $4,\n                $5)\n            ON CONFLICT\n                DO NOTHING\n            RETURNING TRUE AS \"inserted!\"\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "inserted!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Bytea",
+        "Numeric"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "f40177c9aa957cfe37ed18c4d622827b6ab1057946b68e6cf088741b215547bb"
+}

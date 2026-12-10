@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                SELECT identity.latest_revision\n                FROM metadata.signal_bindings AS IDENTITY\n                WHERE identity.tenant_id = $1\n                    AND identity.binding_id = $2\n                FOR UPDATE\n                ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "latest_revision",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "metadata.signal_bindings",
+            "name": "latest_revision"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "47a6923c4e9fdece9afda7e0546097467ecd01f1bfc5e5d2227ba088ab1ae640"
+}
