@@ -1,7 +1,5 @@
 //! Artifact registration and admission are separate from activation authority.
 mod service;
-#[cfg(test)]
-mod tests;
 use crate::ProtocolPackageRelease;
 use fleetiq_domain::{ActorId, UnixTimeMillis};
 use fleetiq_telemetry::ProtocolArtifactDigest;

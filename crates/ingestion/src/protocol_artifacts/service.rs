@@ -4,7 +4,7 @@ use super::{
 };
 use crate::{ProtocolPackageCatalog, ProtocolPackageRegistrationOutcome, ProtocolPackageRelease};
 use fleetiq_access::{AuthorizedTenant, ManageProtocols};
-use fleetiq_domain::UnixTimeMillis;
+use fleetiq_domain::{TenantId, UnixTimeMillis};
 use fleetiq_telemetry::{ProtocolArtifactDigest, ProtocolPackageRef};
 use std::{error::Error, fmt};
 
@@ -70,7 +70,7 @@ impl<C: ProtocolPackageCatalog, S: ProtocolArtifactStore, V: ProtocolCompiler>
     }
     /// Finds only a fully stored release; catalogue registration alone is insufficient.
     /// # Errors
-    /// Reports storage/reconstruction failure and rejects inconsistent content.
+    /// Reports catalogue/storage failure and rejects mismatched release keys or bytes.
     pub async fn find(
         &self,
         authorization: AuthorizedTenant<ManageProtocols>,
@@ -78,10 +78,8 @@ impl<C: ProtocolPackageCatalog, S: ProtocolArtifactStore, V: ProtocolCompiler>
     ) -> Result<Option<ProtocolPackageRelease>, ProtocolPackageServiceError<C::Error, S::Error>>
     {
         let Some(release) = self
-            .catalog
-            .find(authorization.tenant_id(), package)
-            .await
-            .map_err(ProtocolPackageServiceError::Catalog)?
+            .find_release(authorization.tenant_id(), package)
+            .await?
         else {
             return Ok(None);
         };
@@ -100,7 +98,8 @@ impl<C: ProtocolPackageCatalog, S: ProtocolArtifactStore, V: ProtocolCompiler>
     }
     /// Explicitly admits one stored release/world and preserves first-receipt evidence.
     /// # Errors
-    /// Reports absence, corrupt bytes, compiler rejection/capacity or storage failure.
+    /// Reports absence, inconsistent release keys, bytes or receipts, compiler
+    /// failure, or storage failure.
     pub async fn admit(
         &self,
         authorization: AuthorizedTenant<ManageProtocols>,
@@ -109,10 +108,8 @@ impl<C: ProtocolPackageCatalog, S: ProtocolArtifactStore, V: ProtocolCompiler>
         now: UnixTimeMillis,
     ) -> Result<ProtocolAdmission, ProtocolPackageServiceError<C::Error, S::Error>> {
         let release = self
-            .catalog
-            .find(authorization.tenant_id(), package)
-            .await
-            .map_err(ProtocolPackageServiceError::Catalog)?
+            .find_release(authorization.tenant_id(), package)
+            .await?
             .ok_or(ProtocolPackageServiceError::NotFound)?;
         let artifact = self
             .store
@@ -129,29 +126,68 @@ impl<C: ProtocolPackageCatalog, S: ProtocolArtifactStore, V: ProtocolCompiler>
             .await
             .map_err(ProtocolPackageServiceError::Store)?
         {
-            return Ok(receipt);
+            return Self::validate_receipt(receipt, &release, world);
         }
         self.compiler
             .validate(&artifact, world)
             .await
             .map_err(ProtocolPackageServiceError::Compiler)?;
-        self.store
-            .record(&ProtocolAdmission {
-                release,
-                world,
-                policy_version: PROTOCOL_ADMISSION_POLICY,
-                actor_id: authorization.actor_id().clone(),
-                admitted_at: now,
-            })
+        let candidate = ProtocolAdmission {
+            release,
+            world,
+            policy_version: PROTOCOL_ADMISSION_POLICY,
+            actor_id: authorization.actor_id().clone(),
+            admitted_at: now,
+        };
+        let recorded = self
+            .store
+            .record(&candidate)
             .await
-            .map_err(ProtocolPackageServiceError::Store)
+            .map_err(ProtocolPackageServiceError::Store)?;
+        Self::validate_receipt(recorded, &candidate.release, world)
+    }
+
+    fn validate_receipt(
+        receipt: ProtocolAdmission,
+        release: &ProtocolPackageRelease,
+        world: ProtocolAdmissionWorld,
+    ) -> Result<ProtocolAdmission, ProtocolPackageServiceError<C::Error, S::Error>> {
+        if &receipt.release != release
+            || receipt.world != world
+            || receipt.policy_version != PROTOCOL_ADMISSION_POLICY
+        {
+            return Err(ProtocolPackageServiceError::AdapterContractViolation);
+        }
+        // An exact receipt may come from an earlier or concurrent admission.
+        Ok(receipt)
+    }
+
+    async fn find_release(
+        &self,
+        tenant: &TenantId,
+        package: &ProtocolPackageRef,
+    ) -> Result<Option<ProtocolPackageRelease>, ProtocolPackageServiceError<C::Error, S::Error>>
+    {
+        let release = self
+            .catalog
+            .find(tenant, package)
+            .await
+            .map_err(ProtocolPackageServiceError::Catalog)?;
+        if release
+            .as_ref()
+            .is_some_and(|release| release.tenant_id() != tenant || release.package() != package)
+        {
+            return Err(ProtocolPackageServiceError::AdapterContractViolation);
+        }
+        Ok(release)
     }
 }
 /// Redacted workflow outcomes. Error sources retain boundary-specific diagnostics.
-#[derive(Debug)]
 pub enum ProtocolPackageServiceError<C, S> {
     /// Requested release or its bytes do not exist in the authorized tenant.
     NotFound,
+    /// An adapter returned a result outside the requested release or admission scope.
+    AdapterContractViolation,
     /// Artifact digest/length does not match its declared immutable identity.
     ContentMismatch,
     /// Release catalogue operation failed, possibly after a durable commit.
@@ -160,6 +196,18 @@ pub enum ProtocolPackageServiceError<C, S> {
     Store(S),
     /// Isolated compilation did not succeed; no evidence was recorded.
     Compiler(ProtocolCompilerError),
+}
+impl<C, S> fmt::Debug for ProtocolPackageServiceError<C, S> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::NotFound => "NotFound",
+            Self::AdapterContractViolation => "AdapterContractViolation",
+            Self::ContentMismatch => "ContentMismatch",
+            Self::Catalog(_) => "Catalog",
+            Self::Store(_) => "Store",
+            Self::Compiler(error) => return f.debug_tuple("Compiler").field(error).finish(),
+        })
+    }
 }
 impl<C, S> fmt::Display for ProtocolPackageServiceError<C, S> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -172,7 +220,7 @@ impl<C: Error + 'static, S: Error + 'static> Error for ProtocolPackageServiceErr
             Self::Catalog(e) => Some(e),
             Self::Store(e) => Some(e),
             Self::Compiler(e) => Some(e),
-            Self::NotFound | Self::ContentMismatch => None,
+            Self::NotFound | Self::ContentMismatch | Self::AdapterContractViolation => None,
         }
     }
 }

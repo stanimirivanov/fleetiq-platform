@@ -62,10 +62,13 @@ Cancellation keeps the slot occupied until the supervisor terminates/reaps the
 child. There is no native-code cache, automatic retry or activation side effect.
 
 A successful compile followed by an uncertain database commit is retried using
-the same release/world; first durable evidence wins. Existing admission is valid
-only for its exact policy version. Keep artifact rows/evidence in database
-backup/restore. Retention requires a reviewed future migration; do not delete
-immutable evidence to force re-admission. Container/host capacity and kernel
+the same release and world. The first durable evidence wins. The service
+verifies that returned receipts match the exact tenant-owned release, including
+digest and length, the requested WIT world, and the current policy version.
+Inconsistent catalogue keys or receipts return the standard internal-error
+response. Keep artifact rows and receipts in database backup and restore.
+Retention requires a reviewed future migration. Preserve immutable evidence
+when requesting fresh admission. Container and host capacity and kernel
 isolation remain separate deployment responsibilities.
 
 See [ADR 0112](../adr/0112-store-and-isolate-protocol-admission.md) for trade-offs
