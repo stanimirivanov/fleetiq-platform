@@ -25,7 +25,10 @@ pub struct TenantAccessChangeRequest {
 }
 
 impl TenantAccessChangeRequest {
-    /// Creates a request with host-assigned identity and recorded time.
+    /// Creates a request whose host-assigned time is part of the command content.
+    ///
+    /// Use [`Self::for_delivery`] when the host assigns a fresh receipt time on
+    /// each delivery and a retry must retain the first durable receipt time.
     pub const fn new(
         change_id: TenantAccessChangeId,
         target_actor_id: ActorId,
@@ -117,6 +120,120 @@ impl TenantAccessChange {
     /// Checks stored time under the explicit retry policy.
     ///
     /// Persistence must also compare every identity and business field.
+    ///
+    /// # Examples
+    ///
+    /// When the other command fields match, an exact retry matches its original
+    /// time. A delivery retry can propose a later receipt time while retaining
+    /// the first durable receipt in the repository.
+    ///
+    /// ```
+    /// # use std::convert::Infallible;
+    /// use std::future::{Future, ready};
+    /// # use fleetiq_access::{
+    /// #     AccessDecision, ActorIdentityResolver, AuthorizedTenant, CallerAuthenticationService,
+    /// #     ExternalIdentityAuthenticator, ManageAccess, TenantAccessPolicy, TenantAccessRequest,
+    /// #     TenantAuthorizationService,
+    /// # };
+    /// use fleetiq_access::TenantAction;
+    /// # use fleetiq_domain::{
+    /// #     ExternalIdentity, ExternalIdentitySubject, IdentityAuthorityId, TenantId,
+    /// # };
+    /// use fleetiq_domain::{ActorId, TenantAccessChangeId, UnixTimeMillis};
+    /// use fleetiq_identity::{
+    ///     TenantAccessAdministration, TenantAccessAdministrationRepository, TenantAccessChange,
+    ///     TenantAccessChangeEffect, TenantAccessChangeKind, TenantAccessChangeOutcome,
+    ///     TenantAccessChangeRequest,
+    /// };
+    /// #
+    /// # struct TestAuthenticator(ExternalIdentity);
+    /// # impl ExternalIdentityAuthenticator for TestAuthenticator {
+    /// #     type Credential = ();
+    /// #     type Error = Infallible;
+    /// #     fn authenticate(
+    /// #         &self, _: &(),
+    /// #     ) -> impl Future<Output = Result<Option<ExternalIdentity>, Infallible>> + Send {
+    /// #         ready(Ok(Some(self.0.clone())))
+    /// #     }
+    /// # }
+    /// # struct TestResolver(ExternalIdentity, ActorId);
+    /// # impl ActorIdentityResolver for TestResolver {
+    /// #     type Error = Infallible;
+    /// #     fn resolve(
+    /// #         &self, identity: &ExternalIdentity,
+    /// #     ) -> impl Future<Output = Result<Option<ActorId>, Infallible>> + Send {
+    /// #         ready(Ok((identity == &self.0).then(|| self.1.clone())))
+    /// #     }
+    /// # }
+    /// # struct TestPolicy;
+    /// # impl TenantAccessPolicy for TestPolicy {
+    /// #     type Error = Infallible;
+    /// #     fn evaluate(
+    /// #         &self, request: &TenantAccessRequest,
+    /// #     ) -> impl Future<Output = Result<AccessDecision, Infallible>> + Send {
+    /// #         assert_eq!(request.action(), TenantAction::ManageAccess);
+    /// #         ready(Ok(AccessDecision::Allow))
+    /// #     }
+    /// # }
+    /// # async fn authorize() -> Result<AuthorizedTenant<ManageAccess>, Box<dyn std::error::Error>> {
+    /// #     let identity = ExternalIdentity::new(IdentityAuthorityId::new("authority")?,
+    /// #         ExternalIdentitySubject::new("registered-admin")?);
+    /// #     let actor = CallerAuthenticationService::new(
+    /// #         TestAuthenticator(identity.clone()), TestResolver(identity, ActorId::new("admin")?),
+    /// #     ).authenticate(&()).await?;
+    /// #     Ok(TenantAuthorizationService::new(TestPolicy)
+    /// #         .authorize::<ManageAccess>(actor, TenantId::new("tenant")?).await?)
+    /// # }
+    ///
+    /// // The other command fields are already known to match in this example.
+    /// struct StoredReceipt(UnixTimeMillis);
+    ///
+    /// impl TenantAccessAdministrationRepository for StoredReceipt {
+    ///     type Error = std::io::Error;
+    ///
+    ///     fn apply<'a>(
+    ///         &'a self,
+    ///         change: &'a TenantAccessChange,
+    ///     ) -> impl Future<Output = Result<TenantAccessChangeOutcome, Self::Error>> + Send + 'a {
+    ///         ready(if change.accepts_recorded_at(self.0) {
+    ///             Ok(TenantAccessChangeOutcome::AlreadyRecorded(
+    ///                 TenantAccessChangeEffect::StateChanged,
+    ///             ))
+    ///         } else {
+    ///             Err(std::io::Error::other("command time differs from the stored time"))
+    ///         })
+    ///     }
+    /// }
+    ///
+    /// # #[tokio::main(flavor = "current_thread")]
+    /// # async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    /// let first_receipt = UnixTimeMillis::new(100);
+    /// let later_receipt = UnixTimeMillis::new(200);
+    /// let service = TenantAccessAdministration::new(StoredReceipt(first_receipt));
+    /// let change_id = TenantAccessChangeId::new("grant-telemetry")?;
+    /// let target = ActorId::new("operator")?;
+    /// let action = TenantAction::ReadTelemetry;
+    /// let kind = TenantAccessChangeKind::Grant;
+    ///
+    /// let exact_retry = TenantAccessChangeRequest::new(
+    ///     change_id.clone(), target.clone(), action, kind, first_receipt,
+    /// );
+    /// let original_outcome =
+    ///     TenantAccessChangeOutcome::AlreadyRecorded(TenantAccessChangeEffect::StateChanged);
+    /// assert_eq!(service.apply(authorize().await?, exact_retry).await?, original_outcome);
+    ///
+    /// let changed_time = TenantAccessChangeRequest::new(
+    ///     change_id.clone(), target.clone(), action, kind, later_receipt,
+    /// );
+    /// assert!(service.apply(authorize().await?, changed_time).await.is_err());
+    ///
+    /// let delivery_retry = TenantAccessChangeRequest::for_delivery(
+    ///     change_id, target, action, kind, later_receipt,
+    /// );
+    /// assert_eq!(service.apply(authorize().await?, delivery_retry).await?, original_outcome);
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn accepts_recorded_at(&self, stored: UnixTimeMillis) -> bool {
         self.recorded_at.accepts(stored)
     }
@@ -183,6 +300,23 @@ where
     /// The authorization evidence is consumed so it cannot be reused for a
     /// second administration command. Tenant and administrator identity are
     /// derived from that evidence rather than caller-provided request fields.
+    ///
+    /// Evidence for reading metadata cannot authorize a grant change.
+    ///
+    /// ```compile_fail,E0308
+    /// use fleetiq_access::{AuthorizedTenant, ReadMetadata};
+    /// use fleetiq_identity::{
+    ///     TenantAccessAdministration, TenantAccessAdministrationRepository, TenantAccessChangeRequest,
+    /// };
+    ///
+    /// async fn apply_change<R: TenantAccessAdministrationRepository>(
+    ///     service: &TenantAccessAdministration<R>,
+    ///     evidence: AuthorizedTenant<ReadMetadata>,
+    ///     request: TenantAccessChangeRequest,
+    /// ) {
+    ///     let _outcome = service.apply(evidence, request).await;
+    /// }
+    /// ```
     ///
     /// # Errors
     ///

@@ -5,12 +5,11 @@ use std::{
     future::{Future, ready},
 };
 
-use fleetiq_domain::{ActorId, ExternalIdentity, ExternalIdentitySubject, IdentityAuthorityId};
-
-use crate::{
+use fleetiq_access::{
     ActorIdentityResolver, AuthenticatedActor, CallerAuthenticationService,
     ExternalIdentityAuthenticator,
 };
+use fleetiq_domain::{ActorId, ExternalIdentity, ExternalIdentitySubject, IdentityAuthorityId};
 
 struct FixedAuthenticator;
 

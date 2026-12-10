@@ -11,10 +11,9 @@ use fleetiq_access::{
 
 #[cfg(test)]
 use fleetiq_access::{
-    AccessDecision, ActorIdentityResolver, AuthenticatedActor, CallerAuthenticationService,
-    ExternalIdentityAuthenticator, PlatformAccessPolicy, PlatformAccessRequest,
-    PlatformActionMarker, PlatformAuthorizationService, TenantAccessPolicy, TenantAccessRequest,
-    TenantActionMarker, TenantAuthorizationService,
+    AccessDecision, PlatformAccessPolicy, PlatformAccessRequest, PlatformActionMarker,
+    PlatformAuthorizationService, TenantAccessPolicy, TenantAccessRequest, TenantActionMarker,
+    TenantAuthorizationService,
 };
 
 mod actor_catalog;
