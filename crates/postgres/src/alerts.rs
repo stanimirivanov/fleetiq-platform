@@ -4,6 +4,7 @@ use fleetiq_domain::UnixTimeMillis;
 use sqlx::PgPool;
 
 /// Trusted worker adapter; no operator authorization or network delivery surface.
+#[derive(Debug)]
 pub struct PostgresAlertLifecycle(PgPool);
 impl PostgresAlertLifecycle {
     /// Uses a checked-schema pool with bounded statement deadlines.

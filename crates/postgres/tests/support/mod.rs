@@ -41,7 +41,7 @@ impl ActorIdentityResolver for TestResolver {
     }
 }
 
-pub async fn authenticated_actor(actor_id: &str) -> AuthenticatedActor {
+pub(super) async fn authenticated_actor(actor_id: &str) -> AuthenticatedActor {
     CallerAuthenticationService::new(TestAuthenticator, TestResolver)
         .authenticate(&ActorId::new(actor_id).expect("valid test actor ID"))
         .await

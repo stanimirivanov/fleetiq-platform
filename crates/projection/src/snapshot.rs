@@ -4,6 +4,7 @@ use fleetiq_access::{AuthorizedTenant, ReadTelemetry};
 use fleetiq_domain::SignalTarget;
 use fleetiq_history::StoredPropertyChange;
 use fleetiq_live::{ProjectionRevision, ProjectionSnapshot};
+use std::fmt;
 /// One exact property version at a committed tenant projection revision.
 ///
 /// Generation changes on rebuild. The revision never resets within a tenant.
@@ -56,6 +57,14 @@ impl CurrentPropertySnapshot {
 /// Application boundary preventing metadata authority from granting telemetry access.
 pub struct CurrentStateService<R> {
     repository: R,
+}
+
+impl<R> fmt::Debug for CurrentStateService<R> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("CurrentStateService")
+            .finish_non_exhaustive()
+    }
 }
 impl<R> CurrentStateService<R> {
     /// Composes the consistent read port.

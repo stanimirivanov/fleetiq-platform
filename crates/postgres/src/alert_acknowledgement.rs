@@ -4,6 +4,7 @@ use fleetiq_analytics::AlertRuleId;
 use fleetiq_domain::{ActorId, UnixTimeMillis};
 use sqlx::PgPool;
 /// Original receipt for acknowledging one existing phase-transition version.
+#[derive(Debug)]
 pub struct AlertAcknowledgement {
     /// Existing lifecycle version; acknowledgement never increments it.
     pub version: i64,
@@ -13,6 +14,7 @@ pub struct AlertAcknowledgement {
     pub recorded_at: UnixTimeMillis,
 }
 /// Typed current-authority acknowledgement adapter; no rule or notification writes.
+#[derive(Debug)]
 pub struct PostgresAlertAcknowledgement(PgPool);
 impl PostgresAlertAcknowledgement {
     /// Uses a checked-schema pool.

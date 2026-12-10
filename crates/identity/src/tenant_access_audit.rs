@@ -22,7 +22,10 @@ pub struct TenantAccessAuditEntry {
 
 impl TenantAccessAuditEntry {
     /// Reconstructs one complete durable audit record.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "Reconstructs the full durable tenant grant-change record, including its scope, exact action, and command effect"
+    )]
     pub const fn new(
         change_id: TenantAccessChangeId,
         tenant_id: TenantId,

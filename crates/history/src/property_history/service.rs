@@ -4,7 +4,7 @@ use crate::{AssetPropertyChangeView, StoredPropertyChange};
 use fleetiq_access::{AuthorizedTenant, ReadTelemetry};
 use fleetiq_domain::{SignalTarget, TenantId};
 use fleetiq_semantics::AssetPropertyChangeId;
-use std::future::Future;
+use std::{fmt, future::Future};
 
 /// Set-based hot-history port; implementations must not query once per entry.
 pub trait PropertyHistoryView: AssetPropertyChangeView {
@@ -24,6 +24,14 @@ pub trait PropertyHistoryView: AssetPropertyChangeView {
 /// Protected history use cases; metadata authority cannot be substituted.
 pub struct PropertyHistoryService<V> {
     pub(super) view: V,
+}
+
+impl<V> fmt::Debug for PropertyHistoryService<V> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("PropertyHistoryService")
+            .finish_non_exhaustive()
+    }
 }
 impl<V> PropertyHistoryService<V> {
     /// Composes the consumer-owned read adapter.

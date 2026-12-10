@@ -1,7 +1,7 @@
 //! Explicit generation-bound temporary restore; never ingestion replay or deletion authority.
 use crate::{StoredPropertyChange, archive_work::ArchiveObject};
 use fleetiq_domain::TenantId;
-use std::future::Future;
+use std::{fmt, future::Future};
 /// Redacted restore failure; durable requests remain recoverable.
 #[derive(Debug)]
 pub struct RestoreFailure;
@@ -54,7 +54,7 @@ pub enum RestoreStatus {
     Expired,
 }
 /// One database-owned attempt with frozen immutable object identity.
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub struct RestoreLease {
     /// Owner of the request, manifest and temporary copy.
     pub tenant: TenantId,
@@ -71,6 +71,16 @@ pub struct RestoreLease {
 pub struct RestoredSegment {
     bytes: Vec<u8>,
     changes: Vec<StoredPropertyChange>,
+}
+
+impl fmt::Debug for RestoredSegment {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("RestoredSegment")
+            .field("byte_len", &self.bytes.len())
+            .field("change_count", &self.changes.len())
+            .finish_non_exhaustive()
+    }
 }
 impl RestoredSegment {
     /// Accepts evidence from a trusted verifying decoder, not arbitrary caller file bytes.
@@ -92,6 +102,7 @@ impl RestoredSegment {
     }
 }
 /// Explicit admission and claim outcome.
+#[derive(Debug)]
 pub enum RestoreClaim {
     /// No claimable work for this exact ticket.
     Idle,

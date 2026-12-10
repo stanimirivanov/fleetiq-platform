@@ -238,7 +238,7 @@ pub fn summarize(
 }
 
 /// Explicit trusted producer request; no automatic cross-tier scan or side effect.
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub struct NumericRequest {
     tenant: fleetiq_domain::TenantId,
     target: fleetiq_domain::SignalTarget,

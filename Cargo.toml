@@ -54,12 +54,15 @@ tower = { version = "0.5.2", default-features = false, features = ["util"] }
 wasmtime = { version = "51.0.1", default-features = false, features = ["anyhow", "component-model", "cranelift", "runtime", "std"] }
 
 [workspace.lints.rust]
+missing_debug_implementations = "deny"
 missing_docs = "deny"
+unreachable_pub = "deny"
 unsafe_code = "deny"
 
 [workspace.lints.clippy]
 all = { level = "deny", priority = -1 }
 pedantic = { level = "deny", priority = -1 }
+allow_attributes_without_reason = "deny"
 expect_used = "deny"
 indexing_slicing = "deny"
 unwrap_used = "deny"

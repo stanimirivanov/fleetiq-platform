@@ -5,6 +5,7 @@ use fleetiq_postgres::{PostgresExports, PostgresRestore};
 use std::{env, error::Error, time::Duration};
 
 /// Committed row counts from one successful cleanup turn.
+#[derive(Debug)]
 pub struct HistoryCleanupCounts {
     /// Restore requests expired.
     pub restores: u64,

@@ -1,5 +1,5 @@
 use super::*;
-pub async fn seed(pool: &PgPool) -> ProtocolRouteSelection {
+pub(super) async fn seed(pool: &PgPool) -> ProtocolRouteSelection {
     sqlx::raw_sql("INSERT INTO metadata.tenants(tenant_id) VALUES ('tenant-a'),('tenant-b');
         INSERT INTO identity.actors(actor_id) VALUES ('operator-a'),('operator-b');
         INSERT INTO metadata.asset_type_definitions(tenant_id,type_id,version,display_name,property_count) VALUES ('tenant-a','equipment',1,'Equipment',0),('tenant-b','equipment',1,'Equipment',0);
@@ -41,7 +41,10 @@ pub async fn seed(pool: &PgPool) -> ProtocolRouteSelection {
     }
     selection
 }
-pub fn command(expected: u32, selection: Option<ProtocolRouteSelection>) -> ProtocolRouteCommand {
+pub(super) fn command(
+    expected: u32,
+    selection: Option<ProtocolRouteSelection>,
+) -> ProtocolRouteCommand {
     ProtocolRouteCommand {
         tenant_id: TenantId::new("tenant-a").unwrap(),
         device_asset_id: AssetId::new("device-a").unwrap(),
@@ -52,7 +55,7 @@ pub fn command(expected: u32, selection: Option<ProtocolRouteSelection>) -> Prot
         recorded_at: UnixTimeMillis::new(100),
     }
 }
-pub fn channel(selection: ProtocolRouteSelection) -> RegisteredIdentityChannel {
+pub(super) fn channel(selection: ProtocolRouteSelection) -> RegisteredIdentityChannel {
     RegisteredIdentityChannel {
         tenant_id: TenantId::new("tenant-a").unwrap(),
         channel_id: ProtocolChannelId::new("tcp-a").unwrap(),
@@ -60,10 +63,10 @@ pub fn channel(selection: ProtocolRouteSelection) -> RegisteredIdentityChannel {
         selection,
     }
 }
-pub fn claim() -> DeviceIdentityClaim {
+pub(super) fn claim() -> DeviceIdentityClaim {
     DeviceIdentityClaim::new("serial".into(), "Device-001".into()).unwrap()
 }
-pub fn committed(outcome: ProtocolRouteWrite) -> ProtocolDeviceRoute {
+pub(super) fn committed(outcome: ProtocolRouteWrite) -> ProtocolDeviceRoute {
     let ProtocolRouteWrite::Committed(route) = outcome else {
         panic!("expected a committed route")
     };

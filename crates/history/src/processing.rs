@@ -134,6 +134,21 @@ pub enum SemanticHistoryOutcome {
     Unresolved(UnresolvedObservation),
 }
 
+impl fmt::Debug for SemanticHistoryOutcome {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Recorded { append, .. } => formatter
+                .debug_struct("Recorded")
+                .field("append", append)
+                .finish_non_exhaustive(),
+            Self::Unresolved(_) => formatter
+                .debug_tuple("Unresolved")
+                .field(&"<redacted>")
+                .finish(),
+        }
+    }
+}
+
 /// Exact input that the caller retains after a processing error.
 pub enum SemanticHistoryRetry {
     /// Resolve the original observation under the same time policy after recovery.
@@ -147,6 +162,24 @@ pub enum SemanticHistoryRetry {
     },
     /// Retry the same change without selecting another binding revision.
     Change(Box<AssetPropertyChange>),
+}
+
+impl fmt::Debug for SemanticHistoryRetry {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Observation {
+                known_at, basis, ..
+            } => formatter
+                .debug_struct("Observation")
+                .field("known_at", known_at)
+                .field("basis", basis)
+                .finish_non_exhaustive(),
+            Self::Change(_) => formatter
+                .debug_tuple("Change")
+                .field(&"<redacted>")
+                .finish(),
+        }
+    }
 }
 
 /// Failure while resolving or appending one semantic interpretation.

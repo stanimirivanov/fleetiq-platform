@@ -1,7 +1,7 @@
 //! Trusted archive publication; a manifest is coverage evidence, never deletion authority.
 use crate::StoredPropertyChange;
 use fleetiq_domain::TenantId;
-use std::{error::Error, future::Future};
+use std::{error::Error, fmt, future::Future};
 /// Verified whole-object identity, separate from logical codec checksums.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ArchiveObject {
@@ -41,7 +41,20 @@ pub struct ArchiveLease {
     /// Frozen ordered membership, at most sixteen interpretations.
     pub changes: Vec<StoredPropertyChange>,
 }
+
+impl fmt::Debug for ArchiveLease {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("ArchiveLease")
+            .field("job_id", &self.job_id)
+            .field("generation", &self.generation)
+            .field("reservation", &self.reservation)
+            .field("change_count", &self.changes.len())
+            .finish_non_exhaustive()
+    }
+}
 /// Explicit admission state, independent of empty history.
+#[derive(Debug)]
 pub enum ArchiveClaim {
     /// No unassigned or expired pending selection.
     Idle,

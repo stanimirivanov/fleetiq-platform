@@ -81,6 +81,10 @@ can improve navigation but is not an architectural refactor.
   shared ownership or concurrency requirements.
 - Keep public APIs small. Make fields private when construction must preserve
   invariants, and route reconstruction through validating constructors.
+  Use the narrowest visibility needed by callers. Exported types implement
+  `Debug` without exposing credentials, opaque payloads, or confidential
+  configuration. Give every source-level lint allowance a `reason` that
+  explains why the exception is needed.
 - Mark meaningful results `#[must_use]` where ignoring them could lose state,
   work, or a required decision.
 - `unsafe` is denied at workspace level. The owner-approved exceptions cover only

@@ -140,7 +140,10 @@ async fn manage_identity(
     )
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Lists the varying audit columns explicitly so pagination fixtures can control ties and recorded effects"
+)]
 async fn seed_audit(
     pool: &PgPool,
     change_id: &str,

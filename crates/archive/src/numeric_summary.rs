@@ -5,6 +5,7 @@ use fleetiq_history::{
     downsampling::{SummaryArchiveDecoder, SummaryFailure},
 };
 /// Version-one exact bounded archive decoder; no object-store scan or replay.
+#[derive(Debug)]
 pub struct NumericArchiveDecoder;
 impl SummaryArchiveDecoder for NumericArchiveDecoder {
     fn decode(

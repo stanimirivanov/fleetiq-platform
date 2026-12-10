@@ -9,6 +9,7 @@ use fleetiq_domain::{
 };
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use std::fmt;
 /// Exact retained definition and original command receipt.
 pub struct AlertRuleRevision {
     /// Immutable rule parameters.
@@ -20,7 +21,18 @@ pub struct AlertRuleRevision {
     /// Original database-clock Unix millisecond receipt time.
     pub recorded_at: i64,
 }
+
+impl fmt::Debug for AlertRuleRevision {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("AlertRuleRevision")
+            .field("revision", &self.revision)
+            .field("recorded_at", &self.recorded_at)
+            .finish_non_exhaustive()
+    }
+}
 /// Current authoring head and activation selection.
+#[derive(Debug)]
 pub struct AlertRuleHead {
     /// Latest retained definition revision.
     pub latest_revision: u32,
@@ -28,6 +40,7 @@ pub struct AlertRuleHead {
     pub activation: AlertRuleActivationRecord,
 }
 /// Current or original retried activation receipt.
+#[derive(Debug)]
 pub struct AlertRuleActivationRecord {
     /// Optimistic state generation; zero is initial inactive state.
     pub generation: u32,
@@ -39,6 +52,7 @@ pub struct AlertRuleActivationRecord {
     pub recorded_at: Option<i64>,
 }
 /// PostgreSQL adapter; authorization evidence is consumed at the boundary.
+#[derive(Debug)]
 pub struct PostgresAlertRules(PgPool);
 impl PostgresAlertRules {
     /// Uses the caller's checked-schema pool.

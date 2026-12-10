@@ -1,4 +1,5 @@
 //! One read-only repeatable snapshot across every set-based graph frontier.
+use std::fmt;
 mod queries;
 use crate::error::{PostgresRepositoryError, classify_database_error};
 use fleetiq_domain::TenantId;
@@ -24,6 +25,14 @@ pub struct PostgresSemanticGraphRead {
     transaction: Transaction<'static, Postgres>,
     tenant: TenantId,
     query: SemanticGraphQuery,
+}
+
+impl fmt::Debug for PostgresSemanticGraphRead {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("PostgresSemanticGraphRead")
+            .finish_non_exhaustive()
+    }
 }
 impl SemanticGraphRepository for PostgresSemanticGraphRepository {
     type Error = PostgresRepositoryError;

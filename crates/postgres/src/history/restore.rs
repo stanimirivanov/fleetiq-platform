@@ -17,6 +17,7 @@ pub enum RestoreRequestError {
 }
 
 /// Trusted restore request/staging adapter; construction starts no work.
+#[derive(Debug)]
 pub struct PostgresRestore(pub(super) PgPool);
 impl PostgresRestore {
     /// Uses an already migrated pool; callers establish authority for every operation.

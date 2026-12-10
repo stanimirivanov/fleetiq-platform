@@ -3,6 +3,7 @@ use fleetiq_analytics::{CalculatorDefinition, CalculatorRegistrationOutcome};
 use sqlx::PgPool;
 
 /// PostgreSQL registry scoped to an existing, trusted database connection.
+#[derive(Debug)]
 pub struct PostgresCalculatorRegistry(PgPool);
 impl PostgresCalculatorRegistry {
     /// Uses the caller's pool; does not migrate or alter runtime privileges.

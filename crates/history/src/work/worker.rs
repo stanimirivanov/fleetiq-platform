@@ -18,6 +18,14 @@ pub struct SemanticWorker<R, O, B, D> {
     bindings: B,
     definitions: D,
 }
+
+impl<R, O, B, D> fmt::Debug for SemanticWorker<R, O, B, D> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("SemanticWorker")
+            .finish_non_exhaustive()
+    }
+}
 impl<R, O, B, D> SemanticWorker<R, O, B, D> {
     /// Composes consumer ports; does not spawn tasks or infer time policies.
     pub const fn new(repository: R, observations: O, bindings: B, definitions: D) -> Self {

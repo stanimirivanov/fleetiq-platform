@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 
 /// Trusted fixed-window schedule registry and durable work adapter.
+#[derive(Debug)]
 pub struct PostgresCalculatorWork(PgPool);
 impl PostgresCalculatorWork {
     /// Uses a checked-schema pool; workers must set bounded statement deadlines.

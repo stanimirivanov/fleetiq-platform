@@ -8,8 +8,9 @@ use crate::{
     RegisteredIdentityChannel,
 };
 use fleetiq_domain::UnixTimeMillis;
+use std::fmt;
 /// Maximum successfully processed frames per connection; reconnect creates new identities.
-pub const MAX_SESSION_TURNS: u32 = 256;
+const MAX_SESSION_TURNS: u32 = 256;
 /// One framing poll's next action.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum LiveStep {
@@ -33,6 +34,18 @@ pub struct LiveSession<R, Q, E> {
     polls: u32,
     received: usize,
     failed: bool,
+}
+
+impl<R, Q, E> fmt::Debug for LiveSession<R, Q, E> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("LiveSession")
+            .field("sequence", &self.sequence)
+            .field("polls", &self.polls)
+            .field("received", &self.received)
+            .field("failed", &self.failed)
+            .finish_non_exhaustive()
+    }
 }
 impl<R: LiveRoutingRepository, Q: LiveReplayRepository, E: LiveExecutor> LiveSession<R, Q, E> {
     /// Binds explicit host scope and an independently random per-connection nonce.

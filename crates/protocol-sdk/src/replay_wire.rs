@@ -5,6 +5,8 @@ use crate::{
     DecodedMeasurement, DecodedOutput, DecodedValue, DeviceEndpointId, ObservationQuality,
     SourceSignalId, UnitId, UnixTimeMillis,
 };
+use std::fmt;
+
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 /// Conservative execution identity: reviewed policy plus exact locked dependencies.
@@ -44,6 +46,18 @@ pub struct ReplayRequest {
     /// Complete state before that frame.
     pub state: Vec<u8>,
 }
+
+impl fmt::Debug for ReplayRequest {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("ReplayRequest")
+            .field("policy", &self.policy)
+            .field("artifact_len", &self.artifact.len())
+            .field("frame_len", &self.frame.len())
+            .field("state_len", &self.state.len())
+            .finish_non_exhaustive()
+    }
+}
 /// Successful replay effects. No reply or socket identity can be encoded here.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -57,6 +71,17 @@ pub struct ReplayResponse {
     /// Ordered source outputs, without host authority.
     pub outputs: Vec<ReplayOutput>,
 }
+
+impl fmt::Debug for ReplayResponse {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("ReplayResponse")
+            .field("policy", &self.policy)
+            .field("state_len", &self.state.len())
+            .field("output_count", &self.outputs.len())
+            .finish_non_exhaustive()
+    }
+}
 /// Closed source-value wire alternatives; decimals retain exact base-ten text.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -69,6 +94,18 @@ pub enum ReplayValue {
     Decimal(String),
     /// Uninterpreted source text.
     Text(String),
+}
+
+impl fmt::Debug for ReplayValue {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let variant = match self {
+            Self::Boolean(_) => "Boolean",
+            Self::Integer(_) => "Integer",
+            Self::Decimal(_) => "Decimal",
+            Self::Text(_) => "Text",
+        };
+        write!(formatter, "{variant}(<redacted>)")
+    }
 }
 /// Native-adapter DTO; validating domain reconstruction remains mandatory.
 #[derive(Serialize, Deserialize)]
@@ -86,6 +123,15 @@ pub struct ReplayOutput {
     pub time: Option<i64>,
     /// Closed quality: good, uncertain, invalid.
     pub quality: String,
+}
+
+impl fmt::Debug for ReplayOutput {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("ReplayOutput")
+            .field("value", &self.value)
+            .finish_non_exhaustive()
+    }
 }
 impl ReplayOutput {
     /// Copies one host-validated output into the internal process envelope.
@@ -197,6 +243,16 @@ mod tests {
             assert!(output(value).into_output().is_err());
         }
     }
+    #[test]
+    fn wire_debug_omits_guest_values_and_identifiers() {
+        let wire = output(ReplayValue::Text("guest-reading".into()));
+        let debug = format!("{wire:?}");
+        assert!(debug.contains("Text(<redacted>)"));
+        for value in ["main", "sample", "guest-reading"] {
+            assert!(!debug.contains(value));
+        }
+    }
+
     #[test]
     fn execution_identity_is_nonzero_and_stable_in_one_binary() {
         assert_ne!(replay_fingerprint(), [0; 32]);

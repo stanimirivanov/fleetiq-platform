@@ -19,7 +19,7 @@ const BEARER_SUBJECT: &str = "FLEETIQ_HTTP_IDENTITY_SUBJECT";
 /// characters. This deliberately narrow adapter supports one configured
 /// principal; the exact external identity must be provisioned separately.
 #[derive(Clone)]
-pub struct BearerIdentityConfig {
+pub(crate) struct BearerIdentityConfig {
     token: [u8; 64],
     external_identity: ExternalIdentity,
 }

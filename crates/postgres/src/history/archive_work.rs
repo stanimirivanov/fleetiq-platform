@@ -11,6 +11,7 @@ use fleetiq_history::{
 use sqlx::{PgPool, Row};
 mod completion;
 /// Trusted archive scheduling/publication adapter. Constructing it starts no work.
+#[derive(Debug)]
 pub struct PostgresArchiveWork(pub(super) PgPool);
 impl PostgresArchiveWork {
     /// Uses an already migrated pool; callers establish operator authority.

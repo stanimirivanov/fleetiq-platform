@@ -6,6 +6,7 @@ use fleetiq_analytics::{
 use fleetiq_domain::{AssetId, TenantId, UnixTimeMillis};
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use std::fmt;
 
 /// Retained configuration revision, including unknown legacy import attribution.
 pub struct CalculatorConfigurationRecord {
@@ -18,7 +19,18 @@ pub struct CalculatorConfigurationRecord {
     /// Original receipt time, Unix milliseconds.
     pub recorded_at: i64,
 }
+
+impl fmt::Debug for CalculatorConfigurationRecord {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("CalculatorConfigurationRecord")
+            .field("revision", &self.revision)
+            .field("recorded_at", &self.recorded_at)
+            .finish_non_exhaustive()
+    }
+}
 /// Current or original retried activation receipt.
+#[derive(Debug)]
 pub struct CalculatorActivationRecord {
     /// Optimistic state generation; zero is initial inactive state.
     pub generation: u32,
@@ -30,6 +42,7 @@ pub struct CalculatorActivationRecord {
     pub recorded_at: Option<i64>,
 }
 /// PostgreSQL adapter; authorization evidence is consumed at the boundary.
+#[derive(Debug)]
 pub struct PostgresCalculatorConfiguration(PgPool);
 impl PostgresCalculatorConfiguration {
     /// Uses the caller's checked-schema pool.

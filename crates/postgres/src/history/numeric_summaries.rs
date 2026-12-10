@@ -11,6 +11,7 @@ use fleetiq_history::{
 };
 use serde_json::{Value, json};
 use sqlx::{PgPool, Postgres, Row, Transaction};
+use std::fmt;
 /// Captured source/coverage proof. Fields are sealed; only the trusted decoder consumes its file.
 pub struct NumericSnapshot {
     request: NumericRequest,
@@ -22,7 +23,20 @@ pub struct NumericSnapshot {
     file: Option<Vec<u8>>,
     members: Vec<Value>,
 }
+
+impl fmt::Debug for NumericSnapshot {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("NumericSnapshot")
+            .field("row_count", &self.rows.len())
+            .field("kind", &self.kind)
+            .field("observed", &self.observed)
+            .field("has_file", &self.file.is_some())
+            .finish_non_exhaustive()
+    }
+}
 /// Trusted producer persistence; construction starts no work.
+#[derive(Debug)]
 pub struct PostgresNumericSummaries(PgPool);
 impl PostgresNumericSummaries {
     /// Uses an already migrated pool, without scheduling or activating policy.

@@ -1,7 +1,7 @@
 //! Explicit bounded durable exports; selections never change during retry or restart.
 use crate::{PropertyHistoryQuery, StoredPropertyChange, restore::RestoreTicket};
 use fleetiq_domain::{SignalTarget, TenantId, UnixTimeMillis};
-use std::future::Future;
+use std::{fmt, future::Future};
 const MAX_EXPORT_FILE_BYTES: usize = 2_097_152;
 /// Conservative slot charge covers a bounded source file and output/work bytes.
 pub const EXPORT_BYTES: i64 = 4_194_304;
@@ -57,7 +57,7 @@ impl ExportKey {
     }
 }
 /// Exact bounded evidence scope; no continuation or implicit archive discovery.
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub struct ExportRequest {
     tenant: TenantId,
     query: PropertyHistoryQuery,
@@ -125,6 +125,17 @@ pub struct ExportArtifact {
     expires_at_ms: i64,
     restore: Option<RestoreTicket>,
 }
+
+impl fmt::Debug for ExportArtifact {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("ExportArtifact")
+            .field("byte_len", &self.bytes.len())
+            .field("expires_at_ms", &self.expires_at_ms)
+            .field("restore", &self.restore)
+            .finish_non_exhaustive()
+    }
+}
 impl ExportArtifact {
     /// Reconstructs verified bounded bytes supplied by the trusted persistence adapter.
     /// # Errors
@@ -183,6 +194,7 @@ pub enum ExportStatus {
     Expired,
 }
 /// Bounded metadata for one tenant-owned job; no source file or raw payload is exposed.
+#[derive(Debug)]
 pub struct ExportInfo {
     /// Stable tenant-scoped identity.
     pub ticket: ExportTicket,
@@ -208,7 +220,19 @@ pub struct ExportLease {
     /// Frozen exact-format selection, at most 2 MiB.
     pub payload: Vec<u8>,
 }
+
+impl fmt::Debug for ExportLease {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("ExportLease")
+            .field("ticket", &self.ticket)
+            .field("attempt", &self.attempt)
+            .field("payload_len", &self.payload.len())
+            .finish_non_exhaustive()
+    }
+}
 /// Explicit worker admission outcome.
+#[derive(Debug)]
 pub enum ExportClaim {
     /// No claimable work.
     Idle,

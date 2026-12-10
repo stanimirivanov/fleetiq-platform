@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 
 /// PostgreSQL terminal evaluation store; no scheduling or property projection.
+#[derive(Debug)]
 pub struct PostgresCalculatorEvaluationStore(PgPool);
 impl PostgresCalculatorEvaluationStore {
     /// Uses a pool with the complete migration chain already applied.

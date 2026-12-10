@@ -7,6 +7,7 @@ use fleetiq_history::{
 };
 use std::io::Write;
 /// Trusted exact version-one codec; introduces no format or I/O protocol.
+#[derive(Debug)]
 pub struct ExactExportCodec;
 impl ExportCodec for ExactExportCodec {
     fn encode(

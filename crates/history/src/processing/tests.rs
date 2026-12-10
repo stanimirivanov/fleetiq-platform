@@ -249,8 +249,7 @@ async fn absent_device_time_preserves_observation_before_any_lookup() {
             EventTimeBasis::DeviceRecorded,
         )
         .await
-        .err()
-        .expect("missing device time must fail");
+        .expect_err("missing device time must fail");
     assert!(matches!(
         error,
         SemanticHistoryError::MissingDeviceRecordedTime { .. }
@@ -293,8 +292,7 @@ async fn unresolved_and_read_failure_never_append() {
             EventTimeBasis::DeviceRecorded,
         )
         .await
-        .err()
-        .expect("binding read must fail");
+        .expect_err("binding read must fail");
     let SemanticHistoryRetry::Observation {
         observation: retained,
         known_at,
@@ -328,8 +326,7 @@ async fn append_failure_retains_exact_change_for_retry_without_resolution() {
             EventTimeBasis::DeviceRecorded,
         )
         .await
-        .err()
-        .expect("append response should fail");
+        .expect_err("append response should fail");
     assert!(matches!(error, SemanticHistoryError::Append { .. }));
     let SemanticHistoryRetry::Change(change) = error.into_retry() else {
         panic!("exact change must be retained")

@@ -17,7 +17,7 @@ pub(super) enum Operation {
     Resume,
 }
 impl Operation {
-    pub const fn name(&self) -> &'static str {
+    pub(super) const fn name(&self) -> &'static str {
         match self {
             Self::Retry => "retry",
             Self::Pause => "pause",
@@ -26,7 +26,7 @@ impl Operation {
     }
 }
 impl Command {
-    pub fn validate(&self, kind: &str) -> Option<i64> {
+    pub(super) fn validate(&self, kind: &str) -> Option<i64> {
         if !super::kind(kind) {
             return None;
         }

@@ -51,6 +51,19 @@ pub struct LivePrepared {
     /// Reply proposals, retaining their minimum release conditions.
     pub replies: Vec<ProposedReply>,
 }
+
+impl fmt::Debug for LivePrepared {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("LivePrepared")
+            .field("consumed", &self.consumed)
+            .field("has_identity", &self.identity.is_some())
+            .field("state_len", &self.state.len())
+            .field("output_count", &self.outputs.len())
+            .field("reply_count", &self.replies.len())
+            .finish_non_exhaustive()
+    }
+}
 /// Execution port for an exact trusted release, never a socket.
 /// The adapter's guest request omits host tenant/device identity and storage authority.
 pub trait LiveExecutor: Send + Sync {

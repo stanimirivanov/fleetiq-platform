@@ -16,6 +16,14 @@ pub struct ProtocolPackageService<C, S, V> {
     store: S,
     compiler: V,
 }
+
+impl<C, S, V> fmt::Debug for ProtocolPackageService<C, S, V> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("ProtocolPackageService")
+            .finish_non_exhaustive()
+    }
+}
 impl<C: ProtocolPackageCatalog, S: ProtocolArtifactStore, V: ProtocolCompiler>
     ProtocolPackageService<C, S, V>
 {

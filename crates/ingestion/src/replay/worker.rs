@@ -1,6 +1,6 @@
 //! One bounded scheduling turn; process composition owns polling and cancellation.
 use super::{ReplayEffects, ReplayRepository, ReplayWork};
-use std::future::Future;
+use std::{fmt, future::Future};
 /// Execution outcomes distinguish poison input from retryable infrastructure failure.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ReplayFailure {
@@ -35,6 +35,14 @@ pub enum ReplayTick {
 pub struct ReplayWorker<'a, R, E> {
     repository: &'a R,
     executor: &'a E,
+}
+
+impl<R, E> fmt::Debug for ReplayWorker<'_, R, E> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("ReplayWorker")
+            .finish_non_exhaustive()
+    }
 }
 impl<'a, R: ReplayRepository, E: ReplayExecutor> ReplayWorker<'a, R, E> {
     /// Borrows capability ports; owns no socket, timer, task or database connection.

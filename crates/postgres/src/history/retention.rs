@@ -6,6 +6,7 @@ use fleetiq_history::lifecycle::retention::{
 };
 use sqlx::PgPool;
 /// Tenant-scoped bounded eligibility preview under operations.read authority.
+#[derive(Debug)]
 pub struct PostgresRetentionPreview(PgPool);
 impl PostgresRetentionPreview {
     /// Uses an already migrated pool without starting retention work.

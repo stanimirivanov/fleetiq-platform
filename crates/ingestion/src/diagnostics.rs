@@ -1,7 +1,7 @@
 //! Bounded operational evidence, independent of transport, SQL and health inference.
 use fleetiq_access::{AuthorizedTenant, ManageProtocols};
 use fleetiq_domain::{AssetId, TenantId};
-use std::future::Future;
+use std::{fmt, future::Future};
 
 /// Maximum accepted-message rows returned for one device.
 pub const DIAGNOSTIC_FRAME_LIMIT: usize = 64;
@@ -100,6 +100,14 @@ pub trait IngestionDiagnosticsRepository: Send + Sync {
 /// Authorized operator use case; authorization evidence supplies the tenant.
 pub struct IngestionDiagnosticsService<R> {
     repository: R,
+}
+
+impl<R> fmt::Debug for IngestionDiagnosticsService<R> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("IngestionDiagnosticsService")
+            .finish_non_exhaustive()
+    }
 }
 impl<R: IngestionDiagnosticsRepository> IngestionDiagnosticsService<R> {
     /// Injects the capability's persistence port.

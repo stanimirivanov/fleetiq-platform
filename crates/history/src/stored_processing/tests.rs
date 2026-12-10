@@ -151,8 +151,7 @@ async fn source_failure_preserves_the_borrowed_request_and_cause() {
     let error = service(ObservationView::Failed)
         .process(&request)
         .await
-        .err()
-        .expect("source lookup should fail");
+        .expect_err("source lookup should fail");
     assert!(matches!(error, StoredSemanticHistoryError::Lookup(_)));
     assert_eq!(request, self::request());
     assert!(std::error::Error::source(&error).is_some());
@@ -164,8 +163,7 @@ async fn mismatched_source_identity_fails_before_semantic_resolution() {
         let error = service(view)
             .process(&request())
             .await
-            .err()
-            .expect("a mismatched source must fail closed");
+            .expect_err("a mismatched source must fail closed");
         assert!(matches!(error, StoredSemanticHistoryError::SourceMismatch));
     }
 }

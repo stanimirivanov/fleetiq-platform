@@ -1,6 +1,10 @@
 //! WIT adapter: framing/decoding stay pure; the host validates all proposals.
 // The owner-approved exception covers generated canonical ABI code only.
-#[allow(unsafe_code, clippy::same_length_and_capacity)]
+#[allow(
+    unsafe_code,
+    clippy::same_length_and_capacity,
+    reason = "Generated canonical ABI exports use unsafe and allocate buffers with capacity equal to length"
+)]
 mod bindings;
 mod observations;
 use bindings::exports::fleetiq::protocol_package::{

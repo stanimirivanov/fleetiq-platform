@@ -35,7 +35,10 @@ fn source(device: &str, endpoint: &str, signal: &str) -> SignalSource {
     )
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Keeps revision, source, target, and interval inputs explicit in temporal binding fixtures"
+)]
 fn binding(
     tenant: &TenantId,
     revision_number: u64,

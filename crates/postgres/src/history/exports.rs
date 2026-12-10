@@ -10,6 +10,7 @@ mod capture;
 mod describe;
 mod work;
 /// Trusted export adapter; callers establish tenant authority and bounded execution.
+#[derive(Debug)]
 pub struct PostgresExports(PgPool);
 impl PostgresExports {
     /// Uses a migrated pool; creates no jobs or scheduler.

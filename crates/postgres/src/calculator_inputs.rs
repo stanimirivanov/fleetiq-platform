@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 
 /// Durable first-party preparation adapter; no calculated-output recursion.
+#[derive(Debug)]
 pub struct PostgresCalculatorPreparation(PgPool);
 impl PostgresCalculatorPreparation {
     /// Uses an already migrated pool with bounded statement deadlines.

@@ -161,6 +161,14 @@ pub trait FleetReadRepository: Send + Sync {
 pub struct FleetReadService<R> {
     repository: R,
 }
+
+impl<R> fmt::Debug for FleetReadService<R> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("FleetReadService")
+            .finish_non_exhaustive()
+    }
+}
 impl<R> FleetReadService<R> {
     /// Composes a consistent read adapter without starting background work.
     pub const fn new(repository: R) -> Self {

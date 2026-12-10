@@ -14,6 +14,7 @@ enum RetentionPreflight {
 }
 
 /// Private database lifecycle adapter. The composition caller establishes operator authority.
+#[derive(Debug)]
 pub struct PostgresHotRetention(PgPool);
 impl PostgresHotRetention {
     /// Uses a migrated pool without starting work.
