@@ -112,7 +112,9 @@ metadata-only evidence.
 | `cargo xtask verify --group fizzbee` | Checker-output fixtures, bounded model safety assertions and every required reachability witness | T1 for model or runner changes; FizzBee model checks PR job and [local prerequisites](verification.md#fizzbee-prerequisites-and-offline-setup) |
 | `cargo deny check` | Locked dependencies satisfy RustSec advisory, license, source, and ban policy | T2; pinned CLI and network access to the advisory database |
 | `cargo machete --with-metadata --skip-target-dir` | No unused direct dependency remains in a workspace manifest | T2; pinned CLI and Cargo metadata; reported findings require review |
-| `cargo fmt --all --check` | Rust formatting is stable without changing files | T2; Rust toolchain |
+| `cargo fmt --all --check` | Application Rust formatting is stable | T1 during editing and T2 in acceptance; pinned Rust toolchain |
+| `cargo fmt --manifest-path harness/Cargo.toml --all --check` | Harness Rust formatting is stable | T1 during editing and T2 in acceptance; pinned Rust toolchain |
+| `cargo xtask verify --group sql-style` | SQL formatting and inline query bounds for hot retention | T1 focused feedback and T2 in acceptance; pinned pgFormatter |
 | `cargo sqlx prepare --check --workspace -- --all-targets --all-features` | Checked SQL matches the migrated database and committed `.sqlx` descriptions | T2; SQLx CLI and migrated PostgreSQL |
 | `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` | Workspace code passes the configured Rust static analysis | T2; migrated PostgreSQL for checked queries |
 | `cargo nextest run --workspace --all-features --locked --profile ci` | Complete unit/integration behavior with bounded database concurrency | T2; migrated PostgreSQL and pinned Nextest |
@@ -129,6 +131,167 @@ jobs on the candidate revision. The architecture job runs repository and
 dependency policy before its scanner setup, then runs the full T1 group. The
 [dependency management guide](dependency-management.md) records tool versions,
 exceptions, and update review.
+
+### Rust formatting
+
+From the repository root, `cargo xtask verify --stage edit --base origin/main`
+runs the catalogue entries `fmt` and `harness-fmt` for local feedback. The
+commit stage and acceptance group also include both entries. The hosted Rust
+static job selects them through `cargo xtask verify --group rust-static`.
+Use `cargo xtask verify --list` to see the exact commands and `cargo xtask
+verify --check-ci` to validate the workflow wiring. The formatter reports source
+paths and diffs. Apply the corresponding command from the table without
+`--check` to format the affected workspace, then rerun the edit stage.
+
+The Rust Style Guide audit in issue #551 compared the output paths of the
+following commands after resolving relative module paths containing `..`.
+
+```bash
+git ls-files '*.rs'
+cargo fmt --all -- --emit stdout
+cargo fmt --manifest-path harness/Cargo.toml --all -- --emit stdout
+```
+
+All 810 tracked Rust files were reached, including 741 application files and
+69 harness files. Coverage included unit and integration test modules, examples,
+the custom protocol guest, and the PostgreSQL build script. The tracked
+`bindings.rs` files are formatted as source. Their generated WIT binding
+expansions exist at compile time. Non-Rust fixture files such as Teltonika wire
+hex and payload text inside Rust strings are fixture data whose whitespace can
+affect the tests.
+
+The [pinned formatter](../../rust-toolchain.toml) checks ordinary Rust layout,
+including four-space block indentation, wrapping and trailing commas in
+supported constructs, attribute layout, supported import ordering, trailing
+whitespace on code lines, and the upper bound of one blank separator in ordinary
+code. The 100-column setting guides layout. A hypothetical hard length checker
+would also flag unbreakable tokens, literals, macro input, and fixture text.
+
+The [Rust Style Guide's item ordering](https://doc.rust-lang.org/style-guide/items.html)
+puts imports before out-of-line module declarations and version-sorts both
+groups. Pinned rustfmt version-sorts supported import groups, sorts supported
+out-of-line module groups lexicographically, and preserves their placement.
+Review both ordering gaps in context. Keep the existing declaration order
+where moving declarations could change macro scope, including modules with
+`#[macro_use]`. Preserve deliberate module and re-export groupings in
+public facades such as `crates/postgres/src/lib.rs`, where adjacent
+declarations and re-exports show how the public API is organized.
+
+Review comment wrapping, doctest layout, and the grouping preference in the
+[engineering standards](engineering-standards.md#formatting) where their meaning
+depends on context. The audit found valid adjacent and separated impls and
+rewrapped ten standalone prose lines that put their source lines over 100
+columns. The 80-column target for standalone prose applies when writing or
+editing comments, measured without indentation. The one-time backfill used the
+100-column source boundary.
+
+#### Layout around long literals
+
+When an expression contains an overlength literal, pinned rustfmt can accept
+its original layout, including missing spaces in a typed assignment and packed
+method calls outside the literal. Keep the literal intact and adjust the
+surrounding Rust by hand. Put spaces after the type colon and around the
+assignment, and break a long call chain into indented continuations.
+
+Run this temporary probe from the repository root. Pinned rustfmt exits with
+status 0 and emits no diff, even though the assignment and chain need review.
+
+```bash
+(
+  scratch=$(mktemp -d)
+  trap 'rm -rf -- "$scratch"' EXIT
+  cat > "$scratch/long_literal.rs" <<'EOF'
+async fn probe() -> bool {
+    let matches:bool=query("SELECT EXISTS(SELECT 1 FROM history.archive_jobs WHERE tenant_id=$1 AND job_id=$2 AND object_sha256=sha256($3::bytea) AND object_bytes=octet_length($3::bytea))")
+        .bind(1).bind(2).await;
+    matches
+}
+EOF
+  rustfmt --config-path . --check "$scratch/long_literal.rs"
+)
+```
+
+The audit located packed typed assignments in both workspaces with this search,
+then reviewed the hits in source to confirm the affected Rust tokens.
+
+```bash
+git grep -n -E 'let [[:alnum:]_]+:[^[:blank:]]+=' -- '*.rs'
+```
+
+The search found 43 affected locations in 29 application files and no harness
+matches. The cleanup covered these assignments and their surrounding statement
+layout. Other overlength expressions and chains, including ones without typed
+assignments, require contextual review when edited. Searches can identify
+candidates for review because packed text can also be deliberate inside an
+SQL literal, macro input, or fixture. Use the existing formatter checks as the
+automated gate.
+
+#### Blank-line separators
+
+To reproduce the upstream separator rule with the repository's formatter
+configuration, run this probe from the root. The first two inputs pass. The
+third exits with status 1 and prints the excess separator before the
+implementation, before the next item, and between statements.
+
+```bash
+(
+  scratch=$(mktemp -d)
+  trap 'rm -rf -- "$scratch"' EXIT
+  for blanks in 0 1 2; do
+    probe="$scratch/separators_$blanks.rs"
+    {
+      printf 'struct Value;\n'
+      for ((i = 0; i < blanks; i++)); do printf '\n'; done
+      printf 'impl Value {}\n'
+      for ((i = 0; i < blanks; i++)); do printf '\n'; done
+      printf 'fn check() {\n    let x = 1;\n'
+      for ((i = 0; i < blanks; i++)); do printf '\n'; done
+      printf '    let _ = x;\n}\n'
+    } > "$probe"
+    status=0
+    rustfmt --config-path . --check "$probe" || status=$?
+    test "$status" -eq "$((blanks == 2))" || exit 1
+  done
+)
+```
+
+### SQL formatting
+
+Install the checksummed PostgreSQL formatter and run the database-independent
+pilot from the repository root.
+
+```bash
+bash scripts/install-pgformatter.sh
+cargo xtask verify --group sql-style
+```
+
+The installer uses Bash, curl, GNU tar and coreutils, and Perl. It keeps
+pgFormatter 5.11 under ignored `target/tools/`. The Rust static CI job installs
+the same version and selects the same catalogue entry. Local acceptance runs
+it too. See the [tool release](https://github.com/darold/pgFormatter/releases/tag/v5.11)
+and [checked-in configuration](../../harness/sql-style/pg_format.conf).
+
+The pilot walks direct `sqlx::` calls and inline query macros in
+`crates/postgres/src/history/hot_retention.rs`. Single-line SQL literals fit
+within 100 characters. Long runtime queries and `raw_sql` statements use an
+indented multiline raw
+string in `indoc::indoc!`. Compile-time query macros can use a multiline raw
+literal directly. The check compares the SQL after removing the Rust
+indentation with pgFormatter output and reports the call and first changed
+SQL line. The Rust formatter checks the surrounding method chains. Existing
+file-backed queries, other adapters, fixtures, and published migrations are
+outside this pilot. Review line length in the SQL block because hard wrapping
+can change literal values.
+
+To preview formatting for a flagged block, send its SQL body to the pinned
+formatter and review the result before updating the Rust literal.
+
+```bash
+perl target/tools/pgformatter/pg_format --no-rcfile \
+  --config harness/sql-style/pg_format.conf - <<'SQL'
+SET LOCAL statement_timeout='2s';
+SQL
+```
 
 ## Repository policy
 

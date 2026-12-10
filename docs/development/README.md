@@ -131,6 +131,7 @@ full gate. Its Rust commands include:
 
 ```bash
 cargo fmt --all --check
+cargo xtask verify --group sql-style
 cargo sqlx prepare --check --workspace -- --all-targets --all-features
 cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 cargo test --workspace --all-features --locked

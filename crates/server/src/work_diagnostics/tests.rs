@@ -135,7 +135,10 @@ async fn lifecycle_and_delivery_samples_preserve_source_truth_and_closed_failure
     ] {
         assert!(!serialized.contains(forbidden), "{forbidden}");
     }
-    let counts:(i64,i64)=sqlx::query_as("SELECT (SELECT count(*) FROM analytics.alert_notification_intents),(SELECT count(*) FROM analytics.alert_transitions)").fetch_one(&pool).await.unwrap();
+    let counts: (i64, i64) = sqlx::query_as("SELECT (SELECT count(*) FROM analytics.alert_notification_intents),(SELECT count(*) FROM analytics.alert_transitions)")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
     assert_eq!(counts, (1, 1));
 }
 

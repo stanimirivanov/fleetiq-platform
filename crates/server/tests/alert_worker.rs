@@ -53,7 +53,9 @@ async fn analytics_worker_consumes_selected_rules_without_starting_delivery(
     );
     let status = tokio::time::timeout(Duration::from_secs(5), child.wait()).await??;
     assert!(status.success());
-    let state:(String,i64,i64)=sqlx::query_as("SELECT phase,(SELECT count(*) FROM analytics.alert_transitions),(SELECT count(*) FROM analytics.alert_notification_intents) FROM analytics.alert_lifecycles").fetch_one(&pool).await?;
+    let state: (String, i64, i64) = sqlx::query_as("SELECT phase,(SELECT count(*) FROM analytics.alert_transitions),(SELECT count(*) FROM analytics.alert_notification_intents) FROM analytics.alert_lifecycles")
+        .fetch_one(&pool)
+        .await?;
     assert_eq!(state, ("firing".into(), 1, 1));
     Ok(())
 }

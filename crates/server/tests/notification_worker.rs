@@ -73,7 +73,19 @@ async fn explicit_process_delivers_and_refreshes_after_restart_without_ddl(
             .kill_on_drop(true)
             .spawn()?;
         tokio::time::timeout(Duration::from_secs(10), received.notified()).await?;
-        tokio::time::timeout(Duration::from_secs(5),async{loop{let done:bool=sqlx::query_scalar("SELECT accepted_version=target_version AND lease_until IS NULL FROM analytics.alert_notification_delivery").fetch_one(&pool).await?;if done{break;}tokio::task::yield_now().await;}Ok::<(),sqlx::Error>(())}).await??;
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let done: bool = sqlx::query_scalar("SELECT accepted_version=target_version AND lease_until IS NULL FROM analytics.alert_notification_delivery")
+                    .fetch_one(&pool)
+                    .await?;
+                if done {
+                    break;
+                }
+                tokio::task::yield_now().await;
+            }
+            Ok::<(), sqlx::Error>(())
+        })
+        .await??;
         stop(&mut child).await?;
         sqlx::query("UPDATE analytics.alert_notification_delivery SET next_attempt_at=clock_timestamp()-interval '1 second'").execute(&pool).await?;
     }

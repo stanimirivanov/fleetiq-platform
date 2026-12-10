@@ -91,7 +91,9 @@ async fn revision_commands_require_exact_origin_csrf_and_fresh_session_authority
         assert_eq!(response.status(), StatusCode::FORBIDDEN);
         assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
     }
-    let actors:Vec<String>=sqlx::query_scalar("SELECT actor_id FROM metadata.relationship_revision_records UNION ALL SELECT actor_id FROM metadata.signal_binding_revision_records").fetch_all(&pool).await?;
+    let actors: Vec<String> = sqlx::query_scalar("SELECT actor_id FROM metadata.relationship_revision_records UNION ALL SELECT actor_id FROM metadata.signal_binding_revision_records")
+        .fetch_all(&pool)
+        .await?;
     assert_eq!(actors, vec!["actor-a", "actor-a"]);
     Ok(())
 }

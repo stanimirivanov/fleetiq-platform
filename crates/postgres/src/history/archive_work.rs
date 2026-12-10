@@ -27,11 +27,18 @@ impl PostgresArchiveWork {
         sqlx::query("SET LOCAL statement_timeout='2s'")
             .execute(&mut *tx)
             .await?;
-        let enabled:bool=sqlx::query_scalar("SELECT is_active AND EXISTS (SELECT 1 FROM history.work_reservations r WHERE r.tenant_id=t.tenant_id AND r.reservation_id=$2 AND r.expires_at>clock_timestamp() AND r.policy_revision=(SELECT max(revision) FROM history.lifecycle_policies WHERE tenant_id=t.tenant_id)) FROM metadata.tenants t WHERE tenant_id=$1 FOR UPDATE").bind(tenant.as_str()).bind(reservation).fetch_one(&mut *tx).await?;
+        let enabled: bool = sqlx::query_scalar("SELECT is_active AND EXISTS (SELECT 1 FROM history.work_reservations r WHERE r.tenant_id=t.tenant_id AND r.reservation_id=$2 AND r.expires_at>clock_timestamp() AND r.policy_revision=(SELECT max(revision) FROM history.lifecycle_policies WHERE tenant_id=t.tenant_id)) FROM metadata.tenants t WHERE tenant_id=$1 FOR UPDATE")
+            .bind(tenant.as_str())
+            .bind(reservation)
+            .fetch_one(&mut *tx)
+            .await?;
         if !enabled {
             return Ok(ArchiveClaim::Disabled);
         }
-        let pending:Option<i64>=sqlx::query_scalar("SELECT job_id FROM history.archive_jobs WHERE tenant_id=$1 AND object_sha256 IS NULL AND (lease_until IS NULL OR lease_until<=clock_timestamp()) ORDER BY job_id FOR UPDATE SKIP LOCKED LIMIT 1").bind(tenant.as_str()).fetch_optional(&mut *tx).await?;
+        let pending: Option<i64> = sqlx::query_scalar("SELECT job_id FROM history.archive_jobs WHERE tenant_id=$1 AND object_sha256 IS NULL AND (lease_until IS NULL OR lease_until<=clock_timestamp()) ORDER BY job_id FOR UPDATE SKIP LOCKED LIMIT 1")
+            .bind(tenant.as_str())
+            .fetch_optional(&mut *tx)
+            .await?;
         let job_id = if let Some(id) = pending {
             id
         } else {

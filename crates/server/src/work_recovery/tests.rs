@@ -264,7 +264,10 @@ async fn delivery_retry_and_pause_preserve_incident_and_reject_stale_completion(
         StatusCode::OK
     );
     assert!(work.claim(&[9; 32]).await.unwrap().is_some());
-    let counts:(i64,i64,i64)=sqlx::query_as("SELECT (SELECT count(*) FROM analytics.alert_notification_intents),(SELECT count(*) FROM analytics.alert_transitions),(SELECT count(*) FROM analytics.alert_notification_delivery)").fetch_one(&pool).await.unwrap();
+    let counts: (i64, i64, i64) = sqlx::query_as("SELECT (SELECT count(*) FROM analytics.alert_notification_intents),(SELECT count(*) FROM analytics.alert_transitions),(SELECT count(*) FROM analytics.alert_notification_delivery)")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
     assert_eq!(counts, (1, 1, 1));
 }
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]

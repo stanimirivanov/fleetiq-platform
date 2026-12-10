@@ -50,11 +50,20 @@ pub(crate) async fn append_record(
         .map(|i| json!([i.id().as_str(), i.event_at().get()]))
         .collect();
     let key = json!({"scope":key_context.scope().as_str(),"calculator":key_context.calculator().id().as_str(),"version":key_context.calculator().version().as_str(),"configuration":key_context.configuration().as_str(),"start":window.start().get(),"end":window.end().get(),"finalize":window.finalize_at().get(),"known":manifest.known_at().get(),"inputs":inputs});
-    let outputs:Vec<_>=record.outputs().iter().map(|o| {
-            let property=o.property();
-            let (kind,value)=match property.value() { PropertyValue::Decimal(v)=>("decimal",Value::String(v.normalized().to_string())),PropertyValue::Integer(v)=>("integer",json!(v)),PropertyValue::Boolean(v)=>("boolean",json!(v)),PropertyValue::Text(v)=>("text",json!(v)) };
+    let outputs: Vec<_> = record
+        .outputs()
+        .iter()
+        .map(|o| {
+            let property = o.property();
+            let (kind, value) = match property.value() {
+                PropertyValue::Decimal(v) => ("decimal", Value::String(v.normalized().to_string())),
+                PropertyValue::Integer(v) => ("integer", json!(v)),
+                PropertyValue::Boolean(v) => ("boolean", json!(v)),
+                PropertyValue::Text(v) => ("text", json!(v))
+            };
             json!({"asset":property.asset_id().as_str(),"property":property.property().id().as_str(),"version":property.property().version().get(),"kind":kind,"value":value,"unit":property.unit().map(fleetiq_domain::UnitId::as_str)})
-        }).collect();
+        })
+        .collect();
     // Bound decimal/text representation before entering PostgreSQL's numeric parser.
     if outputs
         .iter()

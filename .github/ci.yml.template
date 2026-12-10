@@ -243,6 +243,9 @@ jobs:
         name: Apply metadata schema for checked queries
         run: sqlx migrate run --source migrations
 
+      - name: Install pinned pgFormatter
+        run: bash scripts/install-pgformatter.sh
+
       - name: Run authoritative Rust verification
         id: verify
         run: @verify:rust-static@

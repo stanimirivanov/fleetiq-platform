@@ -197,7 +197,9 @@ async fn uninstalled_property_version_is_not_a_valid_empty_scope(
         None,
     );
     assert_eq!(req.target().property().version().get(), 2);
-    let installed:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM metadata.assets a JOIN metadata.asset_type_properties p ON p.tenant_id=a.tenant_id AND p.type_id=a.type_id AND p.type_version=a.type_version WHERE a.tenant_id='tenant-a' AND a.asset_id='asset-a' AND p.property_id='electrical.voltage' AND p.property_version=2)").fetch_one(&pool).await?;
+    let installed: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM metadata.assets a JOIN metadata.asset_type_properties p ON p.tenant_id=a.tenant_id AND p.type_id=a.type_id AND p.type_version=a.type_version WHERE a.tenant_id='tenant-a' AND a.asset_id='asset-a' AND p.property_id='electrical.voltage' AND p.property_version=2)")
+        .fetch_one(&pool)
+        .await?;
     assert!(!installed, "negative fixture must be uninstalled");
     assert_eq!(
         fleetiq_server::produce_numeric_summary_once(pool.clone(), &req).await,

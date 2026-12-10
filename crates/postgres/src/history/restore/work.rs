@@ -38,7 +38,13 @@ impl PostgresRestore {
             tx.commit().await?;
             return Ok(RestoreClaim::Denied);
         }
-        let attempt:Option<i64>=sqlx::query_scalar("UPDATE history.restore_jobs SET attempt=attempt+1,lease_until=clock_timestamp()+interval '30 seconds',reservation_id=$4 WHERE tenant_id=$1 AND manifest_id=$2 AND request_generation=$3 AND status='pending' AND expires_at>clock_timestamp()+interval '20 seconds' AND (lease_until IS NULL OR lease_until<=clock_timestamp()) RETURNING attempt").bind(tenant.as_str()).bind(ticket.manifest()).bind(ticket.generation()).bind(reservation).fetch_optional(&mut *tx).await?;
+        let attempt: Option<i64> = sqlx::query_scalar("UPDATE history.restore_jobs SET attempt=attempt+1,lease_until=clock_timestamp()+interval '30 seconds',reservation_id=$4 WHERE tenant_id=$1 AND manifest_id=$2 AND request_generation=$3 AND status='pending' AND expires_at>clock_timestamp()+interval '20 seconds' AND (lease_until IS NULL OR lease_until<=clock_timestamp()) RETURNING attempt")
+            .bind(tenant.as_str())
+            .bind(ticket.manifest())
+            .bind(ticket.generation())
+            .bind(reservation)
+            .fetch_optional(&mut *tx)
+            .await?;
         tx.commit().await?;
         Ok(attempt.map_or(RestoreClaim::Idle, |attempt| {
             RestoreClaim::Claimed(RestoreLease {

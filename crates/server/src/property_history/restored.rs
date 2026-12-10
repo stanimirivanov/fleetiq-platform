@@ -185,7 +185,8 @@ mod tests {
             ("hot_and_restored", Some("1"), Some("0")),
             ("hot_and_restored", Some("9223372036854775808"), Some("1")),
         ] {
-            let p:dto::Parameters=serde_json::from_value(json!({"start_at_ms":"0","end_at_ms":"1","mode":mode,"manifest_id":manifest,"restore_generation":generation})).unwrap();
+            let p: dto::Parameters = serde_json::from_value(json!({"start_at_ms":"0","end_at_ms":"1","mode":mode,"manifest_id":manifest,"restore_generation":generation}))
+                .unwrap();
             assert!(selection(&p).is_err());
         }
     }

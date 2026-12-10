@@ -174,7 +174,9 @@ async fn direct_revision(
     action: Option<&'static str>,
 ) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin().await?;
-    let series:i64=sqlx::query_scalar("INSERT INTO history.numeric_summary_series(tenant_id,asset_id,property_id,property_version,start_ms,end_ms,width_ms) VALUES ('tenant-a','asset-a','electrical.voltage',1,0,3000,3000) RETURNING series_id").fetch_one(&mut *tx).await?;
+    let series: i64 = sqlx::query_scalar("INSERT INTO history.numeric_summary_series(tenant_id,asset_id,property_id,property_version,start_ms,end_ms,width_ms) VALUES ('tenant-a','asset-a','electrical.voltage',1,0,3000,3000) RETURNING series_id")
+        .fetch_one(&mut *tx)
+        .await?;
     sqlx::query("INSERT INTO history.numeric_summaries(tenant_id,series_id,revision,observed_at_ms,reservation_id,body,fingerprint) VALUES ('tenant-a',$1,1,12345,$2,$3,sha256(convert_to($3::jsonb::text,'UTF8')))").bind(series).bind(reservation).bind(body).execute(&mut *tx).await?;
     sqlx::query("UPDATE history.numeric_summary_series SET revision=1 WHERE series_id=$1")
         .bind(series)

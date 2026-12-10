@@ -57,6 +57,9 @@ cargo xtask repository
 cargo xtask architecture
 ```
 
+Install the [pinned SQL formatter](docs/development/harness.md#sql-formatting)
+with `bash scripts/install-pgformatter.sh` before running acceptance.
+
 Before handoff, run the complete Rust acceptance gate with `DATABASE_URL`
 pointing to the fully migrated supported PostgreSQL database:
 
@@ -69,6 +72,7 @@ cargo xtask secrets --fixtures
 cargo deny --locked check --deny index-failure --deny index-cache-load-failure
 cargo machete --with-metadata --skip-target-dir
 cargo fmt --all --check
+cargo xtask sql-style
 cargo sqlx prepare --check --workspace -- --all-targets --all-features
 cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 cargo nextest run --workspace --all-features --locked --profile ci
@@ -137,7 +141,7 @@ configuration, startup, readiness, or container behavior changes. The
 supply-chain commands above remain required; record their exact evidence.
 
 The [authoritative inventory and runner](docs/development/verification.md)
-coordinate these ordinary commands with `cargo xtask verify --group acceptance --base origin/main`; the nineteen-command gate above preserves application and harness coverage and runs doctests separately.
+coordinate these ordinary commands with `cargo xtask verify --group acceptance --base origin/main`; the twenty-command gate above preserves application and harness coverage and runs doctests separately.
 `cargo xtask verify --list` prints inventory metadata without running checks.
 Focused architecture, supply-chain, Rust, and OpenAPI groups provide explicit
 scope and fresh ignored metadata-only evidence. Passing a focused group does

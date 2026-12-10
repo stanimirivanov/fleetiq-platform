@@ -15,6 +15,8 @@ use std::{fs, path::Path};
 
 use super::catalogue::{CHECKS, Group, Tool};
 
+use super::read_regular;
+
 const TEMPLATE: &str = ".github/ci.yml.template";
 const WORKFLOW: &str = ".github/workflows/ci.yml";
 
@@ -38,23 +40,6 @@ pub(crate) fn write(root: &Path) -> Result<(), String> {
     }
     fs::write(root.join(WORKFLOW), expected)
         .map_err(|error| format!("cannot write {WORKFLOW}: {}", error.kind()))
-}
-
-pub(super) fn read_regular(root: &Path, relative: &str) -> Result<String, String> {
-    let mut candidate = root.to_path_buf();
-    for component in Path::new(relative).components() {
-        candidate.push(component);
-        let metadata = fs::symlink_metadata(&candidate)
-            .map_err(|error| format!("cannot read {relative}: {}", error.kind()))?;
-        if metadata.file_type().is_symlink() {
-            return Err(format!("{relative} must not use a symlink or junction"));
-        }
-    }
-    if !candidate.is_file() {
-        return Err(format!("{relative} must be a regular file"));
-    }
-    fs::read_to_string(candidate)
-        .map_err(|error| format!("cannot read {relative} as UTF-8: {}", error.kind()))
 }
 
 fn normalize(document: &str) -> Result<String, String> {

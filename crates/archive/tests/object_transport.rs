@@ -31,7 +31,8 @@ async fn exact_retry_converges_after_create_commits_and_response_is_lost() {
     let serve = async {
         let (socket, committed) = receive_create(&listener, key, bytes.len()).await;
         assert_eq!(committed, bytes);
-        // The entire object is committed in the fixture before the connection closes without a response.
+        // The entire object is committed in the fixture before the connection closes
+        // without a response.
         drop(socket);
 
         let (mut socket, retry) = receive_create(&listener, key, bytes.len()).await;

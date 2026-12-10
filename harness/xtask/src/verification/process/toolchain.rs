@@ -31,6 +31,7 @@ pub(super) fn probe(root: &Path, tool: Tool) -> Result<String, String> {
         Tool::Pnpm => ("pnpm", &["--version"]),
         Tool::Tar => ("tar", &["--version"]),
         Tool::Python => ("python3", &["--version"]),
+        Tool::PgFormatter => return super::super::sql_style::version(root),
     };
     probe_command(Command::new(program).current_dir(root).args(args), tool)
 }

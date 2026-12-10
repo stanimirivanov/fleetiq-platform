@@ -1,4 +1,5 @@
-//! HTTP-only authentication, authorization, and safe response mapping shared by protected operations.
+//! HTTP-only authentication, authorization, and safe response mapping shared by
+//! protected operations.
 
 use axum::{
     http::{HeaderMap, HeaderValue, StatusCode, header},

@@ -147,7 +147,8 @@ async fn invalid_ready_file_is_unavailable_not_complete_empty_history(pool: PgPo
     let ArchiveClaim::Claimed(lease) = archive.claim(&tenant).await.unwrap() else {
         panic!("selection")
     };
-    // Simulate a faulty trusted writer: integrity metadata agrees but bytes are not a valid codec file.
+    // Simulate a faulty trusted writer: integrity metadata agrees but bytes are not
+    // a valid codec file.
     let bytes = b"not-a-supported-archive".to_vec();
     let object = ArchiveObject::new(
         Sha256::digest(&bytes).into(),

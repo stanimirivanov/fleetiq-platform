@@ -501,7 +501,20 @@ mod drop_tests {
         let mut data = body.into_data_stream();
         let mut next = Box::pin(data.next());
         assert!(futures_util::poll!(next.as_mut()).is_pending());
-        tokio::time::timeout(Duration::from_secs(3),async{loop{let waiting:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE 'DELETE FROM history.work_reservations%')").fetch_one(&pool).await.unwrap();if waiting{break}tokio::task::yield_now().await;}}).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                let waiting: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE 'DELETE FROM history.work_reservations%')")
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap();
+                if waiting {
+                    break
+                }
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
         drop(next);
         drop(data);
         blocker.commit().await.unwrap();

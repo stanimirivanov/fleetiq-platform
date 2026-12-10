@@ -5,7 +5,7 @@
 - `cargo xtask verify --list` prints the authoritative check inventory; it runs
   no acceptance checks.
 - `cargo xtask verify --group acceptance --base origin/main` coordinates the
-  nineteen-command Rust acceptance gate.
+  twenty-command Rust acceptance gate.
 - Focused groups support fast feedback. Passing a focused group is not a
   complete acceptance result, and contract or Compose checks may also apply.
 - Missing prerequisites produce **not run** and a nonzero group exit. A started
@@ -197,10 +197,11 @@ inspection; it is not a result report. Run a group from the repository root:
 |:--|:--|:--|
 | Architecture | `cargo xtask verify --group architecture --base origin/main` | Repository policy, architecture policy, migration immutability, current/index/incoming secret scan, real scanner fixtures, [executable registration](../../harness/README.md#executable-registration), and xtask sensor tests |
 | Supply chain | `cargo xtask verify --group supply-chain` | cargo-deny and cargo-machete for both locked workspaces |
-| Rust | `cargo xtask verify --group rust` | Formatting, SQLx metadata, workspace Clippy, bounded workspace tests, separate doctests, rustdoc, and [application-only isolation](../../harness/README.md#application-isolation) |
+| SQL style | `cargo xtask verify --group sql-style` | [pgFormatter and inline SQL checks for hot retention](harness.md#sql-formatting) |
+| Rust | `cargo xtask verify --group rust` | Rust and retention SQL formatting, SQLx metadata, workspace Clippy, bounded workspace tests, separate doctests, rustdoc, and [application-only isolation](../../harness/README.md#application-isolation) |
 | OpenAPI | `cargo xtask verify --group openapi` | Modular contract linting, reference and extraction rules, and committed bundle freshness |
 | FizzBee | `cargo xtask verify --group fizzbee` | Checker-output fixtures, bounded safety assertions and all required witnesses for the alert acknowledgement and durable replay lease fencing models |
-| Acceptance | `cargo xtask verify --group acceptance --base origin/main` | Exactly the nineteen canonical application and harness acceptance checks in contributor-policy order |
+| Acceptance | `cargo xtask verify --group acceptance --base origin/main` | Exactly the twenty canonical application and harness acceptance checks in contributor-policy order |
 
 Scope is explicit; the runner does not guess from changed files. Acceptance
 includes scanner fixtures and the independently built harness sensor tests.
@@ -213,7 +214,7 @@ A selected group's success says only that all selected checks passed. When the
 published HTTP contract changes, the OpenAPI group is also required. Deployment,
 configuration, startup, readiness, or container changes still require the
 existing Compose smoke checks. The runner does not absorb those operational
-checks or claim that a nineteen-command acceptance run proves production
+checks or claim that a twenty-command acceptance run proves production
 readiness. Use the [harness tiers](harness.md#cost-and-timing-tiers) and the
 technical verification policy to determine the complete applicable gate.
 
@@ -392,7 +393,7 @@ or rolling a Dependabot proposal back. Ordinary checks never repair policy.
 | OpenAPI contract | Rust, Git, pinned pnpm, Node 24, and locked local Redocly installation |
 | FizzBee model checks | Pinned Rust, Git and Node 24 with Ubuntu GNU tar and Python 3 checked before running the checksum-verified FizzBee v0.5.4 release |
 | Supply-chain policy | Rust and the inventoried cargo-deny/cargo-machete versions; no Node or npm setup |
-| Rust static checks | `cargo xtask verify --group rust-static` runs format, SQLx metadata, Clippy and rustdoc across their existing scopes |
+| Rust static checks | `cargo xtask verify --group rust-static` runs Rust and retention SQL formatting, SQLx metadata, Clippy and rustdoc across their existing scopes |
 | Rust application tests | `cargo xtask verify --group rust-tests` runs full Nextest and application doctests and retains the existing measurement artifacts |
 | Rust application isolation | `cargo xtask verify --group rust-isolation` proves the locked build and full suite with the harness removed |
 | Rust quality gate | Reports success only when all three Rust jobs succeed. A failed, canceled, or skipped Rust job cannot provide a passing status |
@@ -464,7 +465,7 @@ or protected-branch settings passed.
 
 The canonical runtime check is `cargo nextest run --workspace --all-features --locked --profile ci`.
 Cargo doctests remain a separate required check: `cargo test --workspace --all-features --locked --doc`.
-Rustdoc generation still runs afterward. The application and harness acceptance gate has nineteen checks;
+Rustdoc generation still runs afterward. The application and harness acceptance gate has twenty checks;
 no existing acceptance behavior is dropped. Supplemental architecture
 sensor commands continue to use Cargo and do not require Nextest.
 

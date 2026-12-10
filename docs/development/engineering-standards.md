@@ -69,6 +69,28 @@ can improve navigation but is not an architectural refactor.
 
 ## Rust
 
+### Formatting
+
+Both Rust workspaces use the [Rust Style Guide](https://doc.rust-lang.org/style-guide/)
+for style edition 2024. The root [formatter configuration](../../rustfmt.toml)
+pins the parser and style editions independently so Cargo and editor formatting
+use the same conventions.
+
+Use zero or one blank line between adjacent items or statements. Prefer one
+before an `impl` that introduces a substantial implementation or starts a new
+group. Zero keeps a compact group together, such as a marker type and its short
+trait implementations. Apply the grouping preference in review when editing
+code. Keep attached doc comments and attributes with their item.
+
+Use four-space indentation and a 100-column limit for ordinary source. Aim for
+80 columns for new or edited standalone comment prose, excluding indentation
+and staying within the 100-column limit. Apply ordinary Rust spacing and
+indentation around long literals even when rustfmt preserves the original
+layout. Preserve the meaningful layout of strings, macro input, doctest code,
+and fixture data. The [harness formatting
+guide](harness.md#rust-formatting) describes the automated coverage and
+reproduction commands.
+
 ### Types, ownership, and APIs
 
 - Use validated newtypes for identifiers, versions, units, time, sizes, and
@@ -161,6 +183,24 @@ cannot be reconstructed.
 
 Document repository methods whose batching, transaction, locking, temporal
 selection, ordering, or deliberate multi-query shape is not obvious.
+
+### PostgreSQL formatting
+
+Use uppercase PostgreSQL keywords, four-space indentation, spaces around
+operators and after commas, and commas at the end of continued list items.
+Start each major clause on its own line. Split long column lists and place
+join conditions, additional predicates, and subqueries on indented lines.
+Aim for 100 columns and keep literal values and quoted identifiers intact.
+
+Keep SQL beside its Rust bindings. Use a single-line literal for a simple
+query within 100 SQL characters. Format longer runtime queries and `raw_sql`
+statements in a multiline
+raw string inside `indoc::indoc!`, starting the SQL on the next line.
+Continue each bind, execution or fetch, await, and error mapping on its own
+line after the SQL block. Keep bind positions, result column names, and
+transaction order intact. SQLx's compile-time query macros take raw literals
+directly. Keep existing file-backed queries at their current call sites.
+The [harness pilot](harness.md#sql-formatting) documents the check and its scope.
 
 ## Contracts and compatibility
 

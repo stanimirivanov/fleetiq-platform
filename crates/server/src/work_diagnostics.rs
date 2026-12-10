@@ -56,10 +56,14 @@ async fn find<A: RequestAuthenticator>(
         .await
         .map_err(|_| ProtectedRequestError::Internal)?
         .map_err(|_| ProtectedRequestError::Internal)?;
-    let queues:Vec<_>=snapshot.queues.into_iter().map(|q|json!({
+    let queues: Vec<_> = snapshot
+        .queues
+        .into_iter()
+        .map(|q| json!({
         "kind":q.kind,"sampled":q.sampled,"eligible":q.eligible,"leased":q.leased,"failed":q.failed,"blocked":q.blocked,"deferred":q.deferred,
         "max_attempts":q.max_attempts,"oldest_sampled_eligible_at_ms":q.oldest_sampled_eligible_at_ms.map(|ms|ms.to_string()),
         "failure_categories":q.failure_categories,"truncated":q.truncated
-    })).collect();
+    }))
+        .collect();
     Ok(protected_request::no_store(Json(json!({"observed_at_ms":snapshot.observed_at_ms.to_string(),"worker_liveness":"not_observed","notification_seeding":"not_observed","sample_limit":64,"queues":queues})).into_response()))
 }

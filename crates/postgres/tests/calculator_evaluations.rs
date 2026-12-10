@@ -80,7 +80,9 @@ async fn setup(pool: &PgPool) -> Result<CalculatorInput, Box<dyn Error>> {
         INSERT INTO metadata.asset_type_properties (tenant_id,type_id,type_version,property_id,property_version,property_ordinal) VALUES ('tenant-a','calculated',1,'mean.voltage',1,1);
         INSERT INTO metadata.assets (tenant_id,asset_id,type_id,type_version,display_name) VALUES ('tenant-a','result','calculated',1,'Result');
         INSERT INTO analytics.calculator_definitions VALUES ('tenant-a','mean','1','window-mean-v1','electrical.voltage',1,'mean.voltage',1);").execute(pool).await?;
-    let id:String=sqlx::query_scalar("SELECT analytics.semantic_evidence_id(tenant_id,message_id,protocol_package_id,protocol_package_version,output_index,binding_id,binding_revision,event_time_basis) FROM history.asset_property_changes WHERE event_at_ms=1000").fetch_one(pool).await?;
+    let id: String = sqlx::query_scalar("SELECT analytics.semantic_evidence_id(tenant_id,message_id,protocol_package_id,protocol_package_version,output_index,binding_id,binding_revision,event_time_basis) FROM history.asset_property_changes WHERE event_at_ms=1000")
+        .fetch_one(pool)
+        .await?;
     Ok(CalculatorInput::new(
         CalculatorEvidenceId::new(id)?,
         time(1000),
@@ -103,7 +105,9 @@ async fn concurrent_retry_preserves_order_precision_and_rejects_identity_reuse(
     let outcomes = [a?, b?];
     assert!(outcomes.contains(&EvaluationAppendOutcome::Appended));
     assert!(outcomes.contains(&EvaluationAppendOutcome::AlreadyPresent));
-    let values:(String,String)=sqlx::query_as("SELECT outputs->0->>'value',outputs->1->>'value' FROM analytics.evaluations WHERE evaluation_id='e1'").fetch_one(&pool).await?;
+    let values: (String, String) = sqlx::query_as("SELECT outputs->0->>'value',outputs->1->>'value' FROM analytics.evaluations WHERE evaluation_id='e1'")
+        .fetch_one(&pool)
+        .await?;
     assert_eq!(values, ("1.00000000000000000001".into(), "2".into()));
     assert_eq!(
         store
@@ -167,7 +171,9 @@ async fn concurrent_retry_preserves_order_precision_and_rejects_identity_reuse(
         store.append(&conflicting_id).await,
         Err(EvaluationStoreError::IdentityCollision)
     );
-    let unused:i64=sqlx::query_scalar("SELECT count(*) FROM analytics.evaluation_configurations WHERE configuration_id='unused-config'").fetch_one(&pool).await?;
+    let unused: i64 = sqlx::query_scalar("SELECT count(*) FROM analytics.evaluation_configurations WHERE configuration_id='unused-config'")
+        .fetch_one(&pool)
+        .await?;
     assert_eq!(unused, 0);
     for statement in [
         "UPDATE analytics.evaluations SET outcome='complete'",
