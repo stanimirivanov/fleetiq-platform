@@ -144,16 +144,6 @@ pub struct TenantGrantCatalogPage {
 }
 
 impl TenantGrantCatalogPage {
-    /// Constructs a page from repository-selected entries and continuation.
-    pub fn new(
-        entries: Vec<TenantGrantCatalogEntry>,
-        next: Option<TenantGrantCatalogCursor>,
-    ) -> Self {
-        Self {
-            page: KeysetPage::new(entries, next),
-        }
-    }
-
     /// Returns exact grants in ascending durable action-name order.
     pub fn entries(&self) -> &[TenantGrantCatalogEntry] {
         self.page.entries()
@@ -170,18 +160,22 @@ pub trait TenantGrantCatalogRepository: Send + Sync {
     /// Storage or reconstruction failure returned by this repository.
     type Error: Error + Send + Sync + 'static;
 
-    /// Finds one deterministic page scoped to the exact tenant and requested actor.
-    /// Missing actors and actors without grants both produce an empty page.
+    /// Selects grants for the exact tenant and requested actor in ascending durable
+    /// action-name order. Missing actors and actors without grants both
+    /// produce no entries.
+    ///
+    /// Applies the exclusive cursor in that order and returns up to
+    /// the query's page size plus one lookahead entry when available.
     ///
     /// # Errors
     ///
-    /// Returns the implementation error when the page cannot be loaded or a
+    /// Returns the implementation error when entries cannot be loaded or a
     /// durable action cannot be reconstructed.
-    fn find_page<'a>(
+    fn find_entries<'a>(
         &'a self,
         tenant_id: &'a TenantId,
         query: &'a TenantGrantCatalogQuery,
-    ) -> impl Future<Output = Result<TenantGrantCatalogPage, Self::Error>> + Send + 'a;
+    ) -> impl Future<Output = Result<Vec<TenantGrantCatalogEntry>, Self::Error>> + Send + 'a;
 }
 
 /// Coordinates authorized reads of current tenant grant state.
@@ -208,16 +202,23 @@ where
     ///
     /// # Errors
     ///
-    /// Wraps the repository error when the operation fails.
+    /// Wraps storage or reconstruction errors and rejects results exceeding
+    /// the query's page size plus one lookahead entry.
     pub async fn find_page(
         &self,
         authorization: AuthorizedTenant<ManageAccess>,
         query: &TenantGrantCatalogQuery,
     ) -> Result<TenantGrantCatalogPage, TenantGrantCatalogError<R::Error>> {
-        self.repository
-            .find_page(authorization.tenant_id(), query)
+        let entries = self
+            .repository
+            .find_entries(authorization.tenant_id(), query)
             .await
-            .map_err(TenantGrantCatalogError::Repository)
+            .map_err(TenantGrantCatalogError::Repository)?;
+        let page = KeysetPage::complete(query.page_size().0, entries, |entry| {
+            TenantGrantCatalogCursor::new(entry.action())
+        })
+        .map_err(|_| TenantGrantCatalogError::TooManyEntries)?;
+        Ok(TenantGrantCatalogPage { page })
     }
 }
 
@@ -226,6 +227,8 @@ where
 pub enum TenantGrantCatalogError<E> {
     /// The persistence operation failed.
     Repository(E),
+    /// The repository returned more than the page size plus one lookahead entry.
+    TooManyEntries,
 }
 
 impl<E> fmt::Display for TenantGrantCatalogError<E> {
@@ -234,6 +237,7 @@ impl<E> fmt::Display for TenantGrantCatalogError<E> {
             Self::Repository(_) => {
                 formatter.write_str("tenant grant catalogue could not be loaded")
             }
+            Self::TooManyEntries => formatter.write_str("repository returned too many entries"),
         }
     }
 }
@@ -245,6 +249,7 @@ where
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::Repository(error) => Some(error),
+            Self::TooManyEntries => None,
         }
     }
 }

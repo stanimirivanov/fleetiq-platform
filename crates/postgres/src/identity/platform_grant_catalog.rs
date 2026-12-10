@@ -1,7 +1,6 @@
 use crate::action_codec::platform_action_name;
 use fleetiq_identity::{
-    PlatformGrantCatalogCursor, PlatformGrantCatalogEntry, PlatformGrantCatalogPage,
-    PlatformGrantCatalogQuery, PlatformGrantCatalogRepository,
+    PlatformGrantCatalogEntry, PlatformGrantCatalogQuery, PlatformGrantCatalogRepository,
 };
 
 use crate::action_codec::parse_platform_action;
@@ -26,10 +25,10 @@ impl PostgresPlatformGrantCatalogRepository {
 impl PlatformGrantCatalogRepository for PostgresPlatformGrantCatalogRepository {
     type Error = PostgresRepositoryError;
 
-    async fn find_page(
+    async fn find_entries(
         &self,
         query: &PlatformGrantCatalogQuery,
-    ) -> Result<PlatformGrantCatalogPage, Self::Error> {
+    ) -> Result<Vec<PlatformGrantCatalogEntry>, Self::Error> {
         let after_action = query
             .after()
             .map(|cursor| platform_action_name(cursor.action()));
@@ -53,26 +52,14 @@ impl PlatformGrantCatalogRepository for PostgresPlatformGrantCatalogRepository {
         .await
         .map_err(PostgresRepositoryError::Database)?;
 
-        let mut entries = rows
-            .into_iter()
+        rows.into_iter()
             .map(|row| {
                 Ok(PlatformGrantCatalogEntry::new(parse_platform_action(
                     &row.action,
                     "identity.platform_action_grants.action",
                 )?))
             })
-            .collect::<Result<Vec<_>, PostgresRepositoryError>>()?;
-
-        let next = if entries.len() > usize::from(query.page_size().get()) {
-            entries.pop();
-            entries
-                .last()
-                .map(|last| PlatformGrantCatalogCursor::new(last.action()))
-        } else {
-            None
-        };
-
-        Ok(PlatformGrantCatalogPage::new(entries, next))
+            .collect()
     }
 }
 

@@ -14,7 +14,7 @@ use crate::{
 };
 
 use super::{
-    TenantAccessAudit, TenantAccessAuditError, TenantAccessAuditPage, TenantAccessAuditPageSize,
+    TenantAccessAudit, TenantAccessAuditEntry, TenantAccessAuditError, TenantAccessAuditPageSize,
     TenantAccessAuditPageSizeError, TenantAccessAuditQuery, TenantAccessAuditRepository,
 };
 
@@ -47,11 +47,11 @@ impl RecordingRepository {
 impl TenantAccessAuditRepository for RecordingRepository {
     type Error = TestRepositoryError;
 
-    fn find_page<'a>(
+    fn find_entries<'a>(
         &'a self,
         tenant_id: &'a TenantId,
         _query: &'a TenantAccessAuditQuery,
-    ) -> impl Future<Output = Result<TenantAccessAuditPage, Self::Error>> + Send + 'a {
+    ) -> impl Future<Output = Result<Vec<TenantAccessAuditEntry>, Self::Error>> + Send + 'a {
         self.tenants
             .lock()
             .expect("tenant lock poisoned")
@@ -59,7 +59,7 @@ impl TenantAccessAuditRepository for RecordingRepository {
         ready(if self.fail {
             Err(TestRepositoryError)
         } else {
-            Ok(TenantAccessAuditPage::new(Vec::new(), None))
+            Ok(Vec::new())
         })
     }
 }

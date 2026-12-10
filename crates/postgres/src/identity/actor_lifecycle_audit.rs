@@ -1,8 +1,7 @@
 use fleetiq_domain::{ActorId, ActorLifecycleChangeId, UnixTimeMillis};
 use fleetiq_identity::{
-    ActorLifecycleAuditCursor, ActorLifecycleAuditEntry, ActorLifecycleAuditPage,
-    ActorLifecycleAuditQuery, ActorLifecycleAuditRepository, ActorLifecycleChangeEffect,
-    ActorLifecycleChangeKind,
+    ActorLifecycleAuditEntry, ActorLifecycleAuditQuery, ActorLifecycleAuditRepository,
+    ActorLifecycleChangeEffect, ActorLifecycleChangeKind,
 };
 use sqlx::PgPool;
 
@@ -24,10 +23,10 @@ impl PostgresActorLifecycleAuditRepository {
 impl ActorLifecycleAuditRepository for PostgresActorLifecycleAuditRepository {
     type Error = PostgresRepositoryError;
 
-    async fn find_page(
+    async fn find_entries(
         &self,
         query: &ActorLifecycleAuditQuery,
-    ) -> Result<ActorLifecycleAuditPage, Self::Error> {
+    ) -> Result<Vec<ActorLifecycleAuditEntry>, Self::Error> {
         let after_recorded_at = query.after().map(|cursor| cursor.recorded_at().get());
         let after_change_id = query.after().map(|cursor| cursor.change_id().as_str());
         let requested = i64::from(query.page_size().get());
@@ -51,8 +50,7 @@ impl ActorLifecycleAuditRepository for PostgresActorLifecycleAuditRepository {
         .await
         .map_err(PostgresRepositoryError::Database)?;
 
-        let mut entries = rows
-            .into_iter()
+        rows.into_iter()
             .map(|row| {
                 Ok(ActorLifecycleAuditEntry::new(
                     ActorLifecycleChangeId::new(row.change_id).map_err(|error| {
@@ -76,18 +74,7 @@ impl ActorLifecycleAuditRepository for PostgresActorLifecycleAuditRepository {
                     },
                 ))
             })
-            .collect::<Result<Vec<_>, PostgresRepositoryError>>()?;
-
-        let next = if entries.len() > usize::from(query.page_size().get()) {
-            entries.pop();
-            entries.last().map(|last| {
-                ActorLifecycleAuditCursor::new(last.recorded_at(), last.change_id().clone())
-            })
-        } else {
-            None
-        };
-
-        Ok(ActorLifecycleAuditPage::new(entries, next))
+            .collect()
     }
 }
 

@@ -1,7 +1,6 @@
 use fleetiq_domain::{ExternalIdentity, ExternalIdentitySubject, IdentityAuthorityId};
 use fleetiq_identity::{
-    ExternalIdentityCatalogCursor, ExternalIdentityCatalogEntry, ExternalIdentityCatalogPage,
-    ExternalIdentityCatalogQuery, ExternalIdentityCatalogRepository,
+    ExternalIdentityCatalogEntry, ExternalIdentityCatalogQuery, ExternalIdentityCatalogRepository,
 };
 use sqlx::PgPool;
 
@@ -23,10 +22,10 @@ impl PostgresExternalIdentityCatalogRepository {
 impl ExternalIdentityCatalogRepository for PostgresExternalIdentityCatalogRepository {
     type Error = PostgresRepositoryError;
 
-    async fn find_page(
+    async fn find_entries(
         &self,
         query: &ExternalIdentityCatalogQuery,
-    ) -> Result<ExternalIdentityCatalogPage, Self::Error> {
+    ) -> Result<Vec<ExternalIdentityCatalogEntry>, Self::Error> {
         let after_authority = query.after().map(|cursor| cursor.authority_id().as_str());
         let after_subject = query.after().map(|cursor| cursor.subject().as_str());
         let requested = i64::from(query.page_size().get());
@@ -50,8 +49,7 @@ impl ExternalIdentityCatalogRepository for PostgresExternalIdentityCatalogReposi
         .await
         .map_err(PostgresRepositoryError::Database)?;
 
-        let mut entries = rows
-            .into_iter()
+        rows.into_iter()
             .map(|row| {
                 Ok(ExternalIdentityCatalogEntry::new(ExternalIdentity::new(
                     IdentityAuthorityId::new(row.authority_id).map_err(|error| {
@@ -62,22 +60,7 @@ impl ExternalIdentityCatalogRepository for PostgresExternalIdentityCatalogReposi
                     })?,
                 )))
             })
-            .collect::<Result<Vec<_>, PostgresRepositoryError>>()?;
-
-        let next = if entries.len() > usize::from(query.page_size().get()) {
-            entries.pop();
-            entries.last().map(|last| {
-                let identity = last.external_identity();
-                ExternalIdentityCatalogCursor::new(
-                    identity.authority_id().clone(),
-                    identity.subject().clone(),
-                )
-            })
-        } else {
-            None
-        };
-
-        Ok(ExternalIdentityCatalogPage::new(entries, next))
+            .collect()
     }
 }
 

@@ -222,3 +222,4 @@ introducing a new record.
 | [0159](0159-expose-selected-restore-history-membership.md) | Expose selected restore history membership | Proposed |
 | [0160](0160-qualify-hardware-with-scoped-evidence.md) | Qualify hardware with scoped evidence | Proposed |
 | [0161](0161-publish-original-frozen-export-bytes.md) | Publish original frozen export bytes | Proposed |
+| [0162](0162-complete-identity-keyset-pages-in-the-application.md) | Complete identity keyset pages in the application | Proposed |

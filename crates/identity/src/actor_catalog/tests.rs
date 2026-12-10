@@ -29,6 +29,7 @@ impl Error for TestRepositoryError {}
 struct RecordingRepository {
     calls: Arc<Mutex<usize>>,
     fail: bool,
+    entries: Vec<ActorCatalogEntry>,
 }
 
 impl RecordingRepository {
@@ -43,15 +44,15 @@ impl RecordingRepository {
 impl ActorCatalogRepository for RecordingRepository {
     type Error = TestRepositoryError;
 
-    fn find_page<'a>(
+    fn find_entries<'a>(
         &'a self,
         _query: &'a ActorCatalogQuery,
-    ) -> impl Future<Output = Result<ActorCatalogPage, Self::Error>> + Send + 'a {
+    ) -> impl Future<Output = Result<Vec<ActorCatalogEntry>, Self::Error>> + Send + 'a {
         *self.calls.lock().expect("call lock poisoned") += 1;
         ready(if self.fail {
             Err(TestRepositoryError)
         } else {
-            Ok(ActorCatalogPage::new(Vec::new(), None))
+            Ok(self.entries.clone())
         })
     }
 }
@@ -95,7 +96,47 @@ async fn identity_management_authorization_allows_one_query() {
         .expect("authorized query should succeed");
 
     assert_eq!(page.entries().len(), 0);
+    assert_eq!(page.next(), None);
     assert_eq!(*repository.calls.lock().expect("call lock poisoned"), 1);
+}
+
+#[tokio::test]
+async fn exact_limit_without_a_lookahead_has_no_continuation() {
+    let entries = [entry("actor-a"), entry("actor-b")];
+    let repository = RecordingRepository {
+        entries: entries.to_vec(),
+        ..RecordingRepository::default()
+    };
+    let query =
+        ActorCatalogQuery::new(ActorCatalogPageSize::new(2).expect("valid page size"), None);
+
+    let page = ActorCatalog::new(repository)
+        .find_page(authorization::<ManageIdentity>().await, &query)
+        .await
+        .expect("authorized query should succeed");
+
+    assert_eq!(page.entries(), &entries);
+    assert_eq!(page.next(), None);
+}
+
+#[tokio::test]
+async fn rejects_rows_beyond_the_requested_limit_and_one_lookahead() {
+    let repository = RecordingRepository {
+        entries: ["actor-a", "actor-b", "actor-c", "actor-d"]
+            .into_iter()
+            .map(entry)
+            .collect(),
+        ..RecordingRepository::default()
+    };
+    let query =
+        ActorCatalogQuery::new(ActorCatalogPageSize::new(2).expect("valid page size"), None);
+
+    let error = ActorCatalog::new(repository)
+        .find_page(authorization::<ManageIdentity>().await, &query)
+        .await
+        .expect_err("oversized adapter result should be rejected");
+
+    assert!(matches!(error, ActorCatalogError::TooManyEntries));
 }
 
 #[tokio::test]
@@ -116,6 +157,13 @@ fn query() -> ActorCatalogQuery {
     ActorCatalogQuery::new(
         ActorCatalogPageSize::new(25).expect("valid page size"),
         None,
+    )
+}
+
+fn entry(actor_id: &str) -> ActorCatalogEntry {
+    ActorCatalogEntry::new(
+        ActorId::new(actor_id).expect("valid actor ID"),
+        ActorLifecycleState::Active,
     )
 }
 

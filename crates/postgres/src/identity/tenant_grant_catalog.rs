@@ -1,7 +1,6 @@
 use crate::action_codec::tenant_action_name;
 use fleetiq_identity::{
-    TenantGrantCatalogCursor, TenantGrantCatalogEntry, TenantGrantCatalogPage,
-    TenantGrantCatalogQuery, TenantGrantCatalogRepository,
+    TenantGrantCatalogEntry, TenantGrantCatalogQuery, TenantGrantCatalogRepository,
 };
 
 use crate::action_codec::parse_tenant_action;
@@ -29,11 +28,11 @@ impl TenantGrantCatalogRepository for PostgresTenantGrantCatalogRepository {
 
     /// One indexed keyset query reads at most limit + 1 rows. The extra row
     /// determines continuation without a count query or a query per grant.
-    async fn find_page(
+    async fn find_entries(
         &self,
         tenant_id: &TenantId,
         query: &TenantGrantCatalogQuery,
-    ) -> Result<TenantGrantCatalogPage, Self::Error> {
+    ) -> Result<Vec<TenantGrantCatalogEntry>, Self::Error> {
         let after_action = query
             .after()
             .map(|cursor| tenant_action_name(cursor.action()));
@@ -58,26 +57,14 @@ impl TenantGrantCatalogRepository for PostgresTenantGrantCatalogRepository {
         .await
         .map_err(PostgresRepositoryError::Database)?;
 
-        let mut entries = rows
-            .into_iter()
+        rows.into_iter()
             .map(|row| {
                 Ok(TenantGrantCatalogEntry::new(parse_tenant_action(
                     &row.action,
                     "identity.tenant_action_grants.action",
                 )?))
             })
-            .collect::<Result<Vec<_>, PostgresRepositoryError>>()?;
-
-        let next = if entries.len() > usize::from(query.page_size().get()) {
-            entries.pop();
-            entries
-                .last()
-                .map(|last| TenantGrantCatalogCursor::new(last.action()))
-        } else {
-            None
-        };
-
-        Ok(TenantGrantCatalogPage::new(entries, next))
+            .collect()
     }
 }
 

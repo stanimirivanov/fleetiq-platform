@@ -43,15 +43,15 @@ impl RecordingRepository {
 impl TenantLifecycleAuditRepository for RecordingRepository {
     type Error = TestRepositoryError;
 
-    fn find_page<'a>(
+    fn find_entries<'a>(
         &'a self,
         _query: &'a TenantLifecycleAuditQuery,
-    ) -> impl Future<Output = Result<TenantLifecycleAuditPage, Self::Error>> + Send + 'a {
+    ) -> impl Future<Output = Result<Vec<TenantLifecycleAuditEntry>, Self::Error>> + Send + 'a {
         *self.calls.lock().expect("call lock poisoned") += 1;
         ready(if self.fail {
             Err(TestRepositoryError)
         } else {
-            Ok(TenantLifecycleAuditPage::new(Vec::new(), None))
+            Ok(Vec::new())
         })
     }
 }

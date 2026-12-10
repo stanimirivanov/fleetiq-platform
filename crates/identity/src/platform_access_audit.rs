@@ -198,16 +198,6 @@ pub struct PlatformAccessAuditPage {
 }
 
 impl PlatformAccessAuditPage {
-    /// Constructs a page from repository-selected entries and continuation.
-    pub fn new(
-        entries: Vec<PlatformAccessAuditEntry>,
-        next: Option<PlatformAccessAuditCursor>,
-    ) -> Self {
-        Self {
-            page: KeysetPage::new(entries, next),
-        }
-    }
-
     /// Returns newest-first audit entries in this page.
     pub fn entries(&self) -> &[PlatformAccessAuditEntry] {
         self.page.entries()
@@ -224,16 +214,19 @@ pub trait PlatformAccessAuditRepository: Send + Sync {
     /// Storage or reconstruction failure returned by this repository.
     type Error: Error + Send + Sync + 'static;
 
-    /// Finds one deterministic newest-first page of the global audit history.
+    /// Selects global audit entries in descending `(recorded_at, change_id)` order.
+    ///
+    /// Applies the exclusive cursor in that order and returns up to
+    /// the query's page size plus one lookahead entry when available.
     ///
     /// # Errors
     ///
-    /// Returns the implementation error when the page cannot be loaded or a
+    /// Returns the implementation error when entries cannot be loaded or a
     /// durable record cannot be reconstructed.
-    fn find_page<'a>(
+    fn find_entries<'a>(
         &'a self,
         query: &'a PlatformAccessAuditQuery,
-    ) -> impl Future<Output = Result<PlatformAccessAuditPage, Self::Error>> + Send + 'a;
+    ) -> impl Future<Output = Result<Vec<PlatformAccessAuditEntry>, Self::Error>> + Send + 'a;
 }
 
 /// Coordinates authorized reads of platform access audit history.
@@ -257,16 +250,23 @@ where
     ///
     /// # Errors
     ///
-    /// Wraps the repository error when the operation fails.
+    /// Wraps storage or reconstruction errors and rejects results exceeding
+    /// the query's page size plus one lookahead entry.
     pub async fn find_page(
         &self,
         _authorization: AuthorizedPlatform<ManagePlatformAccess>,
         query: &PlatformAccessAuditQuery,
     ) -> Result<PlatformAccessAuditPage, PlatformAccessAuditError<R::Error>> {
-        self.repository
-            .find_page(query)
+        let entries = self
+            .repository
+            .find_entries(query)
             .await
-            .map_err(PlatformAccessAuditError::Repository)
+            .map_err(PlatformAccessAuditError::Repository)?;
+        let page = KeysetPage::complete(query.page_size().0, entries, |entry| {
+            PlatformAccessAuditCursor::new(entry.recorded_at(), entry.change_id().clone())
+        })
+        .map_err(|_| PlatformAccessAuditError::TooManyEntries)?;
+        Ok(PlatformAccessAuditPage { page })
     }
 }
 
@@ -275,12 +275,15 @@ where
 pub enum PlatformAccessAuditError<E> {
     /// The persistence operation failed.
     Repository(E),
+    /// The repository returned more than the page size plus one lookahead entry.
+    TooManyEntries,
 }
 
 impl<E> fmt::Display for PlatformAccessAuditError<E> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Repository(_) => formatter.write_str("platform access audit could not be loaded"),
+            Self::TooManyEntries => formatter.write_str("repository returned too many entries"),
         }
     }
 }
@@ -292,6 +295,7 @@ where
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::Repository(error) => Some(error),
+            Self::TooManyEntries => None,
         }
     }
 }

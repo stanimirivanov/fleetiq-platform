@@ -43,15 +43,16 @@ impl RecordingRepository {
 impl ExternalIdentityAuditRepository for RecordingRepository {
     type Error = TestRepositoryError;
 
-    fn find_page<'a>(
+    fn find_entries<'a>(
         &'a self,
         _query: &'a ExternalIdentityAuditQuery,
-    ) -> impl Future<Output = Result<ExternalIdentityAuditPage, Self::Error>> + Send + 'a {
+    ) -> impl Future<Output = Result<Vec<ExternalIdentityAuditEntry>, Self::Error>> + Send + 'a
+    {
         *self.calls.lock().expect("call lock poisoned") += 1;
         ready(if self.fail {
             Err(TestRepositoryError)
         } else {
-            Ok(ExternalIdentityAuditPage::new(Vec::new(), None))
+            Ok(Vec::new())
         })
     }
 }

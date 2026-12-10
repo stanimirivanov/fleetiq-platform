@@ -14,7 +14,7 @@ use crate::{
 };
 
 use super::{
-    PlatformAccessAudit, PlatformAccessAuditError, PlatformAccessAuditPage,
+    PlatformAccessAudit, PlatformAccessAuditEntry, PlatformAccessAuditError,
     PlatformAccessAuditPageSize, PlatformAccessAuditPageSizeError, PlatformAccessAuditQuery,
     PlatformAccessAuditRepository,
 };
@@ -48,15 +48,15 @@ impl RecordingRepository {
 impl PlatformAccessAuditRepository for RecordingRepository {
     type Error = TestRepositoryError;
 
-    fn find_page<'a>(
+    fn find_entries<'a>(
         &'a self,
         _query: &'a PlatformAccessAuditQuery,
-    ) -> impl Future<Output = Result<PlatformAccessAuditPage, Self::Error>> + Send + 'a {
+    ) -> impl Future<Output = Result<Vec<PlatformAccessAuditEntry>, Self::Error>> + Send + 'a {
         *self.calls.lock().expect("call lock poisoned") += 1;
         ready(if self.fail {
             Err(TestRepositoryError)
         } else {
-            Ok(PlatformAccessAuditPage::new(Vec::new(), None))
+            Ok(Vec::new())
         })
     }
 }

@@ -1,7 +1,6 @@
 use fleetiq_domain::ActorId;
 use fleetiq_identity::{
-    ActorCatalogCursor, ActorCatalogEntry, ActorCatalogPage, ActorCatalogQuery,
-    ActorCatalogRepository, ActorLifecycleState,
+    ActorCatalogEntry, ActorCatalogQuery, ActorCatalogRepository, ActorLifecycleState,
 };
 use sqlx::PgPool;
 
@@ -23,7 +22,10 @@ impl PostgresActorCatalogRepository {
 impl ActorCatalogRepository for PostgresActorCatalogRepository {
     type Error = PostgresRepositoryError;
 
-    async fn find_page(&self, query: &ActorCatalogQuery) -> Result<ActorCatalogPage, Self::Error> {
+    async fn find_entries(
+        &self,
+        query: &ActorCatalogQuery,
+    ) -> Result<Vec<ActorCatalogEntry>, Self::Error> {
         let after_actor_id = query.after().map(|cursor| cursor.actor_id().as_str());
         let requested = i64::from(query.page_size().get());
         let fetch_limit = requested + 1;
@@ -43,8 +45,7 @@ impl ActorCatalogRepository for PostgresActorCatalogRepository {
         .await
         .map_err(PostgresRepositoryError::Database)?;
 
-        let mut entries = rows
-            .into_iter()
+        rows.into_iter()
             .map(|row| {
                 Ok(ActorCatalogEntry::new(
                     ActorId::new(row.actor_id)
@@ -56,18 +57,7 @@ impl ActorCatalogRepository for PostgresActorCatalogRepository {
                     },
                 ))
             })
-            .collect::<Result<Vec<_>, PostgresRepositoryError>>()?;
-
-        let next = if entries.len() > usize::from(query.page_size().get()) {
-            entries.pop();
-            entries
-                .last()
-                .map(|last| ActorCatalogCursor::new(last.actor_id().clone()))
-        } else {
-            None
-        };
-
-        Ok(ActorCatalogPage::new(entries, next))
+            .collect()
     }
 }
 

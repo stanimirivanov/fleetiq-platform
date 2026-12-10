@@ -34,15 +34,15 @@ struct RecordingRepository {
 impl PlatformGrantCatalogRepository for RecordingRepository {
     type Error = TestRepositoryError;
 
-    fn find_page<'a>(
+    fn find_entries<'a>(
         &'a self,
         _query: &'a PlatformGrantCatalogQuery,
-    ) -> impl Future<Output = Result<PlatformGrantCatalogPage, Self::Error>> + Send + 'a {
+    ) -> impl Future<Output = Result<Vec<PlatformGrantCatalogEntry>, Self::Error>> + Send + 'a {
         *self.calls.lock().expect("call lock poisoned") += 1;
         ready(if self.fail {
             Err(TestRepositoryError)
         } else {
-            Ok(PlatformGrantCatalogPage::new(Vec::new(), None))
+            Ok(Vec::new())
         })
     }
 }

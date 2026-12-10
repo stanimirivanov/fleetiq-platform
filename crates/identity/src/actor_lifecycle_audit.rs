@@ -188,16 +188,6 @@ pub struct ActorLifecycleAuditPage {
 }
 
 impl ActorLifecycleAuditPage {
-    /// Constructs a page from repository-selected entries and continuation.
-    pub fn new(
-        entries: Vec<ActorLifecycleAuditEntry>,
-        next: Option<ActorLifecycleAuditCursor>,
-    ) -> Self {
-        Self {
-            page: KeysetPage::new(entries, next),
-        }
-    }
-
     /// Returns newest-first audit entries in this page.
     pub fn entries(&self) -> &[ActorLifecycleAuditEntry] {
         self.page.entries()
@@ -214,16 +204,19 @@ pub trait ActorLifecycleAuditRepository: Send + Sync {
     /// Storage or reconstruction failure returned by this repository.
     type Error: Error + Send + Sync + 'static;
 
-    /// Finds one deterministic newest-first page of global lifecycle history.
+    /// Selects global audit entries in descending `(recorded_at, change_id)` order.
+    ///
+    /// Applies the exclusive cursor in that order and returns up to
+    /// the query's page size plus one lookahead entry when available.
     ///
     /// # Errors
     ///
-    /// Returns the implementation error when the page cannot be loaded or a
+    /// Returns the implementation error when entries cannot be loaded or a
     /// durable record cannot be reconstructed.
-    fn find_page<'a>(
+    fn find_entries<'a>(
         &'a self,
         query: &'a ActorLifecycleAuditQuery,
-    ) -> impl Future<Output = Result<ActorLifecycleAuditPage, Self::Error>> + Send + 'a;
+    ) -> impl Future<Output = Result<Vec<ActorLifecycleAuditEntry>, Self::Error>> + Send + 'a;
 }
 
 /// Coordinates authorized reads of actor lifecycle audit history.
@@ -247,16 +240,23 @@ where
     ///
     /// # Errors
     ///
-    /// Wraps the repository error when the operation fails.
+    /// Wraps storage or reconstruction errors and rejects results exceeding
+    /// the query's page size plus one lookahead entry.
     pub async fn find_page(
         &self,
         _authorization: AuthorizedPlatform<ManageIdentity>,
         query: &ActorLifecycleAuditQuery,
     ) -> Result<ActorLifecycleAuditPage, ActorLifecycleAuditError<R::Error>> {
-        self.repository
-            .find_page(query)
+        let entries = self
+            .repository
+            .find_entries(query)
             .await
-            .map_err(ActorLifecycleAuditError::Repository)
+            .map_err(ActorLifecycleAuditError::Repository)?;
+        let page = KeysetPage::complete(query.page_size().0, entries, |entry| {
+            ActorLifecycleAuditCursor::new(entry.recorded_at(), entry.change_id().clone())
+        })
+        .map_err(|_| ActorLifecycleAuditError::TooManyEntries)?;
+        Ok(ActorLifecycleAuditPage { page })
     }
 }
 
@@ -265,12 +265,15 @@ where
 pub enum ActorLifecycleAuditError<E> {
     /// The persistence operation failed.
     Repository(E),
+    /// The repository returned more than the page size plus one lookahead entry.
+    TooManyEntries,
 }
 
 impl<E> fmt::Display for ActorLifecycleAuditError<E> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Repository(_) => formatter.write_str("actor lifecycle audit could not be loaded"),
+            Self::TooManyEntries => formatter.write_str("repository returned too many entries"),
         }
     }
 }
@@ -282,6 +285,7 @@ where
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::Repository(error) => Some(error),
+            Self::TooManyEntries => None,
         }
     }
 }

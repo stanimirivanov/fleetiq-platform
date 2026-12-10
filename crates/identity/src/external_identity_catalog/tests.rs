@@ -29,20 +29,22 @@ impl Error for TestRepositoryError {}
 struct RecordingRepository {
     calls: Arc<Mutex<usize>>,
     fail: bool,
+    entries: Vec<ExternalIdentityCatalogEntry>,
 }
 
 impl ExternalIdentityCatalogRepository for RecordingRepository {
     type Error = TestRepositoryError;
 
-    fn find_page<'a>(
+    fn find_entries<'a>(
         &'a self,
         _query: &'a ExternalIdentityCatalogQuery,
-    ) -> impl Future<Output = Result<ExternalIdentityCatalogPage, Self::Error>> + Send + 'a {
+    ) -> impl Future<Output = Result<Vec<ExternalIdentityCatalogEntry>, Self::Error>> + Send + 'a
+    {
         *self.calls.lock().expect("call lock poisoned") += 1;
         ready(if self.fail {
             Err(TestRepositoryError)
         } else {
-            Ok(ExternalIdentityCatalogPage::new(Vec::new(), None))
+            Ok(self.entries.clone())
         })
     }
 }
@@ -99,15 +101,30 @@ fn debug_output_redacts_opaque_subjects() {
     assert!(!format!("{cursor:?}").contains("secret-subject"));
 }
 
-#[test]
-fn page_preserves_entries_and_cursor_without_exposing_subjects_in_debug() {
+#[tokio::test]
+async fn lookahead_continues_after_the_last_returned_mapping_and_redacts_subjects_in_debug() {
     let entry = ExternalIdentityCatalogEntry::new(identity("oidc-a", "secret-subject"));
     let cursor = ExternalIdentityCatalogCursor::new(
         IdentityAuthorityId::new("oidc-a").expect("valid authority"),
         ExternalIdentitySubject::new("secret-subject").expect("valid subject"),
     );
 
-    let page = ExternalIdentityCatalogPage::new(vec![entry.clone()], Some(cursor.clone()));
+    let repository = RecordingRepository {
+        entries: vec![
+            entry.clone(),
+            ExternalIdentityCatalogEntry::new(identity("oidc-b", "lookahead-subject")),
+        ],
+        ..RecordingRepository::default()
+    };
+    let query = ExternalIdentityCatalogQuery::new(
+        ActorId::new("actor-a").expect("valid actor ID"),
+        ExternalIdentityCatalogPageSize::new(1).expect("valid page size"),
+        None,
+    );
+    let page = ExternalIdentityCatalog::new(repository)
+        .find_page(authorization::<ManageIdentity>().await, &query)
+        .await
+        .expect("authorized query should succeed");
 
     assert_eq!(page.entries(), &[entry]);
     assert_eq!(page.next(), Some(&cursor));
