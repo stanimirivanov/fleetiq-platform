@@ -185,8 +185,8 @@ impl TenantAccessChange {
     /// #         .authorize::<ManageAccess>(actor, TenantId::new("tenant")?).await?)
     /// # }
     ///
-    /// // The other command fields are already known to match in this example.
-    /// struct StoredReceipt(UnixTimeMillis);
+    /// // The other command fields already match the stored receipt in this example.
+    /// struct StoredReceipt(TenantAccessChangeId, UnixTimeMillis);
     ///
     /// impl TenantAccessAdministrationRepository for StoredReceipt {
     ///     type Error = std::io::Error;
@@ -195,7 +195,8 @@ impl TenantAccessChange {
     ///         &'a self,
     ///         change: &'a TenantAccessChange,
     ///     ) -> impl Future<Output = Result<TenantAccessChangeOutcome, Self::Error>> + Send + 'a {
-    ///         ready(if change.accepts_recorded_at(self.0) {
+    ///         assert_eq!(change.change_id(), &self.0);
+    ///         ready(if change.accepts_recorded_at(self.1) {
     ///             Ok(TenantAccessChangeOutcome::AlreadyRecorded(
     ///                 TenantAccessChangeEffect::StateChanged,
     ///             ))
@@ -209,28 +210,40 @@ impl TenantAccessChange {
     /// # async fn main() -> Result<(), Box<dyn std::error::Error>> {
     /// let first_receipt = UnixTimeMillis::new(100);
     /// let later_receipt = UnixTimeMillis::new(200);
-    /// let service = TenantAccessAdministration::new(StoredReceipt(first_receipt));
-    /// let change_id = TenantAccessChangeId::new("grant-telemetry")?;
     /// let target = ActorId::new("operator")?;
     /// let action = TenantAction::ReadTelemetry;
     /// let kind = TenantAccessChangeKind::Grant;
-    ///
-    /// let exact_retry = TenantAccessChangeRequest::new(
-    ///     change_id.clone(), target.clone(), action, kind, first_receipt,
-    /// );
-    /// let original_outcome =
+    /// let already_recorded =
     ///     TenantAccessChangeOutcome::AlreadyRecorded(TenantAccessChangeEffect::StateChanged);
-    /// assert_eq!(service.apply(authorize().await?, exact_retry).await?, original_outcome);
+    ///
+    /// // This command was recorded with its timestamp as part of the command content.
+    /// let exact_id = TenantAccessChangeId::new("exact-grant")?;
+    /// let exact_service =
+    ///     TenantAccessAdministration::new(StoredReceipt(exact_id.clone(), first_receipt));
+    /// let exact_retry = TenantAccessChangeRequest::new(
+    ///     exact_id.clone(), target.clone(), action, kind, first_receipt,
+    /// );
+    /// assert_eq!(
+    ///     exact_service.apply(authorize().await?, exact_retry).await?,
+    ///     already_recorded,
+    /// );
     ///
     /// let changed_time = TenantAccessChangeRequest::new(
-    ///     change_id.clone(), target.clone(), action, kind, later_receipt,
+    ///     exact_id, target.clone(), action, kind, later_receipt,
     /// );
-    /// assert!(service.apply(authorize().await?, changed_time).await.is_err());
+    /// assert!(exact_service.apply(authorize().await?, changed_time).await.is_err());
     ///
+    /// // A separate redeliverable command was recorded on its first delivery.
+    /// let delivery_id = TenantAccessChangeId::new("delivery-grant")?;
+    /// let delivery_service =
+    ///     TenantAccessAdministration::new(StoredReceipt(delivery_id.clone(), first_receipt));
     /// let delivery_retry = TenantAccessChangeRequest::for_delivery(
-    ///     change_id, target, action, kind, later_receipt,
+    ///     delivery_id, target, action, kind, later_receipt,
     /// );
-    /// assert_eq!(service.apply(authorize().await?, delivery_retry).await?, original_outcome);
+    /// assert_eq!(
+    ///     delivery_service.apply(authorize().await?, delivery_retry).await?,
+    ///     already_recorded,
+    /// );
     /// # Ok(())
     /// # }
     /// ```
