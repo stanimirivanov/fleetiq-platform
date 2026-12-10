@@ -1,4 +1,4 @@
-//! One in-memory owner per socket. Commit precedes checkpoint/buffer advancement.
+//! One in-memory owner per socket. Observed completion precedes local advancement.
 mod turn;
 use super::{
     LiveExecutor, LiveReplayRepository, LiveReplySink, LiveRoutingRepository, LiveSessionError,
@@ -86,6 +86,11 @@ impl<R: LiveRoutingRepository, Q: LiveReplayRepository, E: LiveExecutor> LiveSes
             failed: false,
         }
     }
+    #[cfg(test)]
+    pub(super) fn retained_checkpoint(&self) -> (&[u8], u32) {
+        (self.state.as_bytes(), self.sequence)
+    }
+
     /// Remaining host-buffer allowance. A full incomplete buffer must be rejected.
     pub fn available(&self) -> usize {
         REPLAY_FRAME_LIMIT - self.input.len()
@@ -112,11 +117,15 @@ impl<R: LiveRoutingRepository, Q: LiveReplayRepository, E: LiveExecutor> LiveSes
     /// Processes at most one prefix and releases replies only at their minimum stage.
     ///
     /// Dropping an in-flight turn after polling begins makes the session terminal.
-    /// Once enqueue confirms acceptance, replay can recover the original work
-    /// if completion does not commit, subject to the ordinary lease policy.
-    /// A write already in progress may have reached the peer. The session sends
-    /// no further replies and keeps its in-memory checkpoint and unread prefix
-    /// unless completion succeeds. Replay recovers work without sending replies.
+    /// A reply write already in progress may have reached the peer. The session
+    /// sends no further replies after cancellation. It advances its checkpoint
+    /// and sequence and consumes the frame only after observing successful
+    /// completion of the exact work.
+    ///
+    /// Cancellation while completion is pending can leave a committed result in
+    /// storage and the prior checkpoint in memory. Recovery sees the durable
+    /// outcome. After durable enqueue, replay can recover unfinished work under
+    /// the ordinary lease policy and sends no replies.
     ///
     /// # Errors
     /// Any policy, routing, execution, storage or transport failure is terminal.

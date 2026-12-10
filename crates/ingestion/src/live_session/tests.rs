@@ -492,6 +492,9 @@ async fn dropping_a_turn_during_a_durable_reply_leaves_exact_work_for_recovery()
         .await;
     }
 
+    let (state, sequence) = session.retained_checkpoint();
+    assert_eq!(state, [1]);
+    assert_eq!(sequence, 1);
     assert!(matches!(
         session.step(now, &mut repo).await,
         Err(LiveSessionError::Rejected)

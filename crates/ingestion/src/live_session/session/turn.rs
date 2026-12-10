@@ -29,7 +29,6 @@ struct ValidatedTurn {
     successor: SessionState,
     leading_replies: Vec<OutboundReply>,
     held_replies: Vec<StagedReply>,
-    consumed: usize,
     new_pin: Option<PinnedProtocolSession>,
 }
 
@@ -45,7 +44,6 @@ impl<R: LiveRoutingRepository, Q: LiveReplayRepository, E: LiveExecutor> LiveSes
             successor,
             leading_replies,
             held_replies,
-            consumed,
             new_pin,
         }) = self.stage(received_at).await?
         else {
@@ -91,7 +89,7 @@ impl<R: LiveRoutingRepository, Q: LiveReplayRepository, E: LiveExecutor> LiveSes
         if let Some(pin) = new_pin {
             self.pinned = Some(pin);
         }
-        self.input.drain(..consumed);
+        self.input.drain(..work.message.payload().as_bytes().len());
         Ok(LiveStep::Committed)
     }
 
@@ -156,7 +154,7 @@ impl<R: LiveRoutingRepository, Q: LiveReplayRepository, E: LiveExecutor> LiveSes
             return Err(LiveSessionError::Ineligible);
         }
         let work = self.work(pinned, &release, consumed, received_at)?;
-        ValidatedTurn::new(work, consumed, new_pin, state, outputs, replies).map(Some)
+        ValidatedTurn::new(work, new_pin, state, outputs, replies).map(Some)
     }
 
     fn work(
@@ -197,7 +195,6 @@ fn storage(error: impl std::error::Error + Send + Sync + 'static) -> LiveSession
 impl ValidatedTurn {
     fn new(
         work: ReplayWork,
-        consumed: usize,
         new_pin: Option<PinnedProtocolSession>,
         state: Vec<u8>,
         outputs: Vec<DecodedOutput>,
@@ -238,7 +235,6 @@ impl ValidatedTurn {
             successor,
             leading_replies,
             held_replies,
-            consumed,
             new_pin,
         })
     }
