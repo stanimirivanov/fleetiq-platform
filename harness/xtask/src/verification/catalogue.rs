@@ -22,6 +22,7 @@ pub(crate) enum Group {
     RustIsolation,
     Openapi,
     Fizzbee,
+    SqlStyle,
     Acceptance,
 }
 
@@ -39,6 +40,7 @@ impl Group {
             "rust-isolation" => Some(Self::RustIsolation),
             "openapi" => Some(Self::Openapi),
             "fizzbee" => Some(Self::Fizzbee),
+            "sql-style" => Some(Self::SqlStyle),
             "acceptance" => Some(Self::Acceptance),
             _ => None,
         }
@@ -67,6 +69,7 @@ impl Group {
             Self::RustIsolation => "rust-isolation",
             Self::Openapi => "openapi",
             Self::Fizzbee => "fizzbee",
+            Self::SqlStyle => "sql-style",
             Self::Acceptance => "acceptance",
         }
     }
@@ -94,8 +97,9 @@ impl Group {
             Self::Coverage => matches!(check.id, "coverage" | "doctests"),
             Self::Rust => matches!(
                 check.group,
-                Self::RustStatic | Self::RustTests | Self::RustIsolation
+                Self::RustStatic | Self::RustTests | Self::RustIsolation | Self::SqlStyle
             ),
+            Self::RustStatic => matches!(check.group, Self::RustStatic | Self::SqlStyle),
             _ => check.group == self,
         })
     }
@@ -164,6 +168,7 @@ pub(crate) enum Tool {
     Pnpm,
     Tar,
     Python,
+    PgFormatter,
 }
 
 impl Tool {
@@ -182,6 +187,7 @@ impl Tool {
             Self::Pnpm => "pnpm",
             Self::Tar => "tar",
             Self::Python => "python3",
+            Self::PgFormatter => "pgFormatter",
         }
     }
 
@@ -200,6 +206,7 @@ impl Tool {
             Self::Pnpm => "12.5.1",
             Self::Tar => "GNU tar",
             Self::Python => "3",
+            Self::PgFormatter => super::sql_style::VERSION,
         }
     }
 }
@@ -383,6 +390,17 @@ pub(crate) static CHECKS: &[Check] = &[
         outcome: "Workspace Rust formatting",
         prerequisites: &[],
         tools: &[Tool::Rust],
+        acceptance: true,
+    },
+    Check {
+        id: "sql-style",
+        group: Group::SqlStyle,
+        program: "cargo",
+        args: &["xtask", "sql-style"],
+        command: "cargo xtask sql-style",
+        outcome: "Pinned SQL formatting and inline query bounds for hot retention",
+        prerequisites: &[],
+        tools: &[Tool::Rust, Tool::PgFormatter],
         acceptance: true,
     },
     Check {
@@ -671,6 +689,7 @@ mod tests {
                 "cargo deny --locked check --deny index-failure --deny index-cache-load-failure",
                 "cargo machete --with-metadata --skip-target-dir",
                 "cargo fmt --all --check",
+                "cargo xtask sql-style",
                 "cargo sqlx prepare --check --workspace -- --all-targets --all-features",
                 "cargo clippy --workspace --all-targets --all-features --locked -- -D warnings",
                 "cargo nextest run --workspace --all-features --locked --profile ci",
@@ -688,7 +707,7 @@ mod tests {
 
     #[test]
     fn inventory_ids_are_unique_and_every_explicit_group_has_checks() {
-        assert_eq!(CHECKS.len(), 27);
+        assert_eq!(CHECKS.len(), 28);
         let ids: BTreeSet<_> = CHECKS.iter().map(|check| check.id).collect();
         assert_eq!(ids.len(), CHECKS.len());
         for group in [
@@ -703,6 +722,7 @@ mod tests {
             Group::RustIsolation,
             Group::Openapi,
             Group::Fizzbee,
+            Group::SqlStyle,
         ] {
             assert!(group.checks().next().is_some());
             assert_eq!(Group::parse(group.name()), Some(group));

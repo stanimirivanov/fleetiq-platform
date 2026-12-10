@@ -170,6 +170,32 @@ fn generated_document_and_crlf_are_accepted() {
 }
 
 #[test]
+fn rust_static_installs_pinned_pgformatter_before_running_its_gate() {
+    let workflow: yaml_rust2::Yaml = yaml_rust2::YamlLoader::load_from_str(&generated())
+        .unwrap()
+        .into_iter()
+        .next()
+        .unwrap();
+    let steps = workflow["jobs"]["rust-static"]["steps"].as_vec().unwrap();
+    let install = steps
+        .iter()
+        .position(|step| step["run"].as_str() == Some("bash scripts/install-pgformatter.sh"));
+    let verify = steps
+        .iter()
+        .position(|step| step["run"].as_str() == Some("cargo xtask verify --group rust-static"));
+    assert!(
+        install
+            .zip(verify)
+            .is_some_and(|(install, verify)| install < verify)
+    );
+    assert!(
+        crate::verification::Group::RustStatic
+            .checks()
+            .any(|check| check.id == "sql-style")
+    );
+}
+
+#[test]
 fn changed_runner_command_is_rejected() {
     let expected = generated();
     let changed = expected.replace(

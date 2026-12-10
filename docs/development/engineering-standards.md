@@ -184,6 +184,23 @@ cannot be reconstructed.
 Document repository methods whose batching, transaction, locking, temporal
 selection, ordering, or deliberate multi-query shape is not obvious.
 
+### PostgreSQL formatting
+
+Use uppercase PostgreSQL keywords, four-space indentation, spaces around
+operators and after commas, and commas at the end of continued list items.
+Start each major clause on its own line. Split long column lists and place
+join conditions, additional predicates, and subqueries on indented lines.
+Aim for 100 columns and keep literal values and quoted identifiers intact.
+
+Keep a simple SQLx statement inline when it fits on one line within
+100 characters of SQL. Put longer statements in a named `.sql` file next to
+the adapter. Use `include_str!` for existing runtime SQLx calls and the
+`query_file*!` macros for compile-time checked statements. Keep bind
+positions, result column names, SQLx checking, and transaction order intact
+when moving a query. Use the existing migration immutability rule for
+published SQL. The [harness pilot](harness.md#sql-formatting) documents what
+the formatter and check cover.
+
 ## Contracts and compatibility
 
 Rust public APIs, WIT worlds, events, configuration, database migrations,

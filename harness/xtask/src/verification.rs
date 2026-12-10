@@ -13,10 +13,11 @@ mod nextest;
 mod pre_push;
 mod process;
 mod runner;
+pub(crate) mod sql_style;
 
 pub(crate) use catalogue::Group;
 
-use std::path::Path;
+use std::{fs, path::Path};
 
 /// Prints the executable inventory without claiming verification occurred.
 pub(crate) fn list() -> Result<(), String> {
@@ -52,4 +53,21 @@ pub(crate) fn pre_push() -> Result<(), String> {
     let root =
         std::env::var_os("FLEETIQ_PRE_PUSH_ROOT").ok_or("missing originating push checkout")?;
     pre_push::run(Path::new(&root), std::io::stdin().lock())
+}
+
+fn read_regular(root: &Path, relative: &str) -> Result<String, String> {
+    let mut candidate = root.to_path_buf();
+    for component in Path::new(relative).components() {
+        candidate.push(component);
+        let metadata = fs::symlink_metadata(&candidate)
+            .map_err(|error| format!("cannot read {relative}: {}", error.kind()))?;
+        if metadata.file_type().is_symlink() {
+            return Err(format!("{relative} must not use a symlink or junction"));
+        }
+    }
+    if !candidate.is_file() {
+        return Err(format!("{relative} must be a regular file"));
+    }
+    fs::read_to_string(candidate)
+        .map_err(|error| format!("cannot read {relative} as UTF-8: {}", error.kind()))
 }

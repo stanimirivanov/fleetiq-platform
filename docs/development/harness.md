@@ -114,6 +114,7 @@ metadata-only evidence.
 | `cargo machete --with-metadata --skip-target-dir` | No unused direct dependency remains in a workspace manifest | T2; pinned CLI and Cargo metadata; reported findings require review |
 | `cargo fmt --all --check` | Application Rust formatting is stable | T1 during editing and T2 in acceptance; pinned Rust toolchain |
 | `cargo fmt --manifest-path harness/Cargo.toml --all --check` | Harness Rust formatting is stable | T1 during editing and T2 in acceptance; pinned Rust toolchain |
+| `cargo xtask verify --group sql-style` | SQL formatting and inline query bounds for hot retention | T1 focused feedback and T2 in acceptance; pinned pgFormatter |
 | `cargo sqlx prepare --check --workspace -- --all-targets --all-features` | Checked SQL matches the migrated database and committed `.sqlx` descriptions | T2; SQLx CLI and migrated PostgreSQL |
 | `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` | Workspace code passes the configured Rust static analysis | T2; migrated PostgreSQL for checked queries |
 | `cargo nextest run --workspace --all-features --locked --profile ci` | Complete unit/integration behavior with bounded database concurrency | T2; migrated PostgreSQL and pinned Nextest |
@@ -252,6 +253,42 @@ implementation, before the next item, and between statements.
     test "$status" -eq "$((blanks == 2))" || exit 1
   done
 )
+```
+
+### SQL formatting
+
+Install the checksummed PostgreSQL formatter and run the database-independent
+pilot from the repository root.
+
+```bash
+bash scripts/install-pgformatter.sh
+cargo xtask verify --group sql-style
+```
+
+The installer uses Bash, curl, GNU tar and coreutils, and Perl. It keeps
+pgFormatter 5.11 under ignored `target/tools/`. The Rust static CI job installs
+the same version and selects the same catalogue entry. Local acceptance runs
+it too. See the [tool release](https://github.com/darold/pgFormatter/releases/tag/v5.11)
+and [checked-in configuration](../../harness/sql-style/pg_format.conf).
+
+The pilot walks direct `sqlx::` calls and query macros in
+`crates/postgres/src/history/hot_retention.rs`. Inline query literals must fit
+on one line within 100 characters. The check compares all referenced
+colocated query files, and the adapter's shared archive selection, with
+pgFormatter output. It reports the file and first changed line. Other adapters,
+fixtures, dynamic SQL, and published migrations are outside this pilot. Review
+line length in SQL files because hard wrapping can change literal values.
+
+To preview formatting for a flagged file, substitute its path below. Review
+the output before saving it. When a compile-time checked query changes,
+regenerate offline metadata on the migrated database with the SQLx arguments
+in [CONTRIBUTING.md](../../CONTRIBUTING.md#verification), omitting `--check`
+for regeneration.
+
+```bash
+perl target/tools/pgformatter/pg_format --no-rcfile \
+  --config harness/sql-style/pg_format.conf \
+  crates/postgres/src/history/hot_retention/archive_evidence.sql
 ```
 
 ## Repository policy

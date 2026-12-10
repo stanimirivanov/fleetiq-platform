@@ -3,11 +3,11 @@
 //! Keep the runtime TOML readable. Structural equality of parsed values rejects
 //! hidden selection, retries, scripts and extra profiles without interpreting
 //! Nextest's filter language or writing a second scheduler.
-use super::{catalogue::Tool, ci};
+use super::catalogue::Tool;
 use std::{env, path::Path, process::Command};
 
 pub(super) fn check(root: &Path) -> Result<(), String> {
-    validate(&ci::read_regular(root, ".config/nextest.toml")?)
+    validate(&super::read_regular(root, ".config/nextest.toml")?)
 }
 fn validate(document: &str) -> Result<(), String> {
     let actual = document.parse::<toml::Table>();

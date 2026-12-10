@@ -31,8 +31,14 @@ impl PostgresHotRetention {
         revision: i64,
         actor: &str,
     ) -> Result<(), RetentionFailure> {
-        let rows=sqlx::query("INSERT INTO history.retention_controls (tenant_id,policy_revision,actor_id) SELECT t.tenant_id,p.revision,a.actor_id FROM metadata.tenants t JOIN history.lifecycle_policies p USING (tenant_id) CROSS JOIN identity.actors a WHERE t.tenant_id=$1 AND t.is_active AND a.actor_id=$3 AND a.is_active AND p.revision=$2 AND p.hot_days IS NOT NULL AND p.revision=(SELECT max(revision) FROM history.lifecycle_policies WHERE tenant_id=$1) ON CONFLICT (tenant_id) DO UPDATE SET policy_revision=EXCLUDED.policy_revision,actor_id=EXCLUDED.actor_id")
-            .bind(tenant.as_str()).bind(revision).bind(actor).execute(&self.0).await.map_err(|_|RetentionFailure)?.rows_affected();
+        let rows = sqlx::query(include_str!("hot_retention/approve_revision.sql"))
+            .bind(tenant.as_str())
+            .bind(revision)
+            .bind(actor)
+            .execute(&self.0)
+            .await
+            .map_err(|_| RetentionFailure)?
+            .rows_affected();
         if rows != 1 {
             return Err(RetentionFailure);
         }
@@ -42,7 +48,7 @@ impl PostgresHotRetention {
     /// # Errors
     /// Returns redacted database failures.
     pub async fn revoke(&self, tenant: &TenantId) -> Result<(), RetentionFailure> {
-        sqlx::query("DELETE FROM history.retention_controls WHERE tenant_id=$1")
+        sqlx::query("DELETE FROM history.retention_controls WHERE tenant_id = $1")
             .bind(tenant.as_str())
             .execute(&self.0)
             .await
@@ -56,13 +62,13 @@ impl PostgresHotRetention {
         reservation: i64,
     ) -> Result<RetentionTick, sqlx::Error> {
         let mut tx = self.0.begin().await?;
-        sqlx::raw_sql("SET TRANSACTION ISOLATION LEVEL READ COMMITTED; SET LOCAL statement_timeout='2s'; SET LOCAL lock_timeout='2s';")
+        sqlx::raw_sql(include_str!("hot_retention/completion_transaction.sql"))
             .execute(&mut *tx)
             .await?;
         sqlx::query("SELECT history.lock_retention_dependencies()")
             .execute(&mut *tx)
             .await?;
-        let done: Option<i32> = sqlx::query_scalar("SELECT records FROM history.retention_receipts WHERE tenant_id=$1 AND manifest_id=$2 AND policy_revision=$3")
+        let done: Option<i32> = sqlx::query_scalar(include_str!("hot_retention/receipt.sql"))
             .bind(target.tenant().as_str())
             .bind(target.manifest())
             .bind(target.revision())
@@ -71,16 +77,17 @@ impl PostgresHotRetention {
         if let Some(n) = done {
             return Ok(RetentionTick::AlreadyReclaimed(n.cast_unsigned()));
         }
-        let live: Option<i64> = sqlx::query_scalar("SELECT reservation_id FROM history.work_reservations WHERE tenant_id=$1 AND reservation_id=$2 AND policy_revision=$3 AND reserved_bytes>=2097152 AND expires_at>clock_timestamp() FOR UPDATE")
-            .bind(target.tenant().as_str())
-            .bind(reservation)
-            .bind(target.revision())
-            .fetch_optional(&mut *tx)
-            .await?;
+        let live: Option<i64> =
+            sqlx::query_scalar(include_str!("hot_retention/lock_live_reservation.sql"))
+                .bind(target.tenant().as_str())
+                .bind(reservation)
+                .bind(target.revision())
+                .fetch_optional(&mut *tx)
+                .await?;
         if live.is_none() {
             return Ok(RetentionTick::Protected);
         }
-        let blocked: bool = sqlx::query_scalar("SELECT history.retention_blocked($1,$2,$3)")
+        let blocked: bool = sqlx::query_scalar("SELECT history.retention_blocked($1, $2, $3)")
             .bind(target.tenant().as_str())
             .bind(target.manifest())
             .bind(target.revision())
@@ -91,7 +98,7 @@ impl PostgresHotRetention {
         }
         // Fresh provider read must match the immutable manifest's WHOLE file, not its
         // logical digest.
-        let matches: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM history.archive_jobs WHERE tenant_id=$1 AND job_id=$2 AND object_sha256=sha256($3::bytea) AND object_bytes=octet_length($3::bytea))")
+        let matches: bool = sqlx::query_scalar(include_str!("hot_retention/archive_evidence.sql"))
             .bind(target.tenant().as_str())
             .bind(target.manifest())
             .bind(segment.bytes())
@@ -123,10 +130,20 @@ impl PostgresHotRetention {
         }
         let count = i32::try_from(originals.len())
             .map_err(|_| sqlx::Error::Protocol("selection limit".into()))?;
-        sqlx::query("INSERT INTO history.retention_receipts (tenant_id,manifest_id,policy_revision,actor_id,records,reservation_id) SELECT tenant_id,$2,policy_revision,actor_id,$4,$5 FROM history.retention_controls WHERE tenant_id=$1 AND policy_revision=$3")
-            .bind(target.tenant().as_str()).bind(target.manifest()).bind(target.revision()).bind(count).bind(reservation).execute(&mut *tx).await?;
-        let changed=sqlx::query("UPDATE history.asset_property_changes h SET event_at_ms=NULL,resolution_effective_at_ms=NULL,resolution_known_at_ms=NULL FROM history.archive_members m WHERE m.tenant_id=$1 AND m.job_id=$2 AND (h.tenant_id,h.message_id,h.protocol_package_id,h.protocol_package_version,h.output_index,h.binding_id,h.binding_revision,h.event_time_basis)=(m.tenant_id,m.message_id,m.protocol_package_id,m.protocol_package_version,m.output_index,m.binding_id,m.binding_revision,m.event_time_basis)")
-            .bind(target.tenant().as_str()).bind(target.manifest()).execute(&mut *tx).await?.rows_affected();
+        sqlx::query(include_str!("hot_retention/insert_receipt.sql"))
+            .bind(target.tenant().as_str())
+            .bind(target.manifest())
+            .bind(target.revision())
+            .bind(count)
+            .bind(reservation)
+            .execute(&mut *tx)
+            .await?;
+        let changed = sqlx::query(include_str!("hot_retention/clear_hot_values.sql"))
+            .bind(target.tenant().as_str())
+            .bind(target.manifest())
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
         if changed != u64::from(count.cast_unsigned()) {
             return Err(sqlx::Error::Protocol("membership changed".into()));
         }
@@ -138,13 +155,11 @@ impl PostgresHotRetention {
         target: &RetentionTarget,
     ) -> Result<RetentionPreflight, RetentionFailure> {
         let mut tx = self.0.begin().await.map_err(|_| RetentionFailure)?;
-        sqlx::raw_sql(
-            "SET TRANSACTION ISOLATION LEVEL READ COMMITTED; SET LOCAL statement_timeout='2s';",
-        )
-        .execute(&mut *tx)
-        .await
-        .map_err(|_| RetentionFailure)?;
-        let n: Option<i32> = sqlx::query_scalar("SELECT records FROM history.retention_receipts WHERE tenant_id=$1 AND manifest_id=$2 AND policy_revision=$3")
+        sqlx::raw_sql(include_str!("hot_retention/preflight_transaction.sql"))
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| RetentionFailure)?;
+        let n: Option<i32> = sqlx::query_scalar(include_str!("hot_retention/receipt.sql"))
             .bind(target.tenant().as_str())
             .bind(target.manifest())
             .bind(target.revision())
@@ -156,8 +171,12 @@ impl PostgresHotRetention {
                 RetentionTick::AlreadyReclaimed(u32::try_from(n).map_err(|_| RetentionFailure)?),
             ));
         }
-        let row=sqlx::query("SELECT c.policy_revision,t.is_active tenant_active,a.is_active actor_active,(SELECT max(revision) FROM history.lifecycle_policies WHERE tenant_id=c.tenant_id) latest,j.object_sha256,j.object_bytes FROM history.retention_controls c JOIN metadata.tenants t USING (tenant_id) JOIN identity.actors a USING (actor_id) LEFT JOIN history.archive_jobs j ON j.tenant_id=c.tenant_id AND j.job_id=$2 WHERE c.tenant_id=$1")
-            .bind(target.tenant().as_str()).bind(target.manifest()).fetch_optional(&mut *tx).await.map_err(|_|RetentionFailure)?;
+        let row = sqlx::query(include_str!("hot_retention/preflight_target.sql"))
+            .bind(target.tenant().as_str())
+            .bind(target.manifest())
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(|_| RetentionFailure)?;
         let Some(row) = row else {
             return Ok(RetentionPreflight::Finished(RetentionTick::Disabled));
         };

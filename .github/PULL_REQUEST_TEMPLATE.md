@@ -22,6 +22,7 @@ Run the applicable acceptance gate and additional contract/image checks in CONTR
 | `cargo deny --locked check --deny index-failure --deny index-cache-load-failure` | | |
 | `cargo machete --with-metadata --skip-target-dir` | | |
 | `cargo fmt --all --check` | | |
+| `cargo xtask sql-style` | | |
 | `cargo sqlx prepare --check --workspace -- --all-targets --all-features` | | |
 | `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` | | |
 | `cargo nextest run --workspace --all-features --locked --profile ci` | | |

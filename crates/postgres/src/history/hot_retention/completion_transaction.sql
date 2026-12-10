@@ -1,0 +1,5 @@
+SET TRANSACTION ISOLATION LEVEL READ COMMITTED;
+
+SET LOCAL statement_timeout = '2s';
+
+SET LOCAL lock_timeout = '2s';
