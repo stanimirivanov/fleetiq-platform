@@ -37,11 +37,13 @@ redacted error. A supervisor may restart the same immutable image.
 ## Durable ordering
 
 1. The trusted producer supplies tenant, registered device, exact admitted
-   release/world, bounded complete frame, opaque session key and pre-state.
+   release/world, nonempty bounded complete frame, opaque session key and pre-state.
 2. Enqueue commits raw acceptance and immutable work together. Exact retries
    succeed; conflicting bytes/context or a missing predecessor do not.
 3. Claim records a database-clock 30-second lease and increasing generation.
-4. The child reconstructs the stored pre-state and executes that exact frame.
+4. The worker validates the frame before dispatch. It quarantines a historical
+   empty frame under the active lease. The child reconstructs the stored pre-state
+   and executes a valid frame.
 5. Completion commits all observations (or an empty marker), next-state receipt
    and checkpoint together. Only then can the next session turn enqueue.
 
@@ -54,7 +56,7 @@ same complete output and successor state; it never rewinds a later checkpoint.
 
 | Boundary | Policy version 1 |
 |:--|:--|
-| Frame / state | 64 KiB / 16 KiB |
+| Frame / state | 1 byte to 64 KiB / up to 16 KiB |
 | Outputs / replies proposed by guest | 1200 / 16 |
 | Reply bytes each / total | 4096 / 16384; always discarded in recovery |
 | Guest fuel per framing/process invocation | 50 million |

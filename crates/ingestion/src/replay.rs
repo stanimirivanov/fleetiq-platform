@@ -33,10 +33,21 @@ pub struct ReplayWork {
     pub pre_state: Vec<u8>,
 }
 impl ReplayWork {
-    /// Validates bounded replay input before storage or execution.
+    /// Validates replay input for enqueue and execution, including a nonempty frame.
     /// # Errors
-    /// Rejects invalid host session identity, sequence, state or frame size.
+    /// Rejects invalid execution identity, session, sequence, state or frame size.
     pub fn validate(&self) -> Result<(), InvalidReplay> {
+        if self.message.payload().as_bytes().is_empty() {
+            return Err(InvalidReplay);
+        }
+        self.validate_persisted()
+    }
+
+    /// Validates reconstructed replay work, including historical empty frames
+    /// that must remain claimable for fenced quarantine.
+    /// # Errors
+    /// Rejects invalid execution identity, session, sequence, state or an oversized frame.
+    pub fn validate_persisted(&self) -> Result<(), InvalidReplay> {
         if self.execution != fleetiq_protocol_sdk::replay_wire::replay_fingerprint()
             || self.session.is_empty()
             || self.session.len() > 128
