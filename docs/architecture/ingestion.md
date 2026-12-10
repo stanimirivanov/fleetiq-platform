@@ -125,6 +125,19 @@ The explicit listener composes connection-local ingestion policy with PostgreSQL
 and isolated protocol execution. The application owns validation, route pinning,
 reply stages and durable sequencing; server adapters own sockets, private child
 IPC, quotas and shutdown. Historical replay has no transport reply port.
+
+Each live turn validates its observation batch, successor state and ordered
+replies before any write. The connection sends the leading processing-ready
+replies, confirms durable enqueue, then sends the held replies in package order.
+It uses an exact fenced claim to complete the batch and checkpoint before
+advancing its in-memory state and consuming the frame.
+
+Dropping a polled turn makes the session reject subsequent input and steps. A
+reply write already in progress has uncertain delivery. If enqueue committed and
+completion did not, the replay worker can recover the exact accepted frame under
+the existing lease policy. The live checkpoint and buffered frame stay in place,
+and the recovery worker sends no replies.
+
 See [ADR 0116](../adr/0116-accept-bounded-durable-tcp-sessions.md) and the
 [TCP runbook](../operations/tcp-ingestion.md).
 

@@ -55,6 +55,92 @@ impl PendingFrameAcceptance {
     /// [`FrameAcceptanceError::LogContractViolation`] when it returns a different
     /// accepted message, or [`FrameAcceptanceError::ObservationAssembly`] when
     /// output positions cannot be represented by observation identity.
+    ///
+    /// # Example
+    ///
+    /// A processing reply is eligible immediately. The accepted message supplies
+    /// provenance for the decoded measurement and releases the durable reply
+    /// only after the log reports acceptance.
+    ///
+    /// ```
+    /// use std::{convert::Infallible, num::NonZeroUsize};
+    /// use fleetiq_domain::{AssetId, TenantId, UnixTimeMillis};
+    /// use fleetiq_ingestion::{
+    ///     AcceptedMessageAppendOutcome, AcceptedMessageLog, FrameAcceptanceContext,
+    ///     PendingAcceptedMessage, PreparedFrameAcceptance,
+    /// };
+    /// use fleetiq_protocol_host::{
+    ///     FramePoll, FrameProcessingGate, FrameProcessingLimits, SessionInputBuffer, SessionState,
+    /// };
+    /// use fleetiq_protocol_sdk::{
+    ///     DecodedMeasurement, DecodedOutput, DecodedValue, DeviceEndpointId, FrameBoundary,
+    ///     FrameProcessingOutput, ObservationQuality, ProposedReply, ReplyRelease,
+    ///     SessionStateAction, SourceSignalId,
+    /// };
+    /// use fleetiq_telemetry::{
+    ///     AcceptedMessageId, ProtocolPackageId, ProtocolPackageRef, ProtocolPackageVersion,
+    /// };
+    ///
+    /// // The example log simulates the confirmation returned by durable storage.
+    /// struct ExampleLog;
+    /// impl AcceptedMessageLog for ExampleLog {
+    ///     type Error = Infallible;
+    ///
+    ///     async fn append<'a>(
+    ///         &'a self,
+    ///         candidate: &'a PendingAcceptedMessage,
+    ///     ) -> Result<AcceptedMessageAppendOutcome, Infallible> {
+    ///         Ok(AcceptedMessageAppendOutcome::Appended(
+    ///             candidate.clone().into_accepted_message(),
+    ///         ))
+    ///     }
+    /// }
+    ///
+    /// # #[tokio::main(flavor = "current_thread")]
+    /// # async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    /// # let limit = NonZeroUsize::new(32).unwrap();
+    /// # let mut buffer = SessionInputBuffer::new(limit);
+    /// # buffer.push(b"S42")?;
+    /// # let FramePoll::Frame(frame) = buffer.poll_frame(|_| {
+    /// #     Ok::<_, Infallible>(FrameBoundary::Frame { length: NonZeroUsize::new(3).unwrap() })
+    /// # })? else { panic!("the example supplied a complete frame") };
+    /// # let context = FrameAcceptanceContext::new(
+    /// #     AcceptedMessageId::new("msg-42")?,
+    /// #     TenantId::new("tenant-a")?,
+    /// #     AssetId::new("device-a")?,
+    /// #     ProtocolPackageRef::new(
+    /// #         ProtocolPackageId::new("custom")?, ProtocolPackageVersion::new("1")?,
+    /// #     ),
+    /// #     UnixTimeMillis::new(1000),
+    /// # );
+    /// let output = DecodedOutput::new(
+    ///     DeviceEndpointId::new("engine")?,
+    ///     SourceSignalId::new("speed")?,
+    ///     DecodedMeasurement::new(DecodedValue::Integer(42), None, ObservationQuality::Good)?,
+    ///     None,
+    /// );
+    /// let effects = FrameProcessingOutput::new(
+    ///     vec![output],
+    ///     SessionStateAction::Keep,
+    ///     vec![
+    ///         ProposedReply::new(b"seen".as_slice(), ReplyRelease::AfterProcessing)?,
+    ///         ProposedReply::new(b"ack".as_slice(), ReplyRelease::AfterDurableAcceptance)?,
+    ///     ],
+    /// );
+    /// # let gate = FrameProcessingGate::new(FrameProcessingLimits::new(limit, limit, limit, limit));
+    /// let validated = gate.apply(&mut SessionState::new(limit), effects)?;
+    /// let (ready, pending) = PreparedFrameAcceptance::new(context, frame, validated).into_parts();
+    /// assert_eq!(ready[0].as_bytes(), b"seen");
+    /// assert_eq!(pending.deferred_reply_count(), 1);
+    ///
+    /// let accepted = pending.accept(&ExampleLog).await?;
+    /// assert_eq!(accepted.message().payload().as_bytes(), b"S42");
+    /// assert_eq!(accepted.observations()[0].id(), &accepted.message().decoded_observation_id(0));
+    /// assert_eq!(accepted.released_replies()[0].as_bytes(), b"ack");
+    /// assert_eq!(accepted.released_replies()[0].durable_acceptance(), Some(accepted.message().id()));
+    /// # Ok(())
+    /// # }
+    /// ```
     pub async fn accept<L>(
         self,
         log: &L,

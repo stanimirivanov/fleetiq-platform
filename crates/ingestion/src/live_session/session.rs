@@ -8,7 +8,11 @@ use crate::{
     RegisteredIdentityChannel,
 };
 use fleetiq_domain::UnixTimeMillis;
-use std::fmt;
+use fleetiq_protocol_host::SessionState;
+use std::{fmt, num::NonZeroUsize};
+
+/// A live checkpoint must fit the durable replay state budget.
+const LIVE_STATE_LIMIT: NonZeroUsize = NonZeroUsize::new(REPLAY_STATE_LIMIT).unwrap();
 /// Maximum successfully processed frames per connection; reconnect creates new identities.
 const MAX_SESSION_TURNS: u32 = 256;
 /// One framing poll's next action.
@@ -28,7 +32,7 @@ pub struct LiveSession<R, Q, E> {
     pub(super) executor: E,
     pinned: Option<PinnedProtocolSession>,
     input: Vec<u8>,
-    state: Vec<u8>,
+    state: SessionState,
     session: String,
     sequence: u32,
     polls: u32,
@@ -74,7 +78,7 @@ impl<R: LiveRoutingRepository, Q: LiveReplayRepository, E: LiveExecutor> LiveSes
             executor,
             pinned: None,
             input: Vec::new(),
-            state: Vec::new(),
+            state: SessionState::new(LIVE_STATE_LIMIT),
             session,
             sequence: 0,
             polls: 0,
@@ -106,10 +110,16 @@ impl<R: LiveRoutingRepository, Q: LiveReplayRepository, E: LiveExecutor> LiveSes
         Ok(())
     }
     /// Processes at most one prefix and releases replies only at their minimum stage.
-    /// No automatic retry is performed: uncertain writes close the connection.
+    ///
+    /// Dropping an in-flight turn after polling begins makes the session terminal.
+    /// Once enqueue confirms acceptance, replay can recover the original work
+    /// if completion does not commit, subject to the ordinary lease policy.
+    /// A write already in progress may have reached the peer. The session sends
+    /// no further replies and keeps its in-memory checkpoint and unread prefix
+    /// unless completion succeeds. Replay recovers work without sending replies.
+    ///
     /// # Errors
-    /// Any failure is terminal. Cancellation also latches failure; accepted work
-    /// remains recoverable, with no reply sink retained by persistence.
+    /// Any policy, routing, execution, storage or transport failure is terminal.
     pub async fn step(
         &mut self,
         received_at: UnixTimeMillis,
