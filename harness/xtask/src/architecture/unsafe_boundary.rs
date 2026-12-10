@@ -10,11 +10,33 @@ const GENERATED: &[&str] = &[
     "examples/custom-protocol/src/component/bindings.rs",
     "packages/teltonika/src/component/bindings.rs",
 ];
-const GENERATED_ALLOWANCE: &str = r#"unsafe_code, clippy::same_length_and_capacity, reason = "Generated canonical ABI exports use unsafe and allocate buffers with capacity equal to length""#;
+const GENERATED_ALLOWANCE_REASON: &str =
+    "Generated canonical ABI exports use unsafe and allocate buffers with capacity equal to length";
 const GLUE: &str = r#"wit_bindgen::generate!({path:"../../crates/protocol-wasm/wit",world:"identity-protocol-package"});use super::Package;export!(Package);"#;
 fn compact(s: &str) -> String {
     s.chars().filter(|c| !c.is_whitespace()).collect()
 }
+
+fn is_generated_allowance(attr: &Attribute) -> bool {
+    attr.parse_args_with(|input: syn::parse::ParseStream<'_>| {
+        let rust_lint: syn::Ident = input.parse()?;
+        input.parse::<syn::Token![,]>()?;
+        let tool: syn::Ident = input.parse()?;
+        input.parse::<syn::Token![::]>()?;
+        let clippy_lint: syn::Ident = input.parse()?;
+        input.parse::<syn::Token![,]>()?;
+        let reason: syn::Ident = input.parse()?;
+        input.parse::<syn::Token![=]>()?;
+        let value: syn::LitStr = input.parse()?;
+        Ok(rust_lint == "unsafe_code"
+            && tool == "clippy"
+            && clippy_lint == "same_length_and_capacity"
+            && reason == "reason"
+            && value.value() == GENERATED_ALLOWANCE_REASON)
+    })
+    .unwrap_or(false)
+}
+
 struct Sensor<'a> {
     path: &'a str,
     allowed: bool,
@@ -55,10 +77,7 @@ impl<'ast> Visit<'ast> for Sensor<'_> {
                 || attr.path().is_ident("cfg_attr"))
             && meta.tokens.to_string().contains("unsafe_code")
         {
-            if self.allowed
-                && attr.path().is_ident("allow")
-                && compact(&meta.tokens.to_string()) == compact(GENERATED_ALLOWANCE)
-            {
+            if self.allowed && attr.path().is_ident("allow") && is_generated_allowance(attr) {
                 self.count += 1;
             } else {
                 self.violations.push(format!("{}: unsafe allowance outside approved generated ABI module; see docs/architecture/dependency-rules.md",self.path));
@@ -159,6 +178,16 @@ mod tests {
 
     const ALLOWANCE: &str = r#"#[allow(unsafe_code, clippy::same_length_and_capacity, reason = "Generated canonical ABI exports use unsafe and allocate buffers with capacity equal to length")] mod bindings;"#;
 
+    fn assert_allowance_rejected(path: &str, source: &str) {
+        let diagnostic = inspect(path, source).expect_err(source);
+        assert!(
+            diagnostic.starts_with(&format!(
+                "{path}: unsafe allowance outside approved generated ABI module"
+            )),
+            "{source}: unexpected diagnostic: {diagnostic}"
+        );
+    }
+
     #[test]
     fn only_the_exact_out_of_line_generated_module_is_allowed() {
         assert_eq!(inspect(OWNER, ALLOWANCE).unwrap(), 1);
@@ -170,20 +199,25 @@ mod tests {
             "#[allow(unsafe_code, clippy::same_length_and_capacity)] mod bindings;",
             r#"#[allow(unsafe_code, clippy::same_length_and_capacity, unused, reason = "Generated canonical ABI exports use unsafe and allocate buffers with capacity equal to length")] mod bindings;"#,
             r#"#[allow(unsafe_code, clippy::same_length_and_capacity, reason = "")] mod bindings;"#,
-            "macro_rules! bypass { () => { #[allow(unsafe_code)] fn f() {} } }",
             "#[expect(unsafe_code)] fn f() {}",
             "#[cfg_attr(any(),allow(unsafe_code))] fn f() {}",
             "#[allow(unsafe_code)] mod other;",
             "#[allow(unsafe_code)] mod bindings { unsafe fn f() {} }",
         ] {
-            assert!(inspect(OWNER, source).is_err());
+            assert_allowance_rejected(OWNER, source);
         }
-        assert!(
+        assert_allowance_rejected(
+            "crates/domain/src/lib.rs",
+            "#[allow(unsafe_code)] mod bindings;",
+        );
+        assert_eq!(
             inspect(
-                "crates/domain/src/lib.rs",
-                "#[allow(unsafe_code)] mod bindings;"
-            )
-            .is_err()
+                OWNER,
+                "macro_rules! bypass { () => { #[allow(unsafe_code)] fn f() {} } }"
+            ),
+            Err(format!(
+                "{OWNER}: macro definitions cannot introduce unsafe lint overrides"
+            ))
         );
         assert!(
             inspect(
@@ -193,23 +227,30 @@ mod tests {
             .is_ok()
         );
     }
+
+    #[test]
+    fn generated_allowance_rejects_whitespace_changes_inside_reason() {
+        let altered = ALLOWANCE.replace("capacity equal to length", "capacity  equal to length");
+        assert_allowance_rejected(OWNER, &altered);
+    }
+
     #[test]
     fn teltonika_allowance_is_exact_and_does_not_extend_to_sibling_modules() {
         assert_eq!(inspect(OWNERS[1], ALLOWANCE).unwrap(), 1);
-        assert!(inspect(OWNERS[1], &format!("mod nested {{ {ALLOWANCE} }}")).is_err());
-        assert!(inspect("packages/teltonika/src/decoder.rs", ALLOWANCE).is_err());
+        assert_allowance_rejected(OWNERS[1], &format!("mod nested {{ {ALLOWANCE} }}"));
+        assert_allowance_rejected("packages/teltonika/src/decoder.rs", ALLOWANCE);
         let inline = ALLOWANCE.replace("mod bindings;", "mod bindings {}");
-        assert!(inspect(OWNERS[1], &inline).is_err());
+        assert_allowance_rejected(OWNERS[1], &inline);
         let sibling = ALLOWANCE.replace("mod bindings;", "mod sibling;");
-        assert!(inspect(OWNERS[1], &sibling).is_err());
-        assert!(
-            inspect(
-                OWNERS[1],
-                "#[allow(unsafe_code, clippy::all)] mod bindings;"
-            )
-            .is_err()
+        assert_allowance_rejected(OWNERS[1], &sibling);
+        assert_allowance_rejected(
+            OWNERS[1],
+            "#[allow(unsafe_code, clippy::all)] mod bindings;",
         );
-        assert!(inspect(OWNERS[1], "#[allow(unsafe_code, clippy::same_length_and_capacity)] mod bindings { unsafe fn bypass() {} }").is_err());
+        assert_allowance_rejected(
+            OWNERS[1],
+            "#[allow(unsafe_code, clippy::same_length_and_capacity)] mod bindings { unsafe fn bypass() {} }",
+        );
     }
     #[test]
     fn generated_boundary_rejects_handwritten_code() {
