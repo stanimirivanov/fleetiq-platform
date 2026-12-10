@@ -1,6 +1,10 @@
 //! Atomic publication and reservation release under tenant/policy/attempt fencing.
 use super::{ArchiveLease, ArchiveObject, PostgresArchiveWork};
 impl PostgresArchiveWork {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Keep the inline SQL and fencing checks together in the archive completion transaction."
+    )]
     pub(super) async fn finish(
         &self,
         lease: &ArchiveLease,
