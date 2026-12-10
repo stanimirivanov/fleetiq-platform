@@ -45,6 +45,7 @@ pub enum RetentionStorageBlocker {
 /// let mut candidate = RetentionCandidate::assess("sample".into(), None, 0, None, false, vec![]);
 /// candidate.protections.clear();
 /// ```
+#[derive(Debug)]
 pub struct RetentionCandidate {
     id: String,
     age_floor_ms: Option<i64>,
@@ -130,6 +131,7 @@ impl RetentionCandidate {
     }
 }
 /// Consistent bounded sample; not a whole-tenant inventory or executor permit.
+#[derive(Debug)]
 pub struct RetentionPreview {
     /// Database snapshot time, in signed Unix milliseconds.
     pub observed_at_ms: i64,

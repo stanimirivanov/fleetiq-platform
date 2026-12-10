@@ -10,6 +10,7 @@ const GENERATED: &[&str] = &[
     "examples/custom-protocol/src/component/bindings.rs",
     "packages/teltonika/src/component/bindings.rs",
 ];
+const GENERATED_ALLOWANCE: &str = r#"unsafe_code, clippy::same_length_and_capacity, reason = "Generated canonical ABI exports use unsafe and allocate buffers with capacity equal to length""#;
 const GLUE: &str = r#"wit_bindgen::generate!({path:"../../crates/protocol-wasm/wit",world:"identity-protocol-package"});use super::Package;export!(Package);"#;
 fn compact(s: &str) -> String {
     s.chars().filter(|c| !c.is_whitespace()).collect()
@@ -56,8 +57,7 @@ impl<'ast> Visit<'ast> for Sensor<'_> {
         {
             if self.allowed
                 && attr.path().is_ident("allow")
-                && compact(&meta.tokens.to_string())
-                    == "unsafe_code,clippy::same_length_and_capacity"
+                && compact(&meta.tokens.to_string()) == compact(GENERATED_ALLOWANCE)
             {
                 self.count += 1;
             } else {
@@ -156,21 +156,20 @@ pub(super) fn check(root: &Path) -> Result<(), Vec<String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const ALLOWANCE: &str = r#"#[allow(unsafe_code, clippy::same_length_and_capacity, reason = "Generated canonical ABI exports use unsafe and allocate buffers with capacity equal to length")] mod bindings;"#;
+
     #[test]
     fn only_the_exact_out_of_line_generated_module_is_allowed() {
-        assert_eq!(
-            inspect(
-                OWNER,
-                "#[allow(unsafe_code, clippy::same_length_and_capacity)] mod bindings;"
-            )
-            .unwrap(),
-            1
-        );
+        assert_eq!(inspect(OWNER, ALLOWANCE).unwrap(), 1);
         for source in [
             "#![allow(unsafe_code)]",
             "#[allow(unsafe_code)] mod bindings;",
             "#[allow(unsafe_code, clippy::all)] mod bindings;",
             "#[allow(unsafe_code, clippy::same_length_and_capacity, unused)] mod bindings;",
+            "#[allow(unsafe_code, clippy::same_length_and_capacity)] mod bindings;",
+            r#"#[allow(unsafe_code, clippy::same_length_and_capacity, unused, reason = "Generated canonical ABI exports use unsafe and allocate buffers with capacity equal to length")] mod bindings;"#,
+            r#"#[allow(unsafe_code, clippy::same_length_and_capacity, reason = "")] mod bindings;"#,
             "macro_rules! bypass { () => { #[allow(unsafe_code)] fn f() {} } }",
             "#[expect(unsafe_code)] fn f() {}",
             "#[cfg_attr(any(),allow(unsafe_code))] fn f() {}",
@@ -196,10 +195,13 @@ mod tests {
     }
     #[test]
     fn teltonika_allowance_is_exact_and_does_not_extend_to_sibling_modules() {
-        let allowance = "#[allow(unsafe_code, clippy::same_length_and_capacity)] mod bindings;";
-        assert_eq!(inspect(OWNERS[1], allowance).unwrap(), 1);
-        assert!(inspect(OWNERS[1], &format!("mod nested {{ {allowance} }}")).is_err());
-        assert!(inspect("packages/teltonika/src/decoder.rs", allowance).is_err());
+        assert_eq!(inspect(OWNERS[1], ALLOWANCE).unwrap(), 1);
+        assert!(inspect(OWNERS[1], &format!("mod nested {{ {ALLOWANCE} }}")).is_err());
+        assert!(inspect("packages/teltonika/src/decoder.rs", ALLOWANCE).is_err());
+        let inline = ALLOWANCE.replace("mod bindings;", "mod bindings {}");
+        assert!(inspect(OWNERS[1], &inline).is_err());
+        let sibling = ALLOWANCE.replace("mod bindings;", "mod sibling;");
+        assert!(inspect(OWNERS[1], &sibling).is_err());
         assert!(
             inspect(
                 OWNERS[1],

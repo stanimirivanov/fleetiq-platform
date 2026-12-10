@@ -77,6 +77,16 @@ pub struct ReplayEffects {
     /// Complete checkpoint after successful host validation.
     pub state: Vec<u8>,
 }
+
+impl fmt::Debug for ReplayEffects {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("ReplayEffects")
+            .field("output_count", &self.outputs.len())
+            .field("state_len", &self.state.len())
+            .finish_non_exhaustive()
+    }
+}
 impl ReplayEffects {
     /// Assembles trusted provenance and enforces execution-policy bounds.
     /// # Errors

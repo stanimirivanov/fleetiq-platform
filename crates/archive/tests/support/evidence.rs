@@ -11,7 +11,7 @@ use fleetiq_telemetry::{
     ObservationQuality, ObservationTimes, ProtocolPackageId, ProtocolPackageRef,
     ProtocolPackageVersion,
 };
-pub fn evidence(index: u32, value: PropertyValue) -> StoredPropertyChange {
+pub(super) fn evidence(index: u32, value: PropertyValue) -> StoredPropertyChange {
     let unit = value.is_numeric().then(|| UnitId::new("volt").unwrap());
     let quality = match index % 3 {
         0 => ObservationQuality::Good,

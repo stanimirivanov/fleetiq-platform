@@ -22,7 +22,10 @@ pub struct PlatformAccessAuditEntry {
 
 impl PlatformAccessAuditEntry {
     /// Reconstructs one complete durable platform audit record.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "Reconstructs the full durable platform grant-change record, including the exact action and command effect"
+    )]
     pub const fn new(
         change_id: PlatformAccessChangeId,
         administrator_actor_id: ActorId,

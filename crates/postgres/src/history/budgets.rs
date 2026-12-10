@@ -3,6 +3,7 @@ use fleetiq_domain::TenantId;
 use fleetiq_history::lifecycle::BudgetAdmission;
 use sqlx::{PgPool, Row};
 /// Durable short-work admission; callers own authorization and execution deadlines.
+#[derive(Debug)]
 pub struct PostgresHistoryBudgets(PgPool);
 impl PostgresHistoryBudgets {
     /// Uses a fully migrated pool without starting work.

@@ -7,7 +7,9 @@ use fleetiq_analytics::{
 use fleetiq_domain::{ActorId, UnixTimeMillis};
 use serde_json::Value;
 use sqlx::PgPool;
+use std::fmt;
 /// Retained transition with exact source identity; no raw calculator payload.
+#[derive(Debug)]
 pub struct AlertTransitionRead {
     /// Positive phase-transition version.
     pub version: i64,
@@ -43,6 +45,19 @@ pub struct AlertRead {
     /// Latest retained phase transition from the same statement snapshot.
     pub latest: AlertTransitionRead,
 }
+
+impl fmt::Debug for AlertRead {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("AlertRead")
+            .field("revision", &self.revision)
+            .field("state", &self.state)
+            .field("version", &self.version)
+            .field("selected", &self.selected)
+            .field("latest", &self.latest)
+            .finish_non_exhaustive()
+    }
+}
 struct Row {
     transition_phase: String,
     rule_id: String,
@@ -73,6 +88,7 @@ struct TransitionRow {
     ack_recorded_at_ms: Option<i64>,
 }
 /// Existing alert history adapter; every read consumes explicit alert authority.
+#[derive(Debug)]
 pub struct PostgresAlertReads(PgPool);
 impl PostgresAlertReads {
     /// Uses a checked-schema pool without writing or running migrations.

@@ -12,6 +12,7 @@ impl std::fmt::Display for RetentionFailure {
 }
 impl std::error::Error for RetentionFailure {}
 /// Exact operator-selected manifest and expected policy; preview tokens are never accepted.
+#[derive(Debug)]
 pub struct RetentionTarget {
     tenant: TenantId,
     manifest: i64,

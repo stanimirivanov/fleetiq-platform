@@ -5,7 +5,7 @@ use super::{
 use crate::{AssetPropertyChangeView, StoredPropertyChange};
 use fleetiq_access::{AuthorizedTenant, ReadTelemetry};
 use fleetiq_domain::TenantId;
-use std::future::Future;
+use std::{fmt, future::Future};
 /// One database snapshot of the selected manifest/request, never interval completeness.
 pub enum RestoredHistorySnapshot {
     /// Published archive exists but no restore has been requested.
@@ -16,6 +16,20 @@ pub enum RestoredHistorySnapshot {
     Unavailable,
     /// One complete verified file, at most 2 MiB/sixteen interpretations.
     Ready(Vec<u8>),
+}
+
+impl fmt::Debug for RestoredHistorySnapshot {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Archived => formatter.write_str("Archived"),
+            Self::Restoring => formatter.write_str("Restoring"),
+            Self::Unavailable => formatter.write_str("Unavailable"),
+            Self::Ready(bytes) => formatter
+                .debug_struct("Ready")
+                .field("byte_len", &bytes.len())
+                .finish_non_exhaustive(),
+        }
+    }
 }
 /// Merges original evidence using the hot store's exact text/cursor ordering.
 pub trait RestoredPropertyHistoryView: PropertyHistoryView {

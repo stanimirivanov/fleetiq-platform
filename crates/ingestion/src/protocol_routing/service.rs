@@ -5,6 +5,7 @@ use super::{
 use fleetiq_access::{AuthorizedTenant, ManageProtocols};
 use fleetiq_domain::{AssetId, UnixTimeMillis};
 use fleetiq_protocol_sdk::DeviceIdentityClaim;
+use std::fmt;
 
 /// Pinned handoff retaining the trusted scope and redacted untrusted claim.
 /// Revalidate before every transport turn; possession alone grants no execution
@@ -25,6 +26,14 @@ impl PinnedProtocolSession {
 /// Coordinates protected commissioning and internal host routing without transport I/O.
 pub struct ProtocolRoutingService<R> {
     repository: R,
+}
+
+impl<R> fmt::Debug for ProtocolRoutingService<R> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("ProtocolRoutingService")
+            .finish_non_exhaustive()
+    }
 }
 impl<R: ProtocolRoutingRepository> ProtocolRoutingService<R> {
     /// Composes the consuming port; no compiler, socket or device credentials are owned.

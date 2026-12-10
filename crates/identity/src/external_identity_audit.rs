@@ -21,7 +21,10 @@ pub struct ExternalIdentityAuditEntry {
 
 impl ExternalIdentityAuditEntry {
     /// Reconstructs one complete durable external-identity audit record.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "Reconstructs the full durable identity-change record, including the exact external identity and command effect"
+    )]
     pub const fn new(
         change_id: ExternalIdentityChangeId,
         administrator_actor_id: ActorId,

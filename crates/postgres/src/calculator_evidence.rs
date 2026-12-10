@@ -3,6 +3,7 @@ use fleetiq_access::{AuthorizedTenant, ReadTelemetry};
 use fleetiq_domain::AssetId;
 use serde_json::Value;
 use sqlx::PgPool;
+use std::fmt;
 /// Driver-independent persisted envelope projection; HTTP conversion is explicit.
 pub struct CalculatorEvidenceRow {
     /// Immutable evaluation identity.
@@ -26,6 +27,17 @@ pub struct CalculatorEvidenceRow {
     /// Number of ordered terminal outputs.
     pub output_count: i32,
 }
+
+impl fmt::Debug for CalculatorEvidenceRow {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("CalculatorEvidenceRow")
+            .field("evaluated_at_ms", &self.evaluated_at_ms)
+            .field("input_count", &self.input_count)
+            .field("output_count", &self.output_count)
+            .finish_non_exhaustive()
+    }
+}
 /// Persisted ordered output projection; no decoded payload expansion.
 pub struct CalculatorOutputRow {
     /// Zero-based deterministic output position.
@@ -33,7 +45,17 @@ pub struct CalculatorOutputRow {
     /// Exact stored property envelope, converted separately to the HTTP contract.
     pub output: Value,
 }
+
+impl fmt::Debug for CalculatorOutputRow {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("CalculatorOutputRow")
+            .field("index", &self.index)
+            .finish_non_exhaustive()
+    }
+}
 /// Existing terminal storage read adapter; requires current telemetry authority.
+#[derive(Debug)]
 pub struct PostgresCalculatorEvidence(PgPool);
 impl PostgresCalculatorEvidence {
     /// Uses a checked-schema pool without migrations or writes.

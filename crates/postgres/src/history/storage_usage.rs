@@ -4,6 +4,7 @@ use fleetiq_access::{AuthorizedTenant, ReadOperations};
 use fleetiq_history::storage_usage::{LifecycleStorageUsage, StorageMeasure, StorageUsage};
 use sqlx::{PgPool, Postgres, Transaction};
 /// Tenant-scoped live logical accounting with a database deadline.
+#[derive(Debug)]
 pub struct PostgresStorageUsage(PgPool);
 impl PostgresStorageUsage {
     /// Uses the shared migrated application pool.

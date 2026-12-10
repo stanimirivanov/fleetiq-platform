@@ -27,6 +27,7 @@ pub struct WorkRecoveryCandidates {
     pub truncated: bool,
 }
 /// Operational command adapter; worker completion remains separately fenced.
+#[derive(Debug)]
 pub struct PostgresWorkRecovery(PgPool);
 impl PostgresWorkRecovery {
     /// Uses the server's bounded checked-schema pool.

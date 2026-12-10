@@ -3,6 +3,7 @@ use fleetiq_analytics::{AlertDeliveryFailure, AlertNotificationLease, AlertPhase
 use fleetiq_domain::{TenantId, UnixTimeMillis};
 use sqlx::PgPool;
 /// Trusted worker adapter; no HTTP or operator-command authority is implied.
+#[derive(Debug)]
 pub struct PostgresAlertDelivery(PgPool);
 impl PostgresAlertDelivery {
     /// Uses a checked-schema pool with bounded statement deadlines.

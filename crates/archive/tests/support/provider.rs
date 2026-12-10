@@ -11,12 +11,12 @@ const IMAGE: &str = include_str!("../fixtures/s3-image.txt");
 const ACCESS: &str = "archive-fixture-access";
 const SECRET: &str = "fixture-secret";
 const OWNER: &str = "com.fleetiq.archive.fixture";
-pub struct Provider {
+pub(super) struct Provider {
     host: String,
     name: String,
     network: String,
     active: bool,
-    pub endpoint: String,
+    pub(super) endpoint: String,
 }
 fn command(host: Option<&str>, args: &[&str]) -> Output {
     let mut cmd = Command::new("timeout");
@@ -46,7 +46,7 @@ fn checked(host: Option<&str>, args: &[&str]) -> String {
         .to_owned()
 }
 impl Provider {
-    pub async fn start() -> Self {
+    pub(super) async fn start() -> Self {
         let host = checked(
             None,
             &[
@@ -178,7 +178,7 @@ impl Provider {
         );
         self.endpoint = format!("http://{port}");
     }
-    pub fn config(&self) -> fleetiq_archive::objects::S3ArchiveConfig {
+    pub(super) fn config(&self) -> fleetiq_archive::objects::S3ArchiveConfig {
         fleetiq_archive::objects::S3ArchiveConfig::new(
             &self.endpoint,
             "archive-test",
@@ -188,7 +188,7 @@ impl Provider {
         )
         .unwrap()
     }
-    pub async fn raw(
+    pub(super) async fn raw(
         &self,
         method: reqwest::Method,
         key: &str,
@@ -215,10 +215,10 @@ impl Provider {
             .send()
             .await?)
     }
-    pub fn pause(&self) {
+    pub(super) fn pause(&self) {
         checked(Some(&self.host), &["pause", &self.name]);
     }
-    pub fn resume(&self) {
+    pub(super) fn resume(&self) {
         checked(Some(&self.host), &["unpause", &self.name]);
     }
     fn cleanup(&mut self) -> bool {
@@ -280,7 +280,7 @@ impl Provider {
             && containers.stdout.is_empty()
             && networks.stdout.is_empty()
     }
-    pub fn close(mut self) {
+    pub(super) fn close(mut self) {
         assert!(self.cleanup(), "owned fixture cleanup incomplete");
         self.active = false;
     }

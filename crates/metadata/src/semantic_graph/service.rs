@@ -11,6 +11,14 @@ use std::{collections::BTreeSet, error::Error, fmt};
 pub struct SemanticGraphService<R> {
     repository: R,
 }
+
+impl<R> fmt::Debug for SemanticGraphService<R> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("SemanticGraphService")
+            .finish_non_exhaustive()
+    }
+}
 impl<R> SemanticGraphService<R> {
     /// Composes a consistent-read adapter without choosing a database.
     pub const fn new(repository: R) -> Self {

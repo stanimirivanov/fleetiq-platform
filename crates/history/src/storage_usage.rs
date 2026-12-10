@@ -36,6 +36,7 @@ impl std::fmt::Display for InvalidStorageMeasure {
 }
 impl std::error::Error for InvalidStorageMeasure {}
 /// One database snapshot of the supported logical storage classes.
+#[derive(Debug)]
 pub struct StorageUsage {
     /// Database transaction observation time, in Unix milliseconds.
     pub observed_at_ms: i64,

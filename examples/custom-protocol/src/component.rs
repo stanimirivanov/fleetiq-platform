@@ -1,7 +1,11 @@
 //! Generated canonical ABI glue stays at the guest boundary.
 // Only generated canonical ABI exports may use unsafe; the architecture sensor
 // validates this out-of-line module and rejects every other unsafe allowance.
-#[allow(unsafe_code, clippy::same_length_and_capacity)]
+#[allow(
+    unsafe_code,
+    clippy::same_length_and_capacity,
+    reason = "Generated canonical ABI exports use unsafe and allocate buffers with capacity equal to length"
+)]
 mod bindings;
 use bindings::exports::fleetiq::protocol_package::{
     identification,

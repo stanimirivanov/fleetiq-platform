@@ -5,6 +5,7 @@ use fleetiq_analytics::{WorkDiagnostics, WorkQueueEvidence};
 use sqlx::PgPool;
 
 /// Operational adapter, requiring exact action-typed authorization evidence.
+#[derive(Debug)]
 pub struct PostgresWorkDiagnostics(PgPool);
 impl PostgresWorkDiagnostics {
     /// Shares the bounded server pool.

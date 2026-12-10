@@ -21,6 +21,14 @@ pub struct AdmittedIdentityProtocolComponent {
     protocol: AdmittedProtocolComponent,
     bindings: bindings::IdentityProtocolPackagePre<InvocationLimiter>,
 }
+
+impl fmt::Debug for AdmittedIdentityProtocolComponent {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("AdmittedIdentityProtocolComponent")
+            .finish_non_exhaustive()
+    }
+}
 impl AdmittedIdentityProtocolComponent {
     /// Returns the same artifact/release-bound runtime for ordinary session turns.
     pub const fn protocol(&self) -> &AdmittedProtocolComponent {
