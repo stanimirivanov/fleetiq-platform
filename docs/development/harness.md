@@ -271,24 +271,26 @@ the same version and selects the same catalogue entry. Local acceptance runs
 it too. See the [tool release](https://github.com/darold/pgFormatter/releases/tag/v5.11)
 and [checked-in configuration](../../harness/sql-style/pg_format.conf).
 
-The pilot walks direct `sqlx::` calls and query macros in
-`crates/postgres/src/history/hot_retention.rs`. Inline query literals must fit
-on one line within 100 characters. The check compares all referenced
-colocated query files, and the adapter's shared archive selection, with
-pgFormatter output. It reports the file and first changed line. Other adapters,
-fixtures, dynamic SQL, and published migrations are outside this pilot. Review
-line length in SQL files because hard wrapping can change literal values.
+The pilot walks direct `sqlx::` calls and inline query macros in
+`crates/postgres/src/history/hot_retention.rs`. Single-line SQL literals fit
+within 100 characters. Long runtime queries and `raw_sql` statements use an
+indented multiline raw
+string in `indoc::indoc!`. Compile-time query macros can use a multiline raw
+literal directly. The check compares the SQL after removing the Rust
+indentation with pgFormatter output and reports the call and first changed
+SQL line. The Rust formatter checks the surrounding method chains. Existing
+file-backed queries, other adapters, fixtures, and published migrations are
+outside this pilot. Review line length in the SQL block because hard wrapping
+can change literal values.
 
-To preview formatting for a flagged file, substitute its path below. Review
-the output before saving it. When a compile-time checked query changes,
-regenerate offline metadata on the migrated database with the SQLx arguments
-in [CONTRIBUTING.md](../../CONTRIBUTING.md#verification), omitting `--check`
-for regeneration.
+To preview formatting for a flagged block, send its SQL body to the pinned
+formatter and review the result before updating the Rust literal.
 
 ```bash
 perl target/tools/pgformatter/pg_format --no-rcfile \
-  --config harness/sql-style/pg_format.conf \
-  crates/postgres/src/history/hot_retention/archive_evidence.sql
+  --config harness/sql-style/pg_format.conf - <<'SQL'
+SET LOCAL statement_timeout='2s';
+SQL
 ```
 
 ## Repository policy

@@ -192,14 +192,15 @@ Start each major clause on its own line. Split long column lists and place
 join conditions, additional predicates, and subqueries on indented lines.
 Aim for 100 columns and keep literal values and quoted identifiers intact.
 
-Keep a simple SQLx statement inline when it fits on one line within
-100 characters of SQL. Put longer statements in a named `.sql` file next to
-the adapter. Use `include_str!` for existing runtime SQLx calls and the
-`query_file*!` macros for compile-time checked statements. Keep bind
-positions, result column names, SQLx checking, and transaction order intact
-when moving a query. Use the existing migration immutability rule for
-published SQL. The [harness pilot](harness.md#sql-formatting) documents what
-the formatter and check cover.
+Keep SQL beside its Rust bindings. Use a single-line literal for a simple
+query within 100 SQL characters. Format longer runtime queries and `raw_sql`
+statements in a multiline
+raw string inside `indoc::indoc!`, starting the SQL on the next line.
+Continue each bind, execution or fetch, await, and error mapping on its own
+line after the SQL block. Keep bind positions, result column names, and
+transaction order intact. SQLx's compile-time query macros take raw literals
+directly. Keep existing file-backed queries at their current call sites.
+The [harness pilot](harness.md#sql-formatting) documents the check and its scope.
 
 ## Contracts and compatibility
 

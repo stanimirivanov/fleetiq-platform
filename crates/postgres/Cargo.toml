@@ -13,6 +13,7 @@ fleetiq-analytics = { path = "../analytics" }
 fleetiq-projection = { path = "../projection" }
 fleetiq-access = { path = "../access" }
 bigdecimal.workspace = true
+indoc.workspace = true
 fleetiq-domain = { path = "../domain" }
 fleetiq-history = { path = "../history" }
 fleetiq-identity = { path = "../identity" }

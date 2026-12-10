@@ -118,7 +118,7 @@ pub(super) const PACKAGE_POLICIES: &[ExternalPackagePolicy] = &[
     },
     ExternalPackagePolicy {
         name: "fleetiq-postgres",
-        normal: &["serde_json", "bigdecimal", "sqlx"],
+        normal: &["serde_json", "bigdecimal", "indoc", "sqlx"],
         development: &["tokio"],
         build: NONE,
     },

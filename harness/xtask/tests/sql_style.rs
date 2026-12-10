@@ -10,8 +10,6 @@ use std::{
 };
 
 const SOURCE: &str = "crates/postgres/src/history/hot_retention.rs";
-#[cfg(unix)]
-const QUERY: &str = "crates/postgres/src/history/hot_retention/archive_evidence.sql";
 
 struct Fixture(PathBuf);
 
@@ -62,7 +60,7 @@ fn rejects_long_and_multiline_inline_queries() {
     let stderr = String::from_utf8_lossy(&result.stderr);
     assert!(stderr.contains(SOURCE), "{stderr}");
     assert!(
-        stderr.contains("inline SQL must fit on one line"),
+        stderr.contains("when inline SQL exceeds one line or 100 characters"),
         "{stderr}"
     );
     assert!(stderr.contains("query_scalar"), "{stderr}");
@@ -70,59 +68,18 @@ fn rejects_long_and_multiline_inline_queries() {
 }
 
 #[test]
-#[cfg(unix)]
-fn rejects_layout_drift_in_referenced_sql_and_accepts_the_fixed_file() {
+fn rejects_moving_the_runtime_query_out_of_rust() {
     let fixture = Fixture::new();
     fixture.write(
         SOURCE,
         r#"fn work() {
             sqlx::query(include_str!("hot_retention/archive_evidence.sql"));
-            sqlx::query!("SELECT history.retention_blocked($1, $2, $3)");
-        }"#,
-    );
-    let canonical = "SELECT\n    $1::bigint\n";
-    fixture.write(
-        "target/tools/pgformatter/pg_format",
-        r#"if ($ARGV[0] eq "--version") {
-            print "pg_format version 5.11\n";
-        } else {
-            print "SELECT\n    \$1::bigint\n";
-        }"#,
-    );
-    fixture.write("harness/sql-style/pg_format.conf", "spaces=4\n");
-    fixture.write(QUERY, "select $1::bigint\n");
-
-    let result = fixture.check();
-    assert!(!result.status.success());
-    let stderr = String::from_utf8_lossy(&result.stderr);
-    assert!(stderr.contains(QUERY), "{stderr}");
-    assert!(stderr.contains("-select $1::bigint"), "{stderr}");
-    assert!(stderr.contains("+SELECT"), "{stderr}");
-    assert_eq!(
-        fs::read_to_string(fixture.0.join(QUERY)).unwrap(),
-        "select $1::bigint\n"
-    );
-
-    fixture.write(QUERY, canonical);
-    let result = fixture.check();
-    assert!(result.status.success(), "{result:?}");
-}
-
-#[test]
-#[cfg(unix)]
-fn rejects_a_checked_query_that_points_outside_the_pilot() {
-    let fixture = Fixture::new();
-    fixture.write(
-        SOURCE,
-        r#"fn work() {
-            sqlx::query_file_as!(Row, "src/history/other.sql");
         }"#,
     );
     let result = fixture.check();
     assert!(!result.status.success());
     let stderr = String::from_utf8_lossy(&result.stderr);
-    assert!(stderr.contains("query_file_as"), "{stderr}");
-    assert!(stderr.contains("SQL file must be colocated"), "{stderr}");
+    assert!(stderr.contains("keep SQL inline"), "{stderr}");
 }
 
 #[test]
@@ -138,4 +95,51 @@ fn rejects_an_unpinned_formatter() {
     assert!(!result.status.success());
     let stderr = String::from_utf8_lossy(&result.stderr);
     assert!(stderr.contains("pgFormatter 5.11 is required"), "{stderr}");
+}
+
+#[test]
+#[cfg(unix)]
+fn accepts_canonical_inline_indoc_sql_and_rejects_bad_spacing() {
+    let fixture = Fixture::new();
+    fixture.write(
+        "target/tools/pgformatter/pg_format",
+        r#"if ($ARGV[0] eq "--version") {
+            print "pg_format version 5.11\n";
+        } else {
+            print "SET LOCAL statement_timeout = '2s';\n";
+        }"#,
+    );
+    fixture.write("harness/sql-style/pg_format.conf", "spaces=4\n");
+    let source = r##"fn work() {
+        sqlx::raw_sql(indoc::indoc! {r#"
+            SET LOCAL statement_timeout = '2s';
+        "#})
+        .execute(&mut *tx)
+        .await;
+    }"##;
+
+    fixture.write(
+        SOURCE,
+        r#"fn work() { sqlx::raw_sql("SET LOCAL statement_timeout = '2s';"); }"#,
+    );
+    let compact = fixture.check();
+    assert!(!compact.status.success());
+    assert!(
+        String::from_utf8_lossy(&compact.stderr)
+            .contains("put raw_sql statements in an indoc! multiline block")
+    );
+
+    fixture.write(SOURCE, source);
+    let result = fixture.check();
+    assert!(result.status.success(), "{result:?}");
+
+    fixture.write(SOURCE, &source.replace(" = ", "="));
+    let result = fixture.check();
+    assert!(!result.status.success());
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(stderr.contains("raw_sql"), "{stderr}");
+    assert!(
+        stderr.contains("-SET LOCAL statement_timeout='2s';"),
+        "{stderr}"
+    );
 }
