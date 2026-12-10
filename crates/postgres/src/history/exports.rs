@@ -29,7 +29,8 @@ impl PostgresExports {
             .await?;
         Ok(tx)
     }
-    /// Freezes one exact request. A repeated key returns its original selection, even after termination.
+    /// Freezes one exact request. A repeated key returns its original selection,
+    /// even after termination.
     /// # Errors
     /// Rejects scope conflicts, missing coverage, overflow and disabled/denied current admission.
     pub async fn request<C: ExportCodec>(
@@ -126,7 +127,8 @@ impl PostgresExports {
             .transaction(req.tenant())
             .await
             .map_err(|_| ExportFailure::Storage)?;
-        // Recheck after the tenant lock: another identical request may have committed during capture.
+        // Recheck after the tenant lock: another identical request may have committed
+        // during capture.
         if let Some(ticket) = Self::existing_on(key, req, &mut tx).await? {
             return Ok(ticket);
         }

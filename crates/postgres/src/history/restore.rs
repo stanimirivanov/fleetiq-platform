@@ -32,9 +32,11 @@ impl PostgresRestore {
         Ok(tx)
     }
     /// Creates a one-hour request from a committed manifest. Exact retries preserve TTL/state.
-    /// Use expected=0 initially; a new request after cancellation/expiry names the prior generation.
+    /// Use expected=0 initially; a new request after cancellation/expiry names the
+    /// prior generation.
     /// # Errors
-    /// Rejects stale/invalid requests, unpublished manifests, disabled tenants/policies and storage failures.
+    /// Rejects stale/invalid requests, unpublished manifests, disabled
+    /// tenants/policies and storage failures.
     pub async fn request(
         &self,
         tenant: &TenantId,

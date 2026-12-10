@@ -1,4 +1,5 @@
-//! Backend composition root, HTTP health surface, and protected identity/metadata operations for `FleetIQ`.
+//! Backend composition root, HTTP health surface, and protected
+//! identity/metadata operations for `FleetIQ`.
 //!
 //! The crate owns process configuration, PostgreSQL startup, migrations,
 //! transport binding, and graceful shutdown. Protected requests use browser

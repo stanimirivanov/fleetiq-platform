@@ -81,7 +81,8 @@ impl PostgresHotRetention {
         if blocked {
             return Ok(RetentionTick::Protected);
         }
-        // Fresh provider read must match the immutable manifest's WHOLE file, not its logical digest.
+        // Fresh provider read must match the immutable manifest's WHOLE file, not its
+        // logical digest.
         let matches:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM history.archive_jobs WHERE tenant_id=$1 AND job_id=$2 AND object_sha256=sha256($3::bytea) AND object_bytes=octet_length($3::bytea))")
             .bind(target.tenant().as_str()).bind(target.manifest()).bind(segment.bytes()).fetch_one(&mut *tx).await?;
         if !matches {
