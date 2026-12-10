@@ -34,7 +34,7 @@ impl PostgresHistoryBudgets {
             .execute(&mut *tx)
             .await?;
         let active: bool = sqlx::query_scalar!(
-            // sql-style: preserve bytes because the hot-retention isolation test identifies these waiting queries in pg_stat_activity.
+            // sql-style: preserve bytes because pg_stat_activity tests match this text.
             "SELECT is_active FROM metadata.tenants WHERE tenant_id=$1 FOR UPDATE",
             tenant.as_str()
         )
@@ -43,7 +43,12 @@ impl PostgresHistoryBudgets {
         if !active {
             return Ok(BudgetAdmission::Disabled);
         }
-        sqlx::query!("DELETE FROM history.work_reservations WHERE tenant_id = $1 AND expires_at <= clock_timestamp()", tenant.as_str()).execute(&mut *tx).await?;
+        sqlx::query!(
+            "DELETE FROM history.work_reservations WHERE tenant_id = $1 AND expires_at <= clock_timestamp()",
+            tenant.as_str(),
+        )
+        .execute(&mut *tx)
+        .await?;
         let policy = sqlx::query(indoc::indoc! { r"
             SELECT revision,
                 max_jobs,

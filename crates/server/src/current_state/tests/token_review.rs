@@ -373,7 +373,11 @@ async fn reviewed_credentials_require_current_actor_mapping_and_tenant_grant(poo
             StatusCode::UNAUTHORIZED,
         ),
     ] {
-        sqlx::raw_sql(sql).execute(&pool).await.unwrap();
+        sqlx::raw_sql(sql)
+            // The review status must reflect the completed database change.
+            .execute(&pool)
+            .await
+            .unwrap();
         assert_eq!(observer_get(&app).await.0, status);
         peer.assert_reviewed(REVIEWER);
     }

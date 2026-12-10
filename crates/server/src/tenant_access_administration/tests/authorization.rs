@@ -65,7 +65,12 @@ async fn exact_current_tenant_authority_precedes_validation_and_platform_grants_
     pool: PgPool,
 ) {
     let app = setup(&pool).await;
-    sqlx::query!("DELETE FROM identity.tenant_action_grants WHERE actor_id = 'operator-a' AND action = 'access.manage'").execute(&pool).await.unwrap();
+    sqlx::query!(
+        "DELETE FROM identity.tenant_action_grants WHERE actor_id = 'operator-a' AND action = 'access.manage'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     for (method, path) in [
         ("GET", format!("{GRANTS}?limit=0")),
         ("GET", AUDIT.into()),

@@ -48,7 +48,12 @@ async fn preview_requires_independent_authority_and_rechecks_context(pool: PgPoo
         read(&app, "?preview=invalid", true).await.0,
         StatusCode::FORBIDDEN
     );
-    sqlx::query!("INSERT INTO identity.tenant_action_grants VALUES ( 'tenant-a', 'operator-a', 'operations.read')").execute(&pool).await.unwrap();
+    sqlx::query!(
+        "INSERT INTO identity.tenant_action_grants VALUES ( 'tenant-a', 'operator-a', 'operations.read')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     sqlx::query!(
         r"
         DELETE FROM identity.tenant_action_grants

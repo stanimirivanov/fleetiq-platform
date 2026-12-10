@@ -10,7 +10,12 @@ use tower::ServiceExt;
 const TOKEN: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const ROOT: &str = "/api/v1/tenants/tenant-a/alerts/high/revisions/1/acknowledgement";
 async fn grant(pool: &PgPool) {
-    sqlx::query!("INSERT INTO identity.tenant_action_grants VALUES ( 'tenant-a', 'operator-a', 'alerts.acknowledge')").execute(pool).await.unwrap();
+    sqlx::query!(
+        "INSERT INTO identity.tenant_action_grants VALUES ( 'tenant-a', 'operator-a', 'alerts.acknowledge')",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
 }
 async fn send(app: &Router, uri: &str, body: Value) -> (StatusCode, Value) {
     let request = Request::builder()
@@ -148,7 +153,12 @@ async fn strict_input_and_explicit_authority_precede_discovery(pool: PgPool) {
     let base = boundary(&pool).await;
     publish(&pool, "fire", base, Some("1")).await;
     assert_eq!(send(&app, ROOT, command("2")).await.0, StatusCode::CONFLICT);
-    sqlx::query!("INSERT INTO identity.tenant_action_grants VALUES ( 'tenant-b', 'operator-a', 'alerts.acknowledge')").execute(&pool).await.unwrap();
+    sqlx::query!(
+        "INSERT INTO identity.tenant_action_grants VALUES ( 'tenant-b', 'operator-a', 'alerts.acknowledge')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     assert_eq!(
         send(&app, &ROOT.replace("tenant-a", "tenant-b"), command("1"))
             .await

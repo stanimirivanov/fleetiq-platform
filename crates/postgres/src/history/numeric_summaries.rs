@@ -370,7 +370,15 @@ impl PostgresNumericSummaries {
         .execute(&mut *tx)
         .await
         .map_err(|_| SummaryFailure::Storage)?;
-        sqlx::query!("UPDATE history.numeric_summary_series SET revision = $3 WHERE tenant_id = $1 AND series_id = $2", req.tenant().as_str(), series, revision).execute(&mut *tx).await.map_err(|_|SummaryFailure::Storage)?;
+        sqlx::query!(
+            "UPDATE history.numeric_summary_series SET revision = $3 WHERE tenant_id = $1 AND series_id = $2",
+            req.tenant().as_str(),
+            series,
+            revision,
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| SummaryFailure::Storage)?;
         tx.commit().await.map_err(|_| SummaryFailure::Storage)?;
         Ok(SummaryReceipt { series, revision })
     }

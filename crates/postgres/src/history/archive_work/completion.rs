@@ -91,7 +91,13 @@ impl PostgresArchiveWork {
             .execute(&mut *tx)
             .await?;
         } else {
-            sqlx::query!("UPDATE history.archive_jobs SET lease_until = clock_timestamp() WHERE tenant_id = $1 AND job_id = $2", lease.tenant.as_str(), lease.job_id).execute(&mut *tx).await?;
+            sqlx::query!(
+                "UPDATE history.archive_jobs SET lease_until = clock_timestamp() WHERE tenant_id = $1 AND job_id = $2",
+                lease.tenant.as_str(),
+                lease.job_id,
+            )
+            .execute(&mut *tx)
+            .await?;
         }
         sqlx::query!(
             "DELETE FROM history.work_reservations WHERE tenant_id = $1 AND reservation_id = $2",

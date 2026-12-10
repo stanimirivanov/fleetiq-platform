@@ -516,7 +516,13 @@ mod drop_tests {
             panic!("reserve")
         };
         let mut blocker = pool.begin().await.unwrap();
-        sqlx::query("SELECT reservation_id FROM history.work_reservations WHERE reservation_id = $1 FOR UPDATE").bind(reservation).fetch_one(&mut *blocker).await.unwrap();
+        sqlx::query(
+            "SELECT reservation_id FROM history.work_reservations WHERE reservation_id = $1 FOR UPDATE",
+        )
+        .bind(reservation)
+        .fetch_one(&mut *blocker)
+        .await
+        .unwrap();
         let capacity = Arc::new(tokio::sync::Semaphore::new(1));
         let body = stream(Transfer {
             pool: pool.clone(),
@@ -556,7 +562,13 @@ mod drop_tests {
         drop(data);
         blocker.commit().await.unwrap();
         let mut barrier = pool.begin().await.unwrap();
-        let retained=sqlx::query_scalar!("SELECT reservation_id FROM history.work_reservations WHERE reservation_id = $1 FOR UPDATE", reservation).fetch_optional(&mut *barrier).await.unwrap();
+        let retained = sqlx::query_scalar!(
+            "SELECT reservation_id FROM history.work_reservations WHERE reservation_id = $1 FOR UPDATE",
+            reservation,
+        )
+        .fetch_optional(&mut *barrier)
+        .await
+        .unwrap();
         assert_eq!(retained, Some(reservation));
         barrier.rollback().await.unwrap();
     }

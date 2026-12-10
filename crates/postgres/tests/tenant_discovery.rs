@@ -180,7 +180,11 @@ async fn revocation_suspension_and_actor_deactivation_affect_fresh_pages(
         )
         .await?;
     assert_eq!(first.tenants()[0].actions(), [TenantAction::ReadMetadata]);
-    sqlx::query!("DELETE FROM identity.tenant_action_grants WHERE tenant_id = 'tenant-a' AND actor_id = 'actor-a'").execute(&pool).await?;
+    sqlx::query!(
+        "DELETE FROM identity.tenant_action_grants WHERE tenant_id = 'tenant-a' AND actor_id = 'actor-a'",
+    )
+    .execute(&pool)
+    .await?;
     sqlx::query!("UPDATE metadata.tenants SET is_active = FALSE WHERE tenant_id = 'tenant-b'")
         .execute(&pool)
         .await?;

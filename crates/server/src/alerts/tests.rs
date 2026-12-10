@@ -373,7 +373,12 @@ async fn exact_detail_and_history_preserve_pinned_rule_and_evidence(pool: PgPool
         .body(Body::empty())
         .unwrap();
     assert_eq!(response(&app, request).await.1["outputs"][0]["value"], "50");
-    sqlx::query!("DELETE FROM identity.tenant_action_grants WHERE tenant_id = 'tenant-a' AND action = 'telemetry.read'").execute(&pool).await.unwrap();
+    sqlx::query!(
+        "DELETE FROM identity.tenant_action_grants WHERE tenant_id = 'tenant-a' AND action = 'telemetry.read'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     let request = Request::builder()
         .uri(evidence_path)
         .header("authorization", format!("Bearer {TOKEN}"))
@@ -532,7 +537,12 @@ async fn permission_and_tenant_checks_precede_feature_discovery(pool: PgPool) {
     }
     let request = Request::builder().uri(ROOT).body(Body::empty()).unwrap();
     assert_eq!(response(&app, request).await.0, StatusCode::UNAUTHORIZED);
-    sqlx::query!("DELETE FROM identity.tenant_action_grants WHERE action = 'alerts.read' AND tenant_id = 'tenant-a'").execute(&pool).await.unwrap();
+    sqlx::query!(
+        "DELETE FROM identity.tenant_action_grants WHERE action = 'alerts.read' AND tenant_id = 'tenant-a'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     for suffix in [
         "?phase=bogus&limit=0",
         "/high/revisions/bad",

@@ -223,7 +223,7 @@ impl PostgresCalculatorWork {
         .execute(&self.0)
         .await
         .map_err(|_|CalculatorWorkError)?;
-        let row=sqlx::query!(
+        let row = sqlx::query!(
             r"
             WITH candidate AS (
                 SELECT w.tenant_id,

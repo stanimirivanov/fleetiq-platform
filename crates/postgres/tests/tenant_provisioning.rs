@@ -311,7 +311,11 @@ async fn delivery_retry_keeps_first_time_but_strict_time_and_provisioner_still_m
             .count(),
         1
     );
-    let time=sqlx::query_scalar!("SELECT recorded_at_ms FROM identity.tenant_provisionings WHERE provisioning_id = 'delivery-a'").fetch_one(&pool).await?;
+    let time = sqlx::query_scalar!(
+        "SELECT recorded_at_ms FROM identity.tenant_provisionings WHERE provisioning_id = 'delivery-a'",
+    )
+    .fetch_one(&pool)
+    .await?;
     assert!([1000, 2000].contains(&time));
     assert_eq!(
         service

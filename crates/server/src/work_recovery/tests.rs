@@ -115,7 +115,12 @@ async fn controls_are_audited_idempotent_fenced_and_independently_authorized(poo
         StatusCode::FORBIDDEN
     );
     assert_eq!(view(&app, "replay").await.0, StatusCode::FORBIDDEN);
-    sqlx::query!("INSERT INTO identity.tenant_action_grants VALUES ( 'tenant-a', 'operator-a', 'operations.manage')").execute(&pool).await.unwrap();
+    sqlx::query!(
+        "INSERT INTO identity.tenant_action_grants VALUES ( 'tenant-a', 'operator-a', 'operations.manage')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     let (a, b) = tokio::join!(
         send(&app, "replay", "pause-a", pause.clone()),
         send(&app, "replay", "pause-a", pause.clone())
@@ -193,7 +198,7 @@ async fn controls_are_audited_idempotent_fenced_and_independently_authorized(poo
     .execute(&pool)
     .await
     .unwrap();
-    let collision=sqlx::query(indoc::indoc! { r"
+    let collision = sqlx::query(indoc::indoc! { r"
         SELECT analytics.recover_work ('tenant-a', 'operator-b', 'pause-a', 'replay', 'pause', '{}', 0, NULL)
         " })
     .execute(&pool)
@@ -213,7 +218,7 @@ async fn controls_are_audited_idempotent_fenced_and_independently_authorized(poo
             .0,
         StatusCode::FORBIDDEN
     );
-    let denied=sqlx::query(indoc::indoc! { r"
+    let denied = sqlx::query(indoc::indoc! { r"
         SELECT analytics.recover_work ('tenant-a', 'operator-a', 'pause-a', 'replay', 'pause', '{}', 0, NULL)
         " })
     .execute(&pool)
@@ -347,7 +352,12 @@ async fn delivery_retry_and_pause_preserve_incident_and_reject_stale_completion(
 async fn calculator_recovery_keeps_frozen_inputs_and_three_attempt_cycles(pool: PgPool) {
     let app = setup(&pool).await;
     grant(&pool).await;
-    sqlx::query!("INSERT INTO identity.tenant_action_grants VALUES ( 'tenant-a', 'operator-a', 'analytics.manage')").execute(&pool).await.unwrap();
+    sqlx::query!(
+        "INSERT INTO identity.tenant_action_grants VALUES ( 'tenant-a', 'operator-a', 'analytics.manage')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     let base = "/api/v1/tenants/tenant-a/calculator-configurations/cfg";
     let parameters = json!({"calculator":"mean","version":"1","scope":"asset-a","target":"result","first_start":0,"window_ms":3000,"lateness_ms":0,"minimum_samples":1});
     assert_eq!(

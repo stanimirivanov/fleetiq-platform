@@ -74,7 +74,11 @@ async fn observe(pool: &PgPool, expected: Option<&str>) -> Result<Value, Box<dyn
     let mut latency = Vec::new();
     for _ in 0..5 {
         let started = Instant::now();
-        let selected: Option<(String, bool)> = sqlx::query_as("SELECT evaluation_id, scheduled FROM analytics.next_alert_evidence ('tenant-a', 'high', 1)").fetch_optional(&mut *tx).await?;
+        let selected: Option<(String, bool)> = sqlx::query_as(
+            "SELECT evaluation_id, scheduled FROM analytics.next_alert_evidence ('tenant-a', 'high', 1)",
+        )
+        .fetch_optional(&mut *tx)
+        .await?;
         latency.push(started.elapsed().as_micros());
         assert_eq!(selected.as_ref().map(|row| row.0.as_str()), expected);
         if let Some((_, scheduled)) = selected {

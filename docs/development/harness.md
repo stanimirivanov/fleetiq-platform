@@ -273,9 +273,15 @@ and [checked-in configuration](../../harness/sql-style/pg_format.conf).
 
 The audit covers every Git-tracked Rust file, including application crates,
 integration and unit tests, examples, build scripts, and the harness. The check
-reads the working copy of those files and inspects SQLx calls and macros plus
-fixed SQL literals in constants, collections, conditional branches, and
-dynamic templates. Simple SQL can fit on a single line of up to 100 SQL
+reads regular working-copy files and inspects SQLx calls and macros, including
+explicit `use sqlx` imports and renames. It traces fixed runtime operands through
+immutable local bindings, literal constants, conditional alternatives, and array
+loops with simple tuple patterns. Ordinary Rust in `macro_rules!` bodies is
+checked with individual metavariables treated as opaque operands. Globs,
+re-exports, macro expansion, and values assembled at runtime require review.
+The check also recognizes fixed SQL literals in dynamic templates, including
+`LIMIT` counts and `VALUES` rows, and looks past leading SQL comments.
+Simple SQL can fit on a single line of up to 100 SQL
 characters. Longer or complex runtime statements use an indented multiline raw
 string in `indoc::indoc!`. Checked macros take a multiline raw literal
 directly. The check compares SQL after removing the Rust indentation with

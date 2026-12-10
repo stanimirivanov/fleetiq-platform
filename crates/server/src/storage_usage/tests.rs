@@ -37,7 +37,12 @@ async fn storage_usage_reconciles_rows_and_requires_current_independent_authorit
         StatusCode::UNAUTHORIZED
     );
     assert_eq!(read(&app, "tenant-a", true).await.0, StatusCode::FORBIDDEN);
-    sqlx::query!("INSERT INTO identity.tenant_action_grants VALUES ( 'tenant-a', 'operator-a', 'operations.read')").execute(&pool).await.unwrap();
+    sqlx::query!(
+        "INSERT INTO identity.tenant_action_grants VALUES ( 'tenant-a', 'operator-a', 'operations.read')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     let (status, body) = read(&app, "tenant-a", true).await;
     assert_eq!(status, StatusCode::OK);
     let spec: Value =
@@ -79,7 +84,12 @@ async fn storage_usage_reconciles_rows_and_requires_current_independent_authorit
         );
     }
     assert_eq!(read(&app, "tenant-b", true).await.0, StatusCode::FORBIDDEN);
-    sqlx::query!("INSERT INTO identity.tenant_action_grants VALUES ( 'tenant-b', 'operator-a', 'operations.read')").execute(&pool).await.unwrap();
+    sqlx::query!(
+        "INSERT INTO identity.tenant_action_grants VALUES ( 'tenant-b', 'operator-a', 'operations.read')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     let (status, empty) = read(&app, "tenant-b", true).await;
     assert_eq!(status, StatusCode::OK);
     assert!(
@@ -235,7 +245,12 @@ async fn lifecycle_storage_reconciles_committed_and_retained_artifacts(pool: PgP
     let read = |tenant, auth| read_at(&app, tenant, auth, "/lifecycle");
     assert_eq!(read("tenant-a", false).await.0, StatusCode::UNAUTHORIZED);
     assert_eq!(read("tenant-a", true).await.0, StatusCode::FORBIDDEN);
-    sqlx::query!("INSERT INTO identity.tenant_action_grants VALUES ( 'tenant-a', 'operator-a', 'operations.read')").execute(&pool).await.unwrap();
+    sqlx::query!(
+        "INSERT INTO identity.tenant_action_grants VALUES ( 'tenant-a', 'operator-a', 'operations.read')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     let (archive_size, sizes) = lifecycle_fixture(&pool).await;
     let (status, body) = read("tenant-a", true).await;
     assert_eq!(status, StatusCode::OK);
@@ -265,7 +280,12 @@ async fn lifecycle_storage_reconciles_committed_and_retained_artifacts(pool: PgP
         );
     }
     assert_eq!(read("tenant-b", true).await.0, StatusCode::FORBIDDEN);
-    sqlx::query!("INSERT INTO identity.tenant_action_grants VALUES ( 'tenant-b', 'operator-a', 'operations.read')").execute(&pool).await.unwrap();
+    sqlx::query!(
+        "INSERT INTO identity.tenant_action_grants VALUES ( 'tenant-b', 'operator-a', 'operations.read')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     let (status, empty) = read("tenant-b", true).await;
     assert_eq!(status, StatusCode::OK);
     let zero = serde_json::json!({"records":"0","bytes":"0"});

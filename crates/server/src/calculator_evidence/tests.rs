@@ -302,7 +302,12 @@ async fn scope_bound_cursors_and_authorization_precede_discovery(pool: PgPool) {
         app.clone().oneshot(request).await.unwrap().status(),
         StatusCode::UNAUTHORIZED
     );
-    sqlx::query!("DELETE FROM identity.tenant_action_grants WHERE tenant_id = 'tenant-a' AND action = 'telemetry.read'").execute(&pool).await.unwrap();
+    sqlx::query!(
+        "DELETE FROM identity.tenant_action_grants WHERE tenant_id = 'tenant-a' AND action = 'telemetry.read'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     assert_eq!(get(&app, "/a").await.0, StatusCode::FORBIDDEN);
     assert_eq!(get(&app, "?malformed=true").await.0, StatusCode::FORBIDDEN);
 }

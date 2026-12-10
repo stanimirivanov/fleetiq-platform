@@ -110,7 +110,7 @@ impl PostgresWorkRecovery {
             .await
             .map_err(classify)?;
         let execution = fleetiq_protocol_sdk::replay_wire::replay_fingerprint();
-        let rows=sqlx::query!(
+        let rows = sqlx::query!(
             r#"
             WITH replay AS MATERIALIZED (
                 SELECT jsonb_build_object('id', w.message_id) AS target,

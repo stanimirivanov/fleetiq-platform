@@ -96,7 +96,11 @@ async fn byte_totals_policy_changes_and_expiry_are_reconciled(
         )
         .await?;
     assert_eq!(budgets.reserve(&tenant, 1).await?, BudgetAdmission::Denied);
-    sqlx::query!("UPDATE history.work_reservations SET expires_at = clock_timestamp() WHERE tenant_id = 'tenant-a'").execute(&pool).await?;
+    sqlx::query!(
+        "UPDATE history.work_reservations SET expires_at = clock_timestamp() WHERE tenant_id = 'tenant-a'",
+    )
+    .execute(&pool)
+    .await?;
     assert!(matches!(
         budgets.reserve(&tenant, 5).await?,
         BudgetAdmission::Reserved(_)

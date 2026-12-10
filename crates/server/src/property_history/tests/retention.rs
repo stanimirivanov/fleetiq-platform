@@ -93,7 +93,11 @@ async fn reclaimed_history_requires_explicit_restore_and_preserves_provenance(
     }
     let cross_tenant = lookup.replace("/tenants/tenant-a/", "/tenants/tenant-b/");
     assert_eq!(response(&app, &cross_tenant).await.0, StatusCode::FORBIDDEN);
-    sqlx::query!("INSERT INTO identity.tenant_action_grants VALUES ( 'tenant-b', 'operator-a', 'telemetry.read')").execute(&pool).await?;
+    sqlx::query!(
+        "INSERT INTO identity.tenant_action_grants VALUES ( 'tenant-b', 'operator-a', 'telemetry.read')",
+    )
+    .execute(&pool)
+    .await?;
     assert_eq!(response(&app, &cross_tenant).await.0, StatusCode::NOT_FOUND);
 
     let (status, restored) = response(&app, &selected).await;

@@ -98,7 +98,11 @@ async fn revision_commands_require_exact_origin_csrf_and_fresh_session_authority
             StatusCode::OK
         );
     }
-    sqlx::query!("DELETE FROM identity.tenant_action_grants WHERE actor_id = 'actor-a' AND action = 'metadata.manage'").execute(&pool).await?;
+    sqlx::query!(
+        "DELETE FROM identity.tenant_action_grants WHERE actor_id = 'actor-a' AND action = 'metadata.manage'",
+    )
+    .execute(&pool)
+    .await?;
     for binding in [false, true] {
         let response = app.clone().oneshot(command(binding)).await?;
         assert_eq!(response.status(), StatusCode::FORBIDDEN);

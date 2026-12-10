@@ -289,7 +289,12 @@ async fn populated_diagnostics_conform_and_exclude_private_wire_and_values(pool:
 async fn operational_replay_sample_distinguishes_lease_expiry_and_poison(pool: PgPool) {
     use fleetiq_ingestion::ReplayRepository;
     let app = setup(&pool).await;
-    sqlx::query!("INSERT INTO identity.tenant_action_grants VALUES ( 'tenant-a', 'operator-a', 'operations.read')").execute(&pool).await.unwrap();
+    sqlx::query!(
+        "INSERT INTO identity.tenant_action_grants VALUES ( 'tenant-a', 'operator-a', 'operations.read')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     let work = replay_work();
     let repo = fleetiq_postgres::PostgresReplayRepository::new(pool.clone());
     repo.enqueue(&work).await.unwrap();
@@ -401,7 +406,7 @@ async fn audited_replay_recovery_preserves_pre_state_and_fences_old_effects(pool
     .execute(&pool)
     .await
     .unwrap();
-    let unsupported=sqlx::query(indoc::indoc! { r#"
+    let unsupported = sqlx::query(indoc::indoc! { r#"
         SELECT analytics.recover_work ('tenant-a', 'operator-a', 'unsupported', 'replay', 'retry', '{"id":"m"}', 3, NULL)
         "# })
     .execute(&pool)

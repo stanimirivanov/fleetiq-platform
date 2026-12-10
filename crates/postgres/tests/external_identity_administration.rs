@@ -493,7 +493,11 @@ async fn different_delivery_times_keep_one_fact_without_reapplying_old_mapping(
             .count(),
         1
     );
-    let stored: i64 = sqlx::query_scalar!("SELECT recorded_at_ms FROM identity.external_identity_changes WHERE change_id = 'delivery-a'").fetch_one(&pool).await?;
+    let stored: i64 = sqlx::query_scalar!(
+        "SELECT recorded_at_ms FROM identity.external_identity_changes WHERE change_id = 'delivery-a'",
+    )
+    .fetch_one(&pool)
+    .await?;
     assert!([1_000, 2_000].contains(&stored));
     administration
         .apply(

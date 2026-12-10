@@ -226,7 +226,12 @@ async fn stale_preparations_cannot_persist_after_reclamation(pool: PgPool) -> Re
         reclaim(&repo, &target, &RestoredSegment::new(bytes, original)?).await?,
         RetentionTick::Reclaimed(2)
     );
-    let error=sqlx::query!("INSERT INTO analytics.prepared_evaluations VALUES ( 'tenant-a', 'stale-preparation', '{}', '{}')").execute(&mut *stale).await.unwrap_err();
+    let error = sqlx::query!(
+        "INSERT INTO analytics.prepared_evaluations VALUES ( 'tenant-a', 'stale-preparation', '{}', '{}')",
+    )
+    .execute(&mut *stale)
+    .await
+    .unwrap_err();
     assert_eq!(
         error
             .as_database_error()

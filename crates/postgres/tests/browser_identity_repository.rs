@@ -480,15 +480,20 @@ enum EvidenceTable {
 }
 
 async fn row_count(pool: &PgPool, table: EvidenceTable) -> sqlx::Result<i64> {
-    let query = match table {
+    match table {
         EvidenceTable::LoginAttempts => {
-            sqlx::query_scalar("SELECT count(*) FROM identity.browser_login_attempts")
+            sqlx::query_scalar!(
+                r#"SELECT count(*) AS "count!" FROM identity.browser_login_attempts"#
+            )
+            .fetch_one(pool)
+            .await
         }
         EvidenceTable::Sessions => {
-            sqlx::query_scalar("SELECT count(*) FROM identity.browser_sessions")
+            sqlx::query_scalar!(r#"SELECT count(*) AS "count!" FROM identity.browser_sessions"#)
+                .fetch_one(pool)
+                .await
         }
-    };
-    query.fetch_one(pool).await
+    }
 }
 
 fn assert_invariant(error: &PostgresRepositoryError, expected: &str) {

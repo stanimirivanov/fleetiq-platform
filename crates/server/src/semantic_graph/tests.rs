@@ -120,7 +120,12 @@ async fn current_metadata_authority_precedes_query_validation_and_tenant_discove
             .0,
         StatusCode::NOT_FOUND
     );
-    sqlx::query!("DELETE FROM identity.tenant_action_grants WHERE tenant_id = 'tenant-a' AND action = 'metadata.read'").execute(&pool).await.unwrap();
+    sqlx::query!(
+        "DELETE FROM identity.tenant_action_grants WHERE tenant_id = 'tenant-a' AND action = 'metadata.read'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     assert_eq!(response(&app, &url).await.0, StatusCode::FORBIDDEN);
     assert_eq!(response(&app, ROOT).await.0, StatusCode::FORBIDDEN);
 }

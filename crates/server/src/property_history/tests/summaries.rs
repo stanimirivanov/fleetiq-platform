@@ -164,7 +164,12 @@ async fn summary_authorization_is_current_before_validation_and_every_page(pool:
         response(&app, &url.replace("tenant-a", "tenant-b")).await.0,
         StatusCode::FORBIDDEN
     );
-    sqlx::query!("DELETE FROM identity.tenant_action_grants WHERE tenant_id = 'tenant-a' AND action = 'telemetry.read'").execute(&pool).await.unwrap();
+    sqlx::query!(
+        "DELETE FROM identity.tenant_action_grants WHERE tenant_id = 'tenant-a' AND action = 'telemetry.read'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     for path in [
         url.clone(),
         format!("{url}&after={cursor}"),

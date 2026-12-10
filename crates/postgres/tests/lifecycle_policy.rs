@@ -68,7 +68,13 @@ async fn policies_are_scoped_fenced_and_immutable(
                 1)
             " },
     ] {
-        assert!(sqlx::query(sql).execute(&pool).await.is_err());
+        assert!(
+            sqlx::query(sql)
+                // Rejected mutations must leave policy history intact.
+                .execute(&pool)
+                .await
+                .is_err()
+        );
     }
     Ok(())
 }

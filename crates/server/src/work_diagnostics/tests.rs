@@ -36,7 +36,12 @@ async fn read(app: &Router, path: &str, token: bool) -> (StatusCode, Value) {
     (status, body)
 }
 async fn grant(pool: &PgPool) {
-    sqlx::query!("INSERT INTO identity.tenant_action_grants VALUES ( 'tenant-a', 'operator-a', 'operations.read')").execute(pool).await.unwrap();
+    sqlx::query!(
+        "INSERT INTO identity.tenant_action_grants VALUES ( 'tenant-a', 'operator-a', 'operations.read')",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
 }
 fn queue<'a>(body: &'a Value, kind: &str) -> &'a Value {
     body["queues"]

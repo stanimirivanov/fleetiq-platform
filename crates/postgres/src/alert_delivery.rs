@@ -87,7 +87,7 @@ impl PostgresAlertDelivery {
         &self,
         destination: &[u8; 32],
     ) -> Result<Option<AlertNotificationLease>, AlertDeliveryError> {
-        let row=sqlx::query!(
+        let row = sqlx::query!(
             r#"
             WITH candidate AS (
                 SELECT d.tenant_id,

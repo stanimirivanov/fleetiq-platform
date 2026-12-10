@@ -118,7 +118,11 @@ async fn database_rejects_forged_heads_future_history_and_mutation(pool: PgPool)
             " },
     ] {
         assert!(
-            sqlx::query(statement).execute(&pool).await.is_err(),
+            sqlx::query(statement)
+                // Every probe must be rejected before it changes the routes.
+                .execute(&pool)
+                .await
+                .is_err(),
             "{statement}"
         );
     }

@@ -225,7 +225,12 @@ async fn authority_is_current_and_operational_mutations_are_independent(pool: Pg
         .0,
         StatusCode::FORBIDDEN
     );
-    sqlx::query!("INSERT INTO identity.tenant_action_grants VALUES ( 'tenant-b', 'operator-a', 'telemetry.read')").execute(&pool).await.unwrap();
+    sqlx::query!(
+        "INSERT INTO identity.tenant_action_grants VALUES ( 'tenant-b', 'operator-a', 'telemetry.read')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     assert_eq!(
         json_response(
             &app,
@@ -270,7 +275,12 @@ async fn authority_is_current_and_operational_mutations_are_independent(pool: Pg
             .0,
         StatusCode::OK
     );
-    sqlx::query!("DELETE FROM identity.tenant_action_grants WHERE tenant_id = 'tenant-a' AND action = 'telemetry.read'").execute(&pool).await.unwrap();
+    sqlx::query!(
+        "DELETE FROM identity.tenant_action_grants WHERE tenant_id = 'tenant-a' AND action = 'telemetry.read'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     for suffix in [format!("/{id}"), format!("/{id}/download")] {
         assert_eq!(
             json_response(&app, Method::GET, &format!("{ROOT}/jobs{suffix}"), None)

@@ -123,7 +123,12 @@ mod tests {
             budgets.reserve(&tenant, 1).await.unwrap(),
             BudgetAdmission::Denied
         );
-        sqlx::query!("UPDATE history.work_reservations SET expires_at = clock_timestamp() WHERE tenant_id = 'tenant-a'").execute(&pool).await.unwrap();
+        sqlx::query!(
+            "UPDATE history.work_reservations SET expires_at = clock_timestamp() WHERE tenant_id = 'tenant-a'",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
         assert!(matches!(
             budgets.reserve(&tenant, 1).await.unwrap(),
             BudgetAdmission::Reserved(_)

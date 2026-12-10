@@ -96,11 +96,24 @@ async fn deferred_commit_failure_is_an_error_and_exact_retry_can_then_commit(
     .await?;
     for binding in [false, true] {
         let install = if binding {
-            "CREATE CONSTRAINT TRIGGER test_commit_failure AFTER INSERT ON metadata.signal_binding_revision_records DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION metadata.test_reject_commit()"
+            indoc::indoc! { r"
+            CREATE CONSTRAINT TRIGGER test_commit_failure
+                AFTER INSERT ON metadata.signal_binding_revision_records DEFERRABLE INITIALLY DEFERRED
+                FOR EACH ROW
+                EXECUTE FUNCTION metadata.test_reject_commit ()
+            " }
         } else {
-            "CREATE CONSTRAINT TRIGGER test_commit_failure AFTER INSERT ON metadata.relationship_revision_records DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION metadata.test_reject_commit()"
+            indoc::indoc! { r"
+            CREATE CONSTRAINT TRIGGER test_commit_failure
+                AFTER INSERT ON metadata.relationship_revision_records DEFERRABLE INITIALLY DEFERRED
+                FOR EACH ROW
+                EXECUTE FUNCTION metadata.test_reject_commit ()
+            " }
         };
-        sqlx::query(install).execute(&pool).await?;
+        sqlx::query(install)
+            // The deferred trigger must be installed before the first attempt.
+            .execute(&pool)
+            .await?;
         let first = value(binding, 1, 10, "asset-b");
         assert!(append(&pool, &first).await.is_err());
         assert_eq!(counts(&pool, binding).await?, (0, 0, 0));

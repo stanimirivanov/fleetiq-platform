@@ -408,7 +408,14 @@ async fn delivery_retries_keep_original_time_and_do_not_undo_later_activation(
         TenantLifecycleChangeOutcome::AlreadyRecorded(TenantLifecycleChangeEffect::StateChanged)
     );
     assert!(tenant_authorization(&pool).await.is_ok());
-    assert_eq!(sqlx::query_scalar!("SELECT recorded_at_ms FROM identity.tenant_lifecycle_changes WHERE change_id = 'delivery-a'").fetch_one(&pool).await?,time);
+    assert_eq!(
+        sqlx::query_scalar!(
+            "SELECT recorded_at_ms FROM identity.tenant_lifecycle_changes WHERE change_id = 'delivery-a'",
+        )
+        .fetch_one(&pool)
+        .await?,
+        time
+    );
     assert_eq!(audit_count(&pool).await?, 2);
     Ok(())
 }

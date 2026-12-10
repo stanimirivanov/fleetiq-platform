@@ -114,7 +114,11 @@ async fn definition_publication_requires_browser_guard_and_fresh_manage_metadata
             .status(),
         StatusCode::OK
     );
-    sqlx::query!("DELETE FROM identity.tenant_action_grants WHERE actor_id = 'actor-a' AND action = 'metadata.manage'").execute(&pool).await?;
+    sqlx::query!(
+        "DELETE FROM identity.tenant_action_grants WHERE actor_id = 'actor-a' AND action = 'metadata.manage'",
+    )
+    .execute(&pool)
+    .await?;
     let denied = app.clone().oneshot(publication(path, &payload)).await?;
     assert_eq!(denied.status(), StatusCode::FORBIDDEN);
     assert_eq!(denied.headers()[header::CACHE_CONTROL], "no-store");

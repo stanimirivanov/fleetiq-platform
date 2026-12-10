@@ -807,7 +807,13 @@ async fn each_creation_consumes_one_distinct_preflight_reservation(pool: PgPool)
             tx.rollback().await.unwrap();
         } else {
             if consume {
-                sqlx::query!("DELETE FROM history.work_reservations WHERE tenant_id = 'tenant-a' AND reservation_id = $1", res).execute(&mut *tx).await.unwrap();
+                sqlx::query!(
+                    "DELETE FROM history.work_reservations WHERE tenant_id = 'tenant-a' AND reservation_id = $1",
+                    res,
+                )
+                .execute(&mut *tx)
+                .await
+                .unwrap();
             }
             failed = tx.commit().await.is_err();
         }
