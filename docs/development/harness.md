@@ -112,7 +112,8 @@ metadata-only evidence.
 | `cargo xtask verify --group fizzbee` | Checker-output fixtures, bounded model safety assertions and every required reachability witness | T1 for model or runner changes; FizzBee model checks PR job and [local prerequisites](verification.md#fizzbee-prerequisites-and-offline-setup) |
 | `cargo deny check` | Locked dependencies satisfy RustSec advisory, license, source, and ban policy | T2; pinned CLI and network access to the advisory database |
 | `cargo machete --with-metadata --skip-target-dir` | No unused direct dependency remains in a workspace manifest | T2; pinned CLI and Cargo metadata; reported findings require review |
-| `cargo fmt --all --check` | Rust formatting is stable without changing files | T2; Rust toolchain |
+| `cargo fmt --all --check` | Application Rust formatting is stable | T1 during editing and T2 in acceptance; pinned Rust toolchain |
+| `cargo fmt --manifest-path harness/Cargo.toml --all --check` | Harness Rust formatting is stable | T1 during editing and T2 in acceptance; pinned Rust toolchain |
 | `cargo sqlx prepare --check --workspace -- --all-targets --all-features` | Checked SQL matches the migrated database and committed `.sqlx` descriptions | T2; SQLx CLI and migrated PostgreSQL |
 | `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` | Workspace code passes the configured Rust static analysis | T2; migrated PostgreSQL for checked queries |
 | `cargo nextest run --workspace --all-features --locked --profile ci` | Complete unit/integration behavior with bounded database concurrency | T2; migrated PostgreSQL and pinned Nextest |
@@ -129,6 +130,79 @@ jobs on the candidate revision. The architecture job runs repository and
 dependency policy before its scanner setup, then runs the full T1 group. The
 [dependency management guide](dependency-management.md) records tool versions,
 exceptions, and update review.
+
+### Rust formatting
+
+From the repository root, `cargo xtask verify --stage edit --base origin/main`
+runs the catalogue entries `fmt` and `harness-fmt` for local feedback. The
+commit stage and acceptance group also include both entries. The hosted Rust
+static job selects them through `cargo xtask verify --group rust-static`.
+Use `cargo xtask verify --list` to see the exact commands and `cargo xtask
+verify --check-ci` to validate the workflow wiring. The formatter reports source
+paths and diffs. Apply the corresponding command from the table without
+`--check` to format the affected workspace, then rerun the edit stage.
+
+The Rust Style Guide audit in issue #551 compared the output paths of the
+following commands after resolving relative module paths containing `..`.
+
+```bash
+git ls-files '*.rs'
+cargo fmt --all -- --emit stdout
+cargo fmt --manifest-path harness/Cargo.toml --all -- --emit stdout
+```
+
+All 810 tracked Rust files were reached, including 741 application files and
+69 harness files. Coverage included unit and integration test modules, examples,
+the custom protocol guest, and the PostgreSQL build script. The tracked
+`bindings.rs` files are formatted as source. Their generated WIT binding
+expansions exist at compile time. Non-Rust fixture files such as Teltonika wire
+hex and payload text inside Rust strings are fixture data whose whitespace can
+affect the tests.
+
+The [pinned formatter](../../rust-toolchain.toml) checks ordinary Rust layout,
+including four-space block indentation, wrapping and trailing commas in
+supported constructs, attribute layout, supported import ordering, trailing
+whitespace on code lines, and the upper bound of one blank separator in ordinary
+code. Its 100-column setting is
+a layout target. An absolute length check also catches unbreakable tokens,
+literals, macro input, and fixture text. Rustfmt orders supported contiguous
+groups and preserves their placement among other items. The pinned release
+version-sorts imports and can sort out-of-line module declarations
+lexicographically. Review item placement and ordering where moving an item
+could affect macro scope or the way a module presents its API.
+
+Review comment wrapping, doctest layout, and the grouping preference in the
+[engineering standards](engineering-standards.md#formatting) where their meaning
+depends on context. The audit found valid adjacent and separated impls, as well
+as ten standalone prose lines over 100 columns that were rewrapped. Use
+rustfmt's diff as the formatting gate, with review for the remaining choices.
+
+To reproduce the upstream separator rule with the repository's formatter
+configuration, run this probe from the root. The first two inputs pass. The
+third exits with status 1 and prints the excess separator before the
+implementation, before the next item, and between statements.
+
+```bash
+(
+  scratch=$(mktemp -d)
+  trap 'rm -rf -- "$scratch"' EXIT
+  for blanks in 0 1 2; do
+    probe="$scratch/separators_$blanks.rs"
+    {
+      printf 'struct Value;\n'
+      for ((i = 0; i < blanks; i++)); do printf '\n'; done
+      printf 'impl Value {}\n'
+      for ((i = 0; i < blanks; i++)); do printf '\n'; done
+      printf 'fn check() {\n    let x = 1;\n'
+      for ((i = 0; i < blanks; i++)); do printf '\n'; done
+      printf '    let _ = x;\n}\n'
+    } > "$probe"
+    status=0
+    rustfmt --config-path . --check "$probe" || status=$?
+    test "$status" -eq "$((blanks == 2))" || exit 1
+  done
+)
+```
 
 ## Repository policy
 

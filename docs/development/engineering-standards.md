@@ -69,6 +69,26 @@ can improve navigation but is not an architectural refactor.
 
 ## Rust
 
+### Formatting
+
+Both Rust workspaces use the [Rust Style Guide](https://doc.rust-lang.org/style-guide/)
+for style edition 2024. The root [formatter configuration](../../rustfmt.toml)
+pins the parser and style editions independently so Cargo and editor formatting
+use the same conventions.
+
+Use zero or one blank line between adjacent items or statements. Prefer one
+before an `impl` that introduces a substantial implementation or starts a new
+group. Zero keeps a compact group together, such as a marker type and its short
+trait implementations. Apply the grouping preference in review when editing
+code. Keep attached doc comments and attributes with their item.
+
+Use four-space indentation and a 100-column limit for ordinary source. Aim for
+80 columns for standalone comment prose, excluding indentation and staying
+within the 100-column limit. Preserve the meaningful layout of strings,
+macro input, doctest code, and fixture data. The [harness formatting
+guide](harness.md#rust-formatting) describes the automated coverage and
+reproduction commands.
+
 ### Types, ownership, and APIs
 
 - Use validated newtypes for identifiers, versions, units, time, sizes, and
