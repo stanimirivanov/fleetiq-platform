@@ -1,21 +1,102 @@
 //! Validates untrusted turn proposals before releasing any transport/persistence effect.
 use super::{
-    LiveExecutor, LiveReplayRepository, LiveReplySink, LiveRoutingRepository, LiveSession,
-    LiveSessionError, LiveStep, PinnedProtocolSession, REPLAY_STATE_LIMIT, UnixTimeMillis,
+    LIVE_STATE_LIMIT, LiveExecutor, LiveReplayRepository, LiveReplySink, LiveRoutingRepository,
+    LiveSession, LiveSessionError, LiveStep, PinnedProtocolSession, UnixTimeMillis,
 };
-use crate::{LivePrepared, ReplayEffects, ReplayWork};
+use crate::{
+    DecodedObservationBatch, LivePrepared, REPLAY_OUTPUT_LIMIT, ReplayEffects, ReplayWork,
+};
 use fleetiq_protocol_host::{
-    FrameProcessingGate, FrameProcessingLimits, SessionState, StagedReply,
+    FrameProcessingGate, FrameProcessingLimits, OutboundReply, SessionState, StagedReply,
 };
-use fleetiq_protocol_sdk::{FrameProcessingOutput, SessionStateAction};
+use fleetiq_protocol_sdk::{
+    DecodedOutput, FrameProcessingOutput, ProposedReply, SessionStateAction,
+};
 use fleetiq_telemetry::{AcceptedMessage, AcceptedMessageId, AcceptedPayload};
 use std::num::NonZeroUsize;
+
+/// The live turn and its replay must accept the same number of decoded outputs.
+const LIVE_OUTPUT_LIMIT: NonZeroUsize = NonZeroUsize::new(REPLAY_OUTPUT_LIMIT).unwrap();
+// Transport limits bound reply count and each write. The total budget further
+// limits their combined bytes per turn. Replay never sees these replies.
+const MAX_REPLY_COUNT: NonZeroUsize = NonZeroUsize::new(16).unwrap();
+const MAX_REPLY_BYTES: NonZeroUsize = NonZeroUsize::new(4096).unwrap();
+const MAX_TOTAL_REPLY_BYTES: NonZeroUsize = NonZeroUsize::new(16384).unwrap();
+
+struct ValidatedTurn {
+    work: ReplayWork,
+    batch: DecodedObservationBatch,
+    successor: SessionState,
+    leading_replies: Vec<OutboundReply>,
+    held_replies: Vec<StagedReply>,
+    new_pin: Option<PinnedProtocolSession>,
+}
+
 impl<R: LiveRoutingRepository, Q: LiveReplayRepository, E: LiveExecutor> LiveSession<R, Q, E> {
     pub(super) async fn process(
         &mut self,
         received_at: UnixTimeMillis,
         sink: &mut impl LiveReplySink,
     ) -> Result<LiveStep, LiveSessionError> {
+        let Some(ValidatedTurn {
+            work,
+            batch,
+            successor,
+            leading_replies,
+            held_replies,
+            new_pin,
+        }) = self.stage(received_at).await?
+        else {
+            return Ok(LiveStep::NeedMore);
+        };
+
+        for reply in leading_replies {
+            sink.send(reply.as_bytes())
+                .await
+                .map_err(LiveSessionError::Transport)?;
+        }
+        if !self.repository.enqueue(&work).await.map_err(storage)? {
+            return Err(LiveSessionError::Rejected);
+        }
+        for reply in held_replies {
+            let released = match reply {
+                StagedReply::Ready(reply) => reply,
+                StagedReply::AwaitingDurableAcceptance(reply) => reply.release(&work.message),
+            };
+            sink.send(released.as_bytes())
+                .await
+                .map_err(LiveSessionError::Transport)?;
+        }
+
+        let lease = self
+            .repository
+            .claim_exact(&work.message)
+            .await
+            .map_err(storage)?
+            .ok_or(LiveSessionError::LostLease)?;
+        if lease.work != work
+            || !self
+                .repository
+                .complete(&lease, &batch, successor.as_bytes())
+                .await
+                .map_err(storage)?
+        {
+            return Err(LiveSessionError::LostLease);
+        }
+
+        self.state = successor;
+        self.sequence = work.sequence;
+        if let Some(pin) = new_pin {
+            self.pinned = Some(pin);
+        }
+        self.input.drain(..work.message.payload().as_bytes().len());
+        Ok(LiveStep::Committed)
+    }
+
+    async fn stage(
+        &self,
+        received_at: UnixTimeMillis,
+    ) -> Result<Option<ValidatedTurn>, LiveSessionError> {
         let release = self
             .routing
             .bootstrap(&self.channel)
@@ -30,7 +111,12 @@ impl<R: LiveRoutingRepository, Q: LiveReplayRepository, E: LiveExecutor> LiveSes
         }
         let prepared = self
             .executor
-            .prepare(&release, &self.input, &self.state, self.pinned.is_none())
+            .prepare(
+                &release,
+                &self.input,
+                self.state.as_bytes(),
+                self.pinned.is_none(),
+            )
             .await
             .map_err(LiveSessionError::Execution)?;
         let Some(LivePrepared {
@@ -41,22 +127,25 @@ impl<R: LiveRoutingRepository, Q: LiveReplayRepository, E: LiveExecutor> LiveSes
             replies,
         }) = prepared
         else {
-            return Ok(LiveStep::NeedMore);
+            return Ok(None);
         };
         if consumed == 0 || consumed > self.input.len() {
             return Err(LiveSessionError::Rejected);
         }
-        if self.pinned.is_none() {
-            let claim = identity.ok_or(LiveSessionError::Rejected)?;
-            self.pinned = self
+        let new_pin = match (&self.pinned, identity) {
+            (None, Some(claim)) => self
                 .routing
                 .resolve(self.channel.clone(), claim)
                 .await
-                .map_err(storage)?;
-        } else if identity.is_some() {
-            return Err(LiveSessionError::Rejected);
-        }
-        let pinned = self.pinned.as_ref().ok_or(LiveSessionError::Ineligible)?;
+                .map_err(storage)?,
+            (Some(_), None) => None,
+            _ => return Err(LiveSessionError::Rejected),
+        };
+        let pinned = self
+            .pinned
+            .as_ref()
+            .or(new_pin.as_ref())
+            .ok_or(LiveSessionError::Ineligible)?;
         // Recheck immediately before any outbound effect. Concurrent later changes
         // may not cancel already-started bounded work; no future turn reuses this pin.
         if pinned.snapshot().release != release
@@ -64,71 +153,10 @@ impl<R: LiveRoutingRepository, Q: LiveReplayRepository, E: LiveExecutor> LiveSes
         {
             return Err(LiveSessionError::Ineligible);
         }
-        let (outputs, replies, successor) = stage(state, outputs, replies)?;
         let work = self.work(pinned, &release, consumed, received_at)?;
-        let (batch, state) = ReplayEffects {
-            outputs,
-            state: successor.as_bytes().to_vec(),
-        }
-        .batch(&work)
-        .map_err(|_| LiveSessionError::Rejected)?;
-        let mut deferred = Vec::new();
-        // Preserve package order across stages: a later ready reply cannot
-        // overtake an earlier durability-gated proposal.
-        let mut waiting = false;
-        for reply in replies {
-            match reply {
-                StagedReply::Ready(reply) if !waiting => sink
-                    .send(reply.as_bytes())
-                    .await
-                    .map_err(LiveSessionError::Transport)?,
-                reply => {
-                    waiting = true;
-                    deferred.push(reply);
-                }
-            }
-        }
-        if !self.repository.enqueue(&work).await.map_err(storage)? {
-            return Err(LiveSessionError::Rejected);
-        }
-        for reply in deferred {
-            let released = match reply {
-                StagedReply::Ready(reply) => reply,
-                StagedReply::AwaitingDurableAcceptance(reply) => reply.release(&work.message),
-            };
-            sink.send(released.as_bytes())
-                .await
-                .map_err(LiveSessionError::Transport)?;
-        }
-        self.complete_turn(&work, &batch, &state).await?;
-        self.state = state;
-        self.sequence = work.sequence;
-        self.input.drain(..consumed);
-        Ok(LiveStep::Committed)
+        ValidatedTurn::new(work, new_pin, state, outputs, replies).map(Some)
     }
-    async fn complete_turn(
-        &self,
-        work: &ReplayWork,
-        batch: &crate::DecodedObservationBatch,
-        state: &[u8],
-    ) -> Result<(), LiveSessionError> {
-        let lease = self
-            .repository
-            .claim_exact(&work.message)
-            .await
-            .map_err(storage)?
-            .ok_or(LiveSessionError::LostLease)?;
-        if &lease.work != work
-            || !self
-                .repository
-                .complete(&lease, batch, state)
-                .await
-                .map_err(storage)?
-        {
-            return Err(LiveSessionError::LostLease);
-        }
-        Ok(())
-    }
+
     fn work(
         &self,
         pinned: &PinnedProtocolSession,
@@ -156,7 +184,7 @@ impl<R: LiveRoutingRepository, Q: LiveReplayRepository, E: LiveExecutor> LiveSes
             digest: release.artifact_digest(),
             world: self.channel.selection.world,
             execution: fleetiq_protocol_sdk::replay_wire::replay_fingerprint(),
-            pre_state: self.state.clone(),
+            pre_state: self.state.as_bytes().to_vec(),
         })
     }
 }
@@ -164,34 +192,50 @@ fn storage(error: impl std::error::Error + Send + Sync + 'static) -> LiveSession
     LiveSessionError::Storage(Box::new(error))
 }
 
-fn stage(
-    state: Vec<u8>,
-    outputs: Vec<fleetiq_protocol_sdk::DecodedOutput>,
-    replies: Vec<fleetiq_protocol_sdk::ProposedReply>,
-) -> Result<
-    (
-        Vec<fleetiq_protocol_sdk::DecodedOutput>,
-        Vec<StagedReply>,
-        SessionState,
-    ),
-    LiveSessionError,
-> {
-    let mut successor = SessionState::new(const { NonZeroUsize::new(REPLAY_STATE_LIMIT).unwrap() });
-    let validated = FrameProcessingGate::new(FrameProcessingLimits::new(
-        const { NonZeroUsize::new(1200).unwrap() },
-        const { NonZeroUsize::new(16).unwrap() },
-        const { NonZeroUsize::new(4096).unwrap() },
-        const { NonZeroUsize::new(16384).unwrap() },
-    ))
-    .apply(
-        &mut successor,
-        FrameProcessingOutput::new(
-            outputs,
-            SessionStateAction::Replace(state.into_boxed_slice()),
-            replies,
-        ),
-    )
-    .map_err(|_| LiveSessionError::Rejected)?;
-    let (outputs, replies) = validated.into_parts();
-    Ok((outputs, replies, successor))
+impl ValidatedTurn {
+    fn new(
+        work: ReplayWork,
+        new_pin: Option<PinnedProtocolSession>,
+        state: Vec<u8>,
+        outputs: Vec<DecodedOutput>,
+        replies: Vec<ProposedReply>,
+    ) -> Result<Self, LiveSessionError> {
+        let mut successor = SessionState::new(LIVE_STATE_LIMIT);
+        let validated = FrameProcessingGate::new(FrameProcessingLimits::new(
+            LIVE_OUTPUT_LIMIT,
+            MAX_REPLY_COUNT,
+            MAX_REPLY_BYTES,
+            MAX_TOTAL_REPLY_BYTES,
+        ))
+        .apply(
+            &mut successor,
+            FrameProcessingOutput::new(
+                outputs,
+                SessionStateAction::Replace(state.into_boxed_slice()),
+                replies,
+            ),
+        )
+        .map_err(|_| LiveSessionError::Rejected)?;
+        let (outputs, replies) = validated.into_parts();
+        let batch = ReplayEffects::validate_batch(&work, outputs, successor.as_bytes())
+            .map_err(|_| LiveSessionError::Rejected)?;
+
+        // A ready reply after a durability-gated reply must wait in package order.
+        let mut leading_replies = Vec::new();
+        let mut held_replies = Vec::new();
+        for reply in replies {
+            match reply {
+                StagedReply::Ready(reply) if held_replies.is_empty() => leading_replies.push(reply),
+                reply => held_replies.push(reply),
+            }
+        }
+        Ok(Self {
+            work,
+            batch,
+            successor,
+            leading_replies,
+            held_replies,
+            new_pin,
+        })
+    }
 }

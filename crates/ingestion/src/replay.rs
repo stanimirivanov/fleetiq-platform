@@ -119,15 +119,22 @@ impl ReplayEffects {
         self,
         work: &ReplayWork,
     ) -> Result<(DecodedObservationBatch, Vec<u8>), InvalidReplay> {
+        let batch = Self::validate_batch(work, self.outputs, &self.state)?;
+        Ok((batch, self.state))
+    }
+
+    pub(crate) fn validate_batch(
+        work: &ReplayWork,
+        outputs: Vec<DecodedOutput>,
+        state: &[u8],
+    ) -> Result<DecodedObservationBatch, InvalidReplay> {
         work.validate()?;
-        if self.outputs.len() > REPLAY_OUTPUT_LIMIT || self.state.len() > REPLAY_STATE_LIMIT {
+        if outputs.len() > REPLAY_OUTPUT_LIMIT || state.len() > REPLAY_STATE_LIMIT {
             return Err(InvalidReplay);
         }
         let observations =
-            assemble_observations(&work.message, self.outputs).map_err(|_| InvalidReplay)?;
-        let batch = DecodedObservationBatch::new(work.message.clone(), observations)
-            .map_err(|_| InvalidReplay)?;
-        Ok((batch, self.state))
+            assemble_observations(&work.message, outputs).map_err(|_| InvalidReplay)?;
+        DecodedObservationBatch::new(work.message.clone(), observations).map_err(|_| InvalidReplay)
     }
 }
 

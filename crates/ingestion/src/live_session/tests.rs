@@ -64,6 +64,12 @@ impl LiveRoutingRepository for Routing {
     }
 }
 #[derive(Default)]
+enum ClaimScope {
+    #[default]
+    ExactOnly,
+    Recovery,
+}
+#[derive(Default)]
 struct Stored {
     events: Vec<&'static str>,
     work: Vec<ReplayWork>,
@@ -72,6 +78,7 @@ struct Stored {
     fail_complete: bool,
     lost_claim: bool,
     replies: Vec<Vec<u8>>,
+    claim_scope: ClaimScope,
 }
 #[derive(Clone, Default)]
 struct Repository(Arc<Mutex<Stored>>);
@@ -94,7 +101,20 @@ impl ReplayRepository for Repository {
         std::future::ready(result)
     }
     fn claim(&self) -> impl std::future::Future<Output = io::Result<Option<ReplayLease>>> + Send {
-        std::future::poll_fn(|_| panic!("live processing must never claim unrelated work"))
+        let stored = self.0.lock().unwrap();
+        assert!(
+            matches!(stored.claim_scope, ClaimScope::Recovery),
+            "live processing must never claim unrelated work"
+        );
+        let next = stored
+            .work
+            .get(stored.completed)
+            .cloned()
+            .map(|work| ReplayLease {
+                work,
+                generation: 1,
+            });
+        std::future::ready(Ok(next))
     }
     fn complete(
         &self,
@@ -232,6 +252,16 @@ fn setup() -> (
     Routing,
     RegisteredIdentityChannel,
 ) {
+    setup_with_behavior(Behavior::Normal)
+}
+fn setup_with_behavior(
+    behavior: Behavior,
+) -> (
+    LiveSession<Routing, Repository, Executor>,
+    Repository,
+    Routing,
+    RegisteredIdentityChannel,
+) {
     let tenant = TenantId::new("tenant-a").unwrap();
     let artifact = ProtocolArtifact::new(vec![1]).unwrap();
     let package = ProtocolPackageRef::new(
@@ -272,7 +302,7 @@ fn setup() -> (
     let repo = Repository::default();
     let executor = Executor {
         active: routing.active.clone(),
-        behavior: Behavior::Normal,
+        behavior,
     };
     (
         LiveSession::new(
@@ -428,4 +458,77 @@ async fn dropping_an_inflight_turn_permanently_invalidates_its_connection_owner(
     }
     assert!(session.push(b"D1").is_err());
     assert_eq!(repo.0.lock().unwrap().events, [] as [&str; 0]);
+}
+
+#[derive(Default)]
+struct StalledReply {
+    attempted: Vec<Vec<u8>>,
+}
+
+impl LiveReplySink for StalledReply {
+    async fn send(&mut self, bytes: &[u8]) -> io::Result<()> {
+        self.attempted.push(bytes.to_vec());
+        std::future::pending().await
+    }
+}
+
+#[tokio::test]
+async fn dropping_a_turn_during_a_durable_reply_leaves_exact_work_for_recovery() {
+    let (mut session, mut repo, _, _) = setup_with_behavior(Behavior::Mixed);
+    let now = UnixTimeMillis::new(10);
+    session.push(b"H0D1D2").unwrap();
+    assert_eq!(
+        session.step(now, &mut repo).await.unwrap(),
+        LiveStep::Committed
+    );
+    let available_before = session.available();
+    let mut sink = StalledReply::default();
+    {
+        let mut future = std::pin::pin!(session.step(now, &mut sink));
+        std::future::poll_fn(|cx| {
+            assert!(future.as_mut().poll(cx).is_pending());
+            std::task::Poll::Ready(())
+        })
+        .await;
+    }
+
+    let (state, sequence) = session.retained_checkpoint();
+    assert_eq!(state, [1]);
+    assert_eq!(sequence, 1);
+    assert!(matches!(
+        session.step(now, &mut repo).await,
+        Err(LiveSessionError::Rejected)
+    ));
+    assert!(matches!(
+        session.push(b"D3"),
+        Err(LiveSessionError::Rejected)
+    ));
+    assert!(session.has_input());
+    assert_eq!(session.available(), available_before);
+    assert_eq!(sink.attempted, [b"A".to_vec()]);
+    {
+        let mut stored = repo.0.lock().unwrap();
+        assert_eq!(
+            stored.events,
+            [
+                "accept",
+                "durable-reply",
+                "processing-reply",
+                "claim",
+                "complete",
+                "accept"
+            ]
+        );
+        assert_eq!(stored.replies, [b"A".to_vec(), b"P".to_vec()]);
+        assert_eq!(stored.completed, 1);
+        stored.claim_scope = ClaimScope::Recovery;
+    }
+    let accepted = repo.claim().await.unwrap().unwrap().work;
+    assert_eq!(accepted.sequence, 2);
+    assert_eq!(accepted.pre_state, [1]);
+    assert_eq!(accepted.message.payload().as_bytes(), b"D1");
+    assert_eq!(
+        accepted.message.id().as_str(),
+        "tcp.01010101010101010101010101010101.2"
+    );
 }
