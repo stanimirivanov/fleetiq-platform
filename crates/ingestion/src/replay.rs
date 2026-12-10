@@ -1,10 +1,13 @@
 //! Durable decoding policy and ports, independent of sockets and Wasmtime.
+
 mod worker;
+
 use crate::{DecodedObservationBatch, ProtocolAdmissionWorld};
 use fleetiq_protocol_sdk::{DecodedOutput, assemble_observations};
 use fleetiq_telemetry::{AcceptedMessage, ProtocolArtifactDigest};
 use std::{error::Error, fmt, future::Future};
 pub use worker::{ReplayExecutor, ReplayFailure, ReplayTick, ReplayWorker};
+
 /// Maximum complete framed input for replay policy version 1.
 pub const REPLAY_FRAME_LIMIT: usize = 65_536;
 /// Maximum explicit protocol state for replay policy version 1.
@@ -13,6 +16,7 @@ pub const REPLAY_STATE_LIMIT: usize = 16_384;
 pub const REPLAY_OUTPUT_LIMIT: usize = 1200;
 /// Durable execution policy: fixed limits and deterministic wire interpretation.
 pub const REPLAY_POLICY: i32 = 1;
+
 /// One immutable replay input. Trusted transport supplies identity and sequencing.
 /// Raw bytes and state are deliberately absent from Debug output.
 #[derive(Clone, Eq, PartialEq)]
@@ -32,11 +36,27 @@ pub struct ReplayWork {
     /// Checkpoint before this frame, copied durably for deterministic replay.
     pub pre_state: Vec<u8>,
 }
+
 impl ReplayWork {
-    /// Validates bounded replay input before storage or execution.
+    /// Validates replay input for enqueue and execution, including a nonempty frame.
     /// # Errors
-    /// Rejects invalid host session identity, sequence, state or frame size.
+    /// Rejects invalid execution identity, session, sequence, state or frame size.
     pub fn validate(&self) -> Result<(), InvalidReplay> {
+        if !self.has_executable_frame_length() {
+            return Err(InvalidReplay);
+        }
+        self.validate_persisted()
+    }
+
+    fn has_executable_frame_length(&self) -> bool {
+        (1..=REPLAY_FRAME_LIMIT).contains(&self.message.payload().as_bytes().len())
+    }
+
+    /// Validates reconstructed replay work, including historical empty frames
+    /// that must remain claimable for fenced quarantine.
+    /// # Errors
+    /// Rejects invalid execution identity, session, sequence, state or an oversized frame.
+    pub fn validate_persisted(&self) -> Result<(), InvalidReplay> {
         if self.execution != fleetiq_protocol_sdk::replay_wire::replay_fingerprint()
             || self.session.is_empty()
             || self.session.len() > 128
@@ -54,6 +74,7 @@ impl ReplayWork {
         Ok(())
     }
 }
+
 impl fmt::Debug for ReplayWork {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ReplayWork")
@@ -62,6 +83,7 @@ impl fmt::Debug for ReplayWork {
             .finish_non_exhaustive()
     }
 }
+
 /// Fenced lease. Its generation must still own an unexpired claim at commit.
 #[derive(Clone, Debug)]
 pub struct ReplayLease {
@@ -70,6 +92,7 @@ pub struct ReplayLease {
     /// Strictly increasing database-owned claim generation.
     pub generation: i64,
 }
+
 /// Validated output and successor state; deliberately contains no replies.
 pub struct ReplayEffects {
     /// Ordered source outputs, before trusted provenance assembly.
@@ -87,6 +110,7 @@ impl fmt::Debug for ReplayEffects {
             .finish_non_exhaustive()
     }
 }
+
 impl ReplayEffects {
     /// Assembles trusted provenance and enforces execution-policy bounds.
     /// # Errors
@@ -106,15 +130,19 @@ impl ReplayEffects {
         Ok((batch, self.state))
     }
 }
+
 /// Invalid bounded replay contract, without payload-controlled diagnostics.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct InvalidReplay;
+
 impl fmt::Display for InvalidReplay {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("invalid replay contract")
     }
 }
+
 impl Error for InvalidReplay {}
+
 /// Consumer-owned durable queue and atomic completion boundary.
 pub trait ReplayRepository: Send + Sync {
     /// Storage failure; expected conflicts are returned as false.
@@ -142,5 +170,6 @@ pub trait ReplayRepository: Send + Sync {
     fn poison(&self, lease: &ReplayLease)
     -> impl Future<Output = Result<bool, Self::Error>> + Send;
 }
+
 #[cfg(test)]
 mod tests;

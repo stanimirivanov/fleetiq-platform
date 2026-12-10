@@ -11,7 +11,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
     },
 };
-fn work() -> ReplayWork {
+fn work(frame_len: usize) -> ReplayWork {
     ReplayWork {
         message: AcceptedMessage::new(
             AcceptedMessageId::new("m1").unwrap(),
@@ -22,7 +22,7 @@ fn work() -> ReplayWork {
                 ProtocolPackageVersion::new("1").unwrap(),
             ),
             UnixTimeMillis::new(1),
-            AcceptedPayload::new(vec![1]),
+            AcceptedPayload::new(vec![1; frame_len]),
         ),
         session: "session".into(),
         sequence: 1,
@@ -68,13 +68,17 @@ impl ReplayRepository for Repository {
         std::future::ready(Ok(true))
     }
 }
-struct Executor(u8);
+struct Executor {
+    mode: u8,
+    dispatched: AtomicBool,
+}
 impl ReplayExecutor for Executor {
     fn execute(
         &self,
         _: &ReplayWork,
     ) -> impl std::future::Future<Output = Result<ReplayEffects, ReplayFailure>> + Send {
-        std::future::ready(match self.0 {
+        self.dispatched.store(true, Ordering::SeqCst);
+        std::future::ready(match self.mode {
             0 => Ok(ReplayEffects {
                 outputs: vec![],
                 state: vec![1],
@@ -99,14 +103,17 @@ async fn worker_never_advances_on_rejection_unavailability_invalid_effects_or_lo
     ] {
         let repo = Repository {
             lease: Mutex::new(Some(ReplayLease {
-                work: work(),
+                work: work(1),
                 generation: 1,
             })),
             completed: AtomicBool::new(false),
             poisoned: AtomicBool::new(false),
             accept,
         };
-        let executor = Executor(mode);
+        let executor = Executor {
+            mode,
+            dispatched: AtomicBool::new(false),
+        };
         let worker = ReplayWorker::new(&repo, &executor);
         assert_eq!(worker.run_once().await.unwrap(), expected);
         assert_eq!(
@@ -120,9 +127,42 @@ async fn worker_never_advances_on_rejection_unavailability_invalid_effects_or_lo
         assert_eq!(worker.run_once().await.unwrap(), ReplayTick::Idle);
     }
 }
+#[tokio::test]
+async fn worker_dispatches_only_nonempty_bounded_frames() {
+    for (frame_len, expected) in [
+        (0, ReplayTick::Poisoned),
+        (1, ReplayTick::Completed),
+        (REPLAY_FRAME_LIMIT, ReplayTick::Completed),
+        (REPLAY_FRAME_LIMIT + 1, ReplayTick::Poisoned),
+    ] {
+        let repo = Repository {
+            lease: Mutex::new(Some(ReplayLease {
+                work: work(frame_len),
+                generation: 1,
+            })),
+            completed: AtomicBool::new(false),
+            poisoned: AtomicBool::new(false),
+            accept: true,
+        };
+        let executor = Executor {
+            mode: 0,
+            dispatched: AtomicBool::new(false),
+        };
+        let tick = ReplayWorker::new(&repo, &executor)
+            .run_once()
+            .await
+            .unwrap();
+        assert_eq!(tick, expected, "frame length {frame_len}");
+        assert_eq!(
+            executor.dispatched.load(Ordering::SeqCst),
+            expected == ReplayTick::Completed,
+            "frame length {frame_len}"
+        );
+    }
+}
 #[test]
 fn replay_input_bounds_and_debug_do_not_expose_frame_or_state() {
-    let mut w = work();
+    let mut w = work(1);
     assert!(w.validate().is_ok());
     assert!(!format!("{w:?}").contains("pre_state"));
     w.sequence = 0;

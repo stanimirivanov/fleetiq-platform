@@ -77,7 +77,8 @@ impl WorkRow {
                 .map_err(|_| PostgresReplayError::Invalid)?,
             pre_state: self.pre_state,
         };
-        work.validate().map_err(|_| PostgresReplayError::Invalid)?;
+        work.validate_persisted()
+            .map_err(|_| PostgresReplayError::Invalid)?;
         Ok(work)
     }
 }

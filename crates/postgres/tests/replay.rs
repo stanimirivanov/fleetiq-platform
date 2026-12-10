@@ -317,6 +317,8 @@ async fn replay_snapshot<'e>(
     .await
 }
 
+#[path = "replay/frame_validation.rs"]
+mod frame_validation;
 #[path = "replay/lock_first.rs"]
 mod lock_first;
 
