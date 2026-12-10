@@ -47,16 +47,23 @@ async fn legacy_empty_frame_is_quarantined_only_by_the_current_lease(pool: PgPoo
     insert_legacy_input(&pool, &legacy).await;
     let stale = repo.claim().await.unwrap().unwrap();
     assert_eq!(stale.work, legacy);
-    expire(&pool, &stale).await;
-    let current = repo.claim().await.unwrap().unwrap();
-    assert_eq!(current.work, legacy);
-    assert!(current.generation > stale.generation);
 
-    let mut expected = pending_snapshot(current.generation);
+    let mut expected = pending_snapshot(stale.generation);
     expected.checkpoint_sequence = committed.checkpoint_sequence;
     expected
         .checkpoint_state
         .clone_from(&committed.checkpoint_state);
+    expire(&pool, &stale).await;
+    assert!(
+        !repo.poison(&stale).await.unwrap(),
+        "an expired lease cannot quarantine work even before another claim"
+    );
+    assert_eq!(replay_snapshot(&pool, &legacy).await.unwrap(), expected);
+
+    let current = repo.claim().await.unwrap().unwrap();
+    assert_eq!(current.work, legacy);
+    assert!(current.generation > stale.generation);
+    expected.completion_generation = current.generation;
     assert!(!repo.poison(&stale).await.unwrap());
     assert_eq!(replay_snapshot(&pool, &legacy).await.unwrap(), expected);
 

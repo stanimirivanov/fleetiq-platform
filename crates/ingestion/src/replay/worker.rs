@@ -59,7 +59,7 @@ impl<'a, R: ReplayRepository, E: ReplayExecutor> ReplayWorker<'a, R, E> {
         let Some(lease) = self.repository.claim().await? else {
             return Ok(ReplayTick::Idle);
         };
-        if lease.work.validate().is_err() {
+        if !lease.work.has_executable_frame_length() {
             return self.poison(&lease).await;
         }
         match self.executor.execute(&lease.work).await {

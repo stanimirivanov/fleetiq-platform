@@ -37,10 +37,14 @@ impl ReplayWork {
     /// # Errors
     /// Rejects invalid execution identity, session, sequence, state or frame size.
     pub fn validate(&self) -> Result<(), InvalidReplay> {
-        if self.message.payload().as_bytes().is_empty() {
+        if !self.has_executable_frame_length() {
             return Err(InvalidReplay);
         }
         self.validate_persisted()
+    }
+
+    fn has_executable_frame_length(&self) -> bool {
+        (1..=REPLAY_FRAME_LIMIT).contains(&self.message.payload().as_bytes().len())
     }
 
     /// Validates reconstructed replay work, including historical empty frames
