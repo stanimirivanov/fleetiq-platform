@@ -43,15 +43,15 @@ impl RecordingRepository {
 impl ActorLifecycleAuditRepository for RecordingRepository {
     type Error = TestRepositoryError;
 
-    fn find_page<'a>(
+    fn find_entries<'a>(
         &'a self,
         _query: &'a ActorLifecycleAuditQuery,
-    ) -> impl Future<Output = Result<ActorLifecycleAuditPage, Self::Error>> + Send + 'a {
+    ) -> impl Future<Output = Result<Vec<ActorLifecycleAuditEntry>, Self::Error>> + Send + 'a {
         *self.calls.lock().expect("call lock poisoned") += 1;
         ready(if self.fail {
             Err(TestRepositoryError)
         } else {
-            Ok(ActorLifecycleAuditPage::new(Vec::new(), None))
+            Ok(Vec::new())
         })
     }
 }

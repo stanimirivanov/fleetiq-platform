@@ -1,8 +1,7 @@
 use fleetiq_domain::{ActorId, TenantId, TenantLifecycleChangeId, UnixTimeMillis};
 use fleetiq_identity::{
-    TenantLifecycleAuditCursor, TenantLifecycleAuditEntry, TenantLifecycleAuditPage,
-    TenantLifecycleAuditQuery, TenantLifecycleAuditRepository, TenantLifecycleChangeEffect,
-    TenantLifecycleChangeKind,
+    TenantLifecycleAuditEntry, TenantLifecycleAuditQuery, TenantLifecycleAuditRepository,
+    TenantLifecycleChangeEffect, TenantLifecycleChangeKind,
 };
 use sqlx::PgPool;
 
@@ -24,10 +23,10 @@ impl PostgresTenantLifecycleAuditRepository {
 impl TenantLifecycleAuditRepository for PostgresTenantLifecycleAuditRepository {
     type Error = PostgresRepositoryError;
 
-    async fn find_page(
+    async fn find_entries(
         &self,
         query: &TenantLifecycleAuditQuery,
-    ) -> Result<TenantLifecycleAuditPage, Self::Error> {
+    ) -> Result<Vec<TenantLifecycleAuditEntry>, Self::Error> {
         let after_recorded_at = query.after().map(|cursor| cursor.recorded_at().get());
         let after_change_id = query.after().map(|cursor| cursor.change_id().as_str());
         let requested = i64::from(query.page_size().get());
@@ -51,8 +50,7 @@ impl TenantLifecycleAuditRepository for PostgresTenantLifecycleAuditRepository {
         .await
         .map_err(PostgresRepositoryError::Database)?;
 
-        let mut entries = rows
-            .into_iter()
+        rows.into_iter()
             .map(|row| {
                 Ok(TenantLifecycleAuditEntry::new(
                     TenantLifecycleChangeId::new(row.change_id).map_err(|error| {
@@ -76,18 +74,7 @@ impl TenantLifecycleAuditRepository for PostgresTenantLifecycleAuditRepository {
                     },
                 ))
             })
-            .collect::<Result<Vec<_>, PostgresRepositoryError>>()?;
-
-        let next = if entries.len() > usize::from(query.page_size().get()) {
-            entries.pop();
-            entries.last().map(|last| {
-                TenantLifecycleAuditCursor::new(last.recorded_at(), last.change_id().clone())
-            })
-        } else {
-            None
-        };
-
-        Ok(TenantLifecycleAuditPage::new(entries, next))
+            .collect()
     }
 }
 

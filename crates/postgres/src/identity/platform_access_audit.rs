@@ -1,9 +1,8 @@
 use crate::action_codec::parse_platform_action;
 use fleetiq_domain::{ActorId, PlatformAccessChangeId, UnixTimeMillis};
 use fleetiq_identity::{
-    PlatformAccessAuditCursor, PlatformAccessAuditEntry, PlatformAccessAuditPage,
-    PlatformAccessAuditQuery, PlatformAccessAuditRepository, PlatformAccessChangeEffect,
-    PlatformAccessChangeKind,
+    PlatformAccessAuditEntry, PlatformAccessAuditQuery, PlatformAccessAuditRepository,
+    PlatformAccessChangeEffect, PlatformAccessChangeKind,
 };
 
 use sqlx::PgPool;
@@ -26,10 +25,10 @@ impl PostgresPlatformAccessAuditRepository {
 impl PlatformAccessAuditRepository for PostgresPlatformAccessAuditRepository {
     type Error = PostgresRepositoryError;
 
-    async fn find_page(
+    async fn find_entries(
         &self,
         query: &PlatformAccessAuditQuery,
-    ) -> Result<PlatformAccessAuditPage, Self::Error> {
+    ) -> Result<Vec<PlatformAccessAuditEntry>, Self::Error> {
         let after_recorded_at = query.after().map(|cursor| cursor.recorded_at().get());
         let after_change_id = query.after().map(|cursor| cursor.change_id().as_str());
         let requested = i64::from(query.page_size().get());
@@ -53,8 +52,7 @@ impl PlatformAccessAuditRepository for PostgresPlatformAccessAuditRepository {
         .await
         .map_err(PostgresRepositoryError::Database)?;
 
-        let mut entries = rows
-            .into_iter()
+        rows.into_iter()
             .map(|row| {
                 Ok(PlatformAccessAuditEntry::new(
                     PlatformAccessChangeId::new(row.change_id).map_err(|error| {
@@ -79,18 +77,7 @@ impl PlatformAccessAuditRepository for PostgresPlatformAccessAuditRepository {
                     },
                 ))
             })
-            .collect::<Result<Vec<_>, PostgresRepositoryError>>()?;
-
-        let next = if entries.len() > usize::from(query.page_size().get()) {
-            entries.pop();
-            entries.last().map(|last| {
-                PlatformAccessAuditCursor::new(last.recorded_at(), last.change_id().clone())
-            })
-        } else {
-            None
-        };
-
-        Ok(PlatformAccessAuditPage::new(entries, next))
+            .collect()
     }
 }
 

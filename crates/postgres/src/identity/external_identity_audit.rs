@@ -3,9 +3,8 @@ use fleetiq_domain::{
     IdentityAuthorityId, UnixTimeMillis,
 };
 use fleetiq_identity::{
-    ExternalIdentityAuditCursor, ExternalIdentityAuditEntry, ExternalIdentityAuditPage,
-    ExternalIdentityAuditQuery, ExternalIdentityAuditRepository, ExternalIdentityChangeEffect,
-    ExternalIdentityChangeKind,
+    ExternalIdentityAuditEntry, ExternalIdentityAuditQuery, ExternalIdentityAuditRepository,
+    ExternalIdentityChangeEffect, ExternalIdentityChangeKind,
 };
 use sqlx::PgPool;
 
@@ -27,10 +26,10 @@ impl PostgresExternalIdentityAuditRepository {
 impl ExternalIdentityAuditRepository for PostgresExternalIdentityAuditRepository {
     type Error = PostgresRepositoryError;
 
-    async fn find_page(
+    async fn find_entries(
         &self,
         query: &ExternalIdentityAuditQuery,
-    ) -> Result<ExternalIdentityAuditPage, Self::Error> {
+    ) -> Result<Vec<ExternalIdentityAuditEntry>, Self::Error> {
         let after_recorded_at = query.after().map(|cursor| cursor.recorded_at().get());
         let after_change_id = query.after().map(|cursor| cursor.change_id().as_str());
         let requested = i64::from(query.page_size().get());
@@ -55,8 +54,7 @@ impl ExternalIdentityAuditRepository for PostgresExternalIdentityAuditRepository
         .await
         .map_err(PostgresRepositoryError::Database)?;
 
-        let mut entries = rows
-            .into_iter()
+        rows.into_iter()
             .map(|row| {
                 Ok(ExternalIdentityAuditEntry::new(
                     ExternalIdentityChangeId::new(row.change_id).map_err(|error| {
@@ -88,18 +86,7 @@ impl ExternalIdentityAuditRepository for PostgresExternalIdentityAuditRepository
                     },
                 ))
             })
-            .collect::<Result<Vec<_>, PostgresRepositoryError>>()?;
-
-        let next = if entries.len() > usize::from(query.page_size().get()) {
-            entries.pop();
-            entries.last().map(|last| {
-                ExternalIdentityAuditCursor::new(last.recorded_at(), last.change_id().clone())
-            })
-        } else {
-            None
-        };
-
-        Ok(ExternalIdentityAuditPage::new(entries, next))
+            .collect()
     }
 }
 

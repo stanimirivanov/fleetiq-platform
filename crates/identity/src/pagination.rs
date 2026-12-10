@@ -1,7 +1,7 @@
 //! Internal mechanics shared by bounded keyset catalogue and audit pages.
 //!
 //! Public page sizes, pages, and cursors remain capability-specific. This
-//! module centralizes only their common bound and entry/continuation storage.
+//! module centralizes their common request bound and page completion.
 
 use std::num::NonZeroU16;
 
@@ -42,9 +42,26 @@ pub(crate) struct KeysetPage<Entry, Cursor> {
     next: Option<Cursor>,
 }
 
+pub(crate) struct TooManyEntries;
+
 impl<Entry, Cursor> KeysetPage<Entry, Cursor> {
-    pub(crate) fn new(entries: Vec<Entry>, next: Option<Cursor>) -> Self {
-        Self { entries, next }
+    pub(crate) fn complete(
+        size: PageSize,
+        mut entries: Vec<Entry>,
+        cursor_for: impl FnOnce(&Entry) -> Cursor,
+    ) -> Result<Self, TooManyEntries> {
+        let limit = usize::from(size.get());
+        if entries.len() > limit + 1 {
+            return Err(TooManyEntries);
+        }
+
+        let next = if entries.len() > limit {
+            entries.truncate(limit);
+            entries.last().map(cursor_for)
+        } else {
+            None
+        };
+        Ok(Self { entries, next })
     }
 
     pub(crate) fn entries(&self) -> &[Entry] {

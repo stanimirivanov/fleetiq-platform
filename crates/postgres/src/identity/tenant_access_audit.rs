@@ -1,8 +1,8 @@
 use crate::action_codec::parse_tenant_action;
 use fleetiq_domain::{ActorId, TenantAccessChangeId, TenantId, UnixTimeMillis};
 use fleetiq_identity::{
-    TenantAccessAuditCursor, TenantAccessAuditEntry, TenantAccessAuditPage, TenantAccessAuditQuery,
-    TenantAccessAuditRepository, TenantAccessChangeEffect, TenantAccessChangeKind,
+    TenantAccessAuditEntry, TenantAccessAuditQuery, TenantAccessAuditRepository,
+    TenantAccessChangeEffect, TenantAccessChangeKind,
 };
 
 use sqlx::PgPool;
@@ -25,11 +25,11 @@ impl PostgresTenantAccessAuditRepository {
 impl TenantAccessAuditRepository for PostgresTenantAccessAuditRepository {
     type Error = PostgresRepositoryError;
 
-    async fn find_page(
+    async fn find_entries(
         &self,
         tenant_id: &TenantId,
         query: &TenantAccessAuditQuery,
-    ) -> Result<TenantAccessAuditPage, Self::Error> {
+    ) -> Result<Vec<TenantAccessAuditEntry>, Self::Error> {
         let after_recorded_at = query.after().map(|cursor| cursor.recorded_at().get());
         let after_change_id = query.after().map(|cursor| cursor.change_id().as_str());
         let requested = i64::from(query.page_size().get());
@@ -57,8 +57,7 @@ impl TenantAccessAuditRepository for PostgresTenantAccessAuditRepository {
         .await
         .map_err(PostgresRepositoryError::Database)?;
 
-        let mut entries = rows
-            .into_iter()
+        rows.into_iter()
             .map(|row| {
                 Ok(TenantAccessAuditEntry::new(
                     TenantAccessChangeId::new(row.change_id).map_err(|error| {
@@ -86,18 +85,7 @@ impl TenantAccessAuditRepository for PostgresTenantAccessAuditRepository {
                     },
                 ))
             })
-            .collect::<Result<Vec<_>, PostgresRepositoryError>>()?;
-
-        let next = if entries.len() > usize::from(query.page_size().get()) {
-            entries.pop();
-            entries.last().map(|last| {
-                TenantAccessAuditCursor::new(last.recorded_at(), last.change_id().clone())
-            })
-        } else {
-            None
-        };
-
-        Ok(TenantAccessAuditPage::new(entries, next))
+            .collect()
     }
 }
 

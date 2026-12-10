@@ -206,16 +206,6 @@ pub struct TenantAccessAuditPage {
 }
 
 impl TenantAccessAuditPage {
-    /// Constructs a page from repository-selected entries and continuation.
-    pub fn new(
-        entries: Vec<TenantAccessAuditEntry>,
-        next: Option<TenantAccessAuditCursor>,
-    ) -> Self {
-        Self {
-            page: KeysetPage::new(entries, next),
-        }
-    }
-
     /// Returns newest-first audit entries in this page.
     pub fn entries(&self) -> &[TenantAccessAuditEntry] {
         self.page.entries()
@@ -232,17 +222,21 @@ pub trait TenantAccessAuditRepository: Send + Sync {
     /// Storage or reconstruction failure returned by this repository.
     type Error: Error + Send + Sync + 'static;
 
-    /// Finds one newest-first page within exactly one tenant.
+    /// Selects audit entries within exactly one tenant in descending
+    /// `(recorded_at, change_id)` order.
+    ///
+    /// Applies the exclusive cursor in that order and returns up to
+    /// the query's page size plus one lookahead entry when available.
     ///
     /// # Errors
     ///
-    /// Returns the implementation error when the page cannot be loaded or a
+    /// Returns the implementation error when entries cannot be loaded or a
     /// durable record cannot be reconstructed.
-    fn find_page<'a>(
+    fn find_entries<'a>(
         &'a self,
         tenant_id: &'a TenantId,
         query: &'a TenantAccessAuditQuery,
-    ) -> impl Future<Output = Result<TenantAccessAuditPage, Self::Error>> + Send + 'a;
+    ) -> impl Future<Output = Result<Vec<TenantAccessAuditEntry>, Self::Error>> + Send + 'a;
 }
 
 /// Coordinates authorized reads of tenant access audit history.
@@ -269,16 +263,23 @@ where
     ///
     /// # Errors
     ///
-    /// Wraps the repository error when the page cannot be loaded.
+    /// Wraps storage or reconstruction errors and rejects results exceeding
+    /// the query's page size plus one lookahead entry.
     pub async fn find_page(
         &self,
         authorization: AuthorizedTenant<ManageAccess>,
         query: &TenantAccessAuditQuery,
     ) -> Result<TenantAccessAuditPage, TenantAccessAuditError<R::Error>> {
-        self.repository
-            .find_page(authorization.tenant_id(), query)
+        let entries = self
+            .repository
+            .find_entries(authorization.tenant_id(), query)
             .await
-            .map_err(TenantAccessAuditError::Repository)
+            .map_err(TenantAccessAuditError::Repository)?;
+        let page = KeysetPage::complete(query.page_size().0, entries, |entry| {
+            TenantAccessAuditCursor::new(entry.recorded_at(), entry.change_id().clone())
+        })
+        .map_err(|_| TenantAccessAuditError::TooManyEntries)?;
+        Ok(TenantAccessAuditPage { page })
     }
 }
 
@@ -287,12 +288,15 @@ where
 pub enum TenantAccessAuditError<E> {
     /// The persistence operation failed.
     Repository(E),
+    /// The repository returned more than the page size plus one lookahead entry.
+    TooManyEntries,
 }
 
 impl<E> fmt::Display for TenantAccessAuditError<E> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Repository(_) => formatter.write_str("tenant access audit could not be loaded"),
+            Self::TooManyEntries => formatter.write_str("repository returned too many entries"),
         }
     }
 }
@@ -304,6 +308,7 @@ where
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::Repository(error) => Some(error),
+            Self::TooManyEntries => None,
         }
     }
 }

@@ -145,13 +145,6 @@ pub struct TenantCatalogPage {
 }
 
 impl TenantCatalogPage {
-    /// Constructs a page from repository-selected entries and continuation.
-    pub fn new(entries: Vec<TenantCatalogEntry>, next: Option<TenantCatalogCursor>) -> Self {
-        Self {
-            page: KeysetPage::new(entries, next),
-        }
-    }
-
     /// Returns tenant entries in ascending stable-identity order.
     pub fn entries(&self) -> &[TenantCatalogEntry] {
         self.page.entries()
@@ -168,16 +161,19 @@ pub trait TenantCatalogRepository: Send + Sync {
     /// Storage or reconstruction failure returned by this repository.
     type Error: Error + Send + Sync + 'static;
 
-    /// Finds one deterministic page ordered by stable tenant identity.
+    /// Selects entries in ascending tenant-identity order.
+    ///
+    /// Applies the exclusive cursor in that order and returns up to
+    /// the query's page size plus one lookahead entry when available.
     ///
     /// # Errors
     ///
-    /// Returns the implementation error when the page cannot be loaded or a
+    /// Returns the implementation error when entries cannot be loaded or a
     /// durable tenant identity cannot be reconstructed.
-    fn find_page<'a>(
+    fn find_entries<'a>(
         &'a self,
         query: &'a TenantCatalogQuery,
-    ) -> impl Future<Output = Result<TenantCatalogPage, Self::Error>> + Send + 'a;
+    ) -> impl Future<Output = Result<Vec<TenantCatalogEntry>, Self::Error>> + Send + 'a;
 }
 
 /// Coordinates authorized reads of the platform tenant catalogue.
@@ -201,16 +197,23 @@ where
     ///
     /// # Errors
     ///
-    /// Wraps the repository error when the operation fails.
+    /// Wraps storage or reconstruction errors and rejects results exceeding
+    /// the query's page size plus one lookahead entry.
     pub async fn find_page(
         &self,
         _authorization: AuthorizedPlatform<ManageTenantLifecycle>,
         query: &TenantCatalogQuery,
     ) -> Result<TenantCatalogPage, TenantCatalogError<R::Error>> {
-        self.repository
-            .find_page(query)
+        let entries = self
+            .repository
+            .find_entries(query)
             .await
-            .map_err(TenantCatalogError::Repository)
+            .map_err(TenantCatalogError::Repository)?;
+        let page = KeysetPage::complete(query.page_size().0, entries, |entry| {
+            TenantCatalogCursor::new(entry.tenant_id().clone())
+        })
+        .map_err(|_| TenantCatalogError::TooManyEntries)?;
+        Ok(TenantCatalogPage { page })
     }
 }
 
@@ -219,12 +222,15 @@ where
 pub enum TenantCatalogError<E> {
     /// The persistence operation failed.
     Repository(E),
+    /// The repository returned more than the page size plus one lookahead entry.
+    TooManyEntries,
 }
 
 impl<E> fmt::Display for TenantCatalogError<E> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Repository(_) => formatter.write_str("tenant catalogue could not be loaded"),
+            Self::TooManyEntries => formatter.write_str("repository returned too many entries"),
         }
     }
 }
@@ -236,6 +242,7 @@ where
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::Repository(error) => Some(error),
+            Self::TooManyEntries => None,
         }
     }
 }

@@ -1,7 +1,6 @@
 use fleetiq_domain::TenantId;
 use fleetiq_identity::{
-    TenantCatalogCursor, TenantCatalogEntry, TenantCatalogPage, TenantCatalogQuery,
-    TenantCatalogRepository, TenantLifecycleState,
+    TenantCatalogEntry, TenantCatalogQuery, TenantCatalogRepository, TenantLifecycleState,
 };
 use sqlx::PgPool;
 
@@ -23,10 +22,10 @@ impl PostgresTenantCatalogRepository {
 impl TenantCatalogRepository for PostgresTenantCatalogRepository {
     type Error = PostgresRepositoryError;
 
-    async fn find_page(
+    async fn find_entries(
         &self,
         query: &TenantCatalogQuery,
-    ) -> Result<TenantCatalogPage, Self::Error> {
+    ) -> Result<Vec<TenantCatalogEntry>, Self::Error> {
         let after_tenant_id = query.after().map(|cursor| cursor.tenant_id().as_str());
         let requested = i64::from(query.page_size().get());
         let fetch_limit = requested + 1;
@@ -46,8 +45,7 @@ impl TenantCatalogRepository for PostgresTenantCatalogRepository {
         .await
         .map_err(PostgresRepositoryError::Database)?;
 
-        let mut entries = rows
-            .into_iter()
+        rows.into_iter()
             .map(|row| {
                 Ok(TenantCatalogEntry::new(
                     TenantId::new(row.tenant_id)
@@ -59,18 +57,7 @@ impl TenantCatalogRepository for PostgresTenantCatalogRepository {
                     },
                 ))
             })
-            .collect::<Result<Vec<_>, PostgresRepositoryError>>()?;
-
-        let next = if entries.len() > usize::from(query.page_size().get()) {
-            entries.pop();
-            entries
-                .last()
-                .map(|last| TenantCatalogCursor::new(last.tenant_id().clone()))
-        } else {
-            None
-        };
-
-        Ok(TenantCatalogPage::new(entries, next))
+            .collect()
     }
 }
 
