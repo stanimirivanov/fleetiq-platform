@@ -184,6 +184,58 @@ async fn mismatched_cached_receipt_does_not_authorize_admission() {
 }
 
 #[tokio::test]
+async fn exact_cached_receipt_does_not_hide_missing_stored_artifact() {
+    let (memory, receipt) = registered_receipt_fixture().await;
+    let adapter = Memory {
+        cached_override: Some(receipt),
+        ..memory
+    };
+    *adapter.bytes.lock().unwrap() = None;
+
+    let error = service(&adapter, None)
+        .admit(
+            grant("tenant-a").await,
+            &package(),
+            ProtocolAdmissionWorld::Runtime,
+            UnixTimeMillis::new(99),
+        )
+        .await
+        .unwrap_err();
+
+    assert!(matches!(error, ProtocolPackageServiceError::NotFound));
+    assert_eq!(adapter.calls.load(Ordering::SeqCst), 0);
+    assert!(adapter.receipt.lock().unwrap().is_none());
+}
+
+#[tokio::test]
+async fn exact_cached_receipt_does_not_hide_corrupted_stored_artifact() {
+    let (memory, receipt) = registered_receipt_fixture().await;
+    let adapter = Memory {
+        cached_override: Some(receipt),
+        ..memory
+    };
+    *adapter.bytes.lock().unwrap() =
+        Some(ProtocolArtifact::new(b"opaque-fixture-altered-bytes".to_vec()).unwrap());
+
+    let error = service(&adapter, None)
+        .admit(
+            grant("tenant-a").await,
+            &package(),
+            ProtocolAdmissionWorld::Runtime,
+            UnixTimeMillis::new(99),
+        )
+        .await
+        .unwrap_err();
+
+    assert!(matches!(
+        error,
+        ProtocolPackageServiceError::ContentMismatch
+    ));
+    assert_eq!(adapter.calls.load(Ordering::SeqCst), 0);
+    assert!(adapter.receipt.lock().unwrap().is_none());
+}
+
+#[tokio::test]
 async fn mismatched_recorded_receipt_does_not_authorize_admission() {
     let (memory, expected) = registered_receipt_fixture().await;
     for (index, (field, receipt)) in mismatched_receipts(&expected).enumerate() {
