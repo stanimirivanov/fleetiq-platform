@@ -14,6 +14,7 @@ pub enum Freshness {
 ///
 /// Thirty seconds is a UI coverage policy, not an asset-health threshold.
 /// An overflowed age is necessarily stale; quality is never promoted here.
+#[must_use]
 pub fn freshness(event_at: UnixTimeMillis, evaluated_at: UnixTimeMillis) -> Freshness {
     if event_at > evaluated_at {
         Freshness::Future

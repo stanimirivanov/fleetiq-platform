@@ -40,36 +40,9 @@ impl<'a> From<&'a StoredPropertyChange> for Key<'a> {
 /// deterministic arbitration, not a claim that lexical package IDs or arbitrary
 /// source clocks are semantically better. Arrival time and quality never break
 /// ties. Callers must establish equal tenant/target scope before comparing.
+#[must_use]
 pub fn compare_precedence(left: &StoredPropertyChange, right: &StoredPropertyChange) -> Ordering {
     Key::from(left).cmp(&Key::from(right))
 }
 #[cfg(test)]
-mod tests {
-    use super::*;
-    fn key(event_at: i64, message: &str, revision: u64) -> Key<'_> {
-        Key {
-            event_at,
-            message,
-            package: "p",
-            package_version: "1",
-            output: 0,
-            binding: "b",
-            binding_revision: revision,
-            basis: 0,
-        }
-    }
-    #[test]
-    fn event_time_dominates_identity_and_revisions_are_numeric() {
-        assert!(key(2, "a", 1) > key(1, "z", 99));
-        assert!(key(2, "z", 10) > key(2, "z", 9));
-        assert!(key(2, "z", 1) > key(2, "a", 99));
-    }
-    #[test]
-    fn exact_retry_is_equal_and_tie_break_is_order_independent() {
-        assert_eq!(key(2, "a", 1).cmp(&key(2, "a", 1)), Ordering::Equal);
-        assert_eq!(
-            key(2, "a", 1).cmp(&key(2, "z", 1)),
-            key(2, "z", 1).cmp(&key(2, "a", 1)).reverse()
-        );
-    }
-}
+mod tests;

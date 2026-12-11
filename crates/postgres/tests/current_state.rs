@@ -1,6 +1,8 @@
 //! Real PostgreSQL queue, revision, replay and snapshot boundaries.
 #[path = "current_state/support.rs"]
 mod support;
+#[path = "current_state/winner_policy.rs"]
+mod winner_policy;
 use fleetiq_domain::TenantId;
 use fleetiq_postgres::PostgresCurrentStateRepository;
 use fleetiq_projection::{
