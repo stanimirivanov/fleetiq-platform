@@ -108,6 +108,32 @@ async fn legacy_summary_remains_pinned_and_retryable_after_new_publication(
         .await?;
     assert_eq!(later.revision, first.revision + 1);
     assert_eq!(later.series, first.series);
+    let inputs: serde_json::Value = sqlx::query_scalar(indoc::indoc! { r"
+        SELECT body -> 'inputs'
+        FROM history.numeric_summaries
+        WHERE tenant_id = $1
+            AND series_id = $2
+            AND revision = $3
+        " })
+    .bind(req.tenant().as_str())
+    .bind(later.series)
+    .bind(later.revision)
+    .fetch_one(&pool)
+    .await?;
+    assert_eq!(
+        inputs,
+        serde_json::json!([
+            legacy_body["inputs"][0],
+            legacy_body["inputs"][1],
+            {
+                "id": r#"["message-1","vendor.protocol","1",1,"binding-1","1","device_recorded"]"#,
+                "event_at_ms": "500",
+                "value": "9223372036854775807",
+                "quality": "good",
+            },
+        ]),
+        "inputs are serialized in identity order",
+    );
     let current = repo.read_summary(&req, None).await?.unwrap();
     assert_eq!(current.receipt, later);
     assert_eq!(
