@@ -124,6 +124,13 @@ reproduction commands.
   payload, or credential details across public boundaries.
 - Avoid panics in library behavior reachable from untrusted data. Assertions
   are appropriate for proven internal invariants and tests.
+- Clippy denies `panic!`, `todo!`, and `unimplemented!` in production code
+  in both Rust workspaces. Return recoverable failures through the established
+  error path. If an invariant requires an explicit panic, explain the invariant
+  in a narrow lint exception and document caller-visible panics under `# Panics`.
+- Clippy exempts intentional `panic!` calls in tests. Use `cfg(test)` to mark
+  integration test helpers that rely on the exemption. If a test stub needs
+  `todo!` or `unimplemented!`, give the specific fixture a reasoned exception.
 - Keep package-controlled values out of routine `Debug`, errors, logs, and
   metrics.
 

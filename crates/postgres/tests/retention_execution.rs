@@ -1,4 +1,5 @@
 //! Real PostgreSQL lifecycle guards; no trigger is disabled by the executor.
+#![cfg(test)]
 use fleetiq_domain::TenantId;
 use fleetiq_history::{
     archive_work::ArchiveObject,

@@ -1,4 +1,5 @@
 //! Executable expiry reconciliation against retained artifacts and live fences.
+#![cfg(test)]
 use fleetiq_domain::{
     AssetId, DefinitionVersion, PropertyDefinitionId, PropertyDefinitionRef, SignalTarget, TenantId,
 };
