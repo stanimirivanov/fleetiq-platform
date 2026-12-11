@@ -2,6 +2,7 @@
 
 - Status: accepted
 - Date: 2026-09-11
+- Proposed cursor application API refinement: [ADR 0163](0163-guard-live-delta-application.md)
 
 ## Context
 

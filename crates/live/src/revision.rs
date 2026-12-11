@@ -49,6 +49,10 @@ impl fmt::Display for RevisionOverflowError {
 impl Error for RevisionOverflowError {}
 
 /// Tracks the last projection revision applied by a live consumer.
+///
+/// Bind the cursor and its local state to one authorized projection stream.
+/// On a [`ResnapshotRequired`](super::ResnapshotRequired) message, discard that
+/// state, obtain a new authorized snapshot, and initialize a cursor from it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RevisionCursor {
     current: ProjectionRevision,
@@ -72,15 +76,50 @@ impl RevisionCursor {
         self.current
     }
 
-    /// Validates and records a delta transition.
+    /// Applies a delta from the cursor's current revision and records its result.
+    ///
+    /// Calls `apply_changes` once with the borrowed changes after checking the
+    /// base revision. The cursor advances only when `apply_changes` succeeds.
+    /// If applying changes can fail after modifying local state, the caller
+    /// must stage or roll back those changes to preserve the previous state
+    /// before retrying.
     ///
     /// # Errors
     ///
-    /// Returns [`RevisionCursorError::RevisionMismatch`] when the delta is based
-    /// on a revision other than the cursor's current revision. The cursor is not
-    /// changed when validation fails. Call this only after applying the delta's
-    /// changes successfully so local state and its cursor advance together.
-    pub fn advance<T>(&mut self, delta: &ProjectionDelta<T>) -> Result<(), RevisionCursorError> {
+    /// Returns [`RevisionCursorError::RevisionMismatch`] without calling
+    /// `apply_changes` when the base revision differs from the cursor's
+    /// current revision. Returns [`RevisionCursorError::ApplicationFailed`]
+    /// with the application error if `apply_changes` fails. Either error leaves
+    /// the cursor at its original revision.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::convert::Infallible;
+    ///
+    /// use fleetiq_live::{ProjectionDelta, ProjectionRevision, ProjectionSnapshot, RevisionCursor};
+    ///
+    /// let base = ProjectionRevision::new(4);
+    /// let next = ProjectionRevision::new(7);
+    /// let snapshot = ProjectionSnapshot::new(base, vec!["asset-a"]);
+    /// let mut cursor = RevisionCursor::from_snapshot(&snapshot);
+    /// let mut assets = snapshot.into_items();
+    /// let delta = ProjectionDelta::new(base, next, vec!["asset-b"])?;
+    ///
+    /// cursor.try_apply_delta(&delta, |changes| {
+    ///     assets.extend_from_slice(changes);
+    ///     Ok::<(), Infallible>(())
+    /// })?;
+    ///
+    /// assert_eq!(assets, ["asset-a", "asset-b"]);
+    /// assert_eq!(cursor.current(), next);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn try_apply_delta<T, E>(
+        &mut self,
+        delta: &ProjectionDelta<T>,
+        apply_changes: impl FnOnce(&[T]) -> Result<(), E>,
+    ) -> Result<(), RevisionCursorError<E>> {
         if delta.base_revision() != self.current {
             return Err(RevisionCursorError::RevisionMismatch {
                 current: self.current,
@@ -88,6 +127,7 @@ impl RevisionCursor {
             });
         }
 
+        apply_changes(delta.changes()).map_err(RevisionCursorError::ApplicationFailed)?;
         self.current = delta.revision();
         Ok(())
     }
@@ -95,7 +135,7 @@ impl RevisionCursor {
 
 /// Describes why a live consumer cannot apply the next delta safely.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum RevisionCursorError {
+pub enum RevisionCursorError<E> {
     /// The delta does not begin at the consumer's current revision.
     RevisionMismatch {
         /// Last revision successfully applied by the consumer.
@@ -103,9 +143,11 @@ pub enum RevisionCursorError {
         /// Base revision required by the rejected delta.
         delta_base: ProjectionRevision,
     },
+    /// The caller's application step returned an error.
+    ApplicationFailed(E),
 }
 
-impl fmt::Display for RevisionCursorError {
+impl<E: fmt::Display> fmt::Display for RevisionCursorError<E> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::RevisionMismatch {
@@ -117,8 +159,18 @@ impl fmt::Display for RevisionCursorError {
                 current.get(),
                 delta_base.get()
             ),
+            Self::ApplicationFailed(error) => {
+                write!(formatter, "could not apply projection changes: {error}")
+            }
         }
     }
 }
 
-impl Error for RevisionCursorError {}
+impl<E: Error + 'static> Error for RevisionCursorError<E> {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::RevisionMismatch { .. } => None,
+            Self::ApplicationFailed(error) => Some(error),
+        }
+    }
+}

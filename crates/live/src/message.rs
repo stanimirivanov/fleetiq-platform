@@ -34,7 +34,9 @@ impl<T> ProjectionSnapshot<T> {
 /// A set of projection changes transforming one revision into a later revision.
 ///
 /// A delta may combine several committed revisions. Consumers can apply it only
-/// when their cursor equals its base revision.
+/// when their cursor equals its base revision. Use
+/// [`RevisionCursor::try_apply_delta`](super::RevisionCursor::try_apply_delta)
+/// to check continuity before applying the changes.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ProjectionDelta<T> {
     base_revision: ProjectionRevision,

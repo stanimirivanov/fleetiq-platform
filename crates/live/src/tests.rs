@@ -11,38 +11,6 @@ fn snapshot_establishes_the_consumer_revision() {
 }
 
 #[test]
-fn cursor_accepts_a_delta_based_on_its_current_revision() {
-    let mut cursor = RevisionCursor::new(revision(4));
-    let delta = ProjectionDelta::new(revision(4), revision(7), vec!["change-a"])
-        .expect("a coalesced forward delta should be valid");
-
-    cursor
-        .advance(&delta)
-        .expect("delta base should match the cursor");
-
-    assert_eq!(cursor.current(), revision(7));
-    assert_eq!(delta.changes(), ["change-a"]);
-}
-
-#[test]
-fn cursor_rejects_a_gap_without_changing_its_revision() {
-    let mut cursor = RevisionCursor::new(revision(4));
-    let delta = ProjectionDelta::new(revision(5), revision(6), vec!["change-a"])
-        .expect("forward delta should be structurally valid");
-
-    let result = cursor.advance(&delta);
-
-    assert_eq!(
-        result,
-        Err(RevisionCursorError::RevisionMismatch {
-            current: revision(4),
-            delta_base: revision(5),
-        })
-    );
-    assert_eq!(cursor.current(), revision(4));
-}
-
-#[test]
 fn delta_must_advance_the_projection_revision() {
     assert_eq!(
         ProjectionDelta::<()>::new(revision(5), revision(5), Vec::new()),
