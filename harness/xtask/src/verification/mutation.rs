@@ -1,4 +1,4 @@
-//! Run the bounded domain pilot and publish only validated mutation metadata.
+//! Run bounded mutation pilots and publish only validated mutation metadata.
 
 use std::{
     collections::BTreeSet,
@@ -16,6 +16,7 @@ use super::{catalogue::Tool, runner::Outcome};
 pub(super) enum Target {
     Relationship,
     Identifier,
+    LiveCursor,
 }
 
 impl Target {
@@ -23,6 +24,14 @@ impl Target {
         match self {
             Self::Relationship => "relationship",
             Self::Identifier => "identifier",
+            Self::LiveCursor => "live-cursor",
+        }
+    }
+
+    pub(super) const fn package(self) -> &'static str {
+        match self {
+            Self::Relationship | Self::Identifier => "fleetiq-domain",
+            Self::LiveCursor => "fleetiq-live",
         }
     }
 
@@ -30,6 +39,7 @@ impl Target {
         match self {
             Self::Relationship => "crates/domain/src/relationship.rs",
             Self::Identifier => "crates/domain/src/identifier.rs",
+            Self::LiveCursor => "crates/live/src/revision.rs",
         }
     }
 
@@ -44,6 +54,11 @@ impl Target {
                 "identifier_limit_control_caught",
                 "validate",
                 "replace > with >= in validate",
+            ),
+            Self::LiveCursor => (
+                "base_revision_control_caught",
+                "RevisionCursor::try_apply_delta",
+                "replace != with == in RevisionCursor::try_apply_delta",
             ),
         }
     }
@@ -110,7 +125,7 @@ fn read_json(path: &Path) -> Result<Value, &'static str> {
 fn name(target: Target, mutant: &Value) -> Option<&str> {
     mutant["name"].as_str().filter(|name| {
         mutant["file"] == target.file()
-            && mutant["package"] == "fleetiq-domain"
+            && mutant["package"] == target.package()
             && name
                 .strip_prefix(target.file())
                 .is_some_and(|tail| tail.starts_with(':'))
@@ -153,6 +168,7 @@ fn summarize(
 
     let (mut caught, mut missed, mut unviable, mut timed_out) = (0_u64, Vec::new(), 0_u64, 0_u64);
     let (control_field, control_function, control_suffix) = target.control();
+    let mut control_seen = false;
     let mut control_caught = false;
     for outcome in mutants {
         let invalid_outcome = "outcome does not match a unique selected mutation";
@@ -160,14 +176,16 @@ fn summarize(
         let name = name(target, mutant)
             .filter(|name| remaining.remove(name))
             .ok_or(invalid_outcome)?;
+        let is_control = name.ends_with(control_suffix)
+            && mutant
+                .pointer("/function/function_name")
+                .and_then(Value::as_str)
+                == Some(control_function);
+        control_seen |= is_control;
         match outcome["summary"].as_str() {
             Some("CaughtMutant") => {
                 caught += 1;
-                control_caught |= mutant
-                    .pointer("/function/function_name")
-                    .and_then(Value::as_str)
-                    == Some(control_function)
-                    && name.ends_with(control_suffix);
+                control_caught |= is_control;
             }
             Some("MissedMutant") => missed.push(name),
             Some("Unviable") => unviable += 1,
@@ -191,6 +209,9 @@ fn summarize(
         || report["timeout"] != timed_out
     {
         return Err("mutation report does not account for every selected case");
+    }
+    if matches!(target, Target::LiveCursor) && !control_seen {
+        return Err("mutation report lacks the live cursor base revision control");
     }
     missed.sort_unstable();
     Ok(json!({
@@ -332,5 +353,75 @@ mod tests {
         let receipt = summarize(Target::Identifier, &selected, &report, Some(2)).unwrap();
         assert_eq!(receipt["identifier_limit_control_caught"], false);
         assert_eq!(receipt["missed_mutations"], json!([control["name"]]));
+    }
+
+    #[test]
+    fn live_cursor_evidence_requires_the_exact_base_revision_control() {
+        let control = json!({
+            "name": "crates/live/src/revision.rs:123:34: replace != with == in RevisionCursor::try_apply_delta",
+            "file": "crates/live/src/revision.rs",
+            "package": "fleetiq-live",
+            "function": { "function_name": "RevisionCursor::try_apply_delta" },
+        });
+        let survivor = json!({
+            "name": "crates/live/src/revision.rs:26:9: replace ProjectionRevision::get -> u64 with 0",
+            "file": "crates/live/src/revision.rs",
+            "package": "fleetiq-live",
+        });
+        let selected = json!([control, survivor]);
+        let report = json!({
+            "cargo_mutants_version": Tool::Mutants.expected(),
+            "end_time": "2026-11-25T12:00:00Z",
+            "total_mutants": 2,
+            "caught": 1,
+            "missed": 1,
+            "timeout": 0,
+            "unviable": 0,
+            "outcomes": [
+                { "scenario": "Baseline", "summary": "Success", "phase_results": [{ "phase": "Test" }] },
+                { "scenario": { "Mutant": control }, "summary": "CaughtMutant" },
+                { "scenario": { "Mutant": survivor }, "summary": "MissedMutant" },
+            ],
+        });
+        let target = Target::LiveCursor;
+        let receipt = summarize(target, &selected, &report, Some(2)).unwrap();
+        assert_eq!(receipt["target"], "live-cursor");
+        assert_eq!(receipt["baseline_passed"], true);
+        assert_eq!(receipt["base_revision_control_caught"], true);
+        assert_eq!(receipt["caught"], 1);
+        assert_eq!(receipt["missed"], 1);
+        assert_eq!(receipt["unviable"], 0);
+        assert_eq!(receipt["timed_out"], 0);
+        assert_eq!(receipt["missed_mutations"], json!([survivor["name"]]));
+
+        let mut wrong_package = selected.clone();
+        wrong_package[0]["package"] = json!("fleetiq-domain");
+        assert_eq!(
+            summarize(target, &wrong_package, &report, Some(2)),
+            Err("selected mutations are empty, out of scope or duplicated"),
+        );
+
+        let mut incomplete = report.clone();
+        incomplete["outcomes"].as_array_mut().unwrap().pop();
+        assert_eq!(
+            summarize(target, &selected, &incomplete, Some(2)),
+            Err("mutation report does not account for every selected case"),
+        );
+
+        let mut unrelated = report.clone();
+        unrelated["outcomes"][1]["scenario"]["Mutant"]["function"]["function_name"] =
+            json!("RevisionCursor::new");
+        assert_eq!(
+            summarize(target, &selected, &unrelated, Some(2)),
+            Err("mutation report lacks the live cursor base revision control"),
+        );
+
+        let mut missed_control = report;
+        missed_control["outcomes"][1]["summary"] = json!("MissedMutant");
+        missed_control["caught"] = json!(0);
+        missed_control["missed"] = json!(2);
+        let receipt = summarize(target, &selected, &missed_control, Some(2)).unwrap();
+        assert_eq!(receipt["base_revision_control_caught"], false);
+        assert_eq!(receipt["missed"], 2);
     }
 }

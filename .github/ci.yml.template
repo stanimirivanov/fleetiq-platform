@@ -16,6 +16,7 @@ on:
           - coverage
           - mutation
           - mutation-identifier
+          - mutation-live-cursor
 
 permissions:
   contents: read
@@ -336,8 +337,10 @@ jobs:
           retention-days: 14
 
   mutation:
-    name: Rust domain mutation pilot
-    if: github.event_name == 'workflow_dispatch' && (inputs.pilot == 'mutation' || inputs.pilot == 'mutation-identifier')
+    name: Rust mutation pilot
+    if: >-
+      github.event_name == 'workflow_dispatch' && (inputs.pilot == 'mutation'
+      || inputs.pilot == 'mutation-identifier' || inputs.pilot == 'mutation-live-cursor')
     runs-on: ubuntu-26.04
     timeout-minutes: 15
 
@@ -360,10 +363,16 @@ jobs:
         if: inputs.pilot == 'mutation-identifier'
         run: @verify:mutation-identifier@
 
-      - name: Publish domain mutation evidence
+      - name: Measure live cursor mutation results
+        id: live_cursor
+        if: inputs.pilot == 'mutation-live-cursor'
+        run: @verify:mutation-live-cursor@
+
+      - name: Publish mutation evidence
         if: >-
           always() && (steps.relationship.outcome == 'success' || steps.relationship.outcome == 'failure'
-          || steps.identifier.outcome == 'success' || steps.identifier.outcome == 'failure')
+          || steps.identifier.outcome == 'success' || steps.identifier.outcome == 'failure'
+          || steps.live_cursor.outcome == 'success' || steps.live_cursor.outcome == 'failure')
         uses: actions/upload-artifact@@action:upload-artifact@
         with:
           name: harness-mutation

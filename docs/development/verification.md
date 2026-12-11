@@ -558,6 +558,23 @@ results. Group survivors by the documented behavior a concrete test could
 distinguish before counting gaps or filing test follow-ups. The pilot applies
 no score threshold and adds no required PR check.
 
+### Live cursor mutation pilot
+
+Dispatch **CI** with `pilot=mutation-live-cursor` for the branch or tag to
+measure. To reproduce it from a clean checkout, install cargo-mutants 27.1.0
+and GNU timeout and run `cargo xtask verify --group mutation-live-cursor`.
+The target mutates only `crates/live/src/revision.rs`, runs the full locked
+`fleetiq-live` crate test suite, and uses the same budgets and receipt as the
+[domain mutation pilot](#domain-mutation-pilot). It requires neither PostgreSQL
+nor Docker.
+
+The control replaces `!=` with `==` in `RevisionCursor::try_apply_delta`,
+reversing the rule that a delta must start at the cursor's current revision.
+The `guarded_application` integration tests exercise this rule through the
+public cursor API. The receipt includes `base_revision_control_caught` and
+requires the generated control to be present in the evidence. Use the
+`missed_mutations` names to group survivors by observable contract behavior.
+
 ## Ingestion measurement artifacts
 
 The Rust job retains synthetic aggregate reports from

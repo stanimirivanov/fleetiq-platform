@@ -62,6 +62,7 @@ fn render(template: &str, workflow: &str) -> Result<String, String> {
         Group::Coverage,
         Group::Mutation,
         Group::MutationIdentifier,
+        Group::MutationLiveCursor,
         Group::RustIsolation,
         Group::Openapi,
         Group::Fizzbee,
