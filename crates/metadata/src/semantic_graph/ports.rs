@@ -27,21 +27,30 @@ pub trait SemanticGraphRepository: Send + Sync {
 pub trait SemanticGraphRead: Send {
     /// Failure to read or reconstruct immutable facts.
     type Error: Error + Send + Sync + 'static;
-    /// Loads bounded asset summaries set-wise in stable ID order.
+    /// Loads bounded asset summaries set-wise in ascending C collation ID order.
     fn assets(
         &mut self,
         ids: &[AssetId],
     ) -> impl Future<Output = Result<Vec<AssetCatalogueEntry>, Self::Error>> + Send;
-    /// Loads a C-ordered prefix of latest-known, effective relationship adjacency.
-    /// Select latest revisions before testing endpoints; exclude included IDs.
+    /// Loads the first `limit` eligible relationships in strictly ascending C
+    /// collation ID order, or all eligible rows if fewer exist.
+    ///
+    /// Select each ID's latest revision at the pinned known cutoff before filtering.
+    /// Return it only if it is effective at the pinned effective cutoff, either
+    /// endpoint is in `frontier`, and its ID is absent from `excluded`.
     fn relationships(
         &mut self,
         frontier: &[AssetId],
         excluded: &[AssetRelationshipId],
         limit: u16,
     ) -> impl Future<Output = Result<Vec<AssetRelationship>, Self::Error>> + Send;
-    /// Loads a C-ordered prefix of latest-known, effective binding adjacency.
-    /// A binding connects its source device asset to its target asset.
+    /// Loads the first `limit` eligible bindings in strictly ascending C
+    /// collation ID order, or all eligible rows if fewer exist.
+    ///
+    /// Select each ID's latest revision at the pinned known cutoff before filtering.
+    /// Return it only if it is effective at the pinned effective cutoff, either the
+    /// source device asset or the target asset is in `frontier`, and its ID is absent
+    /// from `excluded`.
     fn bindings(
         &mut self,
         frontier: &[AssetId],

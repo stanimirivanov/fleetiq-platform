@@ -4,8 +4,9 @@ use super::{
     SemanticGraph, SemanticGraphQuery, SemanticGraphRead, SemanticGraphRepository,
     traversal::Traversal,
 };
+use crate::AssetCatalogueEntry;
 use fleetiq_access::{AuthorizedTenant, ReadMetadata};
-use std::{collections::BTreeSet, error::Error, fmt};
+use std::{error::Error, fmt};
 
 /// Application service with metadata-only authority; never exposes telemetry values.
 pub struct SemanticGraphService<R> {
@@ -50,10 +51,9 @@ impl<R: SemanticGraphRepository> SemanticGraphService<R> {
             [asset] if asset.id() == query.root() && asset.tenant_id() == grant.tenant_id() => {}
             _ => return Err(GraphExplorationError::InvalidSnapshot),
         }
-        let mut state = Traversal::new(query.root().clone());
+        let mut state = Traversal::new(query.root().clone(), query.budget());
         let mut frontier = vec![query.root().clone()];
-        let budget = query.budget();
-        for depth in 0..=budget.depth() {
+        for depth in 0..=query.budget().depth() {
             if frontier.is_empty() {
                 break;
             }
@@ -67,28 +67,17 @@ impl<R: SemanticGraphRepository> SemanticGraphService<R> {
             )
             .await?;
         }
-        let ids = state.assets.into_iter().collect::<Vec<_>>();
+        let ids = state.take_asset_ids();
         let assets = read
             .assets(&ids)
             .await
             .map_err(GraphExplorationError::Repository)?;
-        let actual = assets
-            .iter()
-            .map(|a| a.id().clone())
-            .collect::<BTreeSet<_>>();
-        if assets.len() != ids.len()
-            || actual != ids.into_iter().collect()
+        if !assets.iter().map(AssetCatalogueEntry::id).eq(&ids)
             || assets.iter().any(|a| a.tenant_id() != grant.tenant_id())
         {
             return Err(GraphExplorationError::InvalidSnapshot);
         }
-        Ok(Some(SemanticGraph {
-            query: query.clone(),
-            assets,
-            relationships: state.relationships.into_values().collect(),
-            bindings: state.bindings.into_values().collect(),
-            truncation: state.truncation.into_iter().collect(),
-        }))
+        Ok(Some(state.finish(query.clone(), assets)))
     }
 }
 /// Storage failure or an adapter violating the consistent bounded graph contract.
@@ -96,7 +85,9 @@ impl<R: SemanticGraphRepository> SemanticGraphService<R> {
 pub enum GraphExplorationError<E> {
     /// Infrastructure details are retained only as an internal error cause.
     Repository(E),
-    /// The snapshot returned inconsistent tenants, endpoints or cardinalities.
+    /// An asset batch had unexpected IDs, order, or tenant ownership, or a
+    /// link prefix violated the tenant, time, frontier, size, strict ID order,
+    /// or admitted-ID exclusion requirements.
     InvalidSnapshot,
 }
 impl<E> fmt::Display for GraphExplorationError<E> {

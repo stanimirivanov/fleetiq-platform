@@ -21,6 +21,28 @@ pub struct SemanticGraphQuery {
 }
 impl SemanticGraphQuery {
     /// Pins target, temporal semantics and validated traversal budgets.
+    ///
+    /// # Examples
+    /// Inspect a root and its immediate neighbors with separate link ceilings.
+    ///
+    /// ```
+    /// use fleetiq_domain::{AssetId, UnixTimeMillis};
+    /// use fleetiq_metadata::{GraphBudget, SemanticGraphQuery};
+    ///
+    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+    /// let budget = GraphBudget::new(1, 12, 24, 16)?;
+    /// let query = SemanticGraphQuery::new(
+    ///     AssetId::new("loader-42")?,
+    ///     UnixTimeMillis::new(1_790_000_000_000),
+    ///     UnixTimeMillis::new(1_790_003_600_000),
+    ///     budget,
+    /// );
+    /// assert_eq!(query.root().as_str(), "loader-42");
+    /// assert_eq!(query.budget().depth(), 1);
+    /// assert_eq!(query.budget().assets(), 12);
+    /// # Ok(())
+    /// # }
+    /// ```
     pub const fn new(
         root: AssetId,
         effective_at: UnixTimeMillis,
