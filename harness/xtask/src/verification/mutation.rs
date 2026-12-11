@@ -19,6 +19,13 @@ pub(super) enum Target {
     LiveCursor,
 }
 
+struct Control {
+    receipt_field: &'static str,
+    function_name: &'static str,
+    mutation_suffix: &'static str,
+    missing_error: Option<&'static str>,
+}
+
 impl Target {
     const fn name(self) -> &'static str {
         match self {
@@ -43,23 +50,26 @@ impl Target {
         }
     }
 
-    const fn control(self) -> (&'static str, &'static str, &'static str) {
+    const fn control(self) -> Control {
         match self {
-            Self::Relationship => (
-                "interval_control_caught",
-                "EffectiveInterval::contains",
-                "replace < with <= in EffectiveInterval::contains",
-            ),
-            Self::Identifier => (
-                "identifier_limit_control_caught",
-                "validate",
-                "replace > with >= in validate",
-            ),
-            Self::LiveCursor => (
-                "base_revision_control_caught",
-                "RevisionCursor::try_apply_delta",
-                "replace != with == in RevisionCursor::try_apply_delta",
-            ),
+            Self::Relationship => Control {
+                receipt_field: "interval_control_caught",
+                function_name: "EffectiveInterval::contains",
+                mutation_suffix: "replace < with <= in EffectiveInterval::contains",
+                missing_error: None,
+            },
+            Self::Identifier => Control {
+                receipt_field: "identifier_limit_control_caught",
+                function_name: "validate",
+                mutation_suffix: "replace > with >= in validate",
+                missing_error: None,
+            },
+            Self::LiveCursor => Control {
+                receipt_field: "base_revision_control_caught",
+                function_name: "RevisionCursor::try_apply_delta",
+                mutation_suffix: "replace != with == in RevisionCursor::try_apply_delta",
+                missing_error: Some("mutation report lacks the live cursor base revision control"),
+            },
         }
     }
 }
@@ -167,7 +177,7 @@ fn summarize(
     }
 
     let (mut caught, mut missed, mut unviable, mut timed_out) = (0_u64, Vec::new(), 0_u64, 0_u64);
-    let (control_field, control_function, control_suffix) = target.control();
+    let control = target.control();
     let mut control_seen = false;
     let mut control_caught = false;
     for outcome in mutants {
@@ -176,11 +186,11 @@ fn summarize(
         let name = name(target, mutant)
             .filter(|name| remaining.remove(name))
             .ok_or(invalid_outcome)?;
-        let is_control = name.ends_with(control_suffix)
+        let is_control = name.ends_with(control.mutation_suffix)
             && mutant
                 .pointer("/function/function_name")
                 .and_then(Value::as_str)
-                == Some(control_function);
+                == Some(control.function_name);
         control_seen |= is_control;
         match outcome["summary"].as_str() {
             Some("CaughtMutant") => {
@@ -210,8 +220,8 @@ fn summarize(
     {
         return Err("mutation report does not account for every selected case");
     }
-    if matches!(target, Target::LiveCursor) && !control_seen {
-        return Err("mutation report lacks the live cursor base revision control");
+    if !control_seen && let Some(error) = control.missing_error {
+        return Err(error);
     }
     missed.sort_unstable();
     Ok(json!({
@@ -222,7 +232,7 @@ fn summarize(
         "missed": missed.len(),
         "unviable": unviable,
         "timed_out": timed_out,
-        (control_field): control_caught,
+        (control.receipt_field): control_caught,
         "selected_mutations": selected_mutations,
         "missed_mutations": missed,
     }))

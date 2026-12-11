@@ -87,9 +87,15 @@ fn advisory_dispatch_choices_are_separate_from_pull_request_verification() {
         .iter()
         .find(|step| step["with"]["name"].as_str() == Some("harness-mutation"))
         .expect("CI must publish the mutation verification evidence");
-    let publish_condition = artifact["if"].as_str().unwrap();
-    assert!(publish_condition.contains("steps.live_cursor.outcome == 'success'"));
-    assert!(publish_condition.contains("steps.live_cursor.outcome == 'failure'"));
+    assert_eq!(
+        artifact["if"].as_str(),
+        Some(
+            "always() && (steps.relationship.outcome == 'success' \
+             || steps.relationship.outcome == 'failure' \
+             || steps.identifier.outcome == 'success' || steps.identifier.outcome == 'failure' \
+             || steps.live_cursor.outcome == 'success' || steps.live_cursor.outcome == 'failure')"
+        )
+    );
     assert_eq!(
         artifact["with"]["path"].as_str(),
         Some("target/verification/mutation-*.json")
