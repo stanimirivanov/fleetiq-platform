@@ -54,9 +54,12 @@ pub(crate) async fn supervise<T: serde::de::DeserializeOwned>(
     };
     let result = tokio::select! {biased; _=&mut cancelled=>Err(ReplayFailure::Unavailable),result=tokio::time::timeout(Duration::from_secs(15),work)=>result.unwrap_or(Err(ReplayFailure::Unavailable))};
     if result.is_err() {
-        // Attempt both steps of cleanup while preserving the original error.
+        // The caller holds its permit through both attempts and the child
+        // handle's drop. An unsuccessful wait leaves kill_on_drop as a fallback.
         drop(child.kill().await);
-        drop(child.wait().await);
+        if child.wait().await.is_err() {
+            eprintln!("protocol execution child cleanup failed while waiting for exit");
+        }
     }
     result
 }
