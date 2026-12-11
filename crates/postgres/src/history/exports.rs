@@ -14,7 +14,8 @@ mod work;
 pub struct PostgresExports(PgPool);
 enum PersistedExport {
     Created(ExportTicket),
-    Existing(Result<ExportTicket, ExportFailure>),
+    Existing(ExportTicket),
+    KeyConflict,
 }
 
 impl PostgresExports {
@@ -82,13 +83,10 @@ impl PostgresExports {
                 .await
         }
         .await;
-        match result {
-            Ok(PersistedExport::Created(ticket)) => Ok(ticket),
-            Ok(PersistedExport::Existing(outcome)) => {
-                // A failed cleanup stays charged until database-clock expiry.
-                drop(budgets.release(request.tenant(), reservation).await);
-                outcome
-            }
+        let outcome = match result {
+            Ok(PersistedExport::Created(ticket)) => return Ok(ticket),
+            Ok(PersistedExport::Existing(ticket)) => Ok(ticket),
+            Ok(PersistedExport::KeyConflict) => Err(ExportFailure::Conflict),
             Err(error) => {
                 let cleanup = budgets.release(request.tenant(), reservation).await;
                 // Persistence can fail after commit. Reconcile even if cleanup failed.
@@ -96,9 +94,12 @@ impl PostgresExports {
                     return Ok(ticket);
                 }
                 cleanup.map_err(|_| ExportFailure::Storage)?;
-                Err(error)
+                return Err(error);
             }
-        }
+        };
+        // A failed cleanup stays charged until database-clock expiry.
+        drop(budgets.release(request.tenant(), reservation).await);
+        outcome
     }
     async fn existing(
         &self,
@@ -175,11 +176,9 @@ impl PostgresExports {
         // Recheck after the tenant lock: another identical request may have committed
         // during capture.
         match Self::existing_on(key, req, &mut tx).await {
-            Ok(Some(ticket)) => return Ok(PersistedExport::Existing(Ok(ticket))),
+            Ok(Some(ticket)) => return Ok(PersistedExport::Existing(ticket)),
             Ok(None) => {}
-            Err(ExportFailure::Conflict) => {
-                return Ok(PersistedExport::Existing(Err(ExportFailure::Conflict)));
-            }
+            Err(ExportFailure::Conflict) => return Ok(PersistedExport::KeyConflict),
             Err(error) => return Err(error),
         }
         let q = req.query();
