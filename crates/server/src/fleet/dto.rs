@@ -5,9 +5,8 @@ use fleetiq_domain::{
 };
 use fleetiq_projection::{
     CoordinateEncoding, FleetQuery, FleetSnapshot, Freshness, LocationMapping, LocationState,
-    classify_location,
+    ObservedLocation, ObservedLocationQuality, classify_location,
 };
-use fleetiq_telemetry::ObservationQuality;
 use serde::{Deserialize, Serialize};
 use std::time::{SystemTime, UNIX_EPOCH};
 #[derive(Deserialize)]
@@ -114,6 +113,30 @@ struct PointBody {
     latitude_change: ChangeBody,
     longitude_change: ChangeBody,
 }
+impl PointBody {
+    fn new(point: ObservedLocation<'_>) -> Result<Self, serde_json::Error> {
+        let quality = match point.quality() {
+            ObservedLocationQuality::Good => "good",
+            ObservedLocationQuality::Uncertain => "uncertain",
+        };
+        let freshness = match point.freshness() {
+            Freshness::Fresh => "fresh",
+            Freshness::Stale => "stale",
+            Freshness::Future => "future",
+        };
+        let latitude_change = ChangeBody::new(point.latitude_change())?;
+        let longitude_change = ChangeBody::new(point.longitude_change())?;
+        let (latitude, longitude) = point.into_coordinates();
+        Ok(Self {
+            latitude,
+            longitude,
+            quality,
+            freshness,
+            latitude_change,
+            longitude_change,
+        })
+    }
+}
 impl Body {
     pub(super) fn new(
         snapshot: &FleetSnapshot,
@@ -145,35 +168,9 @@ impl Body {
                         LocationState::Incoherent => PositionBody::Incoherent,
                         LocationState::InvalidCoordinates => PositionBody::InvalidCoordinates,
                         LocationState::InvalidQuality => PositionBody::InvalidQuality,
-                        LocationState::Observed(point) => {
-                            let (lat, lon) = asset
-                                .latitude
-                                .as_ref()
-                                .zip(asset.longitude.as_ref())
-                                .ok_or_else(|| {
-                                    <serde_json::Error as serde::ser::Error>::custom(
-                                        "coherent point has no provenance",
-                                    )
-                                })?;
-                            PositionBody::Observed {
-                                point: Box::new(PointBody {
-                                    latitude: point.latitude,
-                                    longitude: point.longitude,
-                                    quality: match point.quality {
-                                        ObservationQuality::Good => "good",
-                                        ObservationQuality::Uncertain => "uncertain",
-                                        ObservationQuality::Invalid => "invalid",
-                                    },
-                                    freshness: match point.freshness {
-                                        Freshness::Fresh => "fresh",
-                                        Freshness::Stale => "stale",
-                                        Freshness::Future => "future",
-                                    },
-                                    latitude_change: ChangeBody::new(lat)?,
-                                    longitude_change: ChangeBody::new(lon)?,
-                                }),
-                            }
-                        }
+                        LocationState::Observed(point) => PositionBody::Observed {
+                            point: Box::new(PointBody::new(point)?),
+                        },
                     };
                 Ok(AssetBody {
                     asset_id: asset.id.as_str().to_owned(),

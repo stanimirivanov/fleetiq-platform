@@ -2,23 +2,86 @@
 use super::{CoordinateEncoding, FleetAsset, LocationMapping};
 use crate::{Freshness, freshness};
 use fleetiq_domain::{PropertyValue, UnitId, UnixTimeMillis};
+use fleetiq_history::StoredPropertyChange;
 use fleetiq_semantics::EventTimeBasis;
 use fleetiq_telemetry::ObservationQuality;
-/// A usable coherent point; exact decimal strings precede any renderer conversion.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct ObservedLocation {
-    /// Exact degrees in [-90, 90].
-    pub latitude: String,
-    /// Exact degrees in [-180, 180].
-    pub longitude: String,
-    /// Conservative combined source quality; invalid candidates never produce a point.
-    pub quality: ObservationQuality,
+use std::fmt;
+
+/// Combined source quality for a coherent point with two usable axes.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ObservedLocationQuality {
+    /// Both source observations reported good quality.
+    Good,
+    /// At least one source observation reported reduced confidence.
+    Uncertain,
+}
+
+/// A coherent point with exact coordinates and their immutable source changes.
+///
+/// Created by [`classify_location`]. The point borrows the two classified changes
+/// from the fleet asset.
+#[derive(Clone, Eq, PartialEq)]
+pub struct ObservedLocation<'a> {
+    latitude: String,
+    longitude: String,
+    quality: ObservedLocationQuality,
+    freshness: Freshness,
+    latitude_change: &'a StoredPropertyChange,
+    longitude_change: &'a StoredPropertyChange,
+}
+
+impl fmt::Debug for ObservedLocation<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // Keep debug output scoped to the point's coordinate and status fields.
+        formatter
+            .debug_struct("ObservedLocation")
+            .field("latitude", &self.latitude)
+            .field("longitude", &self.longitude)
+            .field("quality", &self.quality)
+            .field("freshness", &self.freshness)
+            .finish_non_exhaustive()
+    }
+}
+
+impl<'a> ObservedLocation<'a> {
+    /// Exact latitude in degrees in [-90, 90].
+    pub fn latitude(&self) -> &str {
+        &self.latitude
+    }
+
+    /// Exact longitude in degrees in [-180, 180].
+    pub fn longitude(&self) -> &str {
+        &self.longitude
+    }
+
+    /// Conservative combined quality of the two source observations.
+    pub const fn quality(&self) -> ObservedLocationQuality {
+        self.quality
+    }
+
     /// Age at the response evaluation instant, independent of quality.
-    pub freshness: Freshness,
+    pub const fn freshness(&self) -> Freshness {
+        self.freshness
+    }
+
+    /// Immutable change that supplied the latitude.
+    pub const fn latitude_change(&self) -> &'a StoredPropertyChange {
+        self.latitude_change
+    }
+
+    /// Immutable change that supplied the longitude.
+    pub const fn longitude_change(&self) -> &'a StoredPropertyChange {
+        self.longitude_change
+    }
+
+    /// Returns the owned exact coordinates in latitude, longitude order.
+    pub fn into_coordinates(self) -> (String, String) {
+        (self.latitude, self.longitude)
+    }
 }
 /// Missing/invalid coordinate evidence is not an asset-health state.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub enum LocationState {
+pub enum LocationState<'a> {
     /// Installed type does not declare both mapped definitions.
     Unmapped,
     /// Definition kind/unit is incompatible with the explicitly chosen encoding.
@@ -27,21 +90,21 @@ pub enum LocationState {
     Missing,
     /// Source identity, device time or source uniqueness cannot establish a pair.
     Incoherent,
-    /// Coordinates exceed geographic bounds or 128-character exact output budget.
+    /// Coordinates exceed geographic bounds or 128-byte exact output budget.
     InvalidCoordinates,
     /// A current coordinate is explicitly invalid; do not select an older value.
     InvalidQuality,
     /// A coherent point retaining independent quality and evaluation age.
-    Observed(ObservedLocation),
+    Observed(ObservedLocation<'a>),
 }
 /// Classifies current candidates without converting through floating point.
 #[must_use]
-pub fn classify_location(
-    asset: &FleetAsset,
+pub fn classify_location<'a>(
+    asset: &'a FleetAsset,
     mapping: &LocationMapping,
     supported: bool,
     at: UnixTimeMillis,
-) -> LocationState {
+) -> LocationState<'a> {
     if !asset.mapped {
         return LocationState::Unmapped;
     }
@@ -73,9 +136,15 @@ pub fn classify_location(
     {
         return LocationState::Incoherent;
     }
-    if a.quality() == ObservationQuality::Invalid || b.quality() == ObservationQuality::Invalid {
-        return LocationState::InvalidQuality;
-    }
+    let quality = match (a.quality(), b.quality()) {
+        (ObservationQuality::Invalid, _) | (_, ObservationQuality::Invalid) => {
+            return LocationState::InvalidQuality;
+        }
+        (ObservationQuality::Uncertain, _) | (_, ObservationQuality::Uncertain) => {
+            ObservedLocationQuality::Uncertain
+        }
+        (ObservationQuality::Good, ObservationQuality::Good) => ObservedLocationQuality::Good,
+    };
     let unit = match mapping.encoding() {
         CoordinateEncoding::Degrees => Some("deg"),
         CoordinateEncoding::E7 => None,
@@ -83,23 +152,19 @@ pub fn classify_location(
     if a.source_unit().map(UnitId::as_str) != unit || b.source_unit().map(UnitId::as_str) != unit {
         return LocationState::InvalidCoordinates;
     }
-    let (Some(latitude), Some(longitude)) = (
-        coordinate(a.value(), mapping.encoding(), 90),
-        coordinate(b.value(), mapping.encoding(), 180),
-    ) else {
+    let Some(latitude) = coordinate(a.value(), mapping.encoding(), 90) else {
+        return LocationState::InvalidCoordinates;
+    };
+    let Some(longitude) = coordinate(b.value(), mapping.encoding(), 180) else {
         return LocationState::InvalidCoordinates;
     };
     LocationState::Observed(ObservedLocation {
         latitude,
         longitude,
-        quality: if a.quality() == ObservationQuality::Uncertain
-            || b.quality() == ObservationQuality::Uncertain
-        {
-            ObservationQuality::Uncertain
-        } else {
-            ObservationQuality::Good
-        },
+        quality,
         freshness: freshness(lat.event_at(), at),
+        latitude_change: lat,
+        longitude_change: lon,
     })
 }
 fn coordinate(value: &PropertyValue, encoding: CoordinateEncoding, maximum: i32) -> Option<String> {

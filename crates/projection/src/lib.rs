@@ -22,5 +22,5 @@ mod fleet;
 pub use fleet::{
     CoordinateEncoding, FleetAsset, FleetQuery, FleetReadError, FleetReadRepository,
     FleetReadService, FleetSnapshot, FleetSummary, InvalidFleetQuery, LocationMapping,
-    LocationState, ObservedLocation, classify_location,
+    LocationState, ObservedLocation, ObservedLocationQuality, classify_location,
 };

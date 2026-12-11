@@ -103,9 +103,36 @@ async fn fleet_requires_both_capabilities_before_mapping_discovery(pool: PgPool)
         .find(|a| a["asset_id"] == "located-a")
         .unwrap();
     assert_eq!(located["location"]["status"], "observed");
-    assert_eq!(located["location"]["point"]["latitude"], "51.2345678");
-    assert_eq!(located["location"]["point"]["longitude"], "-12.3456789");
-    assert_eq!(located["location"]["point"]["quality"], "uncertain");
+    let point = &located["location"]["point"];
+    assert_eq!(point["latitude"], "51.2345678");
+    assert_eq!(point["longitude"], "-12.3456789");
+    assert_eq!(point["quality"], "uncertain");
+    for (change, property, output, binding, value) in [
+        (
+            "latitude_change",
+            "position.latitude",
+            0,
+            "binding-lat",
+            "512345678",
+        ),
+        (
+            "longitude_change",
+            "position.longitude",
+            1,
+            "binding-lon",
+            "-123456789",
+        ),
+    ] {
+        let evidence = &point[change];
+        assert_eq!(evidence["property_id"], property);
+        assert_eq!(evidence["binding_id"], binding);
+        assert_eq!(evidence["source"]["message_id"], "location-message");
+        assert_eq!(evidence["source"]["output_index"], output);
+        assert_eq!(
+            evidence["value"],
+            json!({"kind": "integer", "value": value})
+        );
+    }
     let spec: Value =
         serde_json::from_str(include_str!("../../../../contracts/http/dist/openapi.json")).unwrap();
     let schema = json!({"$schema":"https://json-schema.org/draft/2020-12/schema","components":{"schemas":spec["components"]["schemas"]},"$ref":"#/components/schemas/FleetSnapshot"});
