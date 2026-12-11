@@ -165,30 +165,38 @@ or rewrite history. Rebuild repeats these same rules, not today's bindings.
 6. Resume or drain ordinary projection work. Facts committed outside the rebuild
    snapshot remain pending and can advance a later revision.
 
-Connect `psql` to the primary using the existing reviewed database operator
-role and private connection configuration. Run this as one script to release
-the lock promptly.
+Configure `psql` to connect to the primary as the existing reviewed database
+operator role using private libpq settings, such as a configured `PGSERVICE`
+and passfile. Run this as one script to release the lock promptly.
 
 ```bash
 psql -X --set=ON_ERROR_STOP=1 --set=tenant_id="$FLEETIQ_PROJECTION_REBUILD_TENANT" <<'SQL'
 BEGIN ISOLATION LEVEL READ COMMITTED;
 SET LOCAL lock_timeout = '2s';
-LOCK TABLE projection.tenant_heads IN SHARE MODE;
+
+SELECT tenant_id AS locked_tenant_id
+FROM metadata.tenants
+WHERE tenant_id = :'tenant_id'
+FOR NO KEY UPDATE
+\gset
 
 SELECT generation, revision
 FROM projection.tenant_heads
-WHERE tenant_id = :'tenant_id';
+WHERE tenant_id = :'locked_tenant_id';
 
 COMMIT;
 SQL
 ```
 
-The rebuild takes a write lock on `projection.tenant_heads` even when inserting
-its first head. The share lock waits for that transaction to finish before the
-read and briefly blocks new head writes across all tenants. Use the result only
-after the script succeeds. For the selected active tenant, zero rows means
-generation and revision are both zero. A plain snapshot taken while the rebuild
-is still finishing can show the old counters.
+The rebuild holds a shared lock on the tenant row through commit, including
+when inserting its first head. The recovery lock waits for that transaction to
+finish and briefly prevents rebuilds and ticks from starting on the selected
+tenant while the counters are read. The existing grant on
+`metadata.tenants.runtime_lock_guard` allows this row lock. If the tenant row
+is missing, `\gset` stops the script before the head read. Use the result only
+after the script succeeds. Zero head rows for the locked tenant means generation
+and revision are both zero. A plain snapshot taken while the rebuild is still
+finishing can show the old counters.
 
 For an existing head, one successful rebuild advances the generation by one
 and increases the revision. For a previously absent head, the first rebuild

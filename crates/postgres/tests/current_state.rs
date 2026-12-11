@@ -181,15 +181,20 @@ async fn lost_rebuild_commit_acknowledgement_can_hide_a_committed_generation(
     }
 
     // Let PostgreSQL commit, then drop the client future before polling the
-    // acknowledgement. The table lock also exercises operator settlement.
+    // acknowledgement. The tenant lock also exercises operator settlement.
     barrier.commit().await?;
     let mut settled = observer_pool.begin().await?;
-    sqlx::raw_sql(indoc::indoc! { r"
-        SET LOCAL lock_timeout = '5s';
-
-        LOCK TABLE projection.tenant_heads IN SHARE MODE;
+    sqlx::query("SET LOCAL lock_timeout = '5s'")
+        .execute(&mut *settled)
+        .await?;
+    sqlx::query(indoc::indoc! { r"
+        SELECT tenant_id
+        FROM metadata.tenants
+        WHERE tenant_id = $1
+        FOR NO KEY UPDATE
         " })
-    .execute(&mut *settled)
+    .bind(tenant.as_str())
+    .fetch_one(&mut *settled)
     .await?;
     settled.commit().await?;
     drop(commit);
