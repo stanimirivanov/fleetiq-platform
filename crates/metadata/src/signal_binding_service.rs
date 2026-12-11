@@ -5,7 +5,7 @@ use fleetiq_domain::{
 };
 
 use crate::{
-    AuthorizedTenant, ManageMetadata, ReadMetadata, SignalBindingRepository,
+    AuthorizedTenant, InvalidMetadataPage, ManageMetadata, ReadMetadata, SignalBindingRepository,
     SignalBindingSnapshotPage, SignalBindingSnapshotPageQuery, SignalBindingSnapshotQuery,
 };
 
@@ -105,17 +105,20 @@ where
     ///
     /// # Errors
     ///
-    /// Wraps the repository error when retrieval fails.
+    /// Returns a repository error or reports an invalid batch of lookahead rows.
     pub async fn find_for_source_page(
         &self,
         authorization: AuthorizedTenant<ReadMetadata>,
         source: &SignalSource,
         query: &SignalBindingSnapshotPageQuery,
     ) -> Result<SignalBindingSnapshotPage, SignalBindingApplicationError<R::Error>> {
-        self.repository
-            .find_for_source_page(authorization.tenant_id(), source, query)
+        let rows = self
+            .repository
+            .find_for_source_page_rows(authorization.tenant_id(), source, query)
             .await
-            .map_err(SignalBindingApplicationError::Repository)
+            .map_err(SignalBindingApplicationError::Repository)?;
+        SignalBindingSnapshotPage::from_lookahead(query, rows)
+            .map_err(SignalBindingApplicationError::InvalidPage)
     }
 
     /// Reads a bounded target-asset attribution page under tenant authorization.
@@ -125,17 +128,21 @@ where
     ///
     /// # Errors
     ///
-    /// Wraps the repository error when retrieval fails.
+    /// Returns a repository error or reports an invalid batch of lookahead rows.
     pub async fn find_for_target_page(
         &self,
         authorization: AuthorizedTenant<ReadMetadata>,
         asset_id: &AssetId,
         query: &SignalBindingSnapshotPageQuery,
     ) -> Result<Option<SignalBindingSnapshotPage>, SignalBindingApplicationError<R::Error>> {
-        self.repository
-            .find_for_target_page(authorization.tenant_id(), asset_id, query)
+        let rows = self
+            .repository
+            .find_for_target_page_rows(authorization.tenant_id(), asset_id, query)
             .await
-            .map_err(SignalBindingApplicationError::Repository)
+            .map_err(SignalBindingApplicationError::Repository)?;
+        rows.map(|rows| SignalBindingSnapshotPage::from_lookahead(query, rows))
+            .transpose()
+            .map_err(SignalBindingApplicationError::InvalidPage)
     }
 }
 
@@ -151,6 +158,8 @@ pub enum SignalBindingApplicationError<E> {
     },
     /// The persistence operation failed.
     Repository(E),
+    /// The returned lookahead rows violated the snapshot request.
+    InvalidPage(InvalidMetadataPage),
 }
 
 impl<E> fmt::Display for SignalBindingApplicationError<E> {
@@ -162,6 +171,7 @@ impl<E> fmt::Display for SignalBindingApplicationError<E> {
             Self::Repository(_) => {
                 formatter.write_str("signal-binding repository operation failed")
             }
+            Self::InvalidPage(error) => error.fmt(formatter),
         }
     }
 }
@@ -173,6 +183,7 @@ where
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::Repository(error) => Some(error),
+            Self::InvalidPage(error) => Some(error),
             Self::TenantMismatch { .. } => None,
         }
     }

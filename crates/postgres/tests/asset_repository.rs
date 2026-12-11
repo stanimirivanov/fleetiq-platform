@@ -8,9 +8,17 @@ use fleetiq_domain::{
     Asset, AssetId, AssetName, AssetTypeId, AssetTypeRef, DefinitionVersion, ExternalIdentifier,
     ExternalIdentifierAuthority, ExternalIdentifierKind, ExternalIdentifierValue, TenantId,
 };
-use fleetiq_metadata::{AssetCatalogueEntry, AssetPageQuery, AssetRepository};
+use fleetiq_metadata::{
+    AssetApplicationService, AssetCatalogueEntry, AssetPageQuery, AssetRepository,
+};
 use fleetiq_postgres::{PostgresAssetRepository, PostgresAssetRepositoryError};
 use sqlx::PgPool;
+
+#[path = "support/metadata_authorization.rs"]
+mod metadata_authorization;
+mod support;
+
+use metadata_authorization::metadata_read;
 
 fn tenant_id(value: &str) -> TenantId {
     TenantId::new(value).expect("test tenant ID should be valid")
@@ -166,27 +174,32 @@ async fn catalogue_pages_asset_summaries_in_tenant_id_order(
         repository.insert(value).await?;
     }
 
-    let first_page = repository
-        .list_page(&tenant_id("tenant-a"), &AssetPageQuery::new(2, None)?)
+    let service = AssetApplicationService::new(repository);
+    let tenant = tenant_id("tenant-a");
+    let first_page = service
+        .list_page(metadata_read(&tenant).await, &AssetPageQuery::new(2, None)?)
         .await?;
     assert_eq!(first_page.assets(), &[summary(&first), summary(&second)]);
     assert_eq!(first_page.next_after(), Some(first_page.assets()[1].id()));
-    let second_page = repository
+    let second_page = service
         .list_page(
-            &tenant_id("tenant-a"),
+            metadata_read(&tenant).await,
             &AssetPageQuery::new(2, first_page.next_after().cloned())?,
         )
         .await?;
     assert_eq!(second_page.assets(), &[summary(&third)]);
     assert_eq!(second_page.next_after(), None);
-    let other_page = repository
-        .list_page(&tenant_id("tenant-b"), &AssetPageQuery::new(2, None)?)
+    let other_page = service
+        .list_page(
+            metadata_read(&tenant_id("tenant-b")).await,
+            &AssetPageQuery::new(2, None)?,
+        )
         .await?;
     assert_eq!(other_page.assets(), &[summary(&other)]);
     assert_eq!(other_page.next_after(), None);
-    let empty = repository
+    let empty = service
         .list_page(
-            &tenant_id("tenant-a"),
+            metadata_read(&tenant).await,
             &AssetPageQuery::new(2, Some(AssetId::new("asset-z")?))?,
         )
         .await?;

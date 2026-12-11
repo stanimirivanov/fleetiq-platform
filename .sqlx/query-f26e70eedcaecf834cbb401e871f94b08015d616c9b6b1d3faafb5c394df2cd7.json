@@ -1,0 +1,63 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            WITH bounded AS (\n                SELECT id,\n                    version,\n                    display_name\n                FROM (\n                    SELECT type_id AS id,\n                        version,\n                        display_name\n                    FROM metadata.asset_type_definitions\n                    WHERE tenant_id = $1\n                        AND $2::text = 'asset_type'\n                    UNION ALL\n                    SELECT property_id AS id,\n                        version,\n                        display_name\n                    FROM metadata.property_definitions\n                    WHERE tenant_id = $1\n                        AND $2::text = 'property'\n                    UNION ALL\n                    SELECT relationship_type_id AS id,\n                        version,\n                        display_name\n                    FROM metadata.relationship_type_definitions\n                    WHERE tenant_id = $1\n                        AND $2::text = 'relationship_type') AS definitions\n                WHERE ($3::text IS NULL\n                    OR id = $3)\n                AND ($4::text IS NULL\n                    OR (id,\n                        version) > ($4,\n                        $5::bigint))\n            ORDER BY id ASC,\n                version ASC\n            LIMIT $6\n            ),\n            witnessed AS (\n                SELECT bounded.*,\n                    lag(id, 1, $4) OVER catalogue_order AS predecessor_id, lag(version, 1, $5) OVER catalogue_order AS predecessor_version\n                        FROM bounded\n            WINDOW catalogue_order AS (ORDER BY id, version))\n            SELECT id AS \"id!\",\n                version AS \"version!\",\n                display_name AS \"name!\",\n                predecessor_id,\n                predecessor_version,\n                (predecessor_id IS NULL\n                    OR (predecessor_id,\n                        predecessor_version) < (id,\n                        version)) AS \"advances!\"\n            FROM witnessed\n            ORDER BY id,\n                version\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "version!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "name!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "predecessor_id",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "predecessor_version",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "advances!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "f26e70eedcaecf834cbb401e871f94b08015d616c9b6b1d3faafb5c394df2cd7"
+}

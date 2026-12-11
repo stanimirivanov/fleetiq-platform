@@ -5,7 +5,9 @@ use fleetiq_domain::{
     Asset, AssetId, AssetName, AssetTypeId, AssetTypeRef, DefinitionVersion, ExternalIdentifier,
     ExternalIdentifierAuthority, ExternalIdentifierKind, ExternalIdentifierValue, TenantId,
 };
-use fleetiq_metadata::{AssetCatalogueEntry, AssetPage, AssetPageQuery, AssetRepository};
+use fleetiq_metadata::{
+    AssetCatalogueEntry, AssetPageQuery, AssetRepository, LookaheadRow, LookaheadRows,
+};
 use sqlx::PgPool;
 
 /// PostgreSQL implementation of the application-owned asset repository port.
@@ -159,30 +161,41 @@ impl PostgresAssetRepository {
         row.into_domain(identifier_rows).map(Some)
     }
 
-    /// Reads one ID-ordered page without expanding unbounded identifier sets.
+    /// Reads at most one lookahead row beyond the requested asset summaries.
     ///
-    /// The extra row determines cursor availability; clients use the exact
-    /// asset read when they need its external identifiers.
-    async fn list_assets_page(
+    /// The bounded inner seek retains the asset index and existing collation.
+    /// The outer window records adjacent keys in that same storage order.
+    async fn list_asset_rows(
         &self,
         tenant_id: &TenantId,
         query: &AssetPageQuery,
-    ) -> Result<AssetPage, PostgresRepositoryError> {
-        let mut rows = sqlx::query_as!(
-            AssetRow,
-            r"
-            SELECT tenant_id,
-                asset_id,
-                type_id,
-                type_version,
-                display_name
-            FROM metadata.assets
-            WHERE tenant_id = $1
-                AND ($2::text IS NULL
-                    OR asset_id > $2)
+    ) -> Result<LookaheadRows<AssetCatalogueEntry, AssetId>, PostgresRepositoryError> {
+        let rows = sqlx::query!(
+            r#"
+            WITH bounded AS (
+                SELECT tenant_id,
+                    asset_id,
+                    type_id,
+                    type_version,
+                    display_name
+                FROM metadata.assets
+                WHERE tenant_id = $1
+                    AND ($2::text IS NULL
+                        OR asset_id > $2)
+                ORDER BY asset_id
+                LIMIT $3
+            ),
+            witnessed AS (
+                SELECT bounded.*,
+                    lag(asset_id, 1, $2) OVER (ORDER BY asset_id) AS predecessor
+            FROM bounded
+            )
+            SELECT witnessed.*,
+                (predecessor IS NULL
+                    OR predecessor < asset_id) AS "advances!"
+            FROM witnessed
             ORDER BY asset_id
-            LIMIT $3
-            ",
+            "#,
             tenant_id.as_str(),
             query.after().map(AssetId::as_str),
             i64::from(query.limit()) + 1
@@ -190,22 +203,27 @@ impl PostgresAssetRepository {
         .fetch_all(&self.pool)
         .await
         .map_err(classify_database_error)?;
-        let has_more = rows.len() > usize::from(query.limit());
-        rows.truncate(usize::from(query.limit()));
-        if rows.is_empty() {
-            return Ok(AssetPage::new(Vec::new(), None));
-        }
 
-        let assets = rows
+        let rows = rows
             .into_iter()
-            .map(AssetRow::into_catalogue_entry)
-            .collect::<Result<Vec<_>, _>>()?;
-        let next_after = if has_more {
-            assets.last().map(|asset| asset.id().clone())
-        } else {
-            None
-        };
-        Ok(AssetPage::new(assets, next_after))
+            .map(|row| {
+                let predecessor = row
+                    .predecessor
+                    .map(AssetId::new)
+                    .transpose()
+                    .map_err(|error| corrupt("assets.asset_id", error))?;
+                let entry = AssetRow {
+                    tenant_id: row.tenant_id,
+                    asset_id: row.asset_id,
+                    type_id: row.type_id,
+                    type_version: row.type_version,
+                    display_name: row.display_name,
+                }
+                .into_catalogue_entry()?;
+                Ok(LookaheadRow::new(entry, predecessor, row.advances))
+            })
+            .collect::<Result<Vec<_>, PostgresRepositoryError>>()?;
+        Ok(LookaheadRows::in_storage_order(rows))
     }
 }
 
@@ -227,12 +245,13 @@ impl AssetRepository for PostgresAssetRepository {
         self.find_asset(tenant_id, asset_id)
     }
 
-    fn list_page<'a>(
+    fn list_entries<'a>(
         &'a self,
         tenant_id: &'a TenantId,
         query: &'a AssetPageQuery,
-    ) -> impl Future<Output = Result<AssetPage, Self::Error>> + Send + 'a {
-        self.list_assets_page(tenant_id, query)
+    ) -> impl Future<Output = Result<LookaheadRows<AssetCatalogueEntry, AssetId>, Self::Error>> + Send + 'a
+    {
+        self.list_asset_rows(tenant_id, query)
     }
 }
 

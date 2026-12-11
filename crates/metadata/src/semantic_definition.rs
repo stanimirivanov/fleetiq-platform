@@ -16,7 +16,7 @@ pub enum DefinitionKind {
 }
 
 /// A validated identity retaining its definition namespace.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub enum DefinitionIdentity {
     /// Stable asset-type identity.
     AssetType(AssetTypeId),
@@ -59,7 +59,7 @@ impl DefinitionIdentity {
 }
 
 /// One exact definition version, also usable as an exclusive catalogue position.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct DefinitionPosition {
     identity: DefinitionIdentity,
     version: DefinitionVersion,

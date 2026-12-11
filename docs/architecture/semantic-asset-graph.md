@@ -90,6 +90,13 @@ The database enforces durable identity and reference invariants. Application
 services enforce rules that require graph traversal, temporal comparison across
 aggregates, or business authorization.
 
+Metadata completes the bounded asset and definition catalogues and the
+relationship and binding snapshot pages. PostgreSQL returns ordered summaries
+or revisions with at most one lookahead row. The same read supplies predecessor
+evidence in PostgreSQL's native collation, preserving the existing cursor
+order and indexed seeks. Metadata rejects an invalid batch and derives any
+continuation from the last visible row.
+
 See [ADR 0003](../adr/0003-explicit-semantic-resolution.md) and the metadata
 migrations for the detailed accepted contracts.
 

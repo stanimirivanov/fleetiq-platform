@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            SELECT tenant_id,\n                asset_id,\n                type_id,\n                type_version,\n                display_name\n            FROM metadata.assets\n            WHERE tenant_id = $1\n                AND ($2::text IS NULL\n                    OR asset_id > $2)\n            ORDER BY asset_id\n            LIMIT $3\n            ",
+  "query": "\n            WITH bounded AS (\n                SELECT tenant_id,\n                    asset_id,\n                    type_id,\n                    type_version,\n                    display_name\n                FROM metadata.assets\n                WHERE tenant_id = $1\n                    AND ($2::text IS NULL\n                        OR asset_id > $2)\n                ORDER BY asset_id\n                LIMIT $3\n            ),\n            witnessed AS (\n                SELECT bounded.*,\n                    lag(asset_id, 1, $2) OVER (ORDER BY asset_id) AS predecessor\n            FROM bounded\n            )\n            SELECT witnessed.*,\n                (predecessor IS NULL\n                    OR predecessor < asset_id) AS \"advances!\"\n            FROM witnessed\n            ORDER BY asset_id\n            ",
   "describe": {
     "columns": [
       {
@@ -57,6 +57,18 @@
             "name": "display_name"
           }
         }
+      },
+      {
+        "ordinal": 5,
+        "name": "predecessor",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "advances!",
+        "type_info": "Bool",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -71,8 +83,10 @@
       false,
       false,
       false,
-      false
+      false,
+      null,
+      null
     ]
   },
-  "hash": "7c9359ed9c60c2511c1fc0a04faa30d0e403d7eb4b207067e7dcc87fbac57d31"
+  "hash": "fabdb6af06e1a796089969f4f877e39fb3837c42074dc3a4c160f55fd2881f44"
 }
