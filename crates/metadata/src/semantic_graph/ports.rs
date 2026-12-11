@@ -32,7 +32,8 @@ pub trait SemanticGraphRead: Send {
         &mut self,
         ids: &[AssetId],
     ) -> impl Future<Output = Result<Vec<AssetCatalogueEntry>, Self::Error>> + Send;
-    /// Loads up to `limit` relationships in strictly ascending C collation ID order.
+    /// Loads the first `limit` eligible relationships in strictly ascending C
+    /// collation ID order, or all eligible rows if fewer exist.
     ///
     /// Select each ID's latest revision at the pinned known cutoff before filtering.
     /// Return it only if it is effective at the pinned effective cutoff, either
@@ -43,7 +44,8 @@ pub trait SemanticGraphRead: Send {
         excluded: &[AssetRelationshipId],
         limit: u16,
     ) -> impl Future<Output = Result<Vec<AssetRelationship>, Self::Error>> + Send;
-    /// Loads up to `limit` bindings in strictly ascending C collation ID order.
+    /// Loads the first `limit` eligible bindings in strictly ascending C
+    /// collation ID order, or all eligible rows if fewer exist.
     ///
     /// Select each ID's latest revision at the pinned known cutoff before filtering.
     /// Return it only if it is effective at the pinned effective cutoff, either the
