@@ -9,6 +9,7 @@ use fleetiq_history::{
         summarize, validate_numeric_value,
     },
 };
+use fleetiq_telemetry::ObservationQuality;
 use serde_json::{Value, json};
 use sqlx::{PgPool, Postgres, Row, Transaction};
 use std::fmt;
@@ -472,11 +473,27 @@ fn summary_body<D: SummaryArchiveDecoder>(
         })
         .collect::<Vec<_>>();
     let buckets = summarize(req.spec(), snapshot.kind, snapshot.unit.as_ref(), &samples)?;
-    let mut inputs=samples.iter().map(|s|{
-   let value=match &s.value{PropertyValue::Integer(v)=>v.to_string(),PropertyValue::Decimal(v)=>v.normalized().to_plain_string(),_=>unreachable!("validated numeric kind")};
-   let quality=match s.quality {fleetiq_telemetry::ObservationQuality::Good=>"good",fleetiq_telemetry::ObservationQuality::Uncertain=>"uncertain",fleetiq_telemetry::ObservationQuality::Invalid=>"invalid"};
-   json!({"id":s.identity,"event_at_ms":s.event_at_ms.to_string(),"value":value,"quality":quality})
-  }).collect::<Vec<_>>();
+    let mut inputs = samples
+        .iter()
+        .map(|sample| {
+            let value = match &sample.value {
+                PropertyValue::Integer(value) => value.to_string(),
+                PropertyValue::Decimal(value) => value.normalized().to_plain_string(),
+                _ => return Err(SummaryFailure::InvalidEvidence),
+            };
+            let quality = match sample.quality {
+                ObservationQuality::Good => "good",
+                ObservationQuality::Uncertain => "uncertain",
+                ObservationQuality::Invalid => "invalid",
+            };
+            Ok(json!({
+                "id": sample.identity,
+                "event_at_ms": sample.event_at_ms.to_string(),
+                "value": value,
+                "quality": quality,
+            }))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
     inputs.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
     let ticket = req.restore();
     let body = json!({"algorithm":"numeric-fixed-v1","kind":if snapshot.kind==PropertyValueKind::Integer{"integer"}else{"decimal"},"unit":snapshot.unit.as_ref().map(UnitId::as_str),

@@ -1,9 +1,15 @@
 //! Namespace and cursor scope are application invariants for non-HTTP callers too.
 use std::future::{Future, ready};
 
-use super::*;
-use crate::LookaheadRow;
-use fleetiq_domain::DefinitionVersion;
+use fleetiq_domain::{DefinitionName, DefinitionVersion, TenantId};
+use fleetiq_metadata::{
+    DefinitionCatalogueError, DefinitionCataloguePage, DefinitionCatalogueQuery,
+    DefinitionCatalogueRepository, DefinitionCatalogueService, DefinitionIdentity, DefinitionKind,
+    DefinitionPosition, DefinitionSummary, InvalidMetadataPage, LookaheadRow, LookaheadRows,
+};
+
+use super::authorization;
+
 fn position(kind: DefinitionKind, id: &str) -> DefinitionPosition {
     DefinitionPosition::new(
         DefinitionIdentity::new(kind, id.into()).unwrap(),
@@ -215,9 +221,6 @@ async fn read_lookahead(
     query: &DefinitionCatalogueQuery,
 ) -> Result<DefinitionCataloguePage, DefinitionCatalogueError<std::convert::Infallible>> {
     DefinitionCatalogueService::new(FixedCatalogue(rows))
-        .list_page(
-            crate::test_support::tenant_authorization("tenant-a").await,
-            query,
-        )
+        .list_page(authorization("tenant-a").await, query)
         .await
 }

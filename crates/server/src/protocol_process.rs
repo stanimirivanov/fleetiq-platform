@@ -11,7 +11,7 @@ pub(crate) struct Cancellation(pub(crate) Option<oneshot::Sender<()>>);
 impl Drop for Cancellation {
     fn drop(&mut self) {
         if let Some(s) = self.0.take() {
-            let _ = s.send(());
+            s.send(()).ok();
         }
     }
 }
@@ -54,8 +54,12 @@ pub(crate) async fn supervise<T: serde::de::DeserializeOwned>(
     };
     let result = tokio::select! {biased; _=&mut cancelled=>Err(ReplayFailure::Unavailable),result=tokio::time::timeout(Duration::from_secs(15),work)=>result.unwrap_or(Err(ReplayFailure::Unavailable))};
     if result.is_err() {
-        let _ = child.kill().await;
-        let _ = child.wait().await;
+        // The caller holds its permit through both attempts and the child
+        // handle's drop. An unsuccessful wait leaves kill_on_drop as a fallback.
+        drop(child.kill().await);
+        if child.wait().await.is_err() {
+            eprintln!("protocol execution child cleanup failed while waiting for exit");
+        }
     }
     result
 }

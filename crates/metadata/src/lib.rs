@@ -9,8 +9,7 @@ use fleetiq_access::{AuthorizedTenant, ManageMetadata, ReadMetadata};
 
 #[cfg(test)]
 use fleetiq_access::{
-    AccessDecision, ActorIdentityResolver, AuthenticatedActor, CallerAuthenticationService,
-    ExternalIdentityAuthenticator, TenantAccessPolicy, TenantAccessRequest, TenantActionMarker,
+    AccessDecision, TenantAccessPolicy, TenantAccessRequest, TenantActionMarker,
     TenantAuthorizationService,
 };
 
@@ -31,6 +30,7 @@ mod signal_binding_repository;
 mod signal_binding_service;
 
 #[cfg(test)]
+#[path = "../tests/support/authentication.rs"]
 mod test_support;
 
 pub use asset_service::{AssetApplicationError, AssetApplicationService};

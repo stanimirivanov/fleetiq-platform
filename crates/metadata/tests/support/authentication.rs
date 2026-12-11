@@ -7,7 +7,7 @@ use std::{
 
 use fleetiq_domain::{ActorId, ExternalIdentity, ExternalIdentitySubject, IdentityAuthorityId};
 
-use crate::{
+use fleetiq_access::{
     ActorIdentityResolver, AuthenticatedActor, CallerAuthenticationService,
     ExternalIdentityAuthenticator,
 };
@@ -52,29 +52,4 @@ pub(crate) async fn authenticated_actor(actor_id: ActorId) -> AuthenticatedActor
         .authenticate(&())
         .await
         .expect("test identity should authenticate")
-}
-
-struct AllowAllPolicy;
-
-impl crate::TenantAccessPolicy for AllowAllPolicy {
-    type Error = Infallible;
-
-    fn evaluate<'a>(
-        &'a self,
-        _: &'a crate::TenantAccessRequest,
-    ) -> impl Future<Output = Result<crate::AccessDecision, Self::Error>> + Send + 'a {
-        ready(Ok(crate::AccessDecision::Allow))
-    }
-}
-
-pub(crate) async fn tenant_authorization<A: crate::TenantActionMarker>(
-    tenant: &str,
-) -> crate::AuthorizedTenant<A> {
-    crate::TenantAuthorizationService::new(AllowAllPolicy)
-        .authorize::<A>(
-            authenticated_actor(ActorId::new("actor-a").expect("valid actor ID")).await,
-            fleetiq_domain::TenantId::new(tenant).expect("valid tenant ID"),
-        )
-        .await
-        .expect("test policy should authorize request")
 }

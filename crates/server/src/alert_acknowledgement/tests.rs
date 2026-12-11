@@ -358,7 +358,8 @@ async fn captured_authority_and_old_retries_are_rechecked_on_revocation(pool: Pg
 }
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
 async fn browser_origin_csrf_and_expired_session_protect_commands_and_retries(pool: PgPool) {
-    let _ = setup(&pool).await;
+    // Seed the database before constructing the browser-protected router.
+    drop(setup(&pool).await);
     grant(&pool).await;
     rule(&pool, "high", "0", 0).await;
     let base = boundary(&pool).await;

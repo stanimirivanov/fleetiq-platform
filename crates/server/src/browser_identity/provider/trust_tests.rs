@@ -5,6 +5,7 @@ use std::{error::Error, fs, path::PathBuf, sync::Arc, time::Duration};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::TcpListener,
+    sync::oneshot,
     task::JoinSet,
 };
 use tokio_rustls::{
@@ -15,7 +16,8 @@ use tokio_rustls::{
 struct Fixture {
     issuer: String,
     pem: String,
-    task: tokio::task::JoinHandle<()>,
+    stop: Option<oneshot::Sender<()>>,
+    task: tokio::task::JoinHandle<std::io::Result<()>>,
     directory: PathBuf,
 }
 impl Fixture {
@@ -40,17 +42,20 @@ impl Fixture {
         let address = listener.local_addr()?;
         let issuer = format!("https://{address}");
         let served_issuer = issuer.clone();
+        let (stop, mut stopped) = oneshot::channel();
         let task = tokio::spawn(async move {
             let mut connections = JoinSet::new();
             loop {
                 tokio::select! {
+                    _ = &mut stopped => break,
                     result = listener.accept() => {
-                        let Ok((stream, _)) = result else { break; };
+                        let (stream, _) = result?;
                         let acceptor = acceptor.clone(); let issuer = served_issuer.clone();
                         connections.spawn(async move {
-                            let Ok(Ok(mut stream)) = tokio::time::timeout(Duration::from_secs(5), acceptor.accept(stream)).await else { return; };
+                            let Ok(Ok(mut stream)) = tokio::time::timeout(Duration::from_secs(5), acceptor.accept(stream)).await else { return Ok(()); };
                             let mut bytes = [0; 8192];
-                            let Ok(Ok(length)) = tokio::time::timeout(Duration::from_secs(5), stream.read(&mut bytes)).await else { return; };
+                            let Ok(Ok(length)) = tokio::time::timeout(Duration::from_secs(5), stream.read(&mut bytes)).await else { return Ok(()); };
+                            if length == 0 { return Ok(()); }
                             let request = String::from_utf8_lossy(&bytes[..length]);
                             let (status, extra, body) = if request.contains("/.well-known/openid-configuration ") {
                                 ("200 OK", "", serde_json::json!({"issuer":issuer,"authorization_endpoint":format!("{issuer}/authorize"),"token_endpoint":format!("{issuer}/token"),"jwks_uri":format!("{issuer}/keys"),"response_types_supported":["code"],"subject_types_supported":["public"],"id_token_signing_alg_values_supported":["EdDSA"]}).to_string())
@@ -58,13 +63,23 @@ impl Fixture {
                                 ("302 Found", "Location: https://127.0.0.1:1/forbidden\r\n", String::new())
                             } else { ("200 OK", "", "{\"keys\":[]}".to_owned()) };
                             let response = format!("HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n{extra}Connection: close\r\n\r\n{body}", body.len());
-                            let _ = stream.write_all(response.as_bytes()).await;
-                            let _ = stream.shutdown().await;
+                            let written = stream.write_all(response.as_bytes()).await;
+                            drop(stream.shutdown().await);
+                            written
                         });
                     }
-                    _ = connections.join_next(), if !connections.is_empty() => {}
+                    result = connections.join_next(), if !connections.is_empty() => {
+                        if let Some(result) = result {
+                            result.expect("TLS fixture connection task failed")?;
+                        }
+                    }
                 }
             }
+            // A client can finish reading before its response task has finished.
+            while let Some(result) = connections.join_next().await {
+                result.expect("TLS fixture connection task failed")?;
+            }
+            Ok(())
         });
         let random = getrandom::u64()
             .map_err(|_| std::io::Error::other("fixture randomness unavailable"))?;
@@ -76,6 +91,7 @@ impl Fixture {
         Ok(Self {
             issuer,
             pem: ca.pem(),
+            stop: Some(stop),
             task,
             directory,
         })
@@ -95,14 +111,10 @@ impl Fixture {
         fs::write(&path, contents).unwrap();
         path
     }
-    async fn close(mut self) {
-        self.task.abort();
-        // Normal teardown joins cancellation; Drop also aborts on assertion failure.
-        let stopped = (&mut self.task).await;
-        assert!(
-            matches!(stopped, Err(error) if error.is_cancelled()),
-            "TLS fixture exited unexpectedly"
-        );
+    async fn close(mut self) -> Result<(), Box<dyn Error>> {
+        drop(self.stop.take());
+        (&mut self.task).await??;
+        Ok(())
     }
 }
 impl Drop for Fixture {
@@ -159,7 +171,7 @@ async fn real_discovery_and_requests_use_additional_trust_but_reject_missing_tru
     let debug = format!("{config:?}");
     assert!(!debug.contains("private-client-value"));
     assert!(!debug.contains(&fixture.directory.to_string_lossy().to_string()));
-    fixture.close().await;
+    fixture.close().await?;
     Ok(())
 }
 
@@ -199,6 +211,6 @@ async fn invalid_missing_empty_mixed_and_oversized_ca_files_fail_closed()
             .with_additional_ca_bundle(fixture.bundle(text))?;
         assert!(OidcClient::discover(config).await.is_ok());
     }
-    fixture.close().await;
+    fixture.close().await?;
     Ok(())
 }

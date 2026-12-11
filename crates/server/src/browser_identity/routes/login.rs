@@ -32,7 +32,8 @@ pub(super) async fn login<P: OidcProvider>(
     headers: HeaderMap,
 ) -> Result<Response, BrowserResponseError> {
     reject_authorization(&headers)?;
-    let _ = credential(&headers, LOGIN_COOKIE)?;
+    // Reject malformed or duplicate cookies before issuing a replacement.
+    drop(credential(&headers, LOGIN_COOKIE)?);
     let login = state.provider.begin_login().map_err(provider_error)?;
     let browser_secret = random_credential()?;
     let current = now()?;

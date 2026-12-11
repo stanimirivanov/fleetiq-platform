@@ -185,15 +185,15 @@ mod tests {
             // Never recurse through an adversarial policy redirect.
             #[cfg(unix)]
             {
-                let _ = std::fs::remove_file(self.0.join(".config"));
+                drop(std::fs::remove_file(self.0.join(".config")));
             }
             for relative in [".config/nextest.toml", "policy/nextest.toml"] {
-                let _ = std::fs::remove_file(self.0.join(relative));
+                drop(std::fs::remove_file(self.0.join(relative)));
             }
             for relative in [".config", "policy"] {
-                let _ = std::fs::remove_dir(self.0.join(relative));
+                drop(std::fs::remove_dir(self.0.join(relative)));
             }
-            let _ = std::fs::remove_dir(&self.0);
+            drop(std::fs::remove_dir(&self.0));
         }
     }
 }

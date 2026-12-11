@@ -54,7 +54,7 @@ impl Drop for TemporaryDirectory {
     fn drop(&mut self) {
         // No credentials are printed even when cleanup fails. A private temporary
         // directory remains recoverable by the host's normal temporary cleanup.
-        let _ = fs::remove_dir_all(&self.0);
+        drop(fs::remove_dir_all(&self.0));
     }
 }
 

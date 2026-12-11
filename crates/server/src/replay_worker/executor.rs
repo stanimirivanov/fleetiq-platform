@@ -80,7 +80,8 @@ impl ReplayExecutor for IsolatedReplay {
         tokio::spawn(async move {
             let result = supervise(path, bytes, cancelled).await;
             drop(permit);
-            let _ = send.send(result);
+            // A cancelled caller may have already dropped the receiver.
+            drop(send.send(result));
         });
         let response: ReplayResponse = receive.await.unwrap_or(Err(ReplayFailure::Unavailable))?;
         if response.execution != work.execution {

@@ -146,7 +146,7 @@ fn stream(mut transfer: Transfer) -> Body {
                 )
                 .await;
                 drop(retained);
-                let _ = finished.send(matches!(result, Ok(Ok(()))));
+                finished.send(matches!(result, Ok(Ok(())))).ok();
             });
             {
                 let mut slot = shared.lock_slot();

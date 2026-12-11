@@ -1,6 +1,7 @@
 //! A short-lived native child contains compiler crashes and resource exhaustion.
 //! Request cancellation signals a supervisor that retains the capacity permit
-//! until the child is killed and reaped; dropping HTTP futures cannot free it early.
+//! through cleanup and the child handle's drop. An unsuccessful final wait
+//! leaves `kill_on_drop` as a best-effort fallback before the permit is released.
 use fleetiq_ingestion::{
     ProtocolAdmissionWorld, ProtocolArtifact, ProtocolCompiler, ProtocolCompilerError,
 };
@@ -28,7 +29,7 @@ struct Cancellation(Option<oneshot::Sender<()>>);
 impl Drop for Cancellation {
     fn drop(&mut self) {
         if let Some(sender) = self.0.take() {
-            let _ = sender.send(());
+            sender.send(()).ok();
         }
     }
 }
@@ -51,9 +52,9 @@ impl ProtocolCompiler for IsolatedCompiler {
         tokio::spawn(async move {
             let outcome =
                 run_worker(executable, world, bytes, cancelled, Duration::from_secs(15)).await;
-            // Publish completion only after freeing the reaped worker slot.
+            // Release capacity after the supervisor has finished with the child handle.
             drop(permit);
-            let _ = result.send(outcome);
+            result.send(outcome).ok();
         });
         receive
             .await
@@ -119,10 +120,11 @@ async fn supervise(
         _ = &mut cancelled => Err(ProtocolCompilerError::Unavailable),
     };
     if result.is_err() {
-        // kill() waits for termination; wait() also covers an already-exited
-        // child. The permit stays owned through both cleanup attempts.
-        let _ = child.kill().await;
-        let _ = child.wait().await;
+        // Try wait even if kill fails. Keep the primary supervision error.
+        drop(child.kill().await);
+        if child.wait().await.is_err() {
+            eprintln!("protocol compiler child cleanup failed while waiting for exit");
+        }
     }
     result
 }

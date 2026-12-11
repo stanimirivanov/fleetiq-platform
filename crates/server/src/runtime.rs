@@ -122,7 +122,9 @@ async fn serve_listener(
     let (deadline_sender, deadline_receiver) = oneshot::channel();
     let serving = axum::serve(listener, application).with_graceful_shutdown(async move {
         shutdown.await;
-        let _ = deadline_sender.send(Instant::now() + HTTP_SHUTDOWN_GRACE);
+        deadline_sender
+            .send(Instant::now() + HTTP_SHUTDOWN_GRACE)
+            .ok();
     });
     let graceful = async {
         let result = serving.await.map_err(ServerError::Serving);
