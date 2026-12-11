@@ -9,7 +9,10 @@ mod precedence;
 pub use precedence::compare_precedence;
 mod snapshot;
 pub use freshness::{Freshness, freshness};
-pub use ports::{CurrentStateRepository, ProjectionMaintenance, ProjectionTick};
+pub use ports::{
+    AppliedBatchCount, CurrentStateRepository, InvalidAppliedBatchCount, PreparedRebuild,
+    ProjectionMaintenance, ProjectionTick, RebuildError,
+};
 pub use snapshot::{CurrentPropertySnapshot, CurrentStateService};
 
 mod delivery;

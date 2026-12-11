@@ -3,8 +3,8 @@ use fleetiq_domain::{
 };
 use fleetiq_postgres::PostgresCurrentStateRepository;
 use fleetiq_projection::{ProjectionMaintenance, ProjectionTick};
-use sqlx::PgPool;
-use std::error::Error;
+use sqlx::{PgPool, postgres::PgPoolOptions};
+use std::{error::Error, time::Duration};
 pub(super) const INSERT: &str = indoc::indoc! { r"
     INSERT INTO history.asset_property_changes (
         tenant_id,
@@ -71,4 +71,49 @@ pub(super) async fn drain(
         }
     }
     Err("projection did not drain within fixture bound".into())
+}
+
+// Open a separate pool so observation cannot reuse the maintenance session.
+pub(super) async fn fresh_repository(
+    using: &PgPool,
+) -> Result<PostgresCurrentStateRepository, sqlx::Error> {
+    Ok(PostgresCurrentStateRepository::new(
+        fresh_pool(using).await?,
+    ))
+}
+
+pub(super) async fn fresh_pool(using: &PgPool) -> Result<PgPool, sqlx::Error> {
+    PgPoolOptions::new()
+        .max_connections(1)
+        .connect_with((*using.connect_options()).clone())
+        .await
+}
+
+// The deferred trigger can wait for this fixture lock only after COMMIT arrives.
+pub(super) async fn wait_for_rebuild_commit(pool: &PgPool) -> Result<(), Box<dyn Error>> {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let waiting: bool = sqlx::query_scalar(indoc::indoc! { r"
+                SELECT EXISTS (
+                        SELECT 1
+                        FROM pg_locks
+                        WHERE locktype = 'advisory'
+                            AND classid = 0
+                            AND objid = 74676
+                            AND objsubid = 1
+                            AND NOT granted
+                            AND DATABASE = (
+                                SELECT oid
+                                FROM pg_database
+                                WHERE datname = current_database()))
+                " })
+            .fetch_one(pool)
+            .await?;
+            if waiting {
+                return Ok::<(), sqlx::Error>(());
+            }
+        }
+    })
+    .await??;
+    Ok(())
 }
