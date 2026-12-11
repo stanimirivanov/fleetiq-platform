@@ -66,8 +66,8 @@ impl TenantAccessPolicy for AllowedOperator {
 
 pub(super) enum Rows {
     Assets(Vec<AssetCatalogueEntry>),
-    Relationships(Vec<AssetRelationship>),
-    Bindings(Vec<SignalBinding>),
+    Relationships(u16, Vec<AssetRelationship>),
+    Bindings(u16, Vec<SignalBinding>),
     Failure(ReadStage),
 }
 
@@ -128,10 +128,13 @@ impl SemanticGraphRead for Read {
         &mut self,
         _: &[AssetId],
         _: &[AssetRelationshipId],
-        _: u16,
+        limit: u16,
     ) -> impl Future<Output = Result<Vec<AssetRelationship>, Self::Error>> + Send {
         ready(match self.0.pop_front() {
-            Some(Rows::Relationships(rows)) => Ok(rows),
+            Some(Rows::Relationships(expected_limit, rows)) => {
+                assert_eq!(limit, expected_limit, "relationship read limit");
+                Ok(rows)
+            }
             Some(Rows::Failure(stage @ ReadStage::Relationships)) => Err(io::Error::other(stage)),
             _ => panic!("expected a relationship prefix read"),
         })
@@ -141,10 +144,13 @@ impl SemanticGraphRead for Read {
         &mut self,
         _: &[AssetId],
         _: &[SignalBindingId],
-        _: u16,
+        limit: u16,
     ) -> impl Future<Output = Result<Vec<SignalBinding>, Self::Error>> + Send {
         ready(match self.0.pop_front() {
-            Some(Rows::Bindings(rows)) => Ok(rows),
+            Some(Rows::Bindings(expected_limit, rows)) => {
+                assert_eq!(limit, expected_limit, "binding read limit");
+                Ok(rows)
+            }
             Some(Rows::Failure(stage @ ReadStage::Bindings)) => Err(io::Error::other(stage)),
             _ => panic!("expected a binding prefix read"),
         })

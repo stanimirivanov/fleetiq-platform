@@ -28,10 +28,10 @@ async fn rejects_final_asset_batches_that_do_not_match_the_requested_ids_in_orde
         let result = explore(
             [
                 Rows::Assets(vec![asset("a")]),
-                Rows::Relationships(vec![relationship("ab", "a", "b")]),
-                Rows::Bindings(vec![]),
-                Rows::Relationships(vec![]),
-                Rows::Bindings(vec![]),
+                Rows::Relationships(101, vec![relationship("ab", "a", "b")]),
+                Rows::Bindings(101, vec![]),
+                Rows::Relationships(100, vec![]),
+                Rows::Bindings(101, vec![]),
                 Rows::Assets(final_assets),
             ],
             GraphBudget::default(),
@@ -51,11 +51,14 @@ async fn rejects_non_increasing_relationship_ids_including_the_look_ahead() {
         let result = explore(
             [
                 Rows::Assets(vec![asset("a")]),
-                Rows::Relationships(vec![
-                    relationship(first_id, "a", "a"),
-                    relationship(last_id, "a", "b"),
-                ]),
-                Rows::Bindings(vec![]),
+                Rows::Relationships(
+                    2,
+                    vec![
+                        relationship(first_id, "a", "a"),
+                        relationship(last_id, "a", "b"),
+                    ],
+                ),
+                Rows::Bindings(2, vec![]),
                 Rows::Assets(vec![asset("a")]),
             ],
             GraphBudget::new(0, 2, 1, 1).unwrap(),
@@ -73,10 +76,10 @@ async fn rejects_an_already_included_relationship_id_at_zero_remaining_budget() 
     let result = explore(
         [
             Rows::Assets(vec![asset("a")]),
-            Rows::Relationships(vec![relationship("ab", "a", "b")]),
-            Rows::Bindings(vec![]),
-            Rows::Relationships(vec![relationship("ab", "a", "b")]),
-            Rows::Bindings(vec![]),
+            Rows::Relationships(2, vec![relationship("ab", "a", "b")]),
+            Rows::Bindings(2, vec![]),
+            Rows::Relationships(1, vec![relationship("ab", "a", "b")]),
+            Rows::Bindings(2, vec![]),
             Rows::Assets(vec![asset("a"), asset("b")]),
         ],
         GraphBudget::new(1, 2, 1, 1).unwrap(),
@@ -95,8 +98,8 @@ async fn rejects_non_increasing_binding_ids_including_the_look_ahead() {
         let result = explore(
             [
                 Rows::Assets(vec![asset("a")]),
-                Rows::Relationships(vec![]),
-                Rows::Bindings(vec![binding(first_id, "a"), binding(last_id, "b")]),
+                Rows::Relationships(2, vec![]),
+                Rows::Bindings(2, vec![binding(first_id, "a"), binding(last_id, "b")]),
                 Rows::Assets(vec![asset("a")]),
             ],
             GraphBudget::new(0, 2, 1, 1).unwrap(),
@@ -114,10 +117,10 @@ async fn rejects_an_already_included_binding_id_at_zero_remaining_budget() {
     let result = explore(
         [
             Rows::Assets(vec![asset("a")]),
-            Rows::Relationships(vec![]),
-            Rows::Bindings(vec![binding("ab", "b")]),
-            Rows::Relationships(vec![]),
-            Rows::Bindings(vec![binding("ab", "b")]),
+            Rows::Relationships(2, vec![]),
+            Rows::Bindings(2, vec![binding("ab", "b")]),
+            Rows::Relationships(2, vec![]),
+            Rows::Bindings(1, vec![binding("ab", "b")]),
             Rows::Assets(vec![asset("a"), asset("b")]),
         ],
         GraphBudget::new(1, 2, 1, 1).unwrap(),
@@ -140,8 +143,8 @@ async fn missing_root_returns_absence_before_adjacency_reads() {
 #[tokio::test]
 async fn storage_failures_at_each_stage_preserve_the_source_and_safe_message() {
     let root = || Rows::Assets(vec![asset("a")]);
-    let relationships = || Rows::Relationships(vec![]);
-    let bindings = || Rows::Bindings(vec![]);
+    let relationships = || Rows::Relationships(101, vec![]);
+    let bindings = || Rows::Bindings(101, vec![]);
     for (stage, mut reads) in [
         (ReadStage::Open, vec![]),
         (ReadStage::Root, vec![]),
@@ -167,13 +170,13 @@ async fn byte_ordered_prefixes_preserve_relationship_first_selection_and_truncat
     let graph = explore(
         [
             Rows::Assets(vec![asset("a")]),
-            Rows::Relationships(vec![
-                relationship("R", "a", "B"),
-                relationship("é", "a", "a"),
-            ]),
-            Rows::Bindings(vec![binding("S", "é"), binding("é", "a")]),
-            Rows::Relationships(vec![]),
-            Rows::Bindings(vec![]),
+            Rows::Relationships(
+                2,
+                vec![relationship("R", "a", "B"), relationship("é", "a", "a")],
+            ),
+            Rows::Bindings(2, vec![binding("S", "é"), binding("é", "a")]),
+            Rows::Relationships(1, vec![]),
+            Rows::Bindings(2, vec![]),
             Rows::Assets(vec![asset("B"), asset("a")]),
         ],
         GraphBudget::new(1, 2, 1, 1).unwrap(),

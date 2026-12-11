@@ -32,17 +32,23 @@ pub trait SemanticGraphRead: Send {
         &mut self,
         ids: &[AssetId],
     ) -> impl Future<Output = Result<Vec<AssetCatalogueEntry>, Self::Error>> + Send;
-    /// Loads up to `limit` effective relationships in strictly ascending C ID order.
-    /// Select latest known revisions before testing endpoints and omit excluded IDs.
+    /// Loads up to `limit` relationships in strictly ascending C collation ID order.
+    ///
+    /// Select each ID's latest revision at the pinned known cutoff before filtering.
+    /// Return it only if it is effective at the pinned effective cutoff, either
+    /// endpoint is in `frontier`, and its ID is absent from `excluded`.
     fn relationships(
         &mut self,
         frontier: &[AssetId],
         excluded: &[AssetRelationshipId],
         limit: u16,
     ) -> impl Future<Output = Result<Vec<AssetRelationship>, Self::Error>> + Send;
-    /// Loads up to `limit` effective bindings in strictly ascending C ID order.
-    /// Select latest known revisions before testing source device and target asset
-    /// endpoints and omit excluded IDs.
+    /// Loads up to `limit` bindings in strictly ascending C collation ID order.
+    ///
+    /// Select each ID's latest revision at the pinned known cutoff before filtering.
+    /// Return it only if it is effective at the pinned effective cutoff, either the
+    /// source device asset or the target asset is in `frontier`, and its ID is absent
+    /// from `excluded`.
     fn bindings(
         &mut self,
         frontier: &[AssetId],
