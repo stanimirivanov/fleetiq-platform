@@ -1,4 +1,4 @@
-use std::{cmp::Ordering, error::Error};
+use std::{cmp::Ordering, error::Error, num::TryFromIntError};
 
 use bigdecimal::BigDecimal;
 use fleetiq_domain::{RecordRevision, SignalBindingId, SignalTarget, TenantId};
@@ -17,37 +17,59 @@ use sqlx::PgPool;
 
 use super::support::{drain, setup, target};
 
-#[derive(Clone, Copy)]
-struct Candidate {
-    message_suffix: &'static str,
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Message {
+    suffix: &'static str,
     package: &'static str,
     version: &'static str,
+    device_lag: i64,
+}
+
+impl Message {
+    fn id(self, round: usize) -> String {
+        format!("winner-{round}-{}", self.suffix)
+    }
+}
+
+const MESSAGE: Message = Message {
+    suffix: "10",
+    package: "vendor.package-10",
+    version: "10",
+    device_lag: 0,
+};
+
+const LATER_MESSAGE_ID: Message = Message {
+    suffix: "9",
+    ..MESSAGE
+};
+
+#[derive(Clone, Copy)]
+struct Candidate {
+    message: Message,
     output: u32,
     binding: &'static str,
     revision: u64,
     basis: EventTimeBasis,
-    event_lag: i64,
 }
 
 const BASE: Candidate = Candidate {
-    message_suffix: "10",
-    package: "vendor.package-10",
-    version: "10",
+    message: MESSAGE,
     output: 9,
     binding: "binding-10",
     revision: 9,
     basis: EventTimeBasis::DeviceRecorded,
-    event_lag: 0,
 };
 
 // Each pair is declared in (loser, winner) order. Decimal-looking strings
 // distinguish lexical from numeric order, with the opposite result for numbers.
-const CASES: [(&str, Candidate, Candidate); 8] = [
+const CASES: &[(&str, Candidate, Candidate)] = &[
     (
         "event time before message ID",
         Candidate {
-            message_suffix: "9",
-            event_lag: 1,
+            message: Message {
+                device_lag: 1,
+                ..LATER_MESSAGE_ID
+            },
             ..BASE
         },
         BASE,
@@ -56,7 +78,7 @@ const CASES: [(&str, Candidate, Candidate); 8] = [
         "lexical message ID",
         BASE,
         Candidate {
-            message_suffix: "9",
+            message: LATER_MESSAGE_ID,
             ..BASE
         },
     ),
@@ -65,28 +87,50 @@ const CASES: [(&str, Candidate, Candidate); 8] = [
     (
         "message ID before package ID",
         Candidate {
-            package: "vendor.package-9",
+            message: Message {
+                package: "vendor.package-9",
+                ..MESSAGE
+            },
             ..BASE
         },
         Candidate {
-            message_suffix: "9",
+            message: LATER_MESSAGE_ID,
             ..BASE
         },
     ),
     (
         "message ID before package version",
         Candidate {
-            version: "9",
+            message: Message {
+                version: "9",
+                ..MESSAGE
+            },
             ..BASE
         },
         Candidate {
-            message_suffix: "9",
+            message: LATER_MESSAGE_ID,
+            ..BASE
+        },
+    ),
+    (
+        "message ID before output index",
+        Candidate { output: 10, ..BASE },
+        Candidate {
+            message: LATER_MESSAGE_ID,
             ..BASE
         },
     ),
     (
         "numeric output index",
         BASE,
+        Candidate { output: 10, ..BASE },
+    ),
+    (
+        "output index before binding ID",
+        Candidate {
+            binding: "binding-9",
+            ..BASE
+        },
         Candidate { output: 10, ..BASE },
     ),
     (
@@ -98,8 +142,30 @@ const CASES: [(&str, Candidate, Candidate); 8] = [
         },
     ),
     (
+        "binding ID before revision",
+        Candidate {
+            revision: 10,
+            ..BASE
+        },
+        Candidate {
+            binding: "binding-9",
+            ..BASE
+        },
+    ),
+    (
         "numeric binding revision",
         BASE,
+        Candidate {
+            revision: 10,
+            ..BASE
+        },
+    ),
+    (
+        "revision before event-time basis",
+        Candidate {
+            basis: EventTimeBasis::ReceivedAt,
+            ..BASE
+        },
         Candidate {
             revision: 10,
             ..BASE
@@ -120,7 +186,10 @@ async fn winner_policy_selects_among_candidates_in_one_tick(
     pool: PgPool,
 ) -> Result<(), Box<dyn Error>> {
     let fixture = WinnerFixture::new(pool).await?;
-    for (round, (label, loser, winner)) in CASES.into_iter().enumerate() {
+    for (round, &(label, loser, winner)) in CASES.iter().enumerate() {
+        fixture
+            .seed_messages(round, loser.message, winner.message)
+            .await?;
         let loser = fixture.append(round, loser).await?;
         let winner = fixture.append(round, winner).await?;
         fixture.tick_applied(label, 2).await?;
@@ -134,20 +203,28 @@ async fn winner_policy_replaces_or_retains_the_incumbent_across_ticks(
     pool: PgPool,
 ) -> Result<(), Box<dyn Error>> {
     let fixture = WinnerFixture::new(pool).await?;
-    for (round, (label, loser, winner)) in CASES.into_iter().enumerate() {
-        let first = fixture.append(2 * round, loser).await?;
+    for (case, &(label, loser, winner)) in CASES.iter().enumerate() {
+        let round = 2 * case;
+        fixture
+            .seed_messages(round, loser.message, winner.message)
+            .await?;
+        let first = fixture.append(round, loser).await?;
         fixture.tick_applied(label, 1).await?;
         fixture.assert_current_identity(label, first.id()).await?;
 
-        let second = fixture.append(2 * round, winner).await?;
+        let second = fixture.append(round, winner).await?;
         fixture.tick_applied(label, 1).await?;
         fixture.assert_winner(label, &second, &first).await?;
 
-        let first = fixture.append(2 * round + 1, winner).await?;
+        let round = round + 1;
+        fixture
+            .seed_messages(round, loser.message, winner.message)
+            .await?;
+        let first = fixture.append(round, winner).await?;
         fixture.tick_applied(label, 1).await?;
         fixture.assert_current_identity(label, first.id()).await?;
 
-        let second = fixture.append(2 * round + 1, loser).await?;
+        let second = fixture.append(round, loser).await?;
         fixture.tick_applied(label, 1).await?;
         fixture.assert_winner(label, &first, &second).await?;
     }
@@ -159,7 +236,10 @@ async fn winner_policy_rebuilds_from_history_with_unprocessed_candidates(
     pool: PgPool,
 ) -> Result<(), Box<dyn Error>> {
     let fixture = WinnerFixture::new(pool).await?;
-    for (round, (label, loser, winner)) in CASES.into_iter().enumerate() {
+    for (round, &(label, loser, winner)) in CASES.iter().enumerate() {
+        fixture
+            .seed_messages(round, loser.message, winner.message)
+            .await?;
         let loser = fixture.append(round, loser).await?;
         let winner = fixture.append(round, winner).await?;
         fixture.repository.rebuild(&fixture.tenant).await?;
@@ -194,16 +274,43 @@ impl WinnerFixture {
         })
     }
 
+    async fn seed_messages(
+        &self,
+        round: usize,
+        first: Message,
+        second: Message,
+    ) -> Result<(), Box<dyn Error>> {
+        self.seed_message(round, first).await?;
+        // A shared message has identical immutable source facts. A duplicate
+        // ID with different facts falls through and fails the insert.
+        if second != first {
+            self.seed_message(round, second).await?;
+        }
+        Ok(())
+    }
+
+    async fn seed_message(&self, round: usize, message: Message) -> Result<(), Box<dyn Error>> {
+        let received_at = received_at(round)?;
+        sqlx::query(include_str!("winner_source.sql"))
+            .bind(message.id(round))
+            .bind(message.package)
+            .bind(message.version)
+            .bind(received_at)
+            .bind(received_at - message.device_lag)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
     async fn append(
         &self,
         round: usize,
         candidate: Candidate,
     ) -> Result<StoredPropertyChange, Box<dyn Error>> {
-        let message =
-            AcceptedMessageId::new(format!("winner-{round}-{}", candidate.message_suffix))?;
+        let message = AcceptedMessageId::new(candidate.message.id(round))?;
         let package = ProtocolPackageRef::new(
-            ProtocolPackageId::new(candidate.package)?,
-            ProtocolPackageVersion::new(candidate.version)?,
+            ProtocolPackageId::new(candidate.message.package)?,
+            ProtocolPackageVersion::new(candidate.message.version)?,
         );
         let id = AssetPropertyChangeId::from_parts(
             DecodedObservationId::new(message, package, candidate.output),
@@ -212,24 +319,19 @@ impl WinnerFixture {
             candidate.basis,
         );
 
-        // A new trial has a later event time than the previous trial, so its
-        // candidates compete only with each other for the exact target.
-        let received_at = 10_000 + 10 * i64::try_from(round)?;
-        let event_at = received_at - candidate.event_lag;
-        let source = id.observation_id();
-        sqlx::query(include_str!("winner_source.sql"))
-            .bind(source.message_id().as_str())
-            .bind(source.decoded_by().id().as_str())
-            .bind(source.decoded_by().version().as_str())
-            .bind(received_at)
-            .bind(event_at)
-            .execute(&self.pool)
-            .await?;
-
-        let basis = match candidate.basis {
-            EventTimeBasis::DeviceRecorded => "device_recorded",
-            EventTimeBasis::ReceivedAt => "received_at",
+        let received_at = received_at(round)?;
+        let (basis, event_at) = match candidate.basis {
+            EventTimeBasis::DeviceRecorded => (
+                "device_recorded",
+                received_at - candidate.message.device_lag,
+            ),
+            EventTimeBasis::ReceivedAt => ("received_at", received_at),
         };
+
+        // This fixture isolates projection ordering. The resolver would mark
+        // the overlapping bindings ambiguous; the history insert trigger
+        // still checks each candidate's source and binding lineage.
+        let source = id.observation_id();
         sqlx::query(indoc::indoc! { r"
             INSERT INTO history.asset_property_changes (
                 tenant_id,
@@ -313,4 +415,10 @@ impl WinnerFixture {
         assert_eq!(persisted.id(), expected, "PostgreSQL: {label}");
         Ok(())
     }
+}
+
+// Successive rounds have later event times, so their candidates can compete for
+// the same property without an earlier round's winner affecting the result.
+fn received_at(round: usize) -> Result<i64, TryFromIntError> {
+    Ok(10_000 + 10 * i64::try_from(round)?)
 }

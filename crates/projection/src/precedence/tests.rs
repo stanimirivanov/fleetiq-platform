@@ -153,6 +153,30 @@ fn each_immutable_identity_field_can_break_an_event_time_tie() {
 }
 
 #[test]
+fn package_id_precedes_version_which_precedes_output_index() {
+    let higher_package = Change {
+        package: "vendor.package-9",
+        ..BASE
+    }
+    .stored();
+    let higher_version = Change {
+        package_version: "9",
+        ..BASE
+    }
+    .stored();
+    let higher_output = Change { output: 10, ..BASE }.stored();
+
+    assert_eq!(
+        compare_precedence(&higher_package, &higher_version),
+        Ordering::Greater
+    );
+    assert_eq!(
+        compare_precedence(&higher_version, &higher_output),
+        Ordering::Greater
+    );
+}
+
+#[test]
 fn later_event_wins_even_with_an_earlier_receipt_and_lower_identity() {
     let older = Change {
         message: "message-9",

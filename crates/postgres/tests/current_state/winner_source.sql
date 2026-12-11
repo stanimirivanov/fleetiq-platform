@@ -1,5 +1,4 @@
--- Populate one complete immutable decoder result. Candidates with the same
--- message identity reuse this result, including both timestamp facts.
+-- Populate one complete immutable decoder result for a new message.
 WITH accepted AS (
     INSERT INTO ingestion.accepted_messages (
         tenant_id,
@@ -17,8 +16,6 @@ WITH accepted AS (
         $3,
         $4,
         ''::bytea)
-ON CONFLICT
-    DO NOTHING
 RETURNING tenant_id,
     message_id,
     protocol_package_id,
