@@ -17,9 +17,7 @@ use fleetiq_domain::{
     PropertyDefinitionId, PropertyDefinitionRef, RecordRevision, RecordedRevision, SignalSource,
     SignalTarget, SourceSignalId,
 };
-use fleetiq_metadata::{
-    SignalBindingSnapshotPage, SignalBindingSnapshotPageQuery, SignalBindingSnapshotQuery,
-};
+use fleetiq_metadata::{LookaheadRows, SignalBindingSnapshotPageQuery, SignalBindingSnapshotQuery};
 use tower::ServiceExt;
 
 use crate::contract_test_support::assert_published_example;
@@ -122,12 +120,13 @@ impl SignalBindingRepository for TestBindings {
         ready(Ok(Vec::new()))
     }
 
-    fn find_for_source_page(
+    fn find_for_source_page_rows(
         &self,
         tenant_id: &TenantId,
         source: &SignalSource,
         query: &SignalBindingSnapshotPageQuery,
-    ) -> impl Future<Output = Result<SignalBindingSnapshotPage, Self::Error>> + Send {
+    ) -> impl Future<Output = Result<LookaheadRows<SignalBinding, SignalBindingId>, Self::Error>> + Send
+    {
         assert_eq!(tenant_id.as_str(), "tenant-a");
         assert_eq!(source.device_asset_id().as_str(), "gateway-1");
         assert_eq!(source.endpoint_id().as_str(), "can-primary");
@@ -138,23 +137,25 @@ impl SignalBindingRepository for TestBindings {
         ready(
             self.result
                 .clone()
-                .map(|binding| SignalBindingSnapshotPage::new(binding.into_iter().collect(), None)),
+                .map(|binding| LookaheadRows::in_byte_order(binding.into_iter().collect())),
         )
     }
 
-    fn find_for_target_page(
+    fn find_for_target_page_rows(
         &self,
         tenant_id: &TenantId,
         asset_id: &AssetId,
         query: &SignalBindingSnapshotPageQuery,
-    ) -> impl Future<Output = Result<Option<SignalBindingSnapshotPage>, Self::Error>> + Send {
+    ) -> impl Future<
+        Output = Result<Option<LookaheadRows<SignalBinding, SignalBindingId>>, Self::Error>,
+    > + Send {
         assert_eq!(tenant_id.as_str(), "tenant-a");
         assert_eq!(query.snapshot().effective_at().get(), 1_500);
         assert_eq!(query.snapshot().known_at().get(), 2_500);
         self.calls.fetch_add(1, Ordering::SeqCst);
         ready(self.result.clone().map(|binding| {
             (asset_id.as_str() != "missing-asset")
-                .then(|| SignalBindingSnapshotPage::new(binding.into_iter().collect(), None))
+                .then(|| LookaheadRows::in_byte_order(binding.into_iter().collect()))
         }))
     }
 }

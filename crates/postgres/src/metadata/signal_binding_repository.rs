@@ -4,7 +4,7 @@ use fleetiq_domain::{
     AssetId, RecordRevision, SignalBinding, SignalBindingId, SignalSource, TenantId,
 };
 use fleetiq_metadata::{
-    SignalBindingRepository, SignalBindingSnapshotPage, SignalBindingSnapshotPageQuery,
+    LookaheadRows, SignalBindingRepository, SignalBindingSnapshotPageQuery,
     SignalBindingSnapshotQuery,
 };
 use fleetiq_semantics::SignalBindingView;
@@ -58,22 +58,25 @@ impl SignalBindingRepository for PostgresSignalBindingRepository {
         self.find_source_snapshot(tenant_id, source, query)
     }
 
-    fn find_for_source_page(
+    fn find_for_source_page_rows(
         &self,
         tenant_id: &TenantId,
         source: &SignalSource,
         query: &SignalBindingSnapshotPageQuery,
-    ) -> impl Future<Output = Result<SignalBindingSnapshotPage, Self::Error>> + Send {
-        self.find_source_snapshot_page(tenant_id, source, query)
+    ) -> impl Future<Output = Result<LookaheadRows<SignalBinding, SignalBindingId>, Self::Error>> + Send
+    {
+        self.find_source_snapshot_rows(tenant_id, source, query)
     }
 
-    fn find_for_target_page(
+    fn find_for_target_page_rows(
         &self,
         tenant_id: &TenantId,
         asset_id: &AssetId,
         query: &SignalBindingSnapshotPageQuery,
-    ) -> impl Future<Output = Result<Option<SignalBindingSnapshotPage>, Self::Error>> + Send {
-        self.find_target_snapshot_page(tenant_id, asset_id, query)
+    ) -> impl Future<
+        Output = Result<Option<LookaheadRows<SignalBinding, SignalBindingId>>, Self::Error>,
+    > + Send {
+        self.find_target_snapshot_rows(tenant_id, asset_id, query)
     }
 }
 

@@ -11,14 +11,20 @@ use fleetiq_domain::{
     RelationshipTypeId, RelationshipTypeRef, TenantId, UnixTimeMillis,
 };
 use fleetiq_metadata::{
-    AssetRepository, DefinitionRepository, RelationshipRepository, RelationshipSnapshotPageQuery,
-    RelationshipSnapshotQuery,
+    AssetRepository, DefinitionRepository, RelationshipApplicationService, RelationshipRepository,
+    RelationshipSnapshotPageQuery, RelationshipSnapshotQuery,
 };
 use fleetiq_postgres::{
     PostgresAssetRepository, PostgresDefinitionRepository, PostgresRelationshipRepository,
     PostgresRepositoryError,
 };
 use sqlx::PgPool;
+
+#[path = "support/metadata_authorization.rs"]
+mod metadata_authorization;
+mod support;
+
+use metadata_authorization::metadata_read;
 
 fn tenant_id(value: &str) -> TenantId {
     TenantId::new(value).expect("test tenant ID should be valid")
@@ -128,9 +134,10 @@ async fn paged_snapshot_preserves_latest_known_revision_and_exclusive_cursor(
         ))
         .await?;
     let early = RelationshipSnapshotQuery::new(UnixTimeMillis::new(50), UnixTimeMillis::new(150));
-    let first = repository
+    let service = RelationshipApplicationService::new(repository);
+    let first = service
         .find_for_asset_page(
-            &tenant,
+            metadata_read(&tenant).await,
             &asset_id("assembly-a"),
             &RelationshipSnapshotPageQuery::new(early, 1, None)?,
         )
@@ -141,9 +148,9 @@ async fn paged_snapshot_preserves_latest_known_revision_and_exclusive_cursor(
         first.next_after().map(AssetRelationshipId::as_str),
         Some("relationship-a")
     );
-    let second = repository
+    let second = service
         .find_for_asset_page(
-            &tenant,
+            metadata_read(&tenant).await,
             &asset_id("assembly-a"),
             &RelationshipSnapshotPageQuery::new(early, 1, first.next_after().cloned())?,
         )
@@ -155,9 +162,9 @@ async fn paged_snapshot_preserves_latest_known_revision_and_exclusive_cursor(
         Some("relationship-b")
     );
     let late = RelationshipSnapshotQuery::new(UnixTimeMillis::new(50), UnixTimeMillis::new(250));
-    let after_correction = repository
+    let after_correction = service
         .find_for_asset_page(
-            &tenant,
+            metadata_read(&tenant).await,
             &asset_id("assembly-a"),
             &RelationshipSnapshotPageQuery::new(late, 1, first.next_after().cloned())?,
         )
@@ -169,9 +176,9 @@ async fn paged_snapshot_preserves_latest_known_revision_and_exclusive_cursor(
     );
     assert!(after_correction.next_after().is_none());
     assert!(
-        repository
+        service
             .find_for_asset_page(
-                &tenant,
+                metadata_read(&tenant).await,
                 &asset_id("missing"),
                 &RelationshipSnapshotPageQuery::new(early, 1, None)?,
             )
@@ -179,9 +186,9 @@ async fn paged_snapshot_preserves_latest_known_revision_and_exclusive_cursor(
             .is_none()
     );
     assert_eq!(
-        repository
+        service
             .find_for_asset_page(
-                &other,
+                metadata_read(&other).await,
                 &asset_id("assembly-a"),
                 &RelationshipSnapshotPageQuery::new(early, 1, None)?,
             )

@@ -2,8 +2,7 @@ use std::future::Future;
 
 use fleetiq_domain::{AssetId, AssetRelationship, AssetRelationshipId, RecordRevision, TenantId};
 use fleetiq_metadata::{
-    RelationshipRepository, RelationshipSnapshotPage, RelationshipSnapshotPageQuery,
-    RelationshipSnapshotQuery,
+    LookaheadRows, RelationshipRepository, RelationshipSnapshotPageQuery, RelationshipSnapshotQuery,
 };
 use sqlx::PgPool;
 
@@ -55,12 +54,14 @@ impl RelationshipRepository for PostgresRelationshipRepository {
         self.find_asset_snapshot(tenant_id, asset_id, query)
     }
 
-    fn find_for_asset_page(
+    fn find_for_asset_page_rows(
         &self,
         tenant_id: &TenantId,
         asset_id: &AssetId,
         query: &RelationshipSnapshotPageQuery,
-    ) -> impl Future<Output = Result<Option<RelationshipSnapshotPage>, Self::Error>> + Send {
-        self.find_asset_snapshot_page(tenant_id, asset_id, query)
+    ) -> impl Future<
+        Output = Result<Option<LookaheadRows<AssetRelationship, AssetRelationshipId>>, Self::Error>,
+    > + Send {
+        self.find_asset_snapshot_rows(tenant_id, asset_id, query)
     }
 }

@@ -13,8 +13,8 @@ use fleetiq_domain::{
 };
 
 use crate::{
-    AccessDecision, AuthorizedTenant, ManageMetadata, ReadMetadata, RelationshipRepository,
-    RelationshipSnapshotPage, RelationshipSnapshotPageQuery, RelationshipSnapshotQuery,
+    AccessDecision, AuthorizedTenant, InvalidMetadataPage, LookaheadRows, ManageMetadata,
+    ReadMetadata, RelationshipRepository, RelationshipSnapshotPageQuery, RelationshipSnapshotQuery,
     TenantAccessPolicy, TenantAccessRequest, TenantAuthorizationService,
 };
 
@@ -45,6 +45,7 @@ struct RecordingRelationshipRepository {
     fail: bool,
     exact_revision: Option<AssetRelationship>,
     snapshot: Vec<AssetRelationship>,
+    asset_missing: bool,
 }
 
 impl RecordingRelationshipRepository {
@@ -123,12 +124,14 @@ impl RelationshipRepository for RecordingRelationshipRepository {
         })
     }
 
-    fn find_for_asset_page(
+    fn find_for_asset_page_rows(
         &self,
         tenant_id: &TenantId,
         asset_id: &AssetId,
         query: &RelationshipSnapshotPageQuery,
-    ) -> impl Future<Output = Result<Option<RelationshipSnapshotPage>, Self::Error>> + Send {
+    ) -> impl Future<
+        Output = Result<Option<LookaheadRows<AssetRelationship, AssetRelationshipId>>, Self::Error>,
+    > + Send {
         self.record(RepositoryCall::FindForAssetPage(
             tenant_id.clone(),
             asset_id.clone(),
@@ -137,10 +140,7 @@ impl RelationshipRepository for RecordingRelationshipRepository {
         ready(if self.fail {
             Err(TestRepositoryError)
         } else {
-            Ok(Some(RelationshipSnapshotPage::new(
-                self.snapshot.clone(),
-                None,
-            )))
+            Ok((!self.asset_missing).then(|| LookaheadRows::in_byte_order(self.snapshot.clone())))
         })
     }
 }
@@ -285,9 +285,13 @@ async fn authorization<A: crate::TenantActionMarker>(tenant: &str) -> Authorized
 }
 
 fn relationship(tenant: &str) -> AssetRelationship {
+    relationship_with_id(tenant, "relationship-1")
+}
+
+fn relationship_with_id(tenant: &str, id: &str) -> AssetRelationship {
     AssetRelationship::new(
         tenant_id(tenant),
-        AssetRelationshipId::new("relationship-1").expect("valid relationship ID"),
+        AssetRelationshipId::new(id).expect("valid relationship ID"),
         RecordedRevision::new(
             RecordRevision::new(1).expect("valid record revision"),
             UnixTimeMillis::new(2_000),
@@ -307,4 +311,87 @@ fn relationship(tenant: &str) -> AssetRelationship {
 
 fn tenant_id(value: &str) -> TenantId {
     TenantId::new(value).expect("valid tenant ID")
+}
+
+#[tokio::test]
+async fn relationship_page_rejects_repeated_lookahead_key() {
+    let entry = relationship("tenant-a");
+    let repository = RecordingRelationshipRepository {
+        snapshot: vec![entry.clone(), entry],
+        ..RecordingRelationshipRepository::default()
+    };
+    let service = RelationshipApplicationService::new(repository);
+    let query = RelationshipSnapshotPageQuery::new(
+        RelationshipSnapshotQuery::new(UnixTimeMillis::new(1_500), UnixTimeMillis::new(2_500)),
+        1,
+        None,
+    )
+    .unwrap();
+
+    let result = service
+        .find_for_asset_page(
+            read_authorization("tenant-a").await,
+            &AssetId::new("assembly-a").unwrap(),
+            &query,
+        )
+        .await;
+    assert!(matches!(
+        result,
+        Err(RelationshipApplicationError::InvalidPage(
+            InvalidMetadataPage::NonAdvancingKey
+        ))
+    ));
+}
+
+#[tokio::test]
+async fn relationship_page_derives_continuation_and_distinguishes_an_absent_asset() {
+    let first = relationship_with_id("tenant-a", "relationship-a");
+    let last = relationship_with_id("tenant-a", "relationship-b");
+    let snapshot =
+        RelationshipSnapshotQuery::new(UnixTimeMillis::new(1_500), UnixTimeMillis::new(2_500));
+    let asset = AssetId::new("assembly-a").unwrap();
+    let query = RelationshipSnapshotPageQuery::new(snapshot, 1, None).unwrap();
+
+    let page = RelationshipApplicationService::new(RecordingRelationshipRepository {
+        snapshot: vec![first.clone(), last.clone()],
+        ..RecordingRelationshipRepository::default()
+    })
+    .find_for_asset_page(read_authorization("tenant-a").await, &asset, &query)
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(page.relationships(), &[first]);
+    assert_eq!(
+        page.next_after().map(AssetRelationshipId::as_str),
+        Some("relationship-a")
+    );
+
+    let next = RelationshipSnapshotPageQuery::new(snapshot, 1, page.next_after().cloned()).unwrap();
+    let page = RelationshipApplicationService::new(RecordingRelationshipRepository {
+        snapshot: vec![last.clone()],
+        ..RecordingRelationshipRepository::default()
+    })
+    .find_for_asset_page(read_authorization("tenant-a").await, &asset, &next)
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(page.relationships(), &[last]);
+    assert!(page.next_after().is_none());
+
+    let empty = RelationshipApplicationService::new(RecordingRelationshipRepository::default())
+        .find_for_asset_page(read_authorization("tenant-a").await, &asset, &query)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(empty.relationships(), []);
+    assert!(empty.next_after().is_none());
+
+    let absent = RelationshipApplicationService::new(RecordingRelationshipRepository {
+        asset_missing: true,
+        ..RecordingRelationshipRepository::default()
+    })
+    .find_for_asset_page(read_authorization("tenant-a").await, &asset, &query)
+    .await
+    .unwrap();
+    assert!(absent.is_none());
 }

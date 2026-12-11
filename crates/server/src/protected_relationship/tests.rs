@@ -19,7 +19,7 @@ use fleetiq_domain::{
     RelationshipTypeRef, UnixTimeMillis,
 };
 use fleetiq_metadata::{
-    AssetRepository, DefinitionRepository, RelationshipSnapshotPage, RelationshipSnapshotPageQuery,
+    AssetRepository, DefinitionRepository, LookaheadRows, RelationshipSnapshotPageQuery,
     RelationshipSnapshotQuery,
 };
 use fleetiq_postgres::{PostgresAssetRepository, PostgresDefinitionRepository};
@@ -120,15 +120,19 @@ impl RelationshipRepository for TestRelationships {
         ready(Ok(Vec::new()))
     }
 
-    fn find_for_asset_page(
+    fn find_for_asset_page_rows(
         &self,
         _: &TenantId,
         _: &AssetId,
         _: &RelationshipSnapshotPageQuery,
-    ) -> impl Future<Output = Result<Option<RelationshipSnapshotPage>, Self::Error>> + Send {
-        ready(self.result.clone().map(|item| {
-            item.map(|relationship| RelationshipSnapshotPage::new(vec![relationship], None))
-        }))
+    ) -> impl Future<
+        Output = Result<Option<LookaheadRows<AssetRelationship, AssetRelationshipId>>, Self::Error>,
+    > + Send {
+        ready(
+            self.result.clone().map(|item| {
+                item.map(|relationship| LookaheadRows::in_byte_order(vec![relationship]))
+            }),
+        )
     }
 }
 
@@ -347,6 +351,26 @@ async fn snapshot_requires_explicit_times_and_bounded_page_size() {
             .status(),
         StatusCode::FORBIDDEN
     );
+}
+
+#[tokio::test]
+async fn snapshot_reports_invalid_adapter_rows_as_a_generic_internal_error() {
+    let path = format!("{SNAPSHOT_PATH}&after=relationship-1");
+    let response = router(
+        true,
+        Ok(Some(sample_relationship(1, "component-b"))),
+        Arc::default(),
+    )
+    .oneshot(request(&path, Some(TOKEN)))
+    .await
+    .unwrap();
+
+    assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    let body = to_bytes(response.into_body(), 4096).await.unwrap();
+    let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(body["type"], "urn:fleetiq:problem:internal-error");
+    assert_eq!(body["title"], "Internal server error");
 }
 
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]

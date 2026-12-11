@@ -21,6 +21,7 @@ mod definition_repository;
 mod definition_service;
 mod device_repository;
 mod device_service;
+mod pagination;
 mod registration;
 mod relationship_repository;
 mod relationship_service;
@@ -37,6 +38,7 @@ pub use definition_repository::DefinitionRepository;
 pub use definition_service::{DefinitionApplicationError, DefinitionApplicationService};
 pub use device_repository::DeviceRepository;
 pub use device_service::{DeviceApplicationError, DeviceApplicationService};
+pub use pagination::{InvalidMetadataPage, LookaheadRow, LookaheadRows};
 pub use relationship_repository::{
     InvalidRelationshipPageLimit, RelationshipRepository, RelationshipSnapshotPage,
     RelationshipSnapshotPageQuery, RelationshipSnapshotQuery,
@@ -52,8 +54,9 @@ pub use signal_binding_repository::{
 pub use signal_binding_service::{SignalBindingApplicationError, SignalBindingApplicationService};
 
 pub use definition_catalogue::{
-    DefinitionCataloguePage, DefinitionCatalogueQuery, DefinitionCatalogueRepository,
-    DefinitionCatalogueService, DefinitionSummary, InvalidDefinitionCatalogueQuery,
+    DefinitionCatalogueError, DefinitionCataloguePage, DefinitionCatalogueQuery,
+    DefinitionCatalogueRepository, DefinitionCatalogueService, DefinitionSummary,
+    InvalidDefinitionCatalogueQuery,
 };
 pub use definition_publication::{
     DefinitionPublicationError, DefinitionPublicationOutcome, DefinitionPublicationRepository,

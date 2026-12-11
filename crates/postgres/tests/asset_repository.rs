@@ -8,9 +8,17 @@ use fleetiq_domain::{
     Asset, AssetId, AssetName, AssetTypeId, AssetTypeRef, DefinitionVersion, ExternalIdentifier,
     ExternalIdentifierAuthority, ExternalIdentifierKind, ExternalIdentifierValue, TenantId,
 };
-use fleetiq_metadata::{AssetCatalogueEntry, AssetPageQuery, AssetRepository};
+use fleetiq_metadata::{
+    AssetApplicationService, AssetCatalogueEntry, AssetPageQuery, AssetRepository,
+};
 use fleetiq_postgres::{PostgresAssetRepository, PostgresAssetRepositoryError};
 use sqlx::PgPool;
+
+#[path = "support/metadata_authorization.rs"]
+mod metadata_authorization;
+mod support;
+
+use metadata_authorization::metadata_read;
 
 fn tenant_id(value: &str) -> TenantId {
     TenantId::new(value).expect("test tenant ID should be valid")
@@ -166,32 +174,88 @@ async fn catalogue_pages_asset_summaries_in_tenant_id_order(
         repository.insert(value).await?;
     }
 
-    let first_page = repository
-        .list_page(&tenant_id("tenant-a"), &AssetPageQuery::new(2, None)?)
+    let service = AssetApplicationService::new(repository);
+    let tenant = tenant_id("tenant-a");
+    let first_page = service
+        .list_page(metadata_read(&tenant).await, &AssetPageQuery::new(2, None)?)
         .await?;
     assert_eq!(first_page.assets(), &[summary(&first), summary(&second)]);
     assert_eq!(first_page.next_after(), Some(first_page.assets()[1].id()));
-    let second_page = repository
+    let second_page = service
         .list_page(
-            &tenant_id("tenant-a"),
+            metadata_read(&tenant).await,
             &AssetPageQuery::new(2, first_page.next_after().cloned())?,
         )
         .await?;
     assert_eq!(second_page.assets(), &[summary(&third)]);
     assert_eq!(second_page.next_after(), None);
-    let other_page = repository
-        .list_page(&tenant_id("tenant-b"), &AssetPageQuery::new(2, None)?)
+    let other_page = service
+        .list_page(
+            metadata_read(&tenant_id("tenant-b")).await,
+            &AssetPageQuery::new(2, None)?,
+        )
         .await?;
     assert_eq!(other_page.assets(), &[summary(&other)]);
     assert_eq!(other_page.next_after(), None);
-    let empty = repository
+    let empty = service
         .list_page(
-            &tenant_id("tenant-a"),
+            metadata_read(&tenant).await,
             &AssetPageQuery::new(2, Some(AssetId::new("asset-z")?))?,
         )
         .await?;
     assert_eq!(empty.assets().len(), 0);
     assert_eq!(empty.next_after(), None);
+    Ok(())
+}
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn catalogue_pages_assets_in_native_collation_order(
+    pool: PgPool,
+) -> Result<(), Box<dyn Error>> {
+    // The test database gives asset IDs a collation that reverses the byte-order cursor boundary.
+    sqlx::query(indoc::indoc! {r#"
+        ALTER TABLE metadata.assets
+            ALTER COLUMN asset_id TYPE text COLLATE "en-US-x-icu"
+    "#})
+    .execute(&pool)
+    .await?;
+    let tenant = tenant_id("tenant-a");
+    seed_tenant_and_asset_type(&pool, tenant.as_str()).await?;
+    let repository = PostgresAssetRepository::new(pool.clone());
+    for id in ["asset-z", "asset-B", "asset-a"] {
+        repository.insert(&asset(tenant.as_str(), id, id)).await?;
+    }
+    let native_order = sqlx::query_scalar!(
+        "SELECT asset_id FROM metadata.assets WHERE tenant_id = $1 ORDER BY asset_id",
+        tenant.as_str()
+    )
+    .fetch_all(&pool)
+    .await?;
+    assert_eq!(native_order.len(), 3);
+    assert!(native_order[0] > native_order[1]);
+
+    let service = AssetApplicationService::new(repository);
+    let first_page = service
+        .list_page(metadata_read(&tenant).await, &AssetPageQuery::new(1, None)?)
+        .await?;
+    assert_eq!(first_page.assets().len(), 1);
+    let first_id = first_page.assets()[0].id();
+    assert_eq!(first_id.as_str(), native_order[0]);
+    assert_eq!(first_page.next_after(), Some(first_id));
+
+    let second_page = service
+        .list_page(
+            metadata_read(&tenant).await,
+            &AssetPageQuery::new(2, first_page.next_after().cloned())?,
+        )
+        .await?;
+    let second_page_ids: Vec<_> = second_page
+        .assets()
+        .iter()
+        .map(|asset| asset.id().as_str())
+        .collect();
+    assert_eq!(second_page_ids, native_order[1..]);
+    assert_eq!(second_page.next_after(), None);
     Ok(())
 }
 

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            WITH candidate_bindings AS (\n                SELECT DISTINCT binding_id\n                FROM metadata.signal_binding_revisions\n                WHERE tenant_id = $1\n                    AND source_device_asset_id = $2\n                    AND source_endpoint_id = $3\n                    AND source_signal_id = $4\n                    AND recorded_at_ms <= $6\n                    AND ($7::text IS NULL\n                        OR binding_id > $7)\n            ),\n            known_bindings AS (\n                SELECT revision.*\n                FROM candidate_bindings AS candidate\n                    CROSS JOIN LATERAL (\n                        SELECT stored_revision.*\n                        FROM metadata.signal_binding_revisions AS stored_revision\n                        WHERE stored_revision.tenant_id = $1\n                            AND stored_revision.binding_id = candidate.binding_id\n                            AND stored_revision.recorded_at_ms <= $6\n                        ORDER BY stored_revision.revision DESC\n                        LIMIT 1) AS revision\n            )\n            SELECT binding_id,\n                revision,\n                recorded_at_ms,\n                source_device_asset_id,\n                source_endpoint_id,\n                source_signal_id,\n                target_asset_id,\n                target_property_id,\n                target_property_version,\n                effective_start_ms,\n                effective_end_ms\n            FROM known_bindings\n            WHERE source_device_asset_id = $2\n                AND source_endpoint_id = $3\n                AND source_signal_id = $4\n                AND effective_start_ms <= $5\n                AND (effective_end_ms IS NULL\n                    OR $5 < effective_end_ms)\n            ORDER BY binding_id\n            LIMIT $8\n            ",
+  "query": "\n            WITH candidate_bindings AS (\n                SELECT DISTINCT binding_id\n                FROM metadata.signal_binding_revisions\n                WHERE tenant_id = $1\n                    AND target_asset_id = $2\n                    AND recorded_at_ms <= $4\n                    AND ($5::text IS NULL\n                        OR binding_id > $5)\n            ),\n            known_bindings AS (\n                SELECT revision.*\n                FROM candidate_bindings AS candidate\n                    CROSS JOIN LATERAL (\n                        SELECT stored_revision.*\n                        FROM metadata.signal_binding_revisions AS stored_revision\n                        WHERE stored_revision.tenant_id = $1\n                            AND stored_revision.binding_id = candidate.binding_id\n                            AND stored_revision.recorded_at_ms <= $4\n                        ORDER BY stored_revision.revision DESC\n                        LIMIT 1) AS revision\n            ),\n            bounded AS (\n                SELECT binding_id,\n                    revision,\n                    recorded_at_ms,\n                    source_device_asset_id,\n                    source_endpoint_id,\n                    source_signal_id,\n                    target_asset_id,\n                    target_property_id,\n                    target_property_version,\n                    effective_start_ms,\n                    effective_end_ms\n                FROM known_bindings\n                WHERE target_asset_id = $2\n                    AND effective_start_ms <= $3\n                    AND (effective_end_ms IS NULL\n                        OR $3 < effective_end_ms)\n                ORDER BY binding_id\n                LIMIT $6\n            ),\n            witnessed AS (\n                SELECT bounded.*,\n                    lag(binding_id, 1, $5) OVER (ORDER BY binding_id) AS predecessor\n                FROM bounded\n            )\n            SELECT witnessed.*,\n                (predecessor IS NULL\n                    OR predecessor < binding_id) AS \"advances!\"\n            FROM witnessed\n            ORDER BY binding_id\n            ",
   "describe": {
     "columns": [
       {
@@ -123,12 +123,22 @@
             "name": "effective_end_ms"
           }
         }
+      },
+      {
+        "ordinal": 11,
+        "name": "predecessor",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 12,
+        "name": "advances!",
+        "type_info": "Bool",
+        "origin": "Expression"
       }
     ],
     "parameters": {
       "Left": [
-        "Text",
-        "Text",
         "Text",
         "Text",
         "Int8",
@@ -148,8 +158,10 @@
       false,
       false,
       false,
-      true
+      true,
+      null,
+      null
     ]
   },
-  "hash": "a7c887c25cd998d0ac9fb25533fdb3ade7a62f67e4ede418141e6c8d419bb01a"
+  "hash": "298a8674acff216cd879e1143a018c471865b646aecc5ca9a54292c7e66e3386"
 }

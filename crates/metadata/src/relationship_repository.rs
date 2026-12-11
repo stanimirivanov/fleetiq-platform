@@ -4,6 +4,8 @@ use fleetiq_domain::{
     AssetId, AssetRelationship, AssetRelationshipId, RecordRevision, TenantId, UnixTimeMillis,
 };
 
+use crate::{InvalidMetadataPage, LookaheadRows, pagination::KeysetPage};
+
 /// Selects the relationship facts visible at two independent time dimensions.
 ///
 /// `effective_at` describes when the relationship applied in the physical
@@ -78,31 +80,31 @@ impl Error for InvalidRelationshipPageLimit {}
 
 /// One ordered page of relationship revisions for an existing asset.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct RelationshipSnapshotPage {
-    relationships: Vec<AssetRelationship>,
-    next_after: Option<AssetRelationshipId>,
-}
+pub struct RelationshipSnapshotPage(KeysetPage<AssetRelationship, AssetRelationshipId>);
 
 impl RelationshipSnapshotPage {
-    /// Creates a page assembled by a repository adapter.
-    pub fn new(
-        relationships: Vec<AssetRelationship>,
-        next_after: Option<AssetRelationshipId>,
-    ) -> Self {
-        Self {
-            relationships,
-            next_after,
-        }
+    pub(crate) fn from_lookahead(
+        query: &RelationshipSnapshotPageQuery,
+        entries: LookaheadRows<AssetRelationship, AssetRelationshipId>,
+    ) -> Result<Self, InvalidMetadataPage> {
+        KeysetPage::complete(
+            query.limit(),
+            query.after(),
+            entries,
+            |entry| Ok(entry.id()),
+            |id| (id.as_str(), ()),
+        )
+        .map(Self)
     }
 
     /// Returns relationship revisions in ascending stable-identity order.
     pub fn relationships(&self) -> &[AssetRelationship] {
-        &self.relationships
+        self.0.entries()
     }
 
     /// Returns the exclusive cursor for the next page, when one exists.
     pub fn next_after(&self) -> Option<&AssetRelationshipId> {
-        self.next_after.as_ref()
+        self.0.next()
     }
 }
 
@@ -161,14 +163,19 @@ pub trait RelationshipRepository: Send + Sync {
         query: RelationshipSnapshotQuery,
     ) -> impl Future<Output = Result<Vec<AssetRelationship>, Self::Error>> + Send;
 
-    /// Returns a bounded snapshot page, or `None` if the asset does not exist.
+    /// Reads at most limit+1 revisions, or `None` if the asset does not exist.
+    ///
+    /// Returns rows in strictly ascending stable-ID order after the cursor.
+    /// An existing asset without matching relationships has an empty batch.
     ///
     /// Implementations must choose the latest revision known at the recorded
     /// cutoff before filtering its current endpoints and effective interval.
-    fn find_for_asset_page(
+    fn find_for_asset_page_rows(
         &self,
         tenant_id: &TenantId,
         asset_id: &AssetId,
         query: &RelationshipSnapshotPageQuery,
-    ) -> impl Future<Output = Result<Option<RelationshipSnapshotPage>, Self::Error>> + Send;
+    ) -> impl Future<
+        Output = Result<Option<LookaheadRows<AssetRelationship, AssetRelationshipId>>, Self::Error>,
+    > + Send;
 }

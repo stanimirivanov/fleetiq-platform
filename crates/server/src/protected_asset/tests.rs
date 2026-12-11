@@ -17,6 +17,7 @@ use fleetiq_domain::{
     ActorId, AssetName, AssetTypeId, AssetTypeRef, DefinitionVersion, ExternalIdentifier,
     ExternalIdentifierAuthority, ExternalIdentifierKind, ExternalIdentifierValue, ExternalIdentity,
 };
+use fleetiq_metadata::LookaheadRows;
 use tower::ServiceExt;
 
 use crate::contract_test_support::assert_published_example;
@@ -109,11 +110,12 @@ impl AssetRepository for TestAssets {
         ready(Ok(self.asset.clone()))
     }
 
-    fn list_page<'a>(
+    fn list_entries<'a>(
         &'a self,
         tenant_id: &'a TenantId,
         query: &'a AssetPageQuery,
-    ) -> impl Future<Output = Result<fleetiq_metadata::AssetPage, Self::Error>> + Send + 'a {
+    ) -> impl Future<Output = Result<LookaheadRows<AssetCatalogueEntry, AssetId>, Self::Error>> + Send + 'a
+    {
         assert_eq!(tenant_id.as_str(), "tenant-a");
         self.calls.asset.fetch_add(1, Ordering::SeqCst);
         let assets = self
@@ -129,7 +131,7 @@ impl AssetRepository for TestAssets {
                 )
             })
             .collect();
-        ready(Ok(fleetiq_metadata::AssetPage::new(assets, None)))
+        ready(Ok(LookaheadRows::in_byte_order(assets)))
     }
 }
 

@@ -10,10 +10,17 @@ use fleetiq_domain::{
     SignalSource, SignalTarget, SourceSignalId, TenantId, UnixTimeMillis,
 };
 use fleetiq_metadata::{
-    SignalBindingRepository, SignalBindingSnapshotPageQuery, SignalBindingSnapshotQuery,
+    SignalBindingApplicationService, SignalBindingRepository, SignalBindingSnapshotPageQuery,
+    SignalBindingSnapshotQuery,
 };
 use fleetiq_postgres::{PostgresRepositoryError, PostgresSignalBindingRepository};
 use sqlx::PgPool;
+
+#[path = "support/metadata_authorization.rs"]
+mod metadata_authorization;
+mod support;
+
+use metadata_authorization::metadata_read;
 
 fn tenant_id(value: &str) -> TenantId {
     TenantId::new(value).expect("test tenant ID should be valid")
@@ -144,9 +151,10 @@ async fn paged_target_snapshot_preserves_corrections_cursor_and_asset_existence(
         .await?;
     let early = SignalBindingSnapshotQuery::new(UnixTimeMillis::new(50), UnixTimeMillis::new(150));
     let target = asset_id("power-system-1");
-    let first = repository
+    let service = SignalBindingApplicationService::new(repository);
+    let first = service
         .find_for_target_page(
-            &tenant,
+            metadata_read(&tenant).await,
             &target,
             &SignalBindingSnapshotPageQuery::new(early, 1, None)?,
         )
@@ -157,9 +165,9 @@ async fn paged_target_snapshot_preserves_corrections_cursor_and_asset_existence(
         first.next_after().map(SignalBindingId::as_str),
         Some("binding-a")
     );
-    let second = repository
+    let second = service
         .find_for_target_page(
-            &tenant,
+            metadata_read(&tenant).await,
             &target,
             &SignalBindingSnapshotPageQuery::new(early, 1, first.next_after().cloned())?,
         )
@@ -167,9 +175,9 @@ async fn paged_target_snapshot_preserves_corrections_cursor_and_asset_existence(
         .expect("target asset exists");
     assert_eq!(second.bindings()[0].id().as_str(), "binding-b");
     let late = SignalBindingSnapshotQuery::new(UnixTimeMillis::new(50), UnixTimeMillis::new(250));
-    let corrected = repository
+    let corrected = service
         .find_for_target_page(
-            &tenant,
+            metadata_read(&tenant).await,
             &target,
             &SignalBindingSnapshotPageQuery::new(late, 1, first.next_after().cloned())?,
         )
@@ -177,9 +185,9 @@ async fn paged_target_snapshot_preserves_corrections_cursor_and_asset_existence(
         .expect("target asset exists");
     assert_eq!(corrected.bindings()[0].id().as_str(), "binding-c");
     assert!(corrected.next_after().is_none());
-    let moved = repository
+    let moved = service
         .find_for_target_page(
-            &tenant,
+            metadata_read(&tenant).await,
             &asset_id("power-system-2"),
             &SignalBindingSnapshotPageQuery::new(late, 10, None)?,
         )
@@ -189,9 +197,9 @@ async fn paged_target_snapshot_preserves_corrections_cursor_and_asset_existence(
     assert_eq!(moved.bindings()[0].revision().get(), 2);
     assert_eq!(moved.bindings().len(), 1);
     assert_eq!(
-        repository
+        service
             .find_for_target_page(
-                &other,
+                metadata_read(&other).await,
                 &target,
                 &SignalBindingSnapshotPageQuery::new(early, 10, None)?,
             )
@@ -202,9 +210,9 @@ async fn paged_target_snapshot_preserves_corrections_cursor_and_asset_existence(
         0
     );
     assert_eq!(
-        repository
+        service
             .find_for_target_page(
-                &tenant,
+                metadata_read(&tenant).await,
                 &asset_id("gateway-1"),
                 &SignalBindingSnapshotPageQuery::new(early, 10, None)?,
             )
@@ -215,9 +223,9 @@ async fn paged_target_snapshot_preserves_corrections_cursor_and_asset_existence(
         0
     );
     assert!(
-        repository
+        service
             .find_for_target_page(
-                &tenant,
+                metadata_read(&tenant).await,
                 &asset_id("missing-asset"),
                 &SignalBindingSnapshotPageQuery::new(early, 10, None)?,
             )
@@ -252,9 +260,10 @@ async fn paged_source_snapshot_preserves_corrections_cursor_and_tenant_scope(
         .await?;
     let selected = source("gateway-1", "can-primary", "bus.voltage");
     let early = SignalBindingSnapshotQuery::new(UnixTimeMillis::new(50), UnixTimeMillis::new(150));
-    let first = repository
+    let service = SignalBindingApplicationService::new(repository);
+    let first = service
         .find_for_source_page(
-            &tenant,
+            metadata_read(&tenant).await,
             &selected,
             &SignalBindingSnapshotPageQuery::new(early, 1, None)?,
         )
@@ -264,18 +273,18 @@ async fn paged_source_snapshot_preserves_corrections_cursor_and_tenant_scope(
         first.next_after().map(SignalBindingId::as_str),
         Some("binding-a")
     );
-    let second = repository
+    let second = service
         .find_for_source_page(
-            &tenant,
+            metadata_read(&tenant).await,
             &selected,
             &SignalBindingSnapshotPageQuery::new(early, 1, first.next_after().cloned())?,
         )
         .await?;
     assert_eq!(second.bindings()[0].id().as_str(), "binding-b");
     let late = SignalBindingSnapshotQuery::new(UnixTimeMillis::new(50), UnixTimeMillis::new(250));
-    let corrected = repository
+    let corrected = service
         .find_for_source_page(
-            &tenant,
+            metadata_read(&tenant).await,
             &selected,
             &SignalBindingSnapshotPageQuery::new(late, 1, first.next_after().cloned())?,
         )
@@ -283,9 +292,9 @@ async fn paged_source_snapshot_preserves_corrections_cursor_and_tenant_scope(
     assert_eq!(corrected.bindings()[0].id().as_str(), "binding-c");
     assert!(corrected.next_after().is_none());
     assert_eq!(
-        repository
+        service
             .find_for_source_page(
-                &other,
+                metadata_read(&other).await,
                 &selected,
                 &SignalBindingSnapshotPageQuery::new(early, 1, None)?,
             )
@@ -295,9 +304,9 @@ async fn paged_source_snapshot_preserves_corrections_cursor_and_tenant_scope(
         0
     );
     assert_eq!(
-        repository
+        service
             .find_for_source_page(
-                &tenant,
+                metadata_read(&tenant).await,
                 &source("gateway-1", "can-primary", "unmapped.signal"),
                 &SignalBindingSnapshotPageQuery::new(early, 1, None)?,
             )

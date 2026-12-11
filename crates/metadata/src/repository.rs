@@ -2,6 +2,8 @@ use std::{error::Error, future::Future};
 
 use fleetiq_domain::{Asset, AssetId, AssetName, AssetTypeRef, TenantId};
 
+use crate::{InvalidMetadataPage, LookaheadRows, pagination::KeysetPage};
+
 /// A bounded catalogue projection; exact asset reads provide identifiers.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AssetCatalogueEntry {
@@ -96,25 +98,31 @@ impl Error for InvalidAssetPageLimit {}
 
 /// One ordered page of bounded tenant-owned asset summaries.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct AssetPage {
-    assets: Vec<AssetCatalogueEntry>,
-    next_after: Option<AssetId>,
-}
+pub struct AssetPage(KeysetPage<AssetCatalogueEntry, AssetId>);
 
 impl AssetPage {
-    /// Creates a page assembled by a repository adapter.
-    pub fn new(assets: Vec<AssetCatalogueEntry>, next_after: Option<AssetId>) -> Self {
-        Self { assets, next_after }
+    pub(crate) fn from_lookahead(
+        query: &AssetPageQuery,
+        entries: LookaheadRows<AssetCatalogueEntry, AssetId>,
+    ) -> Result<Self, InvalidMetadataPage> {
+        KeysetPage::complete(
+            query.limit(),
+            query.after(),
+            entries,
+            |entry| Ok(entry.id()),
+            |id| (id.as_str(), ()),
+        )
+        .map(Self)
     }
 
     /// Returns assets in ascending stable-ID order.
     pub fn assets(&self) -> &[AssetCatalogueEntry] {
-        &self.assets
+        self.0.entries()
     }
 
     /// Returns the exclusive cursor for the next page, if one exists.
     pub fn next_after(&self) -> Option<&AssetId> {
-        self.next_after.as_ref()
+        self.0.next()
     }
 }
 
@@ -141,12 +149,13 @@ pub trait AssetRepository: Send + Sync {
         asset_id: &'a AssetId,
     ) -> impl Future<Output = Result<Option<Asset>, Self::Error>> + Send + 'a;
 
-    /// Lists one bounded tenant page of asset summaries in stable-ID order.
-    /// External identifiers belong to the exact asset read, whose aggregate
-    /// child count is not currently bounded.
-    fn list_page<'a>(
+    /// Reads at most limit+1 tenant asset summaries in strictly ascending
+    /// stable-ID order starting after the exclusive cursor.
+    ///
+    /// External identifiers belong to the exact asset read.
+    fn list_entries<'a>(
         &'a self,
         tenant_id: &'a TenantId,
         query: &'a AssetPageQuery,
-    ) -> impl Future<Output = Result<AssetPage, Self::Error>> + Send + 'a;
+    ) -> impl Future<Output = Result<LookaheadRows<AssetCatalogueEntry, AssetId>, Self::Error>> + Send + 'a;
 }

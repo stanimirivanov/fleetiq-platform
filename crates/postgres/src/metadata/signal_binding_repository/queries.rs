@@ -3,10 +3,10 @@ use fleetiq_domain::{
     AssetId, RecordRevision, SignalBinding, SignalBindingId, SignalSource, TenantId,
 };
 use fleetiq_metadata::{
-    SignalBindingSnapshotPage, SignalBindingSnapshotPageQuery, SignalBindingSnapshotQuery,
+    LookaheadRow, LookaheadRows, SignalBindingSnapshotPageQuery, SignalBindingSnapshotQuery,
 };
 
-use crate::error::{PostgresRepositoryError, classify_database_error};
+use crate::error::{PostgresRepositoryError, classify_database_error, corrupt};
 
 use super::{PostgresSignalBindingRepository, row::SignalBindingRevisionRow};
 
@@ -17,12 +17,13 @@ impl PostgresSignalBindingRepository {
     /// current catalogue existence distinguishes `404` from an empty temporal
     /// snapshot. Candidate discovery must precede latest-known revision
     /// selection so a correction that moves a binding away is not resurrected.
-    pub(super) async fn find_target_snapshot_page(
+    pub(super) async fn find_target_snapshot_rows(
         &self,
         tenant_id: &TenantId,
         asset_id: &AssetId,
         query: &SignalBindingSnapshotPageQuery,
-    ) -> Result<Option<SignalBindingSnapshotPage>, PostgresRepositoryError> {
+    ) -> Result<Option<LookaheadRows<SignalBinding, SignalBindingId>>, PostgresRepositoryError>
+    {
         let exists = sqlx::query_scalar!(
             r"
             SELECT EXISTS (
@@ -43,8 +44,8 @@ impl PostgresSignalBindingRepository {
 
         let snapshot = query.snapshot();
         let rows = sqlx::query_as!(
-            SignalBindingRevisionRow,
-            r"
+            SignalBindingLookaheadRow,
+            r#"
             WITH candidate_bindings AS (
                 SELECT DISTINCT binding_id
                 FROM metadata.signal_binding_revisions
@@ -65,26 +66,38 @@ impl PostgresSignalBindingRepository {
                             AND stored_revision.recorded_at_ms <= $4
                         ORDER BY stored_revision.revision DESC
                         LIMIT 1) AS revision
+            ),
+            bounded AS (
+                SELECT binding_id,
+                    revision,
+                    recorded_at_ms,
+                    source_device_asset_id,
+                    source_endpoint_id,
+                    source_signal_id,
+                    target_asset_id,
+                    target_property_id,
+                    target_property_version,
+                    effective_start_ms,
+                    effective_end_ms
+                FROM known_bindings
+                WHERE target_asset_id = $2
+                    AND effective_start_ms <= $3
+                    AND (effective_end_ms IS NULL
+                        OR $3 < effective_end_ms)
+                ORDER BY binding_id
+                LIMIT $6
+            ),
+            witnessed AS (
+                SELECT bounded.*,
+                    lag(binding_id, 1, $5) OVER (ORDER BY binding_id) AS predecessor
+                FROM bounded
             )
-            SELECT binding_id,
-                revision,
-                recorded_at_ms,
-                source_device_asset_id,
-                source_endpoint_id,
-                source_signal_id,
-                target_asset_id,
-                target_property_id,
-                target_property_version,
-                effective_start_ms,
-                effective_end_ms
-            FROM known_bindings
-            WHERE target_asset_id = $2
-                AND effective_start_ms <= $3
-                AND (effective_end_ms IS NULL
-                    OR $3 < effective_end_ms)
+            SELECT witnessed.*,
+                (predecessor IS NULL
+                    OR predecessor < binding_id) AS "advances!"
+            FROM witnessed
             ORDER BY binding_id
-            LIMIT $6
-            ",
+            "#,
             tenant_id.as_str(),
             asset_id.as_str(),
             snapshot.effective_at().get(),
@@ -95,23 +108,23 @@ impl PostgresSignalBindingRepository {
         .fetch_all(&self.pool)
         .await
         .map_err(classify_database_error)?;
-        build_page(rows, tenant_id, query.limit()).map(Some)
+        lookahead_rows(rows, tenant_id).map(Some)
     }
 
     /// Reads at most `limit + 1` latest-known source attributions in keyset order.
     ///
     /// A source signal has no catalogue identity of its own, so an empty page
     /// is a valid answer even when no binding has ever selected that signal.
-    pub(super) async fn find_source_snapshot_page(
+    pub(super) async fn find_source_snapshot_rows(
         &self,
         tenant_id: &TenantId,
         source: &SignalSource,
         query: &SignalBindingSnapshotPageQuery,
-    ) -> Result<SignalBindingSnapshotPage, PostgresRepositoryError> {
+    ) -> Result<LookaheadRows<SignalBinding, SignalBindingId>, PostgresRepositoryError> {
         let snapshot = query.snapshot();
         let rows = sqlx::query_as!(
-            SignalBindingRevisionRow,
-            r"
+            SignalBindingLookaheadRow,
+            r#"
             WITH candidate_bindings AS (
                 SELECT DISTINCT binding_id
                 FROM metadata.signal_binding_revisions
@@ -134,28 +147,40 @@ impl PostgresSignalBindingRepository {
                             AND stored_revision.recorded_at_ms <= $6
                         ORDER BY stored_revision.revision DESC
                         LIMIT 1) AS revision
+            ),
+            bounded AS (
+                SELECT binding_id,
+                    revision,
+                    recorded_at_ms,
+                    source_device_asset_id,
+                    source_endpoint_id,
+                    source_signal_id,
+                    target_asset_id,
+                    target_property_id,
+                    target_property_version,
+                    effective_start_ms,
+                    effective_end_ms
+                FROM known_bindings
+                WHERE source_device_asset_id = $2
+                    AND source_endpoint_id = $3
+                    AND source_signal_id = $4
+                    AND effective_start_ms <= $5
+                    AND (effective_end_ms IS NULL
+                        OR $5 < effective_end_ms)
+                ORDER BY binding_id
+                LIMIT $8
+            ),
+            witnessed AS (
+                SELECT bounded.*,
+                    lag(binding_id, 1, $7) OVER (ORDER BY binding_id) AS predecessor
+                FROM bounded
             )
-            SELECT binding_id,
-                revision,
-                recorded_at_ms,
-                source_device_asset_id,
-                source_endpoint_id,
-                source_signal_id,
-                target_asset_id,
-                target_property_id,
-                target_property_version,
-                effective_start_ms,
-                effective_end_ms
-            FROM known_bindings
-            WHERE source_device_asset_id = $2
-                AND source_endpoint_id = $3
-                AND source_signal_id = $4
-                AND effective_start_ms <= $5
-                AND (effective_end_ms IS NULL
-                    OR $5 < effective_end_ms)
+            SELECT witnessed.*,
+                (predecessor IS NULL
+                    OR predecessor < binding_id) AS "advances!"
+            FROM witnessed
             ORDER BY binding_id
-            LIMIT $8
-            ",
+            "#,
             tenant_id.as_str(),
             source.device_asset_id().as_str(),
             source.endpoint_id().as_str(),
@@ -168,7 +193,7 @@ impl PostgresSignalBindingRepository {
         .fetch_all(&self.pool)
         .await
         .map_err(classify_database_error)?;
-        build_page(rows, tenant_id, query.limit())
+        lookahead_rows(rows, tenant_id)
     }
 
     /// Reads and validates one exact immutable binding revision.
@@ -282,21 +307,51 @@ impl PostgresSignalBindingRepository {
     }
 }
 
-fn build_page(
-    rows: Vec<SignalBindingRevisionRow>,
+// The bounded query projects predecessor evidence alongside the revision.
+struct SignalBindingLookaheadRow {
+    binding_id: String,
+    revision: BigDecimal,
+    recorded_at_ms: i64,
+    source_device_asset_id: String,
+    source_endpoint_id: String,
+    source_signal_id: String,
+    target_asset_id: String,
+    target_property_id: String,
+    target_property_version: i64,
+    effective_start_ms: i64,
+    effective_end_ms: Option<i64>,
+    predecessor: Option<String>,
+    advances: bool,
+}
+
+fn lookahead_rows(
+    rows: Vec<SignalBindingLookaheadRow>,
     tenant_id: &TenantId,
-    limit: u8,
-) -> Result<SignalBindingSnapshotPage, PostgresRepositoryError> {
-    let mut bindings = rows
+) -> Result<LookaheadRows<SignalBinding, SignalBindingId>, PostgresRepositoryError> {
+    let rows = rows
         .into_iter()
-        .map(|row| row.into_domain(tenant_id.clone()))
-        .collect::<Result<Vec<_>, _>>()?;
-    let has_more = bindings.len() > usize::from(limit);
-    bindings.truncate(usize::from(limit));
-    let next_after = if has_more {
-        bindings.last().map(|binding| binding.id().clone())
-    } else {
-        None
-    };
-    Ok(SignalBindingSnapshotPage::new(bindings, next_after))
+        .map(|row| {
+            let predecessor = row
+                .predecessor
+                .map(SignalBindingId::new)
+                .transpose()
+                .map_err(|error| corrupt("signal_binding_revisions.binding_id", error))?;
+            let entry = SignalBindingRevisionRow {
+                binding_id: row.binding_id,
+                revision: row.revision,
+                recorded_at_ms: row.recorded_at_ms,
+                source_device_asset_id: row.source_device_asset_id,
+                source_endpoint_id: row.source_endpoint_id,
+                source_signal_id: row.source_signal_id,
+                target_asset_id: row.target_asset_id,
+                target_property_id: row.target_property_id,
+                target_property_version: row.target_property_version,
+                effective_start_ms: row.effective_start_ms,
+                effective_end_ms: row.effective_end_ms,
+            }
+            .into_domain(tenant_id.clone())?;
+            Ok(LookaheadRow::new(entry, predecessor, row.advances))
+        })
+        .collect::<Result<Vec<_>, PostgresRepositoryError>>()?;
+    Ok(LookaheadRows::in_storage_order(rows))
 }

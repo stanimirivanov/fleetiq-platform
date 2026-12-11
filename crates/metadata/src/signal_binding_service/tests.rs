@@ -13,9 +13,10 @@ use fleetiq_domain::{
 };
 
 use crate::{
-    AccessDecision, AuthorizedTenant, ManageMetadata, ReadMetadata, SignalBindingRepository,
-    SignalBindingSnapshotPage, SignalBindingSnapshotPageQuery, SignalBindingSnapshotQuery,
-    TenantAccessPolicy, TenantAccessRequest, TenantAuthorizationService,
+    AccessDecision, AuthorizedTenant, InvalidMetadataPage, LookaheadRows, ManageMetadata,
+    ReadMetadata, SignalBindingRepository, SignalBindingSnapshotPageQuery,
+    SignalBindingSnapshotQuery, TenantAccessPolicy, TenantAccessRequest,
+    TenantAuthorizationService,
 };
 
 use super::{SignalBindingApplicationError, SignalBindingApplicationService};
@@ -46,6 +47,7 @@ struct RecordingSignalBindingRepository {
     fail: bool,
     exact_revision: Option<SignalBinding>,
     snapshot: Vec<SignalBinding>,
+    target_missing: bool,
 }
 
 impl RecordingSignalBindingRepository {
@@ -124,12 +126,13 @@ impl SignalBindingRepository for RecordingSignalBindingRepository {
         })
     }
 
-    fn find_for_source_page(
+    fn find_for_source_page_rows(
         &self,
         tenant_id: &TenantId,
         source: &SignalSource,
         query: &SignalBindingSnapshotPageQuery,
-    ) -> impl Future<Output = Result<SignalBindingSnapshotPage, Self::Error>> + Send {
+    ) -> impl Future<Output = Result<LookaheadRows<SignalBinding, SignalBindingId>, Self::Error>> + Send
+    {
         self.record(RepositoryCall::FindForSourcePage(
             tenant_id.clone(),
             source.clone(),
@@ -138,16 +141,18 @@ impl SignalBindingRepository for RecordingSignalBindingRepository {
         ready(if self.fail {
             Err(TestRepositoryError)
         } else {
-            Ok(SignalBindingSnapshotPage::new(self.snapshot.clone(), None))
+            Ok(LookaheadRows::in_byte_order(self.snapshot.clone()))
         })
     }
 
-    fn find_for_target_page(
+    fn find_for_target_page_rows(
         &self,
         tenant_id: &TenantId,
         asset_id: &AssetId,
         query: &SignalBindingSnapshotPageQuery,
-    ) -> impl Future<Output = Result<Option<SignalBindingSnapshotPage>, Self::Error>> + Send {
+    ) -> impl Future<
+        Output = Result<Option<LookaheadRows<SignalBinding, SignalBindingId>>, Self::Error>,
+    > + Send {
         self.record(RepositoryCall::FindForTargetPage(
             tenant_id.clone(),
             asset_id.clone(),
@@ -156,10 +161,7 @@ impl SignalBindingRepository for RecordingSignalBindingRepository {
         ready(if self.fail {
             Err(TestRepositoryError)
         } else {
-            Ok(Some(SignalBindingSnapshotPage::new(
-                self.snapshot.clone(),
-                None,
-            )))
+            Ok((!self.target_missing).then(|| LookaheadRows::in_byte_order(self.snapshot.clone())))
         })
     }
 }
@@ -307,9 +309,13 @@ async fn authorization<A: crate::TenantActionMarker>(tenant: &str) -> Authorized
 }
 
 fn binding(tenant: &str) -> SignalBinding {
+    binding_with_id(tenant, "binding-1")
+}
+
+fn binding_with_id(tenant: &str, id: &str) -> SignalBinding {
     SignalBinding::new(
         tenant_id(tenant),
-        SignalBindingId::new("binding-1").expect("valid binding ID"),
+        SignalBindingId::new(id).expect("valid binding ID"),
         RecordedRevision::new(
             RecordRevision::new(1).expect("valid record revision"),
             UnixTimeMillis::new(2_000),
@@ -333,4 +339,126 @@ fn binding(tenant: &str) -> SignalBinding {
 
 fn tenant_id(value: &str) -> TenantId {
     TenantId::new(value).expect("valid tenant ID")
+}
+
+#[tokio::test]
+async fn binding_pages_reject_rows_at_the_exclusive_cursor() {
+    let entry = binding("tenant-a");
+    let repository = RecordingSignalBindingRepository::returning(entry.clone());
+    let service = SignalBindingApplicationService::new(repository);
+    let query = SignalBindingSnapshotPageQuery::new(
+        SignalBindingSnapshotQuery::new(UnixTimeMillis::new(1_500), UnixTimeMillis::new(2_500)),
+        1,
+        Some(entry.id().clone()),
+    )
+    .unwrap();
+
+    let source_page = service
+        .find_for_source_page(read_authorization("tenant-a").await, entry.source(), &query)
+        .await;
+    let target_page = service
+        .find_for_target_page(
+            read_authorization("tenant-a").await,
+            entry.target().asset_id(),
+            &query,
+        )
+        .await;
+    assert!(matches!(
+        source_page,
+        Err(SignalBindingApplicationError::InvalidPage(
+            InvalidMetadataPage::NonAdvancingKey
+        ))
+    ));
+    assert!(matches!(
+        target_page,
+        Err(SignalBindingApplicationError::InvalidPage(
+            InvalidMetadataPage::NonAdvancingKey
+        ))
+    ));
+}
+
+#[tokio::test]
+async fn source_and_target_pages_derive_their_continuations() {
+    let first = binding_with_id("tenant-a", "binding-a");
+    let last = binding_with_id("tenant-a", "binding-b");
+    let source = first.source().clone();
+    let target = first.target().asset_id().clone();
+    let snapshot =
+        SignalBindingSnapshotQuery::new(UnixTimeMillis::new(1_500), UnixTimeMillis::new(2_500));
+    let query = SignalBindingSnapshotPageQuery::new(snapshot, 1, None).unwrap();
+    let service = SignalBindingApplicationService::new(RecordingSignalBindingRepository {
+        snapshot: vec![first.clone(), last.clone()],
+        ..RecordingSignalBindingRepository::default()
+    });
+
+    let source_page = service
+        .find_for_source_page(read_authorization("tenant-a").await, &source, &query)
+        .await
+        .unwrap();
+    let target_page = service
+        .find_for_target_page(read_authorization("tenant-a").await, &target, &query)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(source_page, target_page);
+    assert_eq!(source_page.bindings(), &[first]);
+    assert_eq!(
+        source_page.next_after().map(SignalBindingId::as_str),
+        Some("binding-a")
+    );
+
+    let next = SignalBindingSnapshotPageQuery::new(snapshot, 1, source_page.next_after().cloned())
+        .unwrap();
+    let service = SignalBindingApplicationService::new(RecordingSignalBindingRepository {
+        snapshot: vec![last.clone()],
+        ..RecordingSignalBindingRepository::default()
+    });
+    let last_source = service
+        .find_for_source_page(read_authorization("tenant-a").await, &source, &next)
+        .await
+        .unwrap();
+    let last_target = service
+        .find_for_target_page(read_authorization("tenant-a").await, &target, &next)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(last_source, last_target);
+    assert_eq!(last_source.bindings(), &[last]);
+    assert!(last_source.next_after().is_none());
+}
+
+#[tokio::test]
+async fn target_pages_distinguish_absent_assets_from_empty_snapshots() {
+    let entry = binding("tenant-a");
+    let asset = entry.target().asset_id();
+    let query = SignalBindingSnapshotPageQuery::new(
+        SignalBindingSnapshotQuery::new(UnixTimeMillis::new(1_500), UnixTimeMillis::new(2_500)),
+        1,
+        None,
+    )
+    .unwrap();
+    let service = SignalBindingApplicationService::new(RecordingSignalBindingRepository {
+        target_missing: true,
+        ..RecordingSignalBindingRepository::default()
+    });
+    let absent = service
+        .find_for_target_page(read_authorization("tenant-a").await, asset, &query)
+        .await
+        .unwrap();
+    assert!(absent.is_none());
+
+    let service = SignalBindingApplicationService::new(RecordingSignalBindingRepository::default());
+    let empty = service
+        .find_for_target_page(read_authorization("tenant-a").await, asset, &query)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(empty.bindings(), []);
+    assert!(empty.next_after().is_none());
+    let empty = service
+        .find_for_source_page(read_authorization("tenant-a").await, entry.source(), &query)
+        .await
+        .unwrap();
+    assert_eq!(empty.bindings(), []);
+    assert!(empty.next_after().is_none());
 }

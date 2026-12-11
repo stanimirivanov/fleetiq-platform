@@ -3,7 +3,7 @@ use std::{error::Error, fmt};
 use fleetiq_domain::{AssetId, AssetRelationship, AssetRelationshipId, RecordRevision, TenantId};
 
 use crate::{
-    AuthorizedTenant, ManageMetadata, ReadMetadata, RelationshipRepository,
+    AuthorizedTenant, InvalidMetadataPage, ManageMetadata, ReadMetadata, RelationshipRepository,
     RelationshipSnapshotPage, RelationshipSnapshotPageQuery, RelationshipSnapshotQuery,
 };
 
@@ -101,19 +101,25 @@ where
 
     /// Reads one bounded bitemporal page under consumed tenant authorization.
     ///
+    /// Returns `None` if the requested asset does not exist.
+    ///
     /// # Errors
     ///
-    /// Wraps the repository error when retrieval fails.
+    /// Returns a repository error or reports an invalid batch of lookahead rows.
     pub async fn find_for_asset_page(
         &self,
         authorization: AuthorizedTenant<ReadMetadata>,
         asset_id: &AssetId,
         query: &RelationshipSnapshotPageQuery,
     ) -> Result<Option<RelationshipSnapshotPage>, RelationshipApplicationError<R::Error>> {
-        self.repository
-            .find_for_asset_page(authorization.tenant_id(), asset_id, query)
+        let rows = self
+            .repository
+            .find_for_asset_page_rows(authorization.tenant_id(), asset_id, query)
             .await
-            .map_err(RelationshipApplicationError::Repository)
+            .map_err(RelationshipApplicationError::Repository)?;
+        rows.map(|rows| RelationshipSnapshotPage::from_lookahead(query, rows))
+            .transpose()
+            .map_err(RelationshipApplicationError::InvalidPage)
     }
 }
 
@@ -129,6 +135,8 @@ pub enum RelationshipApplicationError<E> {
     },
     /// The persistence operation failed.
     Repository(E),
+    /// The returned lookahead rows violated the snapshot request.
+    InvalidPage(InvalidMetadataPage),
 }
 
 impl<E> fmt::Display for RelationshipApplicationError<E> {
@@ -138,6 +146,7 @@ impl<E> fmt::Display for RelationshipApplicationError<E> {
                 formatter.write_str("relationship is outside the authorized tenant")
             }
             Self::Repository(_) => formatter.write_str("relationship repository operation failed"),
+            Self::InvalidPage(error) => error.fmt(formatter),
         }
     }
 }
@@ -149,6 +158,7 @@ where
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::Repository(error) => Some(error),
+            Self::InvalidPage(error) => Some(error),
             Self::TenantMismatch { .. } => None,
         }
     }
