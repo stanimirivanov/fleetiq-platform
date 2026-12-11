@@ -95,13 +95,17 @@ pub(super) async fn wait_for_rebuild_commit(pool: &PgPool) -> Result<(), Box<dyn
         loop {
             let waiting: bool = sqlx::query_scalar(indoc::indoc! { r"
                 SELECT EXISTS (
-                    SELECT 1
-                    FROM pg_locks
-                    WHERE locktype = 'advisory'
-                        AND classid = 0 AND objid = 74676 AND objsubid = 1
-                        AND NOT granted
-                        AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
-                )
+                        SELECT 1
+                        FROM pg_locks
+                        WHERE locktype = 'advisory'
+                            AND classid = 0
+                            AND objid = 74676
+                            AND objsubid = 1
+                            AND NOT granted
+                            AND DATABASE = (
+                                SELECT oid
+                                FROM pg_database
+                                WHERE datname = current_database()))
                 " })
             .fetch_one(pool)
             .await?;

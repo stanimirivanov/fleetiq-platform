@@ -42,11 +42,11 @@ impl ProjectionMaintenance for PostgresCurrentStateRepository {
             BEGIN ISOLATION LEVEL REPEATABLE READ;
             SET LOCAL statement_timeout = '5s';
             " })
-        .execute(prepared.connection())
+        .execute(prepared.connection()?)
         .await
         .map_err(classify_database_error)?;
         sqlx::query_file!("src/projection/rebuild.sql", tenant.as_str())
-            .fetch_one(prepared.connection())
+            .fetch_one(prepared.connection()?)
             .await
             .map_err(classify_database_error)?;
         Ok(prepared)
@@ -56,8 +56,12 @@ impl ProjectionMaintenance for PostgresCurrentStateRepository {
 struct PostgresPreparedRebuild(Option<PoolConnection<Postgres>>);
 
 impl PostgresPreparedRebuild {
-    fn connection(&mut self) -> &mut PgConnection {
-        self.0.as_deref_mut().expect("rebuild holds its pool lease")
+    fn connection(&mut self) -> Result<&mut PgConnection, PostgresRepositoryError> {
+        self.0.as_deref_mut().ok_or_else(|| {
+            PostgresRepositoryError::Database(sqlx::Error::Protocol(
+                "projection rebuild has no pool lease".into(),
+            ))
+        })
     }
 }
 
@@ -78,7 +82,7 @@ impl PreparedRebuild for PostgresPreparedRebuild {
         sqlx::raw_sql(indoc::indoc! { r"
             COMMIT;
             " })
-        .execute(self.connection())
+        .execute(self.connection().map_err(RebuildError::Aborted)?)
         .await
         .map_err(|error| {
             // A statement error rejects COMMIT. Connection failures and

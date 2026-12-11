@@ -155,7 +155,7 @@ async fn lost_rebuild_commit_acknowledgement_can_hide_a_committed_generation(
             LANGUAGE plpgsql
             AS $$
         BEGIN
-            PERFORM pg_advisory_xact_lock (74676);
+            PERFORM pg_advisory_xact_lock(74676);
             RETURN NEW;
         END;
         $$;
@@ -169,7 +169,7 @@ async fn lost_rebuild_commit_acknowledgement_can_hide_a_committed_generation(
     .await?;
     let observer_pool = fresh_pool(&pool).await?;
     let mut barrier = observer_pool.begin().await?;
-    sqlx::query("SELECT pg_advisory_xact_lock (74676)")
+    sqlx::query("SELECT pg_advisory_xact_lock(74676)")
         .execute(&mut *barrier)
         .await?;
 
@@ -186,6 +186,7 @@ async fn lost_rebuild_commit_acknowledgement_can_hide_a_committed_generation(
     let mut settled = observer_pool.begin().await?;
     sqlx::raw_sql(indoc::indoc! { r"
         SET LOCAL lock_timeout = '5s';
+
         LOCK TABLE projection.tenant_heads IN SHARE MODE;
         " })
     .execute(&mut *settled)
@@ -226,7 +227,7 @@ async fn rebuild_connection_loss_during_commit_reports_unknown_settlement(
             LANGUAGE plpgsql
             AS $$
         BEGIN
-            PERFORM pg_terminate_backend (pg_backend_pid ());
+            PERFORM pg_terminate_backend(pg_backend_pid());
             RETURN NEW;
         END;
         $$;
