@@ -124,20 +124,12 @@ struct Entry {
 /// # Errors
 /// Returns a serialization error if the maintained JSON serializer fails.
 pub fn migration_inventory() -> Result<String, serde_json::Error> {
-    use std::fmt::Write;
     let migrations = MIGRATOR
         .iter()
-        .map(|migration| {
-            let mut checksum = String::with_capacity(migration.checksum.len() * 2);
-            for byte in migration.checksum.iter() {
-                // Writing to String cannot fail.
-                let _ = write!(checksum, "{byte:02x}");
-            }
-            Entry {
-                version: migration.version.to_string(),
-                description: migration.description.to_string(),
-                checksum,
-            }
+        .map(|migration| Entry {
+            version: migration.version.to_string(),
+            description: migration.description.to_string(),
+            checksum: crate::hex::encode(&migration.checksum),
         })
         .collect();
     serde_json::to_string(&Inventory {

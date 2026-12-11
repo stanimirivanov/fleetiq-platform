@@ -81,7 +81,7 @@ async fn shutdown_drains_inflight_http_joins_cleanup_and_closes_the_pool(
     let server_pool = pool.clone();
     tasks.spawn(async move {
         serve_listener(listener, app, server_pool, true, async move {
-            let _ = stopped.await;
+            stopped.await.ok();
         })
         .await
     });
@@ -193,7 +193,7 @@ async fn assert_readiness_deadline(
     let (stop, stopped) = oneshot::channel();
     drop(reservation);
     let server = run_until(config, async move {
-        let _ = stopped.await;
+        stopped.await.ok();
     });
     let probe = async move {
         let client = reqwest::Client::new();

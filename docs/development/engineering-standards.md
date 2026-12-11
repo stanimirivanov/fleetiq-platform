@@ -124,13 +124,17 @@ reproduction commands.
   payload, or credential details across public boundaries.
 - Avoid panics in library behavior reachable from untrusted data. Assertions
   are appropriate for proven internal invariants and tests.
-- Clippy denies `panic!`, `todo!`, and `unimplemented!` in production code
-  in both Rust workspaces. Return recoverable failures through the established
-  error path. If an invariant requires an explicit panic, explain the invariant
-  in a narrow lint exception and document caller-visible panics under `# Panics`.
+- Clippy denies `panic!`, `todo!`, `unimplemented!`, and `unreachable!` in
+  production code in both Rust workspaces. Return recoverable failures through
+  the established error path. If an invariant requires an explicit panic,
+  explain it in a narrow lint exception and document caller-visible panics
+  under `# Panics`.
 - Clippy exempts intentional `panic!` calls in tests. Use `cfg(test)` to mark
   integration test helpers that rely on the exemption. If a test stub needs
   `todo!` or `unimplemented!`, give the specific fixture a reasoned exception.
+- Clippy denies `let _ = …` for must-use values. Handle failures through the
+  established error path. For a best-effort operation, explicitly discard
+  its result and document the reason when the operation does not make it clear.
 - Keep package-controlled values out of routine `Debug`, errors, logs, and
   metrics.
 
@@ -157,6 +161,9 @@ reasons, compatibility, ownership, query shape, or non-obvious limits.
 Crate roots use `//!` documentation for the crate contract. A crate README is
 added only for independent setup, configuration, deployment, publication, or
 external contribution. Do not duplicate rustdoc in a README.
+
+Put executable documentation examples on public items. Rustdoc rejects
+doctests on private items in both workspaces.
 
 ## Persistence
 

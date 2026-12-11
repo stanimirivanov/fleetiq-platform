@@ -231,6 +231,3 @@ impl<E: Error + 'static> Error for DefinitionCatalogueError<E> {
         }
     }
 }
-
-#[cfg(test)]
-mod tests;

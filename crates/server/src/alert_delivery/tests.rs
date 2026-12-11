@@ -178,7 +178,7 @@ async fn stalled_receiver_hits_the_owned_transport_timeout() {
         "/api/v2/alerts",
         post(move || {
             if let Some(tx) = entered.lock().unwrap().take() {
-                let _ = tx.send(());
+                tx.send(()).ok();
             }
             async { std::future::pending::<StatusCode>().await }
         }),

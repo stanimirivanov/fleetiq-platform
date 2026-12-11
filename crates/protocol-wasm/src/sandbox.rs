@@ -279,7 +279,8 @@ impl Drop for WasmSandbox {
     fn drop(&mut self) {
         self.stop_ticker.store(true, Ordering::Release);
         if let Some(ticker) = self.ticker.take() {
-            let _ = ticker.join();
+            // Wait for the ticker to stop even during unwinding.
+            drop(ticker.join());
         }
     }
 }

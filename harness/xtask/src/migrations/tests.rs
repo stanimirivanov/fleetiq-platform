@@ -456,6 +456,6 @@ impl Drop for Fixture {
     fn drop(&mut self) {
         // The directory was created exclusively by this fixture, so cleanup
         // cannot recursively remove an existing repository or caller directory.
-        let _ = fs::remove_dir_all(&self.root);
+        drop(fs::remove_dir_all(&self.root));
     }
 }

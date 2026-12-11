@@ -106,8 +106,9 @@ pub(super) async fn connection<T, R, Q, E>(
             }
         }
     };
-    let _ = tokio::time::timeout(limits.lifetime, work).await;
-    let _ = socket.shutdown().await;
+    // Both completion and timeout close the connection.
+    tokio::time::timeout(limits.lifetime, work).await.ok();
+    drop(socket.shutdown().await);
 }
 pub(super) async fn listen<R, Q, E>(
     listener: TcpListener,

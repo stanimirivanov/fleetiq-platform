@@ -35,7 +35,7 @@ async fn start(pool: &PgPool, channel: RegisteredIdentityChannel) -> Running {
         repo,
         Execution { polls },
         async {
-            let _ = shutdown.await;
+            shutdown.await.ok();
         },
     ));
     Running {

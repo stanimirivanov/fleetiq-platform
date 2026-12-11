@@ -1,17 +1,21 @@
 use std::{
-    convert::Infallible,
+    error::Error,
+    fmt,
     future::{Future, ready},
     sync::{Arc, Mutex},
 };
 
-use fleetiq_domain::{ActorId, AssetName, AssetTypeId, AssetTypeRef, DefinitionVersion};
-
-use crate::{
-    AccessDecision, AssetCatalogueEntry, LookaheadRow, LookaheadRows, TenantAccessPolicy,
-    TenantAccessRequest, TenantAuthorizationService,
+use fleetiq_access::{ManageMetadata, ReadMetadata};
+use fleetiq_domain::{
+    Asset, AssetId, AssetName, AssetTypeId, AssetTypeRef, DefinitionVersion, TenantId,
 };
 
-use super::*;
+use fleetiq_metadata::{
+    AssetApplicationError, AssetApplicationService, AssetCatalogueEntry, AssetPageQuery,
+    AssetRepository, InvalidMetadataPage, LookaheadRow, LookaheadRows,
+};
+
+use super::authorization;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 enum RepositoryCall {
@@ -115,19 +119,6 @@ impl AssetRepository for RecordingAssetRepository {
     }
 }
 
-struct AllowAllPolicy;
-
-impl TenantAccessPolicy for AllowAllPolicy {
-    type Error = Infallible;
-
-    fn evaluate<'a>(
-        &'a self,
-        _request: &'a TenantAccessRequest,
-    ) -> impl Future<Output = Result<AccessDecision, Self::Error>> + Send + 'a {
-        ready(Ok(AccessDecision::Allow))
-    }
-}
-
 #[tokio::test]
 async fn registers_asset_owned_by_the_authorized_tenant() {
     let repository = RecordingAssetRepository::default();
@@ -216,19 +207,6 @@ async fn preserves_repository_failure_as_the_error_source() {
         AssetApplicationError::Repository(TestRepositoryError)
     ));
     assert!(error.source().is_some());
-}
-
-async fn authorization<A: crate::TenantActionMarker>(tenant: &str) -> AuthorizedTenant<A> {
-    TenantAuthorizationService::new(AllowAllPolicy)
-        .authorize::<A>(
-            crate::test_support::authenticated_actor(
-                ActorId::new("actor-a").expect("valid actor ID"),
-            )
-            .await,
-            tenant_id(tenant),
-        )
-        .await
-        .expect("test policy should authorize request")
 }
 
 fn asset(tenant: &str, asset_id: &str) -> Asset {

@@ -82,7 +82,8 @@ pub(super) fn outputs(packet: Packet) -> Vec<DecodedOutput> {
         for io in record.io {
             let mut hex = String::with_capacity(io.bytes.len() * 2);
             for byte in io.bytes {
-                let _ = write!(&mut hex, "{byte:02x}");
+                // Formatting an integer into a String is infallible.
+                write!(&mut hex, "{byte:02x}").ok();
             }
             push(
                 &format!("io.{}.raw", io.id),

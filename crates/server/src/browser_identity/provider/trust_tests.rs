@@ -58,8 +58,8 @@ impl Fixture {
                                 ("302 Found", "Location: https://127.0.0.1:1/forbidden\r\n", String::new())
                             } else { ("200 OK", "", "{\"keys\":[]}".to_owned()) };
                             let response = format!("HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n{extra}Connection: close\r\n\r\n{body}", body.len());
-                            let _ = stream.write_all(response.as_bytes()).await;
-                            let _ = stream.shutdown().await;
+                            drop(stream.write_all(response.as_bytes()).await);
+                            drop(stream.shutdown().await);
                         });
                     }
                     _ = connections.join_next(), if !connections.is_empty() => {}

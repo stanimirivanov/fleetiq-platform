@@ -1,25 +1,24 @@
 use std::{
-    convert::Infallible,
     error::Error,
     fmt,
     future::{Future, ready},
     sync::{Arc, Mutex},
 };
 
+use fleetiq_access::{AuthorizedTenant, ManageMetadata, ReadMetadata};
 use fleetiq_domain::{
-    ActorId, AssetId, DefinitionVersion, DeviceEndpointId, EffectiveInterval, PropertyDefinitionId,
+    AssetId, DefinitionVersion, DeviceEndpointId, EffectiveInterval, PropertyDefinitionId,
     PropertyDefinitionRef, RecordRevision, RecordedRevision, SignalBinding, SignalBindingId,
     SignalSource, SignalTarget, SourceSignalId, TenantId, UnixTimeMillis,
 };
 
-use crate::{
-    AccessDecision, AuthorizedTenant, InvalidMetadataPage, LookaheadRows, ManageMetadata,
-    ReadMetadata, SignalBindingRepository, SignalBindingSnapshotPageQuery,
-    SignalBindingSnapshotQuery, TenantAccessPolicy, TenantAccessRequest,
-    TenantAuthorizationService,
+use fleetiq_metadata::{
+    InvalidMetadataPage, LookaheadRows, SignalBindingApplicationError,
+    SignalBindingApplicationService, SignalBindingRepository, SignalBindingSnapshotPageQuery,
+    SignalBindingSnapshotQuery,
 };
 
-use super::{SignalBindingApplicationError, SignalBindingApplicationService};
+use super::authorization;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 enum RepositoryCall {
@@ -166,19 +165,6 @@ impl SignalBindingRepository for RecordingSignalBindingRepository {
     }
 }
 
-struct AllowAllPolicy;
-
-impl TenantAccessPolicy for AllowAllPolicy {
-    type Error = Infallible;
-
-    fn evaluate<'a>(
-        &'a self,
-        _request: &'a TenantAccessRequest,
-    ) -> impl Future<Output = Result<AccessDecision, Self::Error>> + Send + 'a {
-        ready(Ok(AccessDecision::Allow))
-    }
-}
-
 #[tokio::test]
 async fn appends_revision_owned_by_the_authorized_tenant() {
     let repository = RecordingSignalBindingRepository::default();
@@ -293,19 +279,6 @@ async fn manage_authorization(tenant: &str) -> AuthorizedTenant<ManageMetadata> 
 
 async fn read_authorization(tenant: &str) -> AuthorizedTenant<ReadMetadata> {
     authorization::<ReadMetadata>(tenant).await
-}
-
-async fn authorization<A: crate::TenantActionMarker>(tenant: &str) -> AuthorizedTenant<A> {
-    TenantAuthorizationService::new(AllowAllPolicy)
-        .authorize::<A>(
-            crate::test_support::authenticated_actor(
-                ActorId::new("actor-a").expect("valid actor ID"),
-            )
-            .await,
-            tenant_id(tenant),
-        )
-        .await
-        .expect("test policy should authorize request")
 }
 
 fn binding(tenant: &str) -> SignalBinding {

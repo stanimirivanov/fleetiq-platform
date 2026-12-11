@@ -286,7 +286,7 @@ async fn durable_login_constraints_reject_unbounded_or_malformed_evidence(
             "browser" => attempt.browser_digest = value,
             "verifier" => attempt.pkce_verifier = value,
             "nonce" => attempt.nonce = value,
-            _ => unreachable!("test cases define valid fields"),
+            _ => panic!("unknown fixture field: {field}"),
         }
         assert_invariant(
             &repository.insert_login_attempt(&attempt).await.unwrap_err(),

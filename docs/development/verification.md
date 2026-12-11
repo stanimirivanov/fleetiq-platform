@@ -464,6 +464,10 @@ or protected-branch settings passed.
 ## Parallel test execution and coverage
 
 The canonical runtime check is `cargo nextest run --workspace --all-features --locked --profile ci`.
+The `fleetiq-metadata` manifest declares `metadata_page_contract` and
+`semantic_graph_contract` with explicit paths. Cargo fails target resolution
+if either file is missing, and workspace Nextest runs both suites.
+
 Cargo doctests remain a separate required check: `cargo test --workspace --all-features --locked --doc`.
 Rustdoc generation still runs afterward. The application and harness acceptance gate has twenty checks;
 no existing acceptance behavior is dropped. Supplemental architecture

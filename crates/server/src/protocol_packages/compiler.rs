@@ -28,7 +28,7 @@ struct Cancellation(Option<oneshot::Sender<()>>);
 impl Drop for Cancellation {
     fn drop(&mut self) {
         if let Some(sender) = self.0.take() {
-            let _ = sender.send(());
+            sender.send(()).ok();
         }
     }
 }
@@ -53,7 +53,7 @@ impl ProtocolCompiler for IsolatedCompiler {
                 run_worker(executable, world, bytes, cancelled, Duration::from_secs(15)).await;
             // Publish completion only after freeing the reaped worker slot.
             drop(permit);
-            let _ = result.send(outcome);
+            result.send(outcome).ok();
         });
         receive
             .await
@@ -121,8 +121,8 @@ async fn supervise(
     if result.is_err() {
         // kill() waits for termination; wait() also covers an already-exited
         // child. The permit stays owned through both cleanup attempts.
-        let _ = child.kill().await;
-        let _ = child.wait().await;
+        drop(child.kill().await);
+        drop(child.wait().await);
     }
     result
 }

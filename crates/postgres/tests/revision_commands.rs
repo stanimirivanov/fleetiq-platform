@@ -131,7 +131,7 @@ async fn corrections_preserve_old_facts_receipts_and_bitemporal_boundaries(pool:
         if binding {
             let repo = PostgresSignalBindingRepository::new(pool.clone());
             let MetadataRevision::Binding(original) = first else {
-                unreachable!()
+                panic!("fixture should supply a binding revision");
             };
             assert_eq!(
                 repo.find_revision(original.tenant_id(), original.id(), original.revision())
@@ -159,7 +159,7 @@ async fn corrections_preserve_old_facts_receipts_and_bitemporal_boundaries(pool:
         } else {
             let repo = PostgresRelationshipRepository::new(pool.clone());
             let MetadataRevision::Relationship(original) = first else {
-                unreachable!()
+                panic!("fixture should supply a relationship revision");
             };
             assert_eq!(
                 repo.find_revision(original.tenant_id(), original.id(), original.revision())

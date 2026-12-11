@@ -87,7 +87,8 @@ impl LiveExecutor for IsolatedLive {
         tokio::spawn(async move {
             let result = supervise::<LiveResponse>(path, bytes, cancelled).await;
             drop(permit);
-            let _ = sender.send(result);
+            // A cancelled caller may have already dropped the receiver.
+            drop(sender.send(result));
         });
         let response =
             receiver

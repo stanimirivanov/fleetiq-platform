@@ -17,3 +17,11 @@ tokio.workspace = true
 
 [lints]
 workspace = true
+
+[[test]]
+name = "metadata_page_contract"
+path = "tests/metadata_page_contract.rs"
+
+[[test]]
+name = "semantic_graph_contract"
+path = "tests/semantic_graph_contract.rs"

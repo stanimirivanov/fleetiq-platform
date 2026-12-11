@@ -138,7 +138,7 @@ pub(super) fn prepared_frame(output_count: u8) -> Result<PreparedFrameAcceptance
         })
     })?
     else {
-        unreachable!("fixture supplies one complete frame");
+        panic!("fixture should supply one complete frame");
     };
     let outputs = (0..output_count)
         .map(|index| {

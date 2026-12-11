@@ -392,9 +392,9 @@ impl Drop for Fixture {
         // removal follows redirects introduced by an adversarial fixture.
         for relative in [super::WORKFLOW, TEMPLATE, ".github/workflows", ".github"] {
             let candidate = self.0.join(relative);
-            let _ = fs::remove_file(&candidate).or_else(|_| fs::remove_dir(&candidate));
+            drop(fs::remove_file(&candidate).or_else(|_| fs::remove_dir(&candidate)));
         }
-        let _ = fs::remove_dir(&self.0);
+        drop(fs::remove_dir(&self.0));
     }
 }
 

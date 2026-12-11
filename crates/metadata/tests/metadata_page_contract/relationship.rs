@@ -1,24 +1,24 @@
 use std::{
-    convert::Infallible,
     error::Error,
     fmt,
     future::{Future, ready},
     sync::{Arc, Mutex},
 };
 
+use fleetiq_access::{AuthorizedTenant, ManageMetadata, ReadMetadata};
 use fleetiq_domain::{
-    ActorId, AssetId, AssetRelationship, AssetRelationshipId, DefinitionVersion, EffectiveInterval,
+    AssetId, AssetRelationship, AssetRelationshipId, DefinitionVersion, EffectiveInterval,
     RecordRevision, RecordedRevision, RelationshipEndpoints, RelationshipTypeId,
     RelationshipTypeRef, TenantId, UnixTimeMillis,
 };
 
-use crate::{
-    AccessDecision, AuthorizedTenant, InvalidMetadataPage, LookaheadRows, ManageMetadata,
-    ReadMetadata, RelationshipRepository, RelationshipSnapshotPageQuery, RelationshipSnapshotQuery,
-    TenantAccessPolicy, TenantAccessRequest, TenantAuthorizationService,
+use fleetiq_metadata::{
+    InvalidMetadataPage, LookaheadRows, RelationshipApplicationError,
+    RelationshipApplicationService, RelationshipRepository, RelationshipSnapshotPageQuery,
+    RelationshipSnapshotQuery,
 };
 
-use super::{RelationshipApplicationError, RelationshipApplicationService};
+use super::authorization;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 enum RepositoryCall {
@@ -145,19 +145,6 @@ impl RelationshipRepository for RecordingRelationshipRepository {
     }
 }
 
-struct AllowAllPolicy;
-
-impl TenantAccessPolicy for AllowAllPolicy {
-    type Error = Infallible;
-
-    fn evaluate<'a>(
-        &'a self,
-        _request: &'a TenantAccessRequest,
-    ) -> impl Future<Output = Result<AccessDecision, Self::Error>> + Send + 'a {
-        ready(Ok(AccessDecision::Allow))
-    }
-}
-
 #[tokio::test]
 async fn appends_revision_owned_by_the_authorized_tenant() {
     let repository = RecordingRelationshipRepository::default();
@@ -269,19 +256,6 @@ async fn manage_authorization(tenant: &str) -> AuthorizedTenant<ManageMetadata> 
 
 async fn read_authorization(tenant: &str) -> AuthorizedTenant<ReadMetadata> {
     authorization::<ReadMetadata>(tenant).await
-}
-
-async fn authorization<A: crate::TenantActionMarker>(tenant: &str) -> AuthorizedTenant<A> {
-    TenantAuthorizationService::new(AllowAllPolicy)
-        .authorize::<A>(
-            crate::test_support::authenticated_actor(
-                ActorId::new("actor-a").expect("valid actor ID"),
-            )
-            .await,
-            tenant_id(tenant),
-        )
-        .await
-        .expect("test policy should authorize request")
 }
 
 fn relationship(tenant: &str) -> AssetRelationship {

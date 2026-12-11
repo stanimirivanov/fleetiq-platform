@@ -91,7 +91,7 @@ dependency review. Ownership approval does not approve a source, version,
 license, or advisory exception. `cargo deny check` owns those supply-chain
 questions, and `cargo machete` checks suspected unused declarations.
 
-Every member must inherit the root Rust and Clippy configuration:
+Every member must inherit the root Rust, Clippy, and rustdoc configuration:
 
 ```toml
 [lints]

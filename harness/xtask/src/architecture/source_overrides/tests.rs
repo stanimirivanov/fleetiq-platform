@@ -294,10 +294,10 @@ impl Drop for RootFixture {
         for filename in ["Cargo.toml", ".cargo/config.toml", ".cargo/config"] {
             let path = self.root.join(filename);
             if fs::remove_file(&path).is_err() {
-                let _ = fs::remove_dir(&path);
+                drop(fs::remove_dir(&path));
             }
         }
-        let _ = fs::remove_dir(self.root.join(".cargo"));
-        let _ = fs::remove_dir(&self.root);
+        drop(fs::remove_dir(self.root.join(".cargo")));
+        drop(fs::remove_dir(&self.root));
     }
 }

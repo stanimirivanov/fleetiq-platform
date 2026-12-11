@@ -187,7 +187,7 @@ impl Drop for ManifestFixture {
     fn drop(&mut self) {
         // This fixture owns one file and one directory; no recursive deletion
         // or filesystem traversal is required, including during test unwinding.
-        let _ = fs::remove_file(&self.path);
-        let _ = fs::remove_dir(&self.directory);
+        drop(fs::remove_file(&self.path));
+        drop(fs::remove_dir(&self.directory));
     }
 }
