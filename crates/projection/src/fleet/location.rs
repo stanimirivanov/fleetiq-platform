@@ -98,6 +98,13 @@ pub enum LocationState<'a> {
     Observed(ObservedLocation<'a>),
 }
 /// Classifies current candidates without converting through floating point.
+///
+/// Pass the repository's [`FleetSnapshot::mapping_supported`](super::FleetSnapshot::mapping_supported)
+/// value as `supported` for the same `mapping` used to load `asset`. The `at`
+/// instant is when the response evaluates freshness.
+///
+/// [`LocationState::Observed`] contains an [`ObservedLocation`] that borrows
+/// the exact immutable latitude and longitude changes from `asset`.
 #[must_use]
 pub fn classify_location<'a>(
     asset: &'a FleetAsset,
