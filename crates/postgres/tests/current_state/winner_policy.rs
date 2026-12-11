@@ -268,11 +268,10 @@ impl WinnerFixture {
         .execute(&self.pool)
         .await?;
 
-        Ok(self
-            .history
+        self.history
             .find(&self.tenant, &id)
             .await?
-            .expect("fixture history"))
+            .ok_or_else(|| format!("missing fixture history for {id:?}").into())
     }
 
     async fn tick_applied(&self, label: &str, count: u16) -> Result<(), Box<dyn Error>> {
@@ -307,9 +306,9 @@ impl WinnerFixture {
             .repository
             .snapshot(&self.tenant, &self.target)
             .await?
-            .expect("fixture target");
+            .ok_or_else(|| format!("missing fixture target for {label}"))?;
         let [persisted] = snapshot.state().items() else {
-            panic!("expected exactly one persisted winner for {label}");
+            return Err(format!("expected exactly one persisted winner for {label}").into());
         };
         assert_eq!(persisted.id(), expected, "PostgreSQL: {label}");
         Ok(())
