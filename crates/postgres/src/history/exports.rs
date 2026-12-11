@@ -12,6 +12,11 @@ mod work;
 /// Trusted export adapter; callers establish tenant authority and bounded execution.
 #[derive(Debug)]
 pub struct PostgresExports(PgPool);
+enum PersistedExport {
+    Created(ExportTicket),
+    Existing(Result<ExportTicket, ExportFailure>),
+}
+
 impl PostgresExports {
     /// Uses a migrated pool; creates no jobs or scheduler.
     pub const fn new(pool: PgPool) -> Self {
@@ -77,16 +82,23 @@ impl PostgresExports {
                 .await
         }
         .await;
-        budgets
-            .release(request.tenant(), reservation)
-            .await
-            .map_err(|_| ExportFailure::Storage)?;
-        if result.is_err()
-            && let Some(ticket) = self.existing(key, request).await?
-        {
-            return Ok(ticket);
+        match result {
+            Ok(PersistedExport::Created(ticket)) => Ok(ticket),
+            Ok(PersistedExport::Existing(outcome)) => {
+                // A failed cleanup stays charged until database-clock expiry.
+                drop(budgets.release(request.tenant(), reservation).await);
+                outcome
+            }
+            Err(error) => {
+                let cleanup = budgets.release(request.tenant(), reservation).await;
+                // Persistence can fail after commit. Reconcile even if cleanup failed.
+                if let Some(ticket) = self.existing(key, request).await? {
+                    return Ok(ticket);
+                }
+                cleanup.map_err(|_| ExportFailure::Storage)?;
+                Err(error)
+            }
         }
-        result
     }
     async fn existing(
         &self,
@@ -155,15 +167,20 @@ impl PostgresExports {
         reservation: i64,
         rows: i32,
         payload: &[u8],
-    ) -> Result<ExportTicket, ExportFailure> {
+    ) -> Result<PersistedExport, ExportFailure> {
         let mut tx = self
             .transaction(req.tenant())
             .await
             .map_err(|_| ExportFailure::Storage)?;
         // Recheck after the tenant lock: another identical request may have committed
         // during capture.
-        if let Some(ticket) = Self::existing_on(key, req, &mut tx).await? {
-            return Ok(ticket);
+        match Self::existing_on(key, req, &mut tx).await {
+            Ok(Some(ticket)) => return Ok(PersistedExport::Existing(Ok(ticket))),
+            Ok(None) => {}
+            Err(ExportFailure::Conflict) => {
+                return Ok(PersistedExport::Existing(Err(ExportFailure::Conflict)));
+            }
+            Err(error) => return Err(error),
         }
         let q = req.query();
         let target = q.target();
@@ -220,6 +237,7 @@ impl PostgresExports {
         .fetch_one(&mut *tx)
         .await
         .map_err(|_| ExportFailure::Storage)?;
+        let ticket = ExportTicket::new(id)?;
         sqlx::query!(
             "DELETE FROM history.work_reservations WHERE tenant_id = $1 AND reservation_id = $2",
             req.tenant().as_str(),
@@ -229,7 +247,7 @@ impl PostgresExports {
         .await
         .map_err(|_| ExportFailure::Storage)?;
         tx.commit().await.map_err(|_| ExportFailure::Storage)?;
-        ExportTicket::new(id)
+        Ok(PersistedExport::Created(ticket))
     }
     /// Returns availability only; expiry never becomes successful empty evidence.
     /// # Errors

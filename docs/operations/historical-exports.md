@@ -60,7 +60,11 @@ it is not measured process memory, disk allocation or billing. No policy means n
 new exports. A reduction/disablement prevents new worker claims or publication;
 existing terminal/expiry cleanup remains possible.
 
-Creation transfers its short reservation into the durable job charge atomically.
+Creation transfers its short reservation into the durable job charge atomically
+and returns the committed ticket. Concurrent requests release surplus reservations
+separately. A failed release leaves that capacity charged until database-clock
+expiry.
+
 A worker uses that existing slot, allowing max_jobs=1 to finish a single export.
 Pending and ready copies consume quota until expiry/termination. Cancelled or
 expired attempts continue consuming capacity while their lease could still execute.
