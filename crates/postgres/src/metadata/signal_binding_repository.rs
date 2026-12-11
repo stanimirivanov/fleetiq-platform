@@ -13,7 +13,6 @@ use sqlx::PgPool;
 use crate::error::PostgresRepositoryError;
 
 mod commands;
-mod common;
 mod queries;
 pub(super) mod row;
 

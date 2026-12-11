@@ -2,8 +2,9 @@ use bigdecimal::BigDecimal;
 use fleetiq_domain::{AssetRelationship, UnixTimeMillis};
 
 use crate::error::{PostgresRepositoryError, classify_database_error};
+use crate::metadata::record_revision::parse_revision;
 
-use super::{PostgresRelationshipRepository, common::parse_revision};
+use super::PostgresRelationshipRepository;
 
 impl PostgresRelationshipRepository {
     /// Appends one complete relationship revision transactionally.

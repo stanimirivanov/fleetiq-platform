@@ -6,8 +6,7 @@ use fleetiq_domain::{
 };
 
 use crate::error::{PostgresRepositoryError, corrupt};
-
-use super::common::parse_revision;
+use crate::metadata::record_revision::parse_revision;
 
 #[derive(Debug)]
 pub(in crate::metadata) struct SignalBindingRevisionRow {
