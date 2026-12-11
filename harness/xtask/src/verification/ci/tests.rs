@@ -40,7 +40,15 @@ fn advisory_dispatch_choices_are_separate_from_pull_request_verification() {
         .iter()
         .filter_map(yaml_rust2::Yaml::as_str)
         .collect();
-    assert_eq!(choices, ["coverage", "mutation", "mutation-identifier"]);
+    assert_eq!(
+        choices,
+        [
+            "coverage",
+            "mutation",
+            "mutation-identifier",
+            "mutation-live-cursor"
+        ]
+    );
     assert!(
         workflow["concurrency"]["group"]
             .as_str()
@@ -55,7 +63,7 @@ fn advisory_dispatch_choices_are_separate_from_pull_request_verification() {
     assert_eq!(
         jobs["mutation"]["if"].as_str(),
         Some(
-            "github.event_name == 'workflow_dispatch' && (inputs.pilot == 'mutation' || inputs.pilot == 'mutation-identifier')"
+            "github.event_name == 'workflow_dispatch' && (inputs.pilot == 'mutation' || inputs.pilot == 'mutation-identifier' || inputs.pilot == 'mutation-live-cursor')"
         )
     );
     assert!(jobs["coverage"]["needs"].is_badvalue());
@@ -63,7 +71,7 @@ fn advisory_dispatch_choices_are_separate_from_pull_request_verification() {
     assert!(jobs["mutation"]["services"].is_badvalue());
     assert_eq!(jobs["mutation"]["timeout-minutes"].as_i64(), Some(15));
     let mutation_steps = jobs["mutation"]["steps"].as_vec().unwrap();
-    for choice in ["mutation", "mutation-identifier"] {
+    for choice in ["mutation", "mutation-identifier", "mutation-live-cursor"] {
         let command = format!("cargo xtask verify --group {choice}");
         let condition = format!("inputs.pilot == '{choice}'");
         assert_eq!(
@@ -75,6 +83,23 @@ fn advisory_dispatch_choices_are_separate_from_pull_request_verification() {
             [Some(condition.as_str())]
         );
     }
+    let artifact = mutation_steps
+        .iter()
+        .find(|step| step["with"]["name"].as_str() == Some("harness-mutation"))
+        .expect("CI must publish the mutation verification evidence");
+    assert_eq!(
+        artifact["if"].as_str(),
+        Some(
+            "always() && (steps.relationship.outcome == 'success' \
+             || steps.relationship.outcome == 'failure' \
+             || steps.identifier.outcome == 'success' || steps.identifier.outcome == 'failure' \
+             || steps.live_cursor.outcome == 'success' || steps.live_cursor.outcome == 'failure')"
+        )
+    );
+    assert_eq!(
+        artifact["with"]["path"].as_str(),
+        Some("target/verification/mutation-*.json")
+    );
     assert_eq!(
         jobs["rust-tests"]["if"].as_str(),
         Some(

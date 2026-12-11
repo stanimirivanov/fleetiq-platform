@@ -19,6 +19,7 @@ pub(crate) enum Group {
     Coverage,
     Mutation,
     MutationIdentifier,
+    MutationLiveCursor,
     RustIsolation,
     Openapi,
     Fizzbee,
@@ -37,6 +38,7 @@ impl Group {
             "coverage" => Some(Self::Coverage),
             "mutation" => Some(Self::Mutation),
             "mutation-identifier" => Some(Self::MutationIdentifier),
+            "mutation-live-cursor" => Some(Self::MutationLiveCursor),
             "rust-isolation" => Some(Self::RustIsolation),
             "openapi" => Some(Self::Openapi),
             "fizzbee" => Some(Self::Fizzbee),
@@ -66,6 +68,7 @@ impl Group {
             Self::Coverage => "coverage",
             Self::Mutation => "mutation",
             Self::MutationIdentifier => "mutation-identifier",
+            Self::MutationLiveCursor => "mutation-live-cursor",
             Self::RustIsolation => "rust-isolation",
             Self::Openapi => "openapi",
             Self::Fizzbee => "fizzbee",
@@ -78,6 +81,7 @@ impl Group {
         match self {
             Self::Mutation => Some(Target::Relationship),
             Self::MutationIdentifier => Some(Target::Identifier),
+            Self::MutationLiveCursor => Some(Target::LiveCursor),
             _ => None,
         }
     }
@@ -226,7 +230,10 @@ pub(crate) struct Check {
 }
 
 macro_rules! mutation_check {
-    ($group:ident, $command:literal, $outcome:literal $(,)?) => {
+    ($group:ident, $command:literal, $outcome:literal $(,)?) => {{
+        const TARGET: Target = Group::$group
+            .mutation_target()
+            .expect("mutation check group has a target");
         Check {
             id: Group::$group.name(),
             group: Group::$group,
@@ -238,12 +245,9 @@ macro_rules! mutation_check {
                 "mutants",
                 "--no-config",
                 "--package",
-                "fleetiq-domain",
+                TARGET.package(),
                 "--file",
-                Group::$group
-                    .mutation_target()
-                    .expect("mutation check group has a target")
-                    .file(),
+                TARGET.file(),
                 "--cargo-arg=--locked",
                 "--all-features",
                 "--baseline",
@@ -261,7 +265,7 @@ macro_rules! mutation_check {
             tools: &[Tool::Rust, Tool::Git, Tool::Mutants],
             acceptance: false,
         }
-    };
+    }};
 }
 
 /// Application and harness acceptance checks, plus focused verification.
@@ -503,6 +507,11 @@ pub(crate) static CHECKS: &[Check] = &[
         "timeout --kill-after=5s 12m cargo mutants --no-config --package fleetiq-domain --file crates/domain/src/identifier.rs --cargo-arg=--locked --all-features --baseline run --build-timeout 120 --timeout 30 --jobs 2",
         "Advisory identifier validation mutation results with a passing crate baseline",
     ),
+    mutation_check!(
+        MutationLiveCursor,
+        "timeout --kill-after=5s 12m cargo mutants --no-config --package fleetiq-live --file crates/live/src/revision.rs --cargo-arg=--locked --all-features --baseline run --build-timeout 120 --timeout 30 --jobs 2",
+        "Advisory live revision and cursor mutation results with a passing crate baseline",
+    ),
     Check {
         id: "doctests",
         group: Group::RustTests,
@@ -707,7 +716,7 @@ mod tests {
 
     #[test]
     fn inventory_ids_are_unique_and_every_explicit_group_has_checks() {
-        assert_eq!(CHECKS.len(), 28);
+        assert_eq!(CHECKS.len(), 29);
         let ids: BTreeSet<_> = CHECKS.iter().map(|check| check.id).collect();
         assert_eq!(ids.len(), CHECKS.len());
         for group in [
@@ -719,6 +728,7 @@ mod tests {
             Group::Coverage,
             Group::Mutation,
             Group::MutationIdentifier,
+            Group::MutationLiveCursor,
             Group::RustIsolation,
             Group::Openapi,
             Group::Fizzbee,
