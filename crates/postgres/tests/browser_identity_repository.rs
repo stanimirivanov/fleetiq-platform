@@ -8,7 +8,8 @@ use fleetiq_domain::{
     ActorId, ExternalIdentity, ExternalIdentitySubject, IdentityAuthorityId, UnixTimeMillis,
 };
 use fleetiq_postgres::{
-    BrowserLoginAttempt, BrowserSession, PostgresBrowserIdentityRepository, PostgresRepositoryError,
+    BrowserLoginAttempt, BrowserLoginAttemptInput, BrowserSession, BrowserSessionInput,
+    PostgresBrowserIdentityRepository, PostgresRepositoryError,
 };
 use sqlx::PgPool;
 
@@ -24,16 +25,17 @@ fn login_attempt_rejects_malformed_digests_during_construction() {
         (digest('a'), digest('g'), digest('b')),
         (digest('a'), digest('d'), "b".repeat(63)),
     ] {
-        let error = BrowserLoginAttempt::try_new(
-            state.clone(),
-            provider.clone(),
-            browser.clone(),
-            PKCE_VERIFIER.to_owned(),
-            NONCE.to_owned(),
-            instant(2_000),
-        )
-        .unwrap_err();
-        let diagnostics = format!("{error:?} {error}");
+        let input = BrowserLoginAttemptInput {
+            state_digest: state.clone(),
+            provider_digest: provider.clone(),
+            browser_digest: browser.clone(),
+            pkce_verifier: PKCE_VERIFIER.to_owned(),
+            nonce: NONCE.to_owned(),
+            expires_at: instant(2_000),
+        };
+        let input_debug = format!("{input:?}");
+        let error = BrowserLoginAttempt::try_new(input).unwrap_err();
+        let diagnostics = format!("{input_debug} {error:?} {error}");
         for private in [
             state.as_str(),
             provider.as_str(),
@@ -50,25 +52,41 @@ fn login_attempt_rejects_malformed_digests_during_construction() {
 fn login_attempt_rejects_invalid_verifier_nonce_and_expiry() {
     let verifier = "AZaz09-._~".repeat(5);
     let nonce = "AZaz09_-".repeat(2);
-    for (verifier, nonce, expiry) in [
-        ("a".repeat(42), nonce.clone(), 2_000),
-        ("a".repeat(129), nonce.clone(), 2_000),
-        (format!("{}=", "a".repeat(42)), nonce.clone(), 2_000),
-        (verifier.clone(), "a".repeat(15), 2_000),
-        (verifier.clone(), "a".repeat(257), 2_000),
-        (verifier.clone(), format!("{}.", "a".repeat(15)), 2_000),
-        (verifier.clone(), nonce.clone(), 0),
-        (verifier, nonce, -1),
+    for (verifier, nonce, expiry, field) in [
+        ("a".repeat(42), nonce.clone(), 2_000, "pkce_verifier"),
+        ("a".repeat(129), nonce.clone(), 2_000, "pkce_verifier"),
+        (
+            format!("{}=", "a".repeat(42)),
+            nonce.clone(),
+            2_000,
+            "pkce_verifier",
+        ),
+        (verifier.clone(), "a".repeat(15), 2_000, "nonce"),
+        (verifier.clone(), "a".repeat(257), 2_000, "nonce"),
+        (
+            verifier.clone(),
+            format!("{}.", "a".repeat(15)),
+            2_000,
+            "nonce",
+        ),
+        (verifier.clone(), nonce.clone(), 0, "expires_at_ms"),
+        (verifier, nonce, -1, "expires_at_ms"),
     ] {
-        let result = BrowserLoginAttempt::try_new(
-            digest('a'),
-            digest('d'),
-            digest('b'),
-            verifier,
-            nonce,
-            instant(expiry),
-        );
-        assert!(result.is_err());
+        let error = BrowserLoginAttempt::try_new(BrowserLoginAttemptInput {
+            state_digest: digest('a'),
+            provider_digest: digest('d'),
+            browser_digest: digest('b'),
+            pkce_verifier: verifier.clone(),
+            nonce: nonce.clone(),
+            expires_at: instant(expiry),
+        })
+        .unwrap_err();
+        let field = format!("identity.browser_login_attempts.{field}");
+        for diagnostic in [format!("{error:?}"), error.to_string()] {
+            assert!(diagnostic.contains(&field));
+            assert!(!diagnostic.contains(&verifier));
+            assert!(!diagnostic.contains(&nonce));
+        }
     }
 }
 
@@ -82,15 +100,16 @@ fn session_rejects_malformed_digests_and_nonpositive_expiry() {
         (digest('a'), digest('d'), 0),
         (digest('a'), digest('d'), -1),
     ] {
-        let error = BrowserSession::try_new(
-            credential.clone(),
-            provider.clone(),
-            evidence.identity().clone(),
-            evidence.actor_id().clone(),
-            instant(expiry),
-        )
-        .unwrap_err();
-        let diagnostics = format!("{error:?} {error}");
+        let input = BrowserSessionInput {
+            credential_digest: credential.clone(),
+            provider_digest: provider.clone(),
+            identity: evidence.identity().clone(),
+            actor_id: evidence.actor_id().clone(),
+            expires_at: instant(expiry),
+        };
+        let input_debug = format!("{input:?}");
+        let error = BrowserSession::try_new(input).unwrap_err();
+        let diagnostics = format!("{input_debug} {error:?} {error}");
         for private in [
             credential.as_str(),
             provider.as_str(),
@@ -240,14 +259,14 @@ async fn logout_cancels_only_the_matching_browsers_pending_login_attempts(
     let repository = PostgresBrowserIdentityRepository::new(pool);
     let first = login_attempt('a', 2_000);
     let second = login_attempt('c', 2_000);
-    let other_browser = BrowserLoginAttempt::try_new(
-        digest('d'),
-        digest('d'),
-        digest('e'),
-        PKCE_VERIFIER.to_owned(),
-        NONCE.to_owned(),
-        instant(2_000),
-    )?;
+    let other_browser = BrowserLoginAttempt::try_new(BrowserLoginAttemptInput {
+        state_digest: digest('d'),
+        provider_digest: digest('d'),
+        browser_digest: digest('e'),
+        pkce_verifier: PKCE_VERIFIER.to_owned(),
+        nonce: NONCE.to_owned(),
+        expires_at: instant(2_000),
+    })?;
     repository.insert_login_attempt(&first).await?;
     repository.insert_login_attempt(&second).await?;
     repository.insert_login_attempt(&other_browser).await?;
@@ -394,14 +413,14 @@ async fn durable_login_constraints_reject_unbounded_or_malformed_evidence(
         ),
         ('c', "AZaz09_-".repeat(32), "~".repeat(128)),
     ] {
-        let valid = BrowserLoginAttempt::try_new(
-            digest(state),
-            digest('d'),
-            digest('b'),
-            verifier,
+        let valid = BrowserLoginAttempt::try_new(BrowserLoginAttemptInput {
+            state_digest: digest(state),
+            provider_digest: digest('d'),
+            browser_digest: digest('b'),
+            pkce_verifier: verifier,
             nonce,
-            instant(1),
-        )?;
+            expires_at: instant(1),
+        })?;
         repository.insert_login_attempt(&valid).await?;
         assert_eq!(
             repository
@@ -463,13 +482,13 @@ async fn session_constraints_require_digest_expiry_and_registered_actor(
 
     let repository = PostgresBrowserIdentityRepository::new(pool);
     let valid = session('a', 2_000);
-    let invalid = BrowserSession::try_new(
-        digest('a'),
-        valid.provider_digest().to_owned(),
-        valid.identity().clone(),
-        ActorId::new("actor-missing")?,
-        valid.expires_at(),
-    )?;
+    let invalid = BrowserSession::try_new(BrowserSessionInput {
+        credential_digest: digest('a'),
+        provider_digest: valid.provider_digest().to_owned(),
+        identity: valid.identity().clone(),
+        actor_id: ActorId::new("actor-missing")?,
+        expires_at: valid.expires_at(),
+    })?;
     assert!(matches!(
         repository.insert_session(&invalid).await.unwrap_err(),
         PostgresRepositoryError::InvalidReference { constraint: Some(name), .. }
@@ -664,28 +683,28 @@ fn instant(value: i64) -> UnixTimeMillis {
 }
 
 fn login_attempt(character: char, expires_at_ms: i64) -> BrowserLoginAttempt {
-    BrowserLoginAttempt::try_new(
-        digest(character),
-        digest('d'),
-        digest('b'),
-        PKCE_VERIFIER.to_owned(),
-        NONCE.to_owned(),
-        instant(expires_at_ms),
-    )
+    BrowserLoginAttempt::try_new(BrowserLoginAttemptInput {
+        state_digest: digest(character),
+        provider_digest: digest('d'),
+        browser_digest: digest('b'),
+        pkce_verifier: PKCE_VERIFIER.to_owned(),
+        nonce: NONCE.to_owned(),
+        expires_at: instant(expires_at_ms),
+    })
     .expect("valid test login attempt")
 }
 
 fn session(character: char, expires_at_ms: i64) -> BrowserSession {
-    BrowserSession::try_new(
-        digest(character),
-        digest('d'),
-        ExternalIdentity::new(
+    BrowserSession::try_new(BrowserSessionInput {
+        credential_digest: digest(character),
+        provider_digest: digest('d'),
+        identity: ExternalIdentity::new(
             IdentityAuthorityId::new(AUTHORITY).expect("valid test authority"),
             ExternalIdentitySubject::new(SUBJECT).expect("valid exact opaque test subject"),
         ),
-        ActorId::new("operator-a").expect("valid test actor"),
-        instant(expires_at_ms),
-    )
+        actor_id: ActorId::new("operator-a").expect("valid test actor"),
+        expires_at: instant(expires_at_ms),
+    })
     .expect("valid test session")
 }
 

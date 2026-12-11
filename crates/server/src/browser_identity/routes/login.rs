@@ -9,7 +9,9 @@ use axum::{
 };
 use fleetiq_access::ActorIdentityResolver;
 use fleetiq_domain::UnixTimeMillis;
-use fleetiq_postgres::{BrowserLoginAttempt, BrowserSession};
+use fleetiq_postgres::{
+    BrowserLoginAttempt, BrowserLoginAttemptInput, BrowserSession, BrowserSessionInput,
+};
 use serde::Deserialize;
 
 use super::super::{
@@ -37,14 +39,14 @@ pub(super) async fn login<P: OidcProvider>(
     let login = state.provider.begin_login().map_err(provider_error)?;
     let browser_secret = random_credential()?;
     let current = now()?;
-    let attempt = BrowserLoginAttempt::try_new(
-        digest(&login.state),
-        provider_digest(&state.config),
-        digest(&browser_secret),
-        login.pkce_verifier,
-        login.nonce,
-        UnixTimeMillis::new(current.get() + LOGIN_LIFETIME_MS),
-    )
+    let attempt = BrowserLoginAttempt::try_new(BrowserLoginAttemptInput {
+        state_digest: digest(&login.state),
+        provider_digest: provider_digest(&state.config),
+        browser_digest: digest(&browser_secret),
+        pkce_verifier: login.pkce_verifier,
+        nonce: login.nonce,
+        expires_at: UnixTimeMillis::new(current.get() + LOGIN_LIFETIME_MS),
+    })
     .map_err(internal)?;
     state
         .repository
@@ -125,13 +127,13 @@ pub(super) async fn callback<P: OidcProvider>(
             .map_err(internal)?;
     }
     let secret = random_credential()?;
-    let session = BrowserSession::try_new(
-        digest(&secret),
-        provider_digest(&state.config),
-        verified.identity,
+    let session = BrowserSession::try_new(BrowserSessionInput {
+        credential_digest: digest(&secret),
+        provider_digest: provider_digest(&state.config),
+        identity: verified.identity,
         actor_id,
         expires_at,
-    )
+    })
     .map_err(internal)?;
     state
         .repository

@@ -49,6 +49,32 @@ fn validate_expiry(value: UnixTimeMillis, field: &'static str) -> Result<(), Bro
     Ok(())
 }
 
+/// Named fields to validate before constructing a [`BrowserLoginAttempt`].
+pub struct BrowserLoginAttemptInput {
+    /// Lowercase hexadecimal SHA-256 digest of the OIDC state credential.
+    pub state_digest: String,
+    /// Stable SHA-256 binding of trusted issuer, client, and authority configuration.
+    ///
+    /// The callback rejects attempts created under a different trust domain.
+    pub provider_digest: String,
+    /// Lowercase hexadecimal SHA-256 digest of the browser binding cookie.
+    pub browser_digest: String,
+    /// Server-held RFC 7636 verifier, consumed once during token exchange.
+    pub pkce_verifier: String,
+    /// OIDC nonce correlated with the redirect and verified identity token.
+    pub nonce: String,
+    /// Exclusive login completion deadline in Unix milliseconds.
+    pub expires_at: UnixTimeMillis,
+}
+
+impl fmt::Debug for BrowserLoginAttemptInput {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("BrowserLoginAttemptInput")
+            .finish_non_exhaustive()
+    }
+}
+
 /// Server-owned evidence required to complete one browser-bound OIDC login.
 ///
 /// Only hashes of the browser's state and binding credentials are stored. The
@@ -57,24 +83,16 @@ fn validate_expiry(value: UnixTimeMillis, field: &'static str) -> Result<(), Bro
 /// material must never enter routine diagnostics.
 #[derive(Clone, Eq, PartialEq)]
 pub struct BrowserLoginAttempt {
-    /// Lowercase hexadecimal SHA-256 digest of the OIDC state credential.
     state_digest: String,
-    /// Stable SHA-256 binding of trusted issuer, client, and authority configuration.
-    ///
-    /// The callback rejects attempts created under a different trust domain.
     provider_digest: String,
-    /// Lowercase hexadecimal SHA-256 digest of the browser binding cookie.
     browser_digest: String,
-    /// Server-held RFC 7636 verifier, consumed once during token exchange.
     pkce_verifier: String,
-    /// OIDC nonce correlated with the redirect and verified identity token.
     nonce: String,
-    /// Exclusive login completion deadline in Unix milliseconds.
     expires_at: UnixTimeMillis,
 }
 
 impl BrowserLoginAttempt {
-    /// Constructs browser-bound login evidence from its persisted representation.
+    /// Validates and constructs browser-bound login evidence.
     ///
     /// # Errors
     ///
@@ -82,14 +100,15 @@ impl BrowserLoginAttempt {
     /// characters, the verifier is 43–128 unreserved ASCII characters, the
     /// nonce contains 16–256 characters from the unpadded base64url alphabet,
     /// and the deadline is positive.
-    pub fn try_new(
-        state_digest: String,
-        provider_digest: String,
-        browser_digest: String,
-        pkce_verifier: String,
-        nonce: String,
-        expires_at: UnixTimeMillis,
-    ) -> Result<Self, BrowserEvidenceError> {
+    pub fn try_new(input: BrowserLoginAttemptInput) -> Result<Self, BrowserEvidenceError> {
+        let BrowserLoginAttemptInput {
+            state_digest,
+            provider_digest,
+            browser_digest,
+            pkce_verifier,
+            nonce,
+            expires_at,
+        } = input;
         validate_digest(
             &state_digest,
             "identity.browser_login_attempts.state_digest",
@@ -159,6 +178,31 @@ impl fmt::Debug for BrowserLoginAttempt {
     }
 }
 
+/// Named fields to validate before constructing a [`BrowserSession`].
+pub struct BrowserSessionInput {
+    /// Lowercase hexadecimal SHA-256 digest of the opaque session credential.
+    pub credential_digest: String,
+    /// Stable SHA-256 binding of trusted issuer, client, and authority configuration.
+    ///
+    /// Consumers reject sessions when this trust domain changes. Client secrets
+    /// are excluded so ordinary secret rotation preserves valid sessions.
+    pub provider_digest: String,
+    /// Exact authenticated authority and provider subject.
+    pub identity: ExternalIdentity,
+    /// Actor to which the verified identity resolved when this session began.
+    pub actor_id: ActorId,
+    /// Exclusive session authentication deadline in Unix milliseconds.
+    pub expires_at: UnixTimeMillis,
+}
+
+impl fmt::Debug for BrowserSessionInput {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("BrowserSessionInput")
+            .finish_non_exhaustive()
+    }
+}
+
 /// Immutable server session issued after a trusted operator sign-in.
 ///
 /// A session captures authentication evidence, never tenant authorization.
@@ -167,18 +211,10 @@ impl fmt::Debug for BrowserLoginAttempt {
 /// or raw session cookie credentials are persisted.
 #[derive(Clone, Eq, PartialEq)]
 pub struct BrowserSession {
-    /// Lowercase hexadecimal SHA-256 digest of the opaque session credential.
     credential_digest: String,
-    /// Stable SHA-256 binding of trusted issuer, client, and authority configuration.
-    ///
-    /// Consumers reject sessions when this trust domain changes. Client secrets
-    /// are excluded so ordinary secret rotation preserves valid sessions.
     provider_digest: String,
-    /// Exact authenticated authority and provider subject.
     identity: ExternalIdentity,
-    /// Actor to which the verified identity resolved when this session began.
     actor_id: ActorId,
-    /// Exclusive session authentication deadline in Unix milliseconds.
     expires_at: UnixTimeMillis,
 }
 
@@ -196,30 +232,31 @@ impl BrowserSession {
     /// use fleetiq_domain::{
     ///     ActorId, ExternalIdentity, ExternalIdentitySubject, IdentityAuthorityId, UnixTimeMillis,
     /// };
-    /// use fleetiq_postgres::BrowserSession;
+    /// use fleetiq_postgres::{BrowserSession, BrowserSessionInput};
     ///
     /// let identity = ExternalIdentity::new(
     ///     IdentityAuthorityId::new("workforce")?,
     ///     ExternalIdentitySubject::new("operator-27")?,
     /// );
     /// let expires_at = UnixTimeMillis::new(1_800_000_000_000);
-    /// let session = BrowserSession::try_new(
-    ///     "a".repeat(64),
-    ///     "b".repeat(64),
+    /// let session = BrowserSession::try_new(BrowserSessionInput {
+    ///     credential_digest: "a".repeat(64),
+    ///     provider_digest: "b".repeat(64),
     ///     identity,
-    ///     ActorId::new("operator-27")?,
+    ///     actor_id: ActorId::new("operator-27")?,
     ///     expires_at,
-    /// )?;
+    /// })?;
     /// assert_eq!(session.expires_at(), expires_at);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
-    pub fn try_new(
-        credential_digest: String,
-        provider_digest: String,
-        identity: ExternalIdentity,
-        actor_id: ActorId,
-        expires_at: UnixTimeMillis,
-    ) -> Result<Self, BrowserEvidenceError> {
+    pub fn try_new(input: BrowserSessionInput) -> Result<Self, BrowserEvidenceError> {
+        let BrowserSessionInput {
+            credential_digest,
+            provider_digest,
+            identity,
+            actor_id,
+            expires_at,
+        } = input;
         validate_digest(
             &credential_digest,
             "identity.browser_sessions.credential_digest",

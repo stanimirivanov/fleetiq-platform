@@ -3,7 +3,10 @@ use fleetiq_domain::{
 };
 use sqlx::PgPool;
 
-use super::{BrowserEvidenceError, BrowserLoginAttempt, BrowserSession};
+use super::{
+    BrowserEvidenceError, BrowserLoginAttempt, BrowserLoginAttemptInput, BrowserSession,
+    BrowserSessionInput,
+};
 use crate::{
     PostgresRepositoryError,
     error::{classify_database_error, corrupt},
@@ -265,14 +268,14 @@ struct LoginAttemptRow {
 
 impl LoginAttemptRow {
     fn reconstruct(self) -> Result<BrowserLoginAttempt, PostgresRepositoryError> {
-        BrowserLoginAttempt::try_new(
-            self.state_digest,
-            self.provider_digest,
-            self.browser_digest,
-            self.pkce_verifier,
-            self.nonce,
-            UnixTimeMillis::new(self.expires_at_ms),
-        )
+        BrowserLoginAttempt::try_new(BrowserLoginAttemptInput {
+            state_digest: self.state_digest,
+            provider_digest: self.provider_digest,
+            browser_digest: self.browser_digest,
+            pkce_verifier: self.pkce_verifier,
+            nonce: self.nonce,
+            expires_at: UnixTimeMillis::new(self.expires_at_ms),
+        })
         .map_err(|error| corrupt_evidence(&error))
     }
 }
@@ -288,19 +291,19 @@ struct SessionRow {
 
 impl SessionRow {
     fn reconstruct(self) -> Result<BrowserSession, PostgresRepositoryError> {
-        BrowserSession::try_new(
-            self.credential_digest,
-            self.provider_digest,
-            ExternalIdentity::new(
+        BrowserSession::try_new(BrowserSessionInput {
+            credential_digest: self.credential_digest,
+            provider_digest: self.provider_digest,
+            identity: ExternalIdentity::new(
                 IdentityAuthorityId::new(self.authority_id)
                     .map_err(|error| corrupt("identity.browser_sessions.authority_id", error))?,
                 ExternalIdentitySubject::new(self.subject)
                     .map_err(|error| corrupt("identity.browser_sessions.subject", error))?,
             ),
-            ActorId::new(self.actor_id)
+            actor_id: ActorId::new(self.actor_id)
                 .map_err(|error| corrupt("identity.browser_sessions.actor_id", error))?,
-            UnixTimeMillis::new(self.expires_at_ms),
-        )
+            expires_at: UnixTimeMillis::new(self.expires_at_ms),
+        })
         .map_err(|error| corrupt_evidence(&error))
     }
 }

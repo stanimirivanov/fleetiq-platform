@@ -20,7 +20,8 @@ pub use access::{
     PostgresTenantAccessPolicyError, PostgresTenantDiscoveryRepository,
 };
 pub use browser_identity_repository::{
-    BrowserEvidenceError, BrowserLoginAttempt, BrowserSession, PostgresBrowserIdentityRepository,
+    BrowserEvidenceError, BrowserLoginAttempt, BrowserLoginAttemptInput, BrowserSession,
+    BrowserSessionInput, PostgresBrowserIdentityRepository,
 };
 pub use error::PostgresRepositoryError;
 pub use history::{

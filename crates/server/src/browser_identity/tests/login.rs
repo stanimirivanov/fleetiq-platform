@@ -1,5 +1,7 @@
 //! Browser-bound single-use login and callback behavior.
 
+use fleetiq_postgres::{BrowserLoginAttempt, BrowserLoginAttemptInput};
+
 use super::*;
 
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
@@ -167,14 +169,14 @@ async fn unregistered_identity_cannot_self_provision_and_failed_exchange_is_one_
 async fn expired_login_attempts_never_exchange_codes_and_errors_are_safe(
     pool: PgPool,
 ) -> Result<(), Box<dyn Error>> {
-    let attempt = fleetiq_postgres::BrowserLoginAttempt::try_new(
-        digest("expired-state"),
-        provider_digest(&config()),
-        digest(LOGIN_SECRET),
-        PKCE_VERIFIER.to_owned(),
-        NONCE.to_owned(),
-        UnixTimeMillis::new(now().expect("test clock").get() - 1),
-    )?;
+    let attempt = BrowserLoginAttempt::try_new(BrowserLoginAttemptInput {
+        state_digest: digest("expired-state"),
+        provider_digest: provider_digest(&config()),
+        browser_digest: digest(LOGIN_SECRET),
+        pkce_verifier: PKCE_VERIFIER.to_owned(),
+        nonce: NONCE.to_owned(),
+        expires_at: UnixTimeMillis::new(now().expect("test clock").get() - 1),
+    })?;
     PostgresBrowserIdentityRepository::new(pool.clone())
         .insert_login_attempt(&attempt)
         .await?;

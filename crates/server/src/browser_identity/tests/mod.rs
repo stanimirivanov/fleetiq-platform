@@ -29,7 +29,7 @@ use axum::{
 use fleetiq_domain::{
     ActorId, ExternalIdentity, ExternalIdentitySubject, IdentityAuthorityId, UnixTimeMillis,
 };
-use fleetiq_postgres::{BrowserSession, PostgresBrowserIdentityRepository};
+use fleetiq_postgres::{BrowserSession, BrowserSessionInput, PostgresBrowserIdentityRepository};
 use sqlx::PgPool;
 use tower::ServiceExt;
 
@@ -123,13 +123,13 @@ async fn seed_identity(pool: &PgPool) -> sqlx::Result<()> {
 }
 
 async fn seed_session(pool: &PgPool, expires_at: UnixTimeMillis) -> Result<(), Box<dyn Error>> {
-    let session = BrowserSession::try_new(
-        digest(SESSION_SECRET),
-        provider_digest(&config()),
-        identity(),
-        ActorId::new("actor-a")?,
+    let session = BrowserSession::try_new(BrowserSessionInput {
+        credential_digest: digest(SESSION_SECRET),
+        provider_digest: provider_digest(&config()),
+        identity: identity(),
+        actor_id: ActorId::new("actor-a")?,
         expires_at,
-    )?;
+    })?;
     PostgresBrowserIdentityRepository::new(pool.clone())
         .insert_session(&session)
         .await?;
