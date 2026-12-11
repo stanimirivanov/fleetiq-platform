@@ -167,15 +167,16 @@ async fn unregistered_identity_cannot_self_provision_and_failed_exchange_is_one_
 async fn expired_login_attempts_never_exchange_codes_and_errors_are_safe(
     pool: PgPool,
 ) -> Result<(), Box<dyn Error>> {
+    let attempt = fleetiq_postgres::BrowserLoginAttempt::try_new(
+        digest("expired-state"),
+        provider_digest(&config()),
+        digest(LOGIN_SECRET),
+        PKCE_VERIFIER.to_owned(),
+        NONCE.to_owned(),
+        UnixTimeMillis::new(now().expect("test clock").get() - 1),
+    )?;
     PostgresBrowserIdentityRepository::new(pool.clone())
-        .insert_login_attempt(&fleetiq_postgres::BrowserLoginAttempt {
-            state_digest: digest("expired-state"),
-            provider_digest: provider_digest(&config()),
-            browser_digest: digest(LOGIN_SECRET),
-            pkce_verifier: PKCE_VERIFIER.to_owned(),
-            nonce: NONCE.to_owned(),
-            expires_at: UnixTimeMillis::new(now().expect("test clock").get() - 1),
-        })
+        .insert_login_attempt(&attempt)
         .await?;
     let exchanges = Arc::new(AtomicUsize::new(0));
     let app = router(pool, exchanges.clone());

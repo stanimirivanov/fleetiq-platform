@@ -37,16 +37,18 @@ pub(super) async fn login<P: OidcProvider>(
     let login = state.provider.begin_login().map_err(provider_error)?;
     let browser_secret = random_credential()?;
     let current = now()?;
+    let attempt = BrowserLoginAttempt::try_new(
+        digest(&login.state),
+        provider_digest(&state.config),
+        digest(&browser_secret),
+        login.pkce_verifier,
+        login.nonce,
+        UnixTimeMillis::new(current.get() + LOGIN_LIFETIME_MS),
+    )
+    .map_err(internal)?;
     state
         .repository
-        .insert_login_attempt(&BrowserLoginAttempt {
-            state_digest: digest(&login.state),
-            provider_digest: provider_digest(&state.config),
-            browser_digest: digest(&browser_secret),
-            pkce_verifier: login.pkce_verifier,
-            nonce: login.nonce,
-            expires_at: UnixTimeMillis::new(current.get() + LOGIN_LIFETIME_MS),
-        })
+        .insert_login_attempt(&attempt)
         .await
         .map_err(internal)?;
     let mut response = redirect(&login.authorization_url)?;
@@ -85,7 +87,7 @@ pub(super) async fn callback<P: OidcProvider>(
         .await
         .map_err(internal)?
         .ok_or(BrowserResponseError::Unauthorized)?;
-    if attempt.provider_digest != provider_digest(&state.config) {
+    if attempt.provider_digest() != provider_digest(&state.config) {
         return Err(BrowserResponseError::Unauthorized);
     }
     if query.error.is_some() {
@@ -97,7 +99,7 @@ pub(super) async fn callback<P: OidcProvider>(
         .ok_or(BrowserResponseError::Invalid)?;
     let verified = state
         .provider
-        .finish_login(&code, &attempt.pkce_verifier, &attempt.nonce)
+        .finish_login(&code, attempt.pkce_verifier(), attempt.nonce())
         .await
         .map_err(provider_error)?;
     let actor_id = state
@@ -123,15 +125,17 @@ pub(super) async fn callback<P: OidcProvider>(
             .map_err(internal)?;
     }
     let secret = random_credential()?;
+    let session = BrowserSession::try_new(
+        digest(&secret),
+        provider_digest(&state.config),
+        verified.identity,
+        actor_id,
+        expires_at,
+    )
+    .map_err(internal)?;
     state
         .repository
-        .insert_session(&BrowserSession {
-            credential_digest: digest(&secret),
-            provider_digest: provider_digest(&state.config),
-            identity: verified.identity,
-            actor_id,
-            expires_at,
-        })
+        .insert_session(&session)
         .await
         .map_err(internal)?;
     let mut response = redirect("/")?;

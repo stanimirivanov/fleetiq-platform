@@ -1,16 +1,53 @@
-//! Durable, single-use browser login attempts and opaque operator sessions.
+//! Validated, immutable browser login and session evidence.
 
-use std::fmt;
+use std::{error::Error, fmt};
 
-use fleetiq_domain::{
-    ActorId, ExternalIdentity, ExternalIdentitySubject, IdentityAuthorityId, UnixTimeMillis,
-};
-use sqlx::PgPool;
+use fleetiq_domain::{ActorId, ExternalIdentity, UnixTimeMillis};
 
-use crate::{
-    PostgresRepositoryError,
-    error::{classify_database_error, corrupt},
-};
+mod repository;
+
+pub use repository::PostgresBrowserIdentityRepository;
+
+/// Explains why browser authentication evidence cannot be constructed.
+///
+/// Diagnostics contain only the affected field and its expected format.
+#[derive(Debug)]
+pub struct BrowserEvidenceError {
+    field: &'static str,
+    requirement: &'static str,
+}
+
+impl fmt::Display for BrowserEvidenceError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "{} {}", self.field, self.requirement)
+    }
+}
+
+impl Error for BrowserEvidenceError {}
+
+fn validate_digest(value: &str, field: &'static str) -> Result<(), BrowserEvidenceError> {
+    if value.len() != 64
+        || !value
+            .bytes()
+            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+    {
+        return Err(BrowserEvidenceError {
+            field,
+            requirement: "must be a 64-character lowercase hexadecimal digest",
+        });
+    }
+    Ok(())
+}
+
+fn validate_expiry(value: UnixTimeMillis, field: &'static str) -> Result<(), BrowserEvidenceError> {
+    if value.get() <= 0 {
+        return Err(BrowserEvidenceError {
+            field,
+            requirement: "must be a positive Unix millisecond deadline",
+        });
+    }
+    Ok(())
+}
 
 /// Server-owned evidence required to complete one browser-bound OIDC login.
 ///
@@ -21,19 +58,95 @@ use crate::{
 #[derive(Clone, Eq, PartialEq)]
 pub struct BrowserLoginAttempt {
     /// Lowercase hexadecimal SHA-256 digest of the OIDC state credential.
-    pub state_digest: String,
+    state_digest: String,
     /// Stable SHA-256 binding of trusted issuer, client, and authority configuration.
     ///
     /// The callback rejects attempts created under a different trust domain.
-    pub provider_digest: String,
+    provider_digest: String,
     /// Lowercase hexadecimal SHA-256 digest of the browser binding cookie.
-    pub browser_digest: String,
+    browser_digest: String,
     /// Server-held RFC 7636 verifier, consumed once during token exchange.
-    pub pkce_verifier: String,
+    pkce_verifier: String,
     /// OIDC nonce correlated with the redirect and verified identity token.
-    pub nonce: String,
+    nonce: String,
     /// Exclusive login completion deadline in Unix milliseconds.
-    pub expires_at: UnixTimeMillis,
+    expires_at: UnixTimeMillis,
+}
+
+impl BrowserLoginAttempt {
+    /// Constructs browser-bound login evidence from its persisted representation.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`BrowserEvidenceError`] unless each digest is 64 lowercase hex
+    /// characters, the verifier is 43–128 unreserved ASCII characters, the
+    /// nonce contains 16–256 characters from the unpadded base64url alphabet,
+    /// and the deadline is positive.
+    pub fn try_new(
+        state_digest: String,
+        provider_digest: String,
+        browser_digest: String,
+        pkce_verifier: String,
+        nonce: String,
+        expires_at: UnixTimeMillis,
+    ) -> Result<Self, BrowserEvidenceError> {
+        validate_digest(
+            &state_digest,
+            "identity.browser_login_attempts.state_digest",
+        )?;
+        validate_digest(
+            &provider_digest,
+            "identity.browser_login_attempts.provider_digest",
+        )?;
+        validate_digest(
+            &browser_digest,
+            "identity.browser_login_attempts.browser_digest",
+        )?;
+        if !(43..=128).contains(&pkce_verifier.len())
+            || !pkce_verifier.bytes().all(|byte| {
+                byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'~' | b'-')
+            })
+        {
+            return Err(BrowserEvidenceError {
+                field: "identity.browser_login_attempts.pkce_verifier",
+                requirement: "must contain 43 to 128 unreserved ASCII characters",
+            });
+        }
+        if !(16..=256).contains(&nonce.len())
+            || !nonce
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+        {
+            return Err(BrowserEvidenceError {
+                field: "identity.browser_login_attempts.nonce",
+                requirement: "must contain 16 to 256 base64url characters",
+            });
+        }
+        validate_expiry(expires_at, "identity.browser_login_attempts.expires_at_ms")?;
+        Ok(Self {
+            state_digest,
+            provider_digest,
+            browser_digest,
+            pkce_verifier,
+            nonce,
+            expires_at,
+        })
+    }
+
+    /// Returns the issuer, client, and authority binding used to initiate login.
+    pub fn provider_digest(&self) -> &str {
+        &self.provider_digest
+    }
+
+    /// Borrows the backend-only PKCE verifier for token exchange.
+    pub fn pkce_verifier(&self) -> &str {
+        &self.pkce_verifier
+    }
+
+    /// Borrows the nonce for verification against the provider identity token.
+    pub fn nonce(&self) -> &str {
+        &self.nonce
+    }
 }
 
 impl fmt::Debug for BrowserLoginAttempt {
@@ -55,18 +168,95 @@ impl fmt::Debug for BrowserLoginAttempt {
 #[derive(Clone, Eq, PartialEq)]
 pub struct BrowserSession {
     /// Lowercase hexadecimal SHA-256 digest of the opaque session credential.
-    pub credential_digest: String,
+    credential_digest: String,
     /// Stable SHA-256 binding of trusted issuer, client, and authority configuration.
     ///
     /// Consumers reject sessions when this trust domain changes. Client secrets
     /// are excluded so ordinary secret rotation preserves valid sessions.
-    pub provider_digest: String,
+    provider_digest: String,
     /// Exact authenticated authority and provider subject.
-    pub identity: ExternalIdentity,
+    identity: ExternalIdentity,
     /// Actor to which the verified identity resolved when this session began.
-    pub actor_id: ActorId,
+    actor_id: ActorId,
     /// Exclusive session authentication deadline in Unix milliseconds.
-    pub expires_at: UnixTimeMillis,
+    expires_at: UnixTimeMillis,
+}
+
+impl BrowserSession {
+    /// Constructs session evidence for a resolved actor and verified external identity.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`BrowserEvidenceError`] unless both digests are 64 lowercase hex
+    /// characters and the deadline is positive.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use fleetiq_domain::{
+    ///     ActorId, ExternalIdentity, ExternalIdentitySubject, IdentityAuthorityId, UnixTimeMillis,
+    /// };
+    /// use fleetiq_postgres::BrowserSession;
+    ///
+    /// let identity = ExternalIdentity::new(
+    ///     IdentityAuthorityId::new("workforce")?,
+    ///     ExternalIdentitySubject::new("operator-27")?,
+    /// );
+    /// let expires_at = UnixTimeMillis::new(1_800_000_000_000);
+    /// let session = BrowserSession::try_new(
+    ///     "a".repeat(64),
+    ///     "b".repeat(64),
+    ///     identity,
+    ///     ActorId::new("operator-27")?,
+    ///     expires_at,
+    /// )?;
+    /// assert_eq!(session.expires_at(), expires_at);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn try_new(
+        credential_digest: String,
+        provider_digest: String,
+        identity: ExternalIdentity,
+        actor_id: ActorId,
+        expires_at: UnixTimeMillis,
+    ) -> Result<Self, BrowserEvidenceError> {
+        validate_digest(
+            &credential_digest,
+            "identity.browser_sessions.credential_digest",
+        )?;
+        validate_digest(
+            &provider_digest,
+            "identity.browser_sessions.provider_digest",
+        )?;
+        validate_expiry(expires_at, "identity.browser_sessions.expires_at_ms")?;
+        Ok(Self {
+            credential_digest,
+            provider_digest,
+            identity,
+            actor_id,
+            expires_at,
+        })
+    }
+
+    /// Returns the issuer, client, and authority binding captured at sign-in.
+    pub fn provider_digest(&self) -> &str {
+        &self.provider_digest
+    }
+
+    /// Returns the verified external identity to re-resolve for authentication.
+    pub const fn identity(&self) -> &ExternalIdentity {
+        &self.identity
+    }
+
+    /// Returns the actor to which the external identity resolved at sign-in.
+    pub const fn actor_id(&self) -> &ActorId {
+        &self.actor_id
+    }
+
+    /// Returns the exclusive session authentication deadline in Unix milliseconds.
+    pub const fn expires_at(&self) -> UnixTimeMillis {
+        self.expires_at
+    }
 }
 
 impl fmt::Debug for BrowserSession {
@@ -76,299 +266,5 @@ impl fmt::Debug for BrowserSession {
             .field("authentication", &"[REDACTED]")
             .field("expires_at", &self.expires_at)
             .finish_non_exhaustive()
-    }
-}
-
-/// PostgreSQL storage for browser login and session authentication evidence.
-///
-/// Rows are immutable after insertion and expire at an explicit caller-supplied
-/// instant. This adapter performs no OIDC verification or authorization.
-#[derive(Clone, Debug)]
-pub struct PostgresBrowserIdentityRepository {
-    pool: PgPool,
-}
-
-impl PostgresBrowserIdentityRepository {
-    /// Creates browser identity storage using the supplied PostgreSQL pool.
-    pub const fn new(pool: PgPool) -> Self {
-        Self { pool }
-    }
-
-    /// Persists one bounded login attempt without storing raw cookie credentials.
-    ///
-    /// # Errors
-    ///
-    /// Returns a conflict for reused state identity, an invariant violation for
-    /// invalid digests, verifier, nonce, or expiry, or a database failure.
-    pub async fn insert_login_attempt(
-        &self,
-        attempt: &BrowserLoginAttempt,
-    ) -> Result<(), PostgresRepositoryError> {
-        sqlx::query!(
-            r"
-            INSERT INTO identity.browser_login_attempts (
-                state_digest,
-                provider_digest,
-                browser_digest,
-                pkce_verifier,
-                nonce,
-                expires_at_ms)
-            VALUES (
-                $1,
-                $2,
-                $3,
-                $4,
-                $5,
-                $6)
-            ",
-            attempt.state_digest,
-            attempt.provider_digest,
-            attempt.browser_digest,
-            attempt.pkce_verifier,
-            attempt.nonce,
-            attempt.expires_at.get()
-        )
-        .execute(&self.pool)
-        .await
-        .map_err(classify_database_error)?;
-        Ok(())
-    }
-
-    /// Atomically consumes a nonexpired attempt bound to the exact browser.
-    ///
-    /// A single `DELETE RETURNING` statement makes concurrent callbacks compete
-    /// for one row: only one receives the verifier. Wrong-browser and expired
-    /// callbacks return `None` without consuming a still-valid attempt. Once the
-    /// database completes deletion, retrying cannot recover the attempt; callers
-    /// restart sign-in after interrupted token exchange rather than replay it.
-    ///
-    /// # Errors
-    ///
-    /// Returns a database failure when consumption cannot be completed.
-    pub async fn consume_login_attempt(
-        &self,
-        state_digest: &str,
-        browser_digest: &str,
-        now: UnixTimeMillis,
-    ) -> Result<Option<BrowserLoginAttempt>, PostgresRepositoryError> {
-        let row = sqlx::query_as!(
-            LoginAttemptRow,
-            r"
-            DELETE FROM identity.browser_login_attempts
-            WHERE state_digest = $1
-                AND browser_digest = $2
-                AND expires_at_ms > $3
-            RETURNING state_digest,
-                provider_digest,
-                browser_digest,
-                pkce_verifier,
-                nonce,
-                expires_at_ms
-            ",
-            state_digest,
-            browser_digest,
-            now.get()
-        )
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(classify_database_error)?;
-        Ok(row.map(LoginAttemptRow::into_attempt))
-    }
-
-    /// Inserts immutable authentication evidence for an existing internal actor.
-    ///
-    /// The external mapping deliberately has no foreign key: unlinking or
-    /// reassigning an identity must remain possible to revoke authentication.
-    /// The consuming boundary rechecks that mapping on every request.
-    ///
-    /// # Errors
-    ///
-    /// Returns a conflict for a reused credential digest, an invalid reference
-    /// for a missing actor, an invariant violation, or a database failure.
-    pub async fn insert_session(
-        &self,
-        session: &BrowserSession,
-    ) -> Result<(), PostgresRepositoryError> {
-        sqlx::query!(
-            r"
-            INSERT INTO identity.browser_sessions (
-                credential_digest,
-                provider_digest,
-                authority_id,
-                subject,
-                actor_id,
-                expires_at_ms)
-            VALUES (
-                $1,
-                $2,
-                $3,
-                $4,
-                $5,
-                $6)
-            ",
-            session.credential_digest,
-            session.provider_digest,
-            session.identity.authority_id().as_str(),
-            session.identity.subject().as_str(),
-            session.actor_id.as_str(),
-            session.expires_at.get()
-        )
-        .execute(&self.pool)
-        .await
-        .map_err(classify_database_error)?;
-        Ok(())
-    }
-
-    /// Finds nonexpired authentication evidence by its hashed cookie credential.
-    ///
-    /// The deadline is exclusive: a session is absent at its expiry instant.
-    /// A returned row proves neither current actor activity nor tenant access.
-    ///
-    /// # Errors
-    ///
-    /// Returns a database failure or corrupt-data error when persisted identity
-    /// values cannot be reconstructed through the domain constructors.
-    pub async fn find_session(
-        &self,
-        credential_digest: &str,
-        now: UnixTimeMillis,
-    ) -> Result<Option<BrowserSession>, PostgresRepositoryError> {
-        sqlx::query_as!(
-            SessionRow,
-            r"
-            SELECT credential_digest,
-                provider_digest,
-                authority_id,
-                subject,
-                actor_id,
-                expires_at_ms
-            FROM identity.browser_sessions
-            WHERE credential_digest = $1
-                AND expires_at_ms > $2
-            ",
-            credential_digest,
-            now.get()
-        )
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(classify_database_error)?
-        .map(SessionRow::reconstruct)
-        .transpose()
-    }
-
-    /// Revokes an exact session; repeating deletion succeeds if already absent.
-    ///
-    /// # Errors
-    ///
-    /// Returns a database failure when revocation cannot be completed.
-    pub async fn delete_session(
-        &self,
-        credential_digest: &str,
-    ) -> Result<(), PostgresRepositoryError> {
-        sqlx::query!(
-            "DELETE FROM identity.browser_sessions WHERE credential_digest = $1",
-            credential_digest
-        )
-        .execute(&self.pool)
-        .await
-        .map_err(classify_database_error)?;
-        Ok(())
-    }
-
-    /// Cancels all still-pending login attempts bound to an exact browser cookie.
-    ///
-    /// Logout uses this deletion alongside session revocation so clearing the
-    /// cookie alone cannot leave a pending callback usable. Repeated cancellation
-    /// succeeds. A callback that already consumed its attempt is in flight and
-    /// cannot be undone by this operation; callers must document that race.
-    ///
-    /// # Errors
-    ///
-    /// Returns a database failure when pending login cancellation cannot complete.
-    pub async fn delete_login_attempts(
-        &self,
-        browser_digest: &str,
-    ) -> Result<(), PostgresRepositoryError> {
-        sqlx::query!(
-            "DELETE FROM identity.browser_login_attempts WHERE browser_digest = $1",
-            browser_digest
-        )
-        .execute(&self.pool)
-        .await
-        .map_err(classify_database_error)?;
-        Ok(())
-    }
-    /// Removes expired login secrets and session evidence in one atomic statement.
-    ///
-    /// Cleanup is safe to repeat and never extends authentication lifetimes.
-    /// Both indexed deletions share the same explicit cutoff and commit together.
-    ///
-    /// # Errors
-    ///
-    /// Returns a database failure when cleanup cannot be completed.
-    pub async fn delete_expired(&self, now: UnixTimeMillis) -> Result<(), PostgresRepositoryError> {
-        sqlx::query!(
-            r"
-            WITH expired_attempts AS (
-                DELETE FROM identity.browser_login_attempts
-                WHERE expires_at_ms <= $1)
-            DELETE FROM identity.browser_sessions
-            WHERE expires_at_ms <= $1
-            ",
-            now.get()
-        )
-        .execute(&self.pool)
-        .await
-        .map_err(classify_database_error)?;
-        Ok(())
-    }
-}
-
-struct LoginAttemptRow {
-    state_digest: String,
-    provider_digest: String,
-    browser_digest: String,
-    pkce_verifier: String,
-    nonce: String,
-    expires_at_ms: i64,
-}
-
-impl LoginAttemptRow {
-    fn into_attempt(self) -> BrowserLoginAttempt {
-        BrowserLoginAttempt {
-            state_digest: self.state_digest,
-            provider_digest: self.provider_digest,
-            browser_digest: self.browser_digest,
-            pkce_verifier: self.pkce_verifier,
-            nonce: self.nonce,
-            expires_at: UnixTimeMillis::new(self.expires_at_ms),
-        }
-    }
-}
-
-struct SessionRow {
-    credential_digest: String,
-    provider_digest: String,
-    authority_id: String,
-    subject: String,
-    actor_id: String,
-    expires_at_ms: i64,
-}
-
-impl SessionRow {
-    fn reconstruct(self) -> Result<BrowserSession, PostgresRepositoryError> {
-        Ok(BrowserSession {
-            credential_digest: self.credential_digest,
-            provider_digest: self.provider_digest,
-            identity: ExternalIdentity::new(
-                IdentityAuthorityId::new(self.authority_id)
-                    .map_err(|error| corrupt("identity.browser_sessions.authority_id", error))?,
-                ExternalIdentitySubject::new(self.subject)
-                    .map_err(|error| corrupt("identity.browser_sessions.subject", error))?,
-            ),
-            actor_id: ActorId::new(self.actor_id)
-                .map_err(|error| corrupt("identity.browser_sessions.actor_id", error))?,
-            expires_at: UnixTimeMillis::new(self.expires_at_ms),
-        })
     }
 }

@@ -123,14 +123,15 @@ async fn seed_identity(pool: &PgPool) -> sqlx::Result<()> {
 }
 
 async fn seed_session(pool: &PgPool, expires_at: UnixTimeMillis) -> Result<(), Box<dyn Error>> {
+    let session = BrowserSession::try_new(
+        digest(SESSION_SECRET),
+        provider_digest(&config()),
+        identity(),
+        ActorId::new("actor-a")?,
+        expires_at,
+    )?;
     PostgresBrowserIdentityRepository::new(pool.clone())
-        .insert_session(&BrowserSession {
-            credential_digest: digest(SESSION_SECRET),
-            provider_digest: provider_digest(&config()),
-            identity: identity(),
-            actor_id: ActorId::new("actor-a")?,
-            expires_at,
-        })
+        .insert_session(&session)
         .await?;
     Ok(())
 }
