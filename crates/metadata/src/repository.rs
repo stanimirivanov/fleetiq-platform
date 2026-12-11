@@ -110,7 +110,7 @@ impl AssetPage {
             query.after(),
             entries,
             |entry| Ok(entry.id()),
-            |previous, current| previous < current,
+            |id| (id.as_str(), ()),
         )
         .map(Self)
     }

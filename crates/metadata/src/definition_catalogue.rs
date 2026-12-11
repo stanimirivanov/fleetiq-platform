@@ -133,10 +133,7 @@ impl DefinitionCataloguePage {
                 }
                 Ok(position)
             },
-            |previous, current| {
-                (previous.identity().as_str(), previous.version())
-                    < (current.identity().as_str(), current.version())
-            },
+            |position| (position.identity().as_str(), position.version()),
         )
         .map(Self)
     }

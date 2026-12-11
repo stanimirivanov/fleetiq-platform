@@ -209,6 +209,57 @@ async fn catalogue_pages_asset_summaries_in_tenant_id_order(
 }
 
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn catalogue_pages_assets_in_native_collation_order(
+    pool: PgPool,
+) -> Result<(), Box<dyn Error>> {
+    // The test database gives asset IDs a collation that reverses the byte-order cursor boundary.
+    sqlx::query(indoc::indoc! {r#"
+        ALTER TABLE metadata.assets
+            ALTER COLUMN asset_id TYPE text COLLATE "en-US-x-icu"
+    "#})
+    .execute(&pool)
+    .await?;
+    let tenant = tenant_id("tenant-a");
+    seed_tenant_and_asset_type(&pool, tenant.as_str()).await?;
+    let repository = PostgresAssetRepository::new(pool.clone());
+    for id in ["asset-z", "asset-B", "asset-a"] {
+        repository.insert(&asset(tenant.as_str(), id, id)).await?;
+    }
+    let native_order = sqlx::query_scalar!(
+        "SELECT asset_id FROM metadata.assets WHERE tenant_id = $1 ORDER BY asset_id",
+        tenant.as_str()
+    )
+    .fetch_all(&pool)
+    .await?;
+    assert_eq!(native_order.len(), 3);
+    assert!(native_order[0] > native_order[1]);
+
+    let service = AssetApplicationService::new(repository);
+    let first_page = service
+        .list_page(metadata_read(&tenant).await, &AssetPageQuery::new(1, None)?)
+        .await?;
+    assert_eq!(first_page.assets().len(), 1);
+    let first_id = first_page.assets()[0].id();
+    assert_eq!(first_id.as_str(), native_order[0]);
+    assert_eq!(first_page.next_after(), Some(first_id));
+
+    let second_page = service
+        .list_page(
+            metadata_read(&tenant).await,
+            &AssetPageQuery::new(2, first_page.next_after().cloned())?,
+        )
+        .await?;
+    let second_page_ids: Vec<_> = second_page
+        .assets()
+        .iter()
+        .map(|asset| asset.id().as_str())
+        .collect();
+    assert_eq!(second_page_ids, native_order[1..]);
+    assert_eq!(second_page.next_after(), None);
+    Ok(())
+}
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
 async fn missing_asset_type_version_is_an_invalid_reference(
     pool: PgPool,
 ) -> Result<(), Box<dyn Error>> {

@@ -1,6 +1,6 @@
 //! Shared completion and validation for metadata keyset pages.
 
-use std::{collections::HashSet, error::Error, fmt, hash::Hash};
+use std::{collections::HashMap, error::Error, fmt};
 
 /// Ordered lookahead rows did not satisfy the authorized page request.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -99,13 +99,13 @@ pub(crate) struct KeysetPage<Entry, Key> {
     next: Option<Key>,
 }
 
-impl<Entry, Key: Clone + Eq + Hash> KeysetPage<Entry, Key> {
-    pub(crate) fn complete(
+impl<Entry, Key: Clone + Eq> KeysetPage<Entry, Key> {
+    pub(crate) fn complete<Ordinal: Copy + Ord>(
         limit: u8,
         after: Option<&Key>,
         rows: LookaheadRows<Entry, Key>,
         key_for: impl Fn(&Entry) -> Result<&Key, InvalidMetadataPage>,
-        advances: impl Fn(&Key, &Key) -> bool,
+        sort_key: impl Fn(&Key) -> (&str, Ordinal),
     ) -> Result<Self, InvalidMetadataPage> {
         let limit = usize::from(limit);
         let maximum = limit + 1;
@@ -122,7 +122,7 @@ impl<Entry, Key: Clone + Eq + Hash> KeysetPage<Entry, Key> {
             RowOrder::ByteOrder(entries) => {
                 for entry in &entries {
                     let key = key_for(entry)?;
-                    if previous.is_some_and(|previous| !advances(previous, key)) {
+                    if previous.is_some_and(|previous| sort_key(previous) >= sort_key(key)) {
                         return Err(InvalidMetadataPage::NonAdvancingKey);
                     }
                     previous = Some(key);
@@ -130,15 +130,21 @@ impl<Entry, Key: Clone + Eq + Hash> KeysetPage<Entry, Key> {
                 entries
             }
             RowOrder::StorageOrder(rows) => {
-                // SQL compares collation order. Match its predecessors and
-                // independently reject repeated keys in the supplied batch.
-                let mut seen: HashSet<_> = after.into_iter().collect();
+                // SQL compares collation order. Within each ID, ordinals must
+                // advance even if the storage witness claims they already do.
+                let mut last_ordinal_by_id: HashMap<_, _> =
+                    after.into_iter().map(&sort_key).collect();
                 for row in &rows {
                     let key = key_for(&row.entry)?;
                     if row.predecessor.as_ref() != previous {
                         return Err(InvalidMetadataPage::PredecessorMismatch);
                     }
-                    if !row.advances || !seen.insert(key) {
+                    let (id, ordinal) = sort_key(key);
+                    if !row.advances
+                        || last_ordinal_by_id
+                            .insert(id, ordinal)
+                            .is_some_and(|previous| previous >= ordinal)
+                    {
                         return Err(InvalidMetadataPage::NonAdvancingKey);
                     }
                     previous = Some(key);

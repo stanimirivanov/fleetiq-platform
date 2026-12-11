@@ -2,6 +2,7 @@
 use std::future::{Future, ready};
 
 use super::*;
+use crate::LookaheadRow;
 use fleetiq_domain::DefinitionVersion;
 fn position(kind: DefinitionKind, id: &str) -> DefinitionPosition {
     DefinitionPosition::new(
@@ -42,7 +43,7 @@ fn catalogue_rejects_cross_namespace_and_cross_identity_cursors() {
     }
 }
 
-struct FixedCatalogue(Vec<DefinitionSummary>);
+struct FixedCatalogue(LookaheadRows<DefinitionSummary, DefinitionPosition>);
 
 impl DefinitionCatalogueRepository for FixedCatalogue {
     type Error = std::convert::Infallible;
@@ -55,7 +56,7 @@ impl DefinitionCatalogueRepository for FixedCatalogue {
         Output = Result<LookaheadRows<DefinitionSummary, DefinitionPosition>, Self::Error>,
     > + Send
     + 'a {
-        ready(Ok(LookaheadRows::in_byte_order(self.0.clone())))
+        ready(Ok(self.0.clone()))
     }
 }
 
@@ -65,15 +66,10 @@ async fn catalogue_rejects_adapter_rows_from_another_namespace() {
         position(DefinitionKind::Property, "temperature"),
         DefinitionName::new("Temperature").unwrap(),
     );
-    let service = DefinitionCatalogueService::new(FixedCatalogue(vec![entry]));
+    let rows = LookaheadRows::in_byte_order(vec![entry]);
     let query = DefinitionCatalogueQuery::new(DefinitionKind::AssetType, 1, None, None).unwrap();
 
-    let result = service
-        .list_page(
-            crate::test_support::tenant_authorization("tenant-a").await,
-            &query,
-        )
-        .await;
+    let result = read_lookahead(rows, &query).await;
     assert!(matches!(
         result,
         Err(DefinitionCatalogueError::InvalidPage(
@@ -155,6 +151,48 @@ async fn scoped_catalogue_rejects_invalid_lookahead_and_cursor_keys() {
     assert!(empty.next().is_none());
 }
 
+#[tokio::test]
+async fn catalogue_rejects_descending_versions_despite_storage_order_witness() {
+    let newer = property("temperature", 9);
+    let older = property("temperature", 8);
+    let predecessor = newer.position().clone();
+    let other = property("flow", 1);
+    let other_position = other.position().clone();
+    let kind = DefinitionKind::Property;
+    for (after, rows) in [
+        (
+            Some(predecessor.clone()),
+            vec![LookaheadRow::new(
+                older.clone(),
+                Some(predecessor.clone()),
+                true,
+            )],
+        ),
+        (
+            None,
+            vec![
+                LookaheadRow::new(newer, None, true),
+                LookaheadRow::new(older.clone(), Some(predecessor.clone()), true),
+            ],
+        ),
+        (
+            Some(predecessor.clone()),
+            vec![
+                LookaheadRow::new(other, Some(predecessor), true),
+                LookaheadRow::new(older, Some(other_position), true),
+            ],
+        ),
+    ] {
+        let query = DefinitionCatalogueQuery::new(kind, 1, None, after).unwrap();
+        assert!(matches!(
+            read_lookahead(LookaheadRows::in_storage_order(rows), &query).await,
+            Err(DefinitionCatalogueError::InvalidPage(
+                InvalidMetadataPage::NonAdvancingKey
+            ))
+        ));
+    }
+}
+
 fn property(id: &str, version: u32) -> DefinitionSummary {
     DefinitionSummary::new(
         DefinitionPosition::new(
@@ -169,7 +207,14 @@ async fn read_definitions(
     entries: Vec<DefinitionSummary>,
     query: &DefinitionCatalogueQuery,
 ) -> Result<DefinitionCataloguePage, DefinitionCatalogueError<std::convert::Infallible>> {
-    DefinitionCatalogueService::new(FixedCatalogue(entries))
+    read_lookahead(LookaheadRows::in_byte_order(entries), query).await
+}
+
+async fn read_lookahead(
+    rows: LookaheadRows<DefinitionSummary, DefinitionPosition>,
+    query: &DefinitionCatalogueQuery,
+) -> Result<DefinitionCataloguePage, DefinitionCatalogueError<std::convert::Infallible>> {
+    DefinitionCatalogueService::new(FixedCatalogue(rows))
         .list_page(
             crate::test_support::tenant_authorization("tenant-a").await,
             query,

@@ -70,9 +70,10 @@ impl DefinitionCatalogueRepository for PostgresDefinitionRepository {
             ),
             witnessed AS (
                 SELECT bounded.*,
-                    lag(id, 1, $4) OVER catalogue_order AS predecessor_id, lag(version, 1, $5) OVER catalogue_order AS predecessor_version
-                        FROM bounded
-            WINDOW catalogue_order AS (ORDER BY id, version))
+                    lag(id, 1, $4) OVER (ORDER BY id, version) AS predecessor_id,
+                lag(version, 1, $5) OVER (ORDER BY id, version) AS predecessor_version
+            FROM bounded
+            )
             SELECT id AS "id!",
                 version AS "version!",
                 display_name AS "name!",
@@ -100,18 +101,11 @@ impl DefinitionCatalogueRepository for PostgresDefinitionRepository {
             .into_iter()
             .map(|row| {
                 let position = definition_position(query.kind(), row.id, row.version)?;
-                let predecessor = match (row.predecessor_id, row.predecessor_version) {
-                    (None, None) => None,
-                    (Some(id), Some(version)) => {
-                        Some(definition_position(query.kind(), id, version)?)
-                    }
-                    _ => {
-                        return Err(corrupt(
-                            "metadata.definition.predecessor",
-                            "partial catalogue key",
-                        ));
-                    }
-                };
+                let predecessor = definition_predecessor(
+                    query.kind(),
+                    row.predecessor_id,
+                    row.predecessor_version,
+                )?;
                 let name = DefinitionName::new(row.name)
                     .map_err(|e| corrupt("metadata.definition.display_name", e))?;
                 Ok(LookaheadRow::new(
@@ -122,6 +116,21 @@ impl DefinitionCatalogueRepository for PostgresDefinitionRepository {
             })
             .collect::<Result<Vec<_>, PostgresRepositoryError>>()?;
         Ok(LookaheadRows::in_storage_order(entries))
+    }
+}
+
+fn definition_predecessor(
+    kind: DefinitionKind,
+    id: Option<String>,
+    version: Option<i64>,
+) -> Result<Option<DefinitionPosition>, PostgresRepositoryError> {
+    match (id, version) {
+        (None, None) => Ok(None),
+        (Some(id), Some(version)) => definition_position(kind, id, version).map(Some),
+        _ => Err(corrupt(
+            "metadata.definition.predecessor",
+            "partial catalogue key",
+        )),
     }
 }
 
