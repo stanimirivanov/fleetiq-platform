@@ -5,8 +5,8 @@
 - Apply migration 0037 and reviewed role grants before resuming history writers.
 - `fleetiq-server project-current` runs one bounded, checked-schema projector.
 - The exact-property current endpoint requires fresh `telemetry.read`.
-- Current rows, queue completion and revision commit together; sequence IDs are
-  never a watermark. Errors retain pending work.
+- Current rows, queue completion and revision commit together. The durable queue
+  supplies retries after failed turns, including when a batch may have committed.
 - Rebuild one active tenant with explicit private runtime configuration; it
   atomically advances generation/revision and preserves later pending commits.
 - D06 and full-profile installation remain deferred. This is not live transport,
@@ -23,8 +23,9 @@
 4. Supply `DATABASE_URL` through private runtime configuration and start
    `fleetiq-server project-current`. It checks the exact embedded schema and
    opens no HTTP/device port; no OIDC or protocol executor is needed.
-5. Stop with the ordinary termination signal. An in-flight transaction is
-   cancelled; committed state remains durable and another worker can continue.
+5. Stop with the ordinary termination signal. The worker stops waiting for its
+   in-flight turn. Another worker can continue from the durable queue, which
+   reflects any batch that committed.
 
 Local opt-in composition, after migrating the existing database:
 
@@ -144,13 +145,23 @@ or rewrite history. Rebuild repeats these same rules, not today's bindings.
 1. Select the active tenant through the existing private runtime environment:
    set `FLEETIQ_PROJECTION_REBUILD_TENANT` to its exact tenant ID; retain the
    installation's private `DATABASE_URL`. Do not put credentials in arguments.
-2. Run `fleetiq-server rebuild-current` as the reviewed database operator role.
-3. Success prints `current-state rebuild committed`. Read a snapshot and verify
-   generation/revision advanced; processed count is snapshot-visible history.
-4. On timeout, serialization or storage failure, the previous generation stays
-   intact. Inspect the trusted cause and storage capacity before an explicit
-   retry. There is no automatic rebuild, rollback or immutable-history deletion.
-5. Resume/drain ordinary projection work. Facts committed outside the rebuild
+2. Record the tenant's generation and revision using the snapshot procedure.
+   Coordinate with other operators so only one rebuild runs for the tenant.
+   Run `fleetiq-server rebuild-current` as the reviewed database operator role.
+3. If the command prints `current-state rebuild committed`, verify the advanced
+   generation and revision in a fresh snapshot. The processed count reflects
+   the history visible to the rebuild.
+4. `current-state rebuild aborted` means this attempt left the previous
+   generation intact. Inspect the trusted cause before retrying.
+5. `current-state rebuild commit outcome unknown` means PostgreSQL may have
+   committed before the client lost the acknowledgement. Wait for the original
+   database transaction to settle, then read the same tenant's generation and
+   revision in a fresh snapshot. If the generation and revision advanced, use
+   the rebuilt state. If the generation is unchanged after settlement, inspect
+   the cause before retrying. Ordinary ticks can advance the revision within a
+   generation. If settlement or the comparison remains unclear, keep the
+   rebuild paused while investigating.
+6. Resume or drain ordinary projection work. Facts committed outside the rebuild
    snapshot remain pending and can advance a later revision.
 
 Workers use at most 100 facts per turn and least-recently-served tenant
