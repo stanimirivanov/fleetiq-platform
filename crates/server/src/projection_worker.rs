@@ -20,8 +20,9 @@ pub async fn run_projection_worker() -> Result<(), ProjectionRunError> {
 ///
 /// # Errors
 /// Returns a redacted configuration or schema failure, known rebuild abort, or
-/// unknown commit outcome. The unknown outcome requires inspecting the tenant's
-/// generation and revision before retrying. This is a trusted operator command.
+/// unknown commit outcome. For an unknown outcome, wait for the database
+/// transaction to settle and then verify the tenant's generation and revision
+/// before retrying. This is a trusted operator command.
 pub async fn rebuild_current_state() -> Result<(), ProjectionRunError> {
     run(true).await
 }
@@ -131,7 +132,7 @@ impl fmt::Display for ProjectionRunError {
             Self::Repository(_) => "current-state rebuild aborted",
             Self::Deadline => "current-state rebuild aborted before commit. Deadline elapsed.",
             Self::CommitOutcomeUnknown(_) => {
-                "current-state rebuild commit outcome unknown. Verify generation and revision before retrying."
+                "current-state rebuild commit outcome unknown. Wait for the database transaction to settle, then verify generation and revision before retrying."
             }
         })
     }
@@ -249,7 +250,7 @@ mod tests {
         ));
         assert_eq!(
             error.to_string(),
-            "current-state rebuild commit outcome unknown. Verify generation and revision before retrying."
+            "current-state rebuild commit outcome unknown. Wait for the database transaction to settle, then verify generation and revision before retrying."
         );
     }
 

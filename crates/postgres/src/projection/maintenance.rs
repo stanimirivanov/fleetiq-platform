@@ -6,7 +6,8 @@ use fleetiq_projection::{
     AppliedBatchCount, PreparedRebuild, ProjectionMaintenance, ProjectionTick, RebuildError,
 };
 use sqlx::{
-    PgConnection,
+    PgConnection, Postgres,
+    pool::PoolConnection,
     postgres::{PgDatabaseError, PgSeverity},
 };
 impl ProjectionMaintenance for PostgresCurrentStateRepository {
@@ -35,31 +36,40 @@ impl ProjectionMaintenance for PostgresCurrentStateRepository {
         &self,
         tenant: &TenantId,
     ) -> Result<impl PreparedRebuild<Error = Self::Error>, Self::Error> {
-        // The operator rebuild owns a dedicated session. A pool return can
-        // flush buffered messages, including COMMIT after an interrupted write.
-        // Dropping the detached session closes it without flushing those bytes.
-        let mut connection = self
-            .pool
-            .acquire()
-            .await
-            .map_err(classify_database_error)?
-            .detach();
+        let connection = self.pool.acquire().await.map_err(classify_database_error)?;
+        let mut prepared = PostgresPreparedRebuild(Some(connection));
         sqlx::raw_sql(indoc::indoc! { r"
             BEGIN ISOLATION LEVEL REPEATABLE READ;
             SET LOCAL statement_timeout = '5s';
             " })
-        .execute(&mut connection)
+        .execute(prepared.connection())
         .await
         .map_err(classify_database_error)?;
         sqlx::query_file!("src/projection/rebuild.sql", tenant.as_str())
-            .fetch_one(&mut connection)
+            .fetch_one(prepared.connection())
             .await
             .map_err(classify_database_error)?;
-        Ok(PostgresPreparedRebuild(connection))
+        Ok(prepared)
     }
 }
 
-struct PostgresPreparedRebuild(PgConnection);
+struct PostgresPreparedRebuild(Option<PoolConnection<Postgres>>);
+
+impl PostgresPreparedRebuild {
+    fn connection(&mut self) -> &mut PgConnection {
+        self.0.as_deref_mut().expect("rebuild holds its pool lease")
+    }
+}
+
+impl Drop for PostgresPreparedRebuild {
+    fn drop(&mut self) {
+        // Keep the pool slot checked out until settlement or cancellation. A
+        // pool return or graceful close can flush an interrupted COMMIT write.
+        if let Some(connection) = self.0.take() {
+            drop(connection.detach());
+        }
+    }
+}
 
 impl PreparedRebuild for PostgresPreparedRebuild {
     type Error = PostgresRepositoryError;
@@ -68,7 +78,7 @@ impl PreparedRebuild for PostgresPreparedRebuild {
         sqlx::raw_sql(indoc::indoc! { r"
             COMMIT;
             " })
-        .execute(&mut self.0)
+        .execute(self.connection())
         .await
         .map_err(|error| {
             // A statement error rejects COMMIT. Connection failures and
@@ -88,6 +98,9 @@ impl PreparedRebuild for PostgresPreparedRebuild {
                 RebuildError::CommitOutcomeUnknown(cause)
             }
         })?;
+        // The acknowledgement also drains the response, so normal pool return
+        // is safe after success.
+        drop(self.0.take());
         Ok(())
     }
 }

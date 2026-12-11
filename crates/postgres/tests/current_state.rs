@@ -4,8 +4,8 @@ mod support;
 use fleetiq_domain::TenantId;
 use fleetiq_postgres::PostgresCurrentStateRepository;
 use fleetiq_projection::{
-    AppliedBatchCount, CurrentStateRepository, ProjectionMaintenance, ProjectionTick,
-    compare_precedence,
+    AppliedBatchCount, CurrentStateRepository, PreparedRebuild, ProjectionMaintenance,
+    ProjectionTick, RebuildError, compare_precedence,
 };
 use sqlx::PgPool;
 use std::error::Error;
@@ -113,11 +113,27 @@ async fn rejected_rebuild_commit_preserves_head_winner_and_pending_queue(
 
     assert!(matches!(
         repository.rebuild(&tenant).await,
-        Err(fleetiq_projection::RebuildError::Aborted(_))
+        Err(RebuildError::Aborted(_))
     ));
     let observer = fresh_repository(&pool).await?;
     let after = observer.snapshot(&tenant, &target).await?.unwrap();
     assert_eq!(after, before);
+    Ok(())
+}
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn prepared_rebuild_occupies_its_pool_slot_until_dropped(
+    pool: PgPool,
+) -> Result<(), Box<dyn Error>> {
+    setup(&pool).await?;
+    let maintenance_pool = fresh_pool(&pool).await?;
+    let repository = PostgresCurrentStateRepository::new(maintenance_pool.clone());
+    let tenant = TenantId::new("tenant-a")?;
+    let prepared = repository.prepare_rebuild(&tenant).await?;
+    assert_eq!(maintenance_pool.size(), 1);
+    assert_eq!(maintenance_pool.num_idle(), 0);
+    drop(prepared);
+    let connection = maintenance_pool.acquire().await?;
+    drop(connection);
     Ok(())
 }
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
@@ -133,15 +149,51 @@ async fn lost_rebuild_commit_acknowledgement_can_hide_a_committed_generation(
     let before = repository.snapshot(&tenant, &target).await?.unwrap();
     assert!(before.pending());
 
-    let (disconnected, proxy) = hide_commit_acknowledgement(&pool).await?;
-    let outcome = disconnected.rebuild(&tenant).await;
-    proxy.await??;
-    assert!(matches!(
-        outcome,
-        Err(fleetiq_projection::RebuildError::CommitOutcomeUnknown(_))
-    ));
+    sqlx::raw_sql(indoc::indoc! { r"
+        CREATE FUNCTION projection.hold_rebuild_commit ()
+            RETURNS TRIGGER
+            LANGUAGE plpgsql
+            AS $$
+        BEGIN
+            PERFORM pg_advisory_xact_lock (74676);
+            RETURN NEW;
+        END;
+        $$;
 
-    let observer = fresh_repository(&pool).await?;
+        CREATE CONSTRAINT TRIGGER hold_rebuild_commit
+            AFTER UPDATE ON projection.tenant_heads DEFERRABLE INITIALLY DEFERRED
+            FOR EACH ROW
+            EXECUTE FUNCTION projection.hold_rebuild_commit ();
+        " })
+    .execute(&pool)
+    .await?;
+    let observer_pool = fresh_pool(&pool).await?;
+    let mut barrier = observer_pool.begin().await?;
+    sqlx::query("SELECT pg_advisory_xact_lock (74676)")
+        .execute(&mut *barrier)
+        .await?;
+
+    let prepared = repository.prepare_rebuild(&tenant).await?;
+    let mut commit = Box::pin(prepared.commit());
+    tokio::select! {
+        waited = wait_for_rebuild_commit(&pool) => waited?,
+        result = commit.as_mut() => panic!("COMMIT completed before reaching its fixture lock: {result:?}"),
+    }
+
+    // Let PostgreSQL commit, then drop the client future before polling the
+    // acknowledgement. The table lock also exercises operator settlement.
+    barrier.commit().await?;
+    let mut settled = observer_pool.begin().await?;
+    sqlx::raw_sql(indoc::indoc! { r"
+        SET LOCAL lock_timeout = '5s';
+        LOCK TABLE projection.tenant_heads IN SHARE MODE;
+        " })
+    .execute(&mut *settled)
+    .await?;
+    settled.commit().await?;
+    drop(commit);
+
+    let observer = PostgresCurrentStateRepository::new(observer_pool);
     let after = observer.snapshot(&tenant, &target).await?.unwrap();
     assert_eq!(after.generation(), before.generation() + 1);
     assert_eq!(
@@ -155,6 +207,45 @@ async fn lost_rebuild_commit_acknowledgement_can_hide_a_committed_generation(
     assert_eq!(after.processed_count(), before.processed_count() + 1);
     assert!(!after.pending());
     assert_eq!(observer.tick().await?, ProjectionTick::Idle);
+    Ok(())
+}
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn rebuild_connection_loss_during_commit_reports_unknown_settlement(
+    pool: PgPool,
+) -> Result<(), Box<dyn Error>> {
+    setup(&pool).await?;
+    let repository = PostgresCurrentStateRepository::new(pool.clone());
+    let tenant = TenantId::new("tenant-a")?;
+    let target = target("electrical.voltage", 1)?;
+    let before = repository.snapshot(&tenant, &target).await?.unwrap();
+    assert!(before.pending());
+
+    sqlx::raw_sql(indoc::indoc! { r"
+        CREATE FUNCTION projection.disconnect_rebuild_commit ()
+            RETURNS TRIGGER
+            LANGUAGE plpgsql
+            AS $$
+        BEGIN
+            PERFORM pg_terminate_backend (pg_backend_pid ());
+            RETURN NEW;
+        END;
+        $$;
+
+        CREATE CONSTRAINT TRIGGER disconnect_rebuild_commit
+            AFTER UPDATE ON projection.tenant_heads DEFERRABLE INITIALLY DEFERRED
+            FOR EACH ROW
+            EXECUTE FUNCTION projection.disconnect_rebuild_commit ();
+        " })
+    .execute(&pool)
+    .await?;
+    assert!(matches!(
+        repository.rebuild(&tenant).await,
+        Err(RebuildError::CommitOutcomeUnknown(_))
+    ));
+
+    let observer = fresh_repository(&pool).await?;
+    let after = observer.snapshot(&tenant, &target).await?.unwrap();
+    assert_eq!(after, before);
     Ok(())
 }
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]

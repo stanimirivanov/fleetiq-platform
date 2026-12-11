@@ -47,22 +47,29 @@ pub enum ProjectionTick {
     Applied(AppliedBatchCount),
 }
 /// Settlement of an unsuccessful rebuild request.
-#[derive(Debug)]
+///
+/// Error formatting redacts the underlying failure. Inspect [`Error::source`]
+/// for the original cause in trusted contexts.
 pub enum RebuildError<E> {
     /// The request did not commit a new generation.
     Aborted(E),
-    /// Commit may have succeeded. Check the visible generation and revision before retrying.
+    /// Commit may have succeeded. Wait for the database transaction to settle,
+    /// then verify the visible generation and revision before retrying.
     CommitOutcomeUnknown(E),
 }
 
-impl<E: Error> fmt::Display for RebuildError<E> {
+impl<E> fmt::Display for RebuildError<E> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Aborted(error) => write!(f, "projection rebuild aborted: {error}"),
-            Self::CommitOutcomeUnknown(error) => {
-                write!(f, "projection rebuild commit outcome unknown: {error}")
-            }
-        }
+        f.write_str(match self {
+            Self::Aborted(_) => "projection rebuild aborted",
+            Self::CommitOutcomeUnknown(_) => "projection rebuild commit outcome unknown",
+        })
+    }
+}
+
+impl<E> fmt::Debug for RebuildError<E> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(self, f)
     }
 }
 
@@ -77,7 +84,8 @@ impl<E: Error + 'static> Error for RebuildError<E> {
 /// A rebuild staged inside one uncommitted transaction under the tenant projector lock.
 ///
 /// Dropping it before attempting commit aborts the rebuild. Dropping an in-flight
-/// commit future can leave its settlement unknown.
+/// commit future can leave its settlement unknown. Wait for the database
+/// transaction to settle before verifying the visible generation and revision.
 pub trait PreparedRebuild: Send {
     /// Infrastructure or invalid durable-state failure.
     type Error: Error + Send + Sync + 'static;
@@ -108,7 +116,8 @@ pub trait ProjectionMaintenance: Send + Sync {
     /// Recomputes one active tenant and reports the settlement of its atomic commit.
     ///
     /// Callers imposing a deadline should time preparation and commit separately.
-    /// Cancellation during commit can leave its outcome unknown.
+    /// Cancellation during commit can leave its outcome unknown. Follow the
+    /// recovery procedure for [`RebuildError::CommitOutcomeUnknown`].
     fn rebuild(
         &self,
         tenant: &TenantId,
@@ -137,7 +146,8 @@ pub trait CurrentStateRepository: Send + Sync {
 
 #[cfg(test)]
 mod tests {
-    use crate::AppliedBatchCount;
+    use crate::{AppliedBatchCount, RebuildError};
+    use std::{error::Error, io};
 
     #[test]
     fn applied_batch_count_accepts_only_one_through_one_hundred() {
@@ -145,5 +155,24 @@ mod tests {
         assert_eq!(AppliedBatchCount::new(1).unwrap().get(), 1);
         assert_eq!(AppliedBatchCount::new(100).unwrap().get(), 100);
         assert!(AppliedBatchCount::new(101).is_err());
+    }
+
+    #[test]
+    fn rebuild_error_formats_redact_the_cause_and_keep_it_available() {
+        let detail = "private database detail";
+        for (error, message) in [
+            (
+                RebuildError::Aborted(io::Error::other(detail)),
+                "projection rebuild aborted",
+            ),
+            (
+                RebuildError::CommitOutcomeUnknown(io::Error::other(detail)),
+                "projection rebuild commit outcome unknown",
+            ),
+        ] {
+            assert_eq!(error.to_string(), message);
+            assert_eq!(format!("{error:?}"), message);
+            assert_eq!(error.source().unwrap().to_string(), detail);
+        }
     }
 }

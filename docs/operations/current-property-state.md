@@ -145,24 +145,56 @@ or rewrite history. Rebuild repeats these same rules, not today's bindings.
 1. Select the active tenant through the existing private runtime environment:
    set `FLEETIQ_PROJECTION_REBUILD_TENANT` to its exact tenant ID; retain the
    installation's private `DATABASE_URL`. Do not put credentials in arguments.
-2. Record the tenant's generation and revision using the snapshot procedure.
-   Coordinate with other operators so only one rebuild runs for the tenant.
-   Run `fleetiq-server rebuild-current` as the reviewed database operator role.
+2. Coordinate with other operators so only one rebuild runs for the tenant.
+   Record the tenant's generation and revision with the database procedure
+   below. Run `fleetiq-server rebuild-current` as the reviewed database operator
+   role.
 3. If the command prints `current-state rebuild committed`, verify the advanced
-   generation and revision in a fresh snapshot. The processed count reflects
-   the history visible to the rebuild.
+   generation and revision with the same procedure. The processed count in a
+   fresh property snapshot reflects the history visible to the rebuild, plus
+   any work already applied by ordinary ticks.
 4. `current-state rebuild aborted` means this attempt left the previous
    generation intact. Inspect the trusted cause before retrying.
 5. `current-state rebuild commit outcome unknown` means PostgreSQL may have
-   committed before the client lost the acknowledgement. Wait for the original
-   database transaction to settle, then read the same tenant's generation and
-   revision in a fresh snapshot. If the generation and revision advanced, use
-   the rebuilt state. If the generation is unchanged after settlement, inspect
-   the cause before retrying. Ordinary ticks can advance the revision within a
-   generation. If settlement or the comparison remains unclear, keep the
-   rebuild paused while investigating.
+   committed before the client lost the acknowledgement. Use the database
+   procedure below to wait for settlement and reread the same tenant. If both
+   counters advanced as described below, use the rebuilt state. If the rebuild
+   did not advance the generation, inspect the cause before retrying. If the
+   lock times out, the counters are unavailable, or the comparison remains
+   unclear, keep the rebuild paused while investigating.
 6. Resume or drain ordinary projection work. Facts committed outside the rebuild
    snapshot remain pending and can advance a later revision.
+
+Connect `psql` to the primary using the existing reviewed database operator
+role and private connection configuration. Run this as one script to release
+the lock promptly.
+
+```bash
+psql -X --set=ON_ERROR_STOP=1 --set=tenant_id="$FLEETIQ_PROJECTION_REBUILD_TENANT" <<'SQL'
+BEGIN ISOLATION LEVEL READ COMMITTED;
+SET LOCAL lock_timeout = '2s';
+LOCK TABLE projection.tenant_heads IN SHARE MODE;
+
+SELECT generation, revision
+FROM projection.tenant_heads
+WHERE tenant_id = :'tenant_id';
+
+COMMIT;
+SQL
+```
+
+The rebuild takes a write lock on `projection.tenant_heads` even when inserting
+its first head. The share lock waits for that transaction to finish before the
+read and briefly blocks new head writes across all tenants. Use the result only
+after the script succeeds. For the selected active tenant, zero rows means
+generation and revision are both zero. A plain snapshot taken while the rebuild
+is still finishing can show the old counters.
+
+For an existing head, one successful rebuild advances the generation by one
+and increases the revision. For a previously absent head, the first rebuild
+commits generation 2 with a positive revision. History ingestion alone can
+create generation 1. Ordinary ticks can increase the revision within either
+generation.
 
 Workers use at most 100 facts per turn and least-recently-served tenant
 scheduling. Completed batches also count older interpretations that do not change
