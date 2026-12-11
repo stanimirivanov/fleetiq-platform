@@ -1,0 +1,36 @@
+{
+  "algorithm": "numeric-fixed-v1",
+  "kind": "integer",
+  "unit": "volt",
+  "coverage": {
+    "scope": "hot_snapshot",
+    "manifest_id": null,
+    "restore_generation": null
+  },
+  "inputs": [
+    {
+      "id": "[\"message-1\",\"vendor.protocol\",\"1\",0,\"binding-1\",\"1\",\"device_recorded\"]",
+      "event_at_ms": "1000",
+      "value": "9223372036854775807",
+      "quality": "good"
+    },
+    {
+      "id": "[\"message-1\",\"vendor.protocol\",\"1\",0,\"binding-1\",\"1\",\"received_at\"]",
+      "event_at_ms": "2000",
+      "value": "9223372036854775807",
+      "quality": "good"
+    }
+  ],
+  "buckets": [
+    {
+      "start_ms": "0",
+      "end_ms": "3000",
+      "total": 2,
+      "count": 2,
+      "excluded": 0,
+      "min": "9223372036854775807",
+      "max": "9223372036854775807",
+      "sum": "18446744073709551614"
+    }
+  ]
+}
