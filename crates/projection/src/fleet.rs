@@ -3,7 +3,7 @@ mod location;
 use fleetiq_access::{AuthorizedTenant, ReadMetadata, ReadTelemetry};
 use fleetiq_domain::{AssetId, AssetName, AssetTypeRef, PropertyDefinitionRef, TenantId};
 use fleetiq_history::StoredPropertyChange;
-pub use location::{LocationState, ObservedLocation, classify_location};
+pub use location::{LocationState, ObservedLocation, ObservedLocationQuality, classify_location};
 use std::{error::Error, fmt, future::Future};
 /// Explicit encoding for both coordinates; property names imply no scaling.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
