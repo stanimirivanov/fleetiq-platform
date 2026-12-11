@@ -4,14 +4,17 @@
 use fleetiq_domain::{
     AssetId, DefinitionVersion, PropertyDefinitionId, PropertyDefinitionRef, SignalTarget, TenantId,
 };
-use fleetiq_history::downsampling::{NumericRequest, NumericSpec, SummaryFailure};
+use fleetiq_history::{
+    downsampling::{NumericRequest, NumericSpec, SummaryFailure, SummaryReceipt},
+    summary_read::NumericSummaryView,
+};
 use fleetiq_postgres::{PostgresHistoryBudgets, PostgresNumericSummaries};
-use sqlx::PgPool;
+use sqlx::{PgPool, Postgres, Transaction};
 
 #[path = "numeric_summaries/overlap.rs"]
 mod overlap;
 
-fn request() -> NumericRequest {
+fn request(width: i64) -> NumericRequest {
     NumericRequest::new(
         TenantId::new("tenant-a").unwrap(),
         SignalTarget::new(
@@ -21,12 +24,12 @@ fn request() -> NumericRequest {
                 DefinitionVersion::new(1).unwrap(),
             ),
         ),
-        NumericSpec::new(0, 3000, 1000).unwrap(),
+        NumericSpec::new(0, 3000, width).unwrap(),
         None,
     )
 }
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
-async fn summary_revisions_are_exact_immutable_and_retryable(
+async fn legacy_summary_remains_pinned_and_retryable_after_new_publication(
     pool: PgPool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     sqlx::raw_sql(include_str!("property_history/topology.sql"))
@@ -54,7 +57,7 @@ async fn summary_revisions_are_exact_immutable_and_retryable(
     )
     .execute(&pool)
     .await?;
-    let req = request();
+    let req = request(3000);
     let budgets = PostgresHistoryBudgets::new(pool.clone());
     let fleetiq_history::lifecycle::BudgetAdmission::Reserved(id) =
         budgets.reserve(req.tenant(), 2_097_152).await?
@@ -62,13 +65,25 @@ async fn summary_revisions_are_exact_immutable_and_retryable(
         panic!("admission");
     };
     let repo = PostgresNumericSummaries::new(pool.clone());
-    let first = repo
-        .publish(repo.capture(&req, id).await?, &HotOnly)
-        .await?;
+    let legacy_body = serde_json::from_str(include_str!("numeric_summaries/legacy_hot.json"))?;
+    let mut tx = pool.begin().await?;
+    let series = insert_direct_revision(&mut tx, id, &legacy_body).await?;
+    tx.commit().await?;
+    let first = SummaryReceipt {
+        series,
+        revision: 1,
+    };
+    let original = repo.read_summary(&req, Some(first)).await?.unwrap();
+    assert_eq!(original.observed_at_ms, 12345);
+    assert_eq!(
+        original.buckets[0].sum.to_plain_string(),
+        "18446744073709551614"
+    );
     let retry = repo
         .publish(repo.capture(&req, id).await?, &HotOnly)
         .await?;
     assert_eq!(first, retry);
+    let already_published = repo.capture(&req, id).await?;
     sqlx::query!(
         r"
         INSERT INTO history.asset_property_changes
@@ -93,6 +108,43 @@ async fn summary_revisions_are_exact_immutable_and_retryable(
         .await?;
     assert_eq!(later.revision, first.revision + 1);
     assert_eq!(later.series, first.series);
+    let inputs: serde_json::Value = sqlx::query_scalar(indoc::indoc! { r"
+        SELECT body -> 'inputs'
+        FROM history.numeric_summaries
+        WHERE tenant_id = $1
+            AND series_id = $2
+            AND revision = $3
+        " })
+    .bind(req.tenant().as_str())
+    .bind(later.series)
+    .bind(later.revision)
+    .fetch_one(&pool)
+    .await?;
+    assert_eq!(
+        inputs,
+        serde_json::json!([
+            legacy_body["inputs"][0],
+            legacy_body["inputs"][1],
+            {
+                "id": r#"["message-1","vendor.protocol","1",1,"binding-1","1","device_recorded"]"#,
+                "event_at_ms": "500",
+                "value": "9223372036854775807",
+                "quality": "good",
+            },
+        ]),
+        "inputs are serialized in identity order",
+    );
+    let current = repo.read_summary(&req, None).await?.unwrap();
+    assert_eq!(current.receipt, later);
+    assert_eq!(
+        current.buckets[0].sum.to_plain_string(),
+        "27670116110564327421"
+    );
+    let pinned = repo.read_summary(&req, Some(first)).await?.unwrap();
+    assert_eq!(pinned.receipt, first);
+    assert_eq!(pinned.observed_at_ms, original.observed_at_ms);
+    assert_eq!(pinned.buckets, original.buckets);
+    assert_eq!(repo.publish(already_published, &HotOnly).await?, first);
     assert!(
         sqlx::query!("UPDATE history.numeric_summaries SET observed_at_ms = 0")
             .execute(&pool)
@@ -158,7 +210,7 @@ async fn captured_inputs_are_frozen_and_expired_admission_cannot_publish(
     )
     .execute(&pool)
     .await?;
-    let req = request();
+    let req = request(1000);
     let budgets = PostgresHistoryBudgets::new(pool.clone());
     let fleetiq_history::lifecycle::BudgetAdmission::Reserved(id) =
         budgets.reserve(req.tenant(), 2_097_152).await?
@@ -251,7 +303,7 @@ async fn ready(
     )
     .execute(pool)
     .await?;
-    let req = request();
+    let req = request(1000);
     let fleetiq_history::lifecycle::BudgetAdmission::Reserved(id) =
         PostgresHistoryBudgets::new(pool.clone())
             .reserve(req.tenant(), 2_097_152)
@@ -279,6 +331,23 @@ async fn direct_revision(
     action: Option<&'static str>,
 ) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin().await?;
+    insert_direct_revision(&mut tx, reservation, body).await?;
+    if let Some(action) = action {
+        sqlx::query(action).execute(&mut *tx).await?;
+        tx.commit().await
+    } else {
+        sqlx::query!("SET CONSTRAINTS ALL IMMEDIATE")
+            .execute(&mut *tx)
+            .await?;
+        tx.rollback().await
+    }
+}
+
+async fn insert_direct_revision(
+    tx: &mut Transaction<'_, Postgres>,
+    reservation: i64,
+    body: &serde_json::Value,
+) -> Result<i64, sqlx::Error> {
     let series: i64 = sqlx::query_scalar!(
         r"
         INSERT INTO history.numeric_summary_series (
@@ -300,7 +369,7 @@ async fn direct_revision(
         RETURNING series_id
         "
     )
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut **tx)
     .await?;
     sqlx::query!(
         r"
@@ -327,23 +396,15 @@ async fn direct_revision(
         reservation,
         body
     )
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?;
     sqlx::query!(
         "UPDATE history.numeric_summary_series SET revision = 1 WHERE series_id = $1",
         series
     )
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?;
-    if let Some(action) = action {
-        sqlx::query(action).execute(&mut *tx).await?;
-        tx.commit().await
-    } else {
-        sqlx::query!("SET CONSTRAINTS ALL IMMEDIATE")
-            .execute(&mut *tx)
-            .await?;
-        tx.rollback().await
-    }
+    Ok(series)
 }
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
 async fn malformed_bucket_shapes_never_commit_as_derived_evidence(
@@ -449,7 +510,7 @@ async fn older_unpublished_snapshot_cannot_replace_more_complete_evidence(
     )
     .execute(&pool)
     .await?;
-    let req = request();
+    let req = request(1000);
     let budgets = PostgresHistoryBudgets::new(pool.clone());
     let fleetiq_history::lifecycle::BudgetAdmission::Reserved(id) =
         budgets.reserve(req.tenant(), 2_097_152).await?

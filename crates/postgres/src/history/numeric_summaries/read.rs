@@ -1,12 +1,9 @@
 //! Single bounded statement reads one original publication without its private input rows.
 use super::{
-    NumericRequest, PostgresNumericSummaries, PropertyValueKind, RestoreTicket, SummaryFailure,
-    SummaryReceipt, UnitId, Value,
+    NumericRequest, PostgresNumericSummaries, RestoreTicket, SummaryFailure, SummaryReceipt, body,
 };
-use fleetiq_history::{
-    downsampling::NumericBucket,
-    summary_read::{NumericSummary, NumericSummaryView},
-};
+use fleetiq_history::summary_read::{NumericSummary, NumericSummaryView};
+
 impl NumericSummaryView for PostgresNumericSummaries {
     async fn read_summary(
         &self,
@@ -64,81 +61,16 @@ impl NumericSummaryView for PostgresNumericSummaries {
         .map_err(|_| SummaryFailure::Storage)?;
         tx.commit().await.map_err(|_| SummaryFailure::Storage)?;
         row.map(|r| {
-            let kind = match r.body.get("kind").and_then(Value::as_str) {
-                Some("integer") => PropertyValueKind::Integer,
-                Some("decimal") => PropertyValueKind::Decimal,
-                _ => return Err(SummaryFailure::InvalidEvidence),
-            };
-            let unit = match r.body.get("unit") {
-                None | Some(Value::Null) => None,
-                Some(value) => Some(
-                    UnitId::new(value.as_str().ok_or(SummaryFailure::InvalidEvidence)?)
-                        .map_err(|_| SummaryFailure::InvalidEvidence)?,
-                ),
-            };
-            let buckets = r
-                .body
-                .get("buckets")
-                .and_then(Value::as_array)
-                .ok_or(SummaryFailure::InvalidEvidence)?
-                .iter()
-                .map(bucket)
-                .collect::<Result<Vec<_>, _>>()?;
-            if buckets.len()
-                != usize::try_from((spec.end() - spec.start()) / spec.width())
-                    .map_err(|_| SummaryFailure::InvalidEvidence)?
-            {
-                return Err(SummaryFailure::InvalidEvidence);
-            }
-            Ok(NumericSummary {
-                receipt: SummaryReceipt {
+            body::decode(
+                &r.body,
+                spec,
+                SummaryReceipt {
                     series: r.series_id,
                     revision: r.revision,
                 },
-                observed_at_ms: r.observed_at_ms,
-                kind,
-                unit,
-                buckets,
-            })
+                r.observed_at_ms,
+            )
         })
         .transpose()
     }
-}
-fn bucket(v: &Value) -> Result<NumericBucket, SummaryFailure> {
-    let integer = |name: &str| {
-        v[name]
-            .as_str()
-            .and_then(|s| s.parse().ok())
-            .ok_or(SummaryFailure::InvalidEvidence)
-    };
-    let count = |name: &str| {
-        v[name]
-            .as_u64()
-            .and_then(|n| u32::try_from(n).ok())
-            .ok_or(SummaryFailure::InvalidEvidence)
-    };
-    let number = |name: &str| {
-        v[name]
-            .as_str()
-            .and_then(|s| s.parse::<bigdecimal::BigDecimal>().ok())
-            .ok_or(SummaryFailure::InvalidEvidence)
-    };
-    Ok(NumericBucket {
-        start: integer("start_ms")?,
-        end: integer("end_ms")?,
-        total: count("total")?,
-        count: count("count")?,
-        excluded: count("excluded")?,
-        minimum: if v["min"].is_null() {
-            None
-        } else {
-            Some(number("min")?)
-        },
-        maximum: if v["max"].is_null() {
-            None
-        } else {
-            Some(number("max")?)
-        },
-        sum: number("sum")?,
-    })
 }

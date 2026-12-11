@@ -242,9 +242,21 @@ async fn numeric_overlap_admits_both_sides_before_comparing_or_discarding(
             Some(ticket),
         )
     };
-    let repo = PostgresNumericSummaries::new(pool);
+    let repo = PostgresNumericSummaries::new(pool.clone());
 
     let valid_hot = request(1000, 2000);
+    for incomplete in [
+        SelectedArchive(selected.0[1..].to_vec()),
+        SelectedArchive(vec![selected.0[0].clone(); selected.0.len()]),
+    ] {
+        assert_eq!(
+            repo.publish(repo.capture(&valid_hot, reservation).await?, &incomplete)
+                .await,
+            Err(SummaryFailure::CoverageUnavailable),
+            "a missing member fails even when a duplicate preserves the decoded count"
+        );
+    }
+    assert!(repo.read_summary(&valid_hot, None).await?.is_none());
     let outside = selected.with_decimal(1000, &format!("1.23{}", "0".repeat(255)));
     assert_eq!(
         repo.publish(repo.capture(&valid_hot, reservation).await?, &outside)
@@ -272,6 +284,41 @@ async fn numeric_overlap_admits_both_sides_before_comparing_or_discarding(
     let bucket = &summary.buckets[0];
     assert_eq!((bucket.total, bucket.count), (1, 1));
     assert_eq!(bucket.sum.to_plain_string(), "1.23");
+    let stored = sqlx::query_scalar!(
+        "SELECT body FROM history.numeric_summaries WHERE series_id = $1",
+        receipt.series
+    )
+    .fetch_one(&pool)
+    .await?;
+    assert_eq!(
+        stored,
+        serde_json::json!({
+            "algorithm": "numeric-fixed-v1",
+            "kind": "decimal",
+            "unit": null,
+            "coverage": {
+                "scope": "hot_and_selected_manifest_snapshot",
+                "manifest_id": ticket.manifest().to_string(),
+                "restore_generation": ticket.generation().to_string(),
+            },
+            "inputs": [{
+                "id": r#"["decimal-1","vendor.protocol","1",0,"binding-decimal","1","device_recorded"]"#,
+                "event_at_ms": "1000",
+                "value": "1.23",
+                "quality": "good",
+            }],
+            "buckets": [{
+                "start_ms": "1000",
+                "end_ms": "2000",
+                "total": 1,
+                "count": 1,
+                "excluded": 0,
+                "min": "1.23",
+                "max": "1.23",
+                "sum": "1.23",
+            }],
+        })
+    );
 
     let invalid_hot = request(2000, 3000);
     for (restored, message) in [

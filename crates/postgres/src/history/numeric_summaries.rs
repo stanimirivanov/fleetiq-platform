@@ -1,18 +1,21 @@
 //! Bounded source snapshots and immutable serialized numeric publications.
-use super::{HistoryRow, property_change_log::interpretation_key as key};
-use fleetiq_domain::{PropertyValue, PropertyValueKind, UnitId};
+use super::HistoryRow;
+use fleetiq_domain::{PropertyValueKind, UnitId};
 use fleetiq_history::restore::RestoreTicket;
 use fleetiq_history::{
     StoredPropertyChange,
-    downsampling::{
-        NumericRequest, NumericSample, SummaryArchiveDecoder, SummaryFailure, SummaryReceipt,
-        summarize, validate_numeric_value,
-    },
+    downsampling::{NumericRequest, SummaryArchiveDecoder, SummaryFailure, SummaryReceipt},
 };
-use fleetiq_telemetry::ObservationQuality;
-use serde_json::{Value, json};
+use serde_json::Value;
 use sqlx::{PgPool, Postgres, Row, Transaction};
 use std::fmt;
+
+use self::evidence::Coverage;
+
+mod body;
+mod evidence;
+mod read;
+
 /// Captured source/coverage proof. Fields are sealed; only the trusted decoder consumes its file.
 pub struct NumericSnapshot {
     request: NumericRequest,
@@ -21,8 +24,7 @@ pub struct NumericSnapshot {
     unit: Option<UnitId>,
     observed: i64,
     reservation: i64,
-    file: Option<Vec<u8>>,
-    members: Vec<Value>,
+    coverage: Coverage,
 }
 
 impl fmt::Debug for NumericSnapshot {
@@ -32,7 +34,10 @@ impl fmt::Debug for NumericSnapshot {
             .field("row_count", &self.rows.len())
             .field("kind", &self.kind)
             .field("observed", &self.observed)
-            .field("has_file", &self.file.is_some())
+            .field(
+                "has_file",
+                &matches!(self.coverage, Coverage::Restored { .. }),
+            )
             .finish_non_exhaustive()
     }
 }
@@ -44,9 +49,36 @@ impl PostgresNumericSummaries {
     pub const fn new(pool: PgPool) -> Self {
         Self(pool)
     }
-    /// Captures at most 101 hot keys and one ready selected restore in a repeatable-read snapshot.
+    /// Freezes property context and up to 100 hot interpretations in a read-only
+    /// repeatable-read transaction. If the request selects a restore, it captures
+    /// that ready generation's file and exact membership together.
+    ///
+    /// The caller supplies a live tenant reservation of at least 2 MiB and
+    /// releases it after use. Publication rechecks admission and uses the
+    /// frozen inputs when more evidence arrives.
+    ///
     /// # Errors
-    /// Returns explicit admission, coverage, numeric-context and storage failures.
+    ///
+    /// Returns explicit admission, coverage, input-limit, numeric-context and storage failures.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use fleetiq_history::downsampling::{
+    ///     NumericRequest, SummaryArchiveDecoder, SummaryFailure, SummaryReceipt,
+    /// };
+    /// use fleetiq_postgres::PostgresNumericSummaries;
+    ///
+    /// async fn publish_reserved(
+    ///     summaries: &PostgresNumericSummaries,
+    ///     request: &NumericRequest,
+    ///     reservation: i64,
+    ///     decoder: &impl SummaryArchiveDecoder,
+    /// ) -> Result<SummaryReceipt, SummaryFailure> {
+    ///     let snapshot = summaries.capture(request, reservation).await?;
+    ///     summaries.publish(snapshot, decoder).await
+    /// }
+    /// ```
     pub async fn capture(
         &self,
         request: &NumericRequest,
@@ -89,15 +121,7 @@ impl PostgresNumericSummaries {
         if meta.missing {
             return Err(SummaryFailure::CoverageUnavailable);
         }
-        let kind = match meta
-            .value_kind
-            .as_deref()
-            .ok_or(SummaryFailure::InvalidEvidence)?
-        {
-            "integer" => PropertyValueKind::Integer,
-            "decimal" => PropertyValueKind::Decimal,
-            _ => return Err(SummaryFailure::InvalidEvidence),
-        };
+        let kind = body::decode_kind(meta.value_kind.as_deref())?;
         let unit = meta
             .canonical_unit
             .map(UnitId::new)
@@ -139,7 +163,7 @@ impl PostgresNumericSummaries {
             .map(|r| r.into_domain(request.tenant()))
             .collect::<Result<Vec<_>, _>>()
             .map_err(|_| SummaryFailure::InvalidEvidence)?;
-        let (file, members) = capture_restore(&mut tx, request).await?;
+        let coverage = capture_restore(&mut tx, request).await?;
         tx.commit().await.map_err(|_| SummaryFailure::Storage)?;
         Ok(NumericSnapshot {
             request: request.clone(),
@@ -148,28 +172,32 @@ impl PostgresNumericSummaries {
             unit,
             observed: meta.observed,
             reservation,
-            file,
-            members,
+            coverage,
         })
     }
-    /// Reduces the captured snapshot with the trusted decoder's complete selected-file evidence.
-    /// New arrivals are deliberately captured by a later run, never by rereading this snapshot.
+    /// Publishes the frozen evidence from [`Self::capture`] as an immutable
+    /// revision. The trusted decoder must return the complete captured
+    /// membership for a selected restore. An exact retry returns the original
+    /// receipt, including after a later revision advances the head.
+    ///
     /// # Errors
-    /// Returns [`SummaryFailure::InputLimit`] when original hot or restored numeric evidence
-    /// exceeds the [numeric envelope](validate_numeric_value) or the serialized
-    /// output is too large.
-    /// Rejects conflicting or missing lineage, quota changes, and persistence faults.
+    ///
+    /// Returns [`SummaryFailure::InputLimit`] when the original evidence exceeds
+    /// the [numeric envelope](fleetiq_history::downsampling::validate_numeric_value)
+    /// or the output is too large. Rejects conflicting or missing lineage,
+    /// changed admission, stale unpublished evidence, and persistence faults.
     #[expect(
         clippy::too_many_lines,
         reason = "Keep the statements and Rust steps of the database operation together."
     )]
     pub async fn publish<D: SummaryArchiveDecoder>(
         &self,
-        mut snapshot: NumericSnapshot,
+        snapshot: NumericSnapshot,
         decoder: &D,
     ) -> Result<SummaryReceipt, SummaryFailure> {
-        let body = summary_body(&mut snapshot, decoder)?;
         let req = &snapshot.request;
+        let samples = evidence::prepare(req, snapshot.rows, snapshot.coverage, decoder)?;
+        let body = body::encode(req, snapshot.kind, snapshot.unit.as_ref(), samples)?;
         let ticket = req.restore();
         let mut tx = self.0.begin().await.map_err(|_| SummaryFailure::Storage)?;
         sqlx::raw_sql(indoc::indoc! { r"
@@ -388,125 +416,36 @@ impl PostgresNumericSummaries {
 async fn capture_restore(
     tx: &mut Transaction<'_, Postgres>,
     request: &NumericRequest,
-) -> Result<(Option<Vec<u8>>, Vec<Value>), SummaryFailure> {
-    let ticket = request.restore();
-    let result = if let Some(ticket) = ticket {
-        let state = sqlx::query_file!(
-            "src/history/restore/history_snapshot.sql",
-            request.tenant().as_str(),
-            ticket.manifest(),
-            ticket.generation()
-        )
-        .fetch_optional(&mut **tx)
-        .await
-        .map_err(|_| SummaryFailure::Storage)?
-        .ok_or(SummaryFailure::CoverageUnavailable)?;
-        if state.state != "restored" {
-            return Err(SummaryFailure::CoverageUnavailable);
-        }
-        let file = state.payload.ok_or(SummaryFailure::CoverageUnavailable)?;
-        let members: Vec<Value> = sqlx::query_scalar!(
+) -> Result<Coverage, SummaryFailure> {
+    let Some(ticket) = request.restore() else {
+        return Ok(Coverage::Hot);
+    };
+    let state = sqlx::query_file!(
+        "src/history/restore/history_snapshot.sql",
+        request.tenant().as_str(),
+        ticket.manifest(),
+        ticket.generation()
+    )
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(|_| SummaryFailure::Storage)?
+    .ok_or(SummaryFailure::CoverageUnavailable)?;
+    if state.state != "restored" {
+        return Err(SummaryFailure::CoverageUnavailable);
+    }
+    let file = state.payload.ok_or(SummaryFailure::CoverageUnavailable)?;
+    let members: Vec<Value> = sqlx::query_scalar!(
             r#"
             SELECT jsonb_build_array(message_id, protocol_package_id, protocol_package_version, output_index, binding_id, trunc(binding_revision)::text, event_time_basis) AS "member!"
             FROM history.archive_members
             WHERE tenant_id = $1
                 AND job_id = $2
             "#,
-            request.tenant().as_str(),
-            ticket.manifest()
-        )
-        .fetch_all(&mut **tx)
-        .await
-        .map_err(|_| SummaryFailure::Storage)?;
-        (Some(file), members)
-    } else {
-        (None, vec![])
-    };
-    Ok(result)
+        request.tenant().as_str(),
+        ticket.manifest()
+    )
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(|_| SummaryFailure::Storage)?;
+    Ok(Coverage::Restored { file, members })
 }
-
-fn summary_body<D: SummaryArchiveDecoder>(
-    snapshot: &mut NumericSnapshot,
-    decoder: &D,
-) -> Result<Value, SummaryFailure> {
-    let req = &snapshot.request;
-    let restored = match snapshot.file.as_deref() {
-        Some(file) => decoder.decode(req.tenant(), file)?,
-        None => vec![],
-    };
-    if restored.len() != snapshot.members.len()
-        || snapshot
-            .members
-            .iter()
-            .any(|id| !restored.iter().any(|c| key(c) == *id))
-        || restored.iter().any(|c| c.tenant_id() != req.tenant())
-    {
-        return Err(SummaryFailure::CoverageUnavailable);
-    }
-    // Both sides must fit before full evidence equality can compare decimal values.
-    for row in &snapshot.rows {
-        validate_numeric_value(row.observation().value())?;
-    }
-    for row in restored.iter().filter(|c| {
-        c.target() == req.target()
-            && c.event_at().get() >= req.spec().start()
-            && c.event_at().get() < req.spec().end()
-    }) {
-        validate_numeric_value(row.observation().value())?;
-        if let Some(old) = snapshot.rows.iter().find(|r| r.id() == row.id()) {
-            if old != row {
-                return Err(SummaryFailure::InvalidEvidence);
-            }
-        } else {
-            snapshot.rows.push(row.clone());
-        }
-    }
-    let samples = snapshot
-        .rows
-        .iter()
-        .map(|c| NumericSample {
-            identity: key(c).to_string(),
-            event_at_ms: c.event_at().get(),
-            value: c.observation().value().clone(),
-            unit: c.observation().source_unit().cloned(),
-            quality: c.observation().quality(),
-        })
-        .collect::<Vec<_>>();
-    let buckets = summarize(req.spec(), snapshot.kind, snapshot.unit.as_ref(), &samples)?;
-    let mut inputs = samples
-        .iter()
-        .map(|sample| {
-            let value = match &sample.value {
-                PropertyValue::Integer(value) => value.to_string(),
-                PropertyValue::Decimal(value) => value.normalized().to_plain_string(),
-                _ => return Err(SummaryFailure::InvalidEvidence),
-            };
-            let quality = match sample.quality {
-                ObservationQuality::Good => "good",
-                ObservationQuality::Uncertain => "uncertain",
-                ObservationQuality::Invalid => "invalid",
-            };
-            Ok(json!({
-                "id": sample.identity,
-                "event_at_ms": sample.event_at_ms.to_string(),
-                "value": value,
-                "quality": quality,
-            }))
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    inputs.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
-    let ticket = req.restore();
-    let body = json!({"algorithm":"numeric-fixed-v1","kind":if snapshot.kind==PropertyValueKind::Integer{"integer"}else{"decimal"},"unit":snapshot.unit.as_ref().map(UnitId::as_str),
-   "coverage":{"scope":if ticket.is_some(){"hot_and_selected_manifest_snapshot"}else{"hot_snapshot"},"manifest_id":ticket.map(|t|t.manifest().to_string()),"restore_generation":ticket.map(|t|t.generation().to_string())},
-   "inputs":inputs,"buckets":buckets.iter().map(|b|json!({"start_ms":b.start.to_string(),"end_ms":b.end.to_string(),"total":b.total,"count":b.count,"excluded":b.excluded,"min":b.minimum.as_ref().map(|v|v.normalized().to_plain_string()),"max":b.maximum.as_ref().map(|v|v.normalized().to_plain_string()),"sum":b.sum.normalized().to_plain_string()})).collect::<Vec<_>>()});
-    if serde_json::to_vec(&body)
-        .map_err(|_| SummaryFailure::Storage)?
-        .len()
-        > 1_048_576
-    {
-        return Err(SummaryFailure::InputLimit);
-    }
-    Ok(body)
-}
-
-mod read;
