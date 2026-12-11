@@ -27,21 +27,22 @@ pub trait SemanticGraphRepository: Send + Sync {
 pub trait SemanticGraphRead: Send {
     /// Failure to read or reconstruct immutable facts.
     type Error: Error + Send + Sync + 'static;
-    /// Loads bounded asset summaries set-wise in stable ID order.
+    /// Loads bounded asset summaries set-wise in ascending C collation ID order.
     fn assets(
         &mut self,
         ids: &[AssetId],
     ) -> impl Future<Output = Result<Vec<AssetCatalogueEntry>, Self::Error>> + Send;
-    /// Loads a C-ordered prefix of latest-known, effective relationship adjacency.
-    /// Select latest revisions before testing endpoints; exclude included IDs.
+    /// Loads up to `limit` effective relationships in strictly ascending C ID order.
+    /// Select latest known revisions before testing endpoints and omit excluded IDs.
     fn relationships(
         &mut self,
         frontier: &[AssetId],
         excluded: &[AssetRelationshipId],
         limit: u16,
     ) -> impl Future<Output = Result<Vec<AssetRelationship>, Self::Error>> + Send;
-    /// Loads a C-ordered prefix of latest-known, effective binding adjacency.
-    /// A binding connects its source device asset to its target asset.
+    /// Loads up to `limit` effective bindings in strictly ascending C ID order.
+    /// Select latest known revisions before testing source device and target asset
+    /// endpoints and omit excluded IDs.
     fn bindings(
         &mut self,
         frontier: &[AssetId],

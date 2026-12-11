@@ -11,19 +11,20 @@ pub(super) async fn layer<S: SemanticGraphRead>(
     frontier: &[AssetId],
     depth: u8,
 ) -> Result<Vec<AssetId>, GraphExplorationError<S::Error>> {
-    let budget = query.budget();
     let mut next = BTreeSet::new();
-    let excluded = state.relationships.keys().cloned().collect::<Vec<_>>();
-    let limit = budget.relationships().saturating_sub(
-        u16::try_from(excluded.len()).map_err(|_| GraphExplorationError::InvalidSnapshot)?,
-    ) + 1;
+    let (excluded, limit) = state
+        .relationship_request()
+        .map_err(|_| GraphExplorationError::InvalidSnapshot)?;
     let rows = read
         .relationships(frontier, &excluded, limit)
         .await
         .map_err(GraphExplorationError::Repository)?;
+    // The full prefix, including the look-ahead, must be valid before admission.
     if rows.len() > usize::from(limit)
+        || !rows.is_sorted_by(|previous, current| previous.id() < current.id())
         || rows.iter().any(|r| {
-            r.tenant_id() != tenant
+            excluded.binary_search(r.id()).is_ok()
+                || r.tenant_id() != tenant
                 || r.recorded_at() > query.known_at()
                 || !r.effective_interval().contains(query.effective_at())
                 || !(frontier.contains(r.source_asset_id())
@@ -32,18 +33,19 @@ pub(super) async fn layer<S: SemanticGraphRead>(
     {
         return Err(GraphExplorationError::InvalidSnapshot);
     }
-    state.add_relationships(rows, depth, budget, &mut next);
-    let excluded = state.bindings.keys().cloned().collect::<Vec<_>>();
-    let limit = budget.bindings().saturating_sub(
-        u16::try_from(excluded.len()).map_err(|_| GraphExplorationError::InvalidSnapshot)?,
-    ) + 1;
+    state.add_relationships(rows, depth, &mut next);
+    let (excluded, limit) = state
+        .binding_request()
+        .map_err(|_| GraphExplorationError::InvalidSnapshot)?;
     let rows = read
         .bindings(frontier, &excluded, limit)
         .await
         .map_err(GraphExplorationError::Repository)?;
     if rows.len() > usize::from(limit)
+        || !rows.is_sorted_by(|previous, current| previous.id() < current.id())
         || rows.iter().any(|r| {
-            r.tenant_id() != tenant
+            excluded.binary_search(r.id()).is_ok()
+                || r.tenant_id() != tenant
                 || r.recorded_at() > query.known_at()
                 || !r.effective_interval().contains(query.effective_at())
                 || !(frontier.contains(r.source().device_asset_id())
@@ -52,6 +54,6 @@ pub(super) async fn layer<S: SemanticGraphRead>(
     {
         return Err(GraphExplorationError::InvalidSnapshot);
     }
-    state.add_bindings(rows, depth, budget, &mut next);
+    state.add_bindings(rows, depth, &mut next);
     Ok(next.into_iter().collect())
 }
