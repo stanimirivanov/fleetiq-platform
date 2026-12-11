@@ -52,17 +52,17 @@ impl BrowserRequestAuthenticator {
             .await
             .map_err(|_| ProtectedRequestError::Internal)?
             .ok_or(ProtectedRequestError::BrowserUnauthorized)?;
-        if session.provider_digest != self.provider_digest {
+        if session.provider_digest() != self.provider_digest {
             return Err(ProtectedRequestError::BrowserUnauthorized);
         }
         let actor = CallerAuthenticationService::new(TrustedSessionIdentity, self.resolver.clone())
-            .authenticate(&session.identity)
+            .authenticate(session.identity())
             .await
             .map_err(|error| authentication_error(&error))?;
-        if actor.actor_id() != &session.actor_id {
+        if actor.actor_id() != session.actor_id() {
             return Err(ProtectedRequestError::BrowserUnauthorized);
         }
-        Ok((actor, session.expires_at.get()))
+        Ok((actor, session.expires_at().get()))
     }
 }
 
