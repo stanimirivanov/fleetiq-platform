@@ -36,10 +36,14 @@ the base. A delta may span several internal commits, allowing bounded
 coalescing, provided it represents the complete transition between those
 revisions.
 
-A `RevisionCursor` starts at a snapshot or retained revision. It advances only
-when a delta's base exactly equals its current value. A mismatch returns a
-structured error and leaves the cursor unchanged. Consumers advance the cursor
-only after applying the delta changes successfully.
+A `RevisionCursor` starts at a snapshot or retained revision for one authorized
+projection. `RevisionCursor::try_apply_delta` checks the delta's base before
+calling the consumer's application step with the borrowed changes. A mismatch
+returns a structured error without calling the application step. A successful
+application records the delta's resulting revision. An application error keeps
+the cursor at its original revision and returns the underlying error. Consumers
+must stage or roll back changes if an application failure could otherwise leave
+partial changes in local state.
 
 The server must establish a gap-free snapshot and stream handoff. It may:
 
@@ -68,7 +72,7 @@ visibility scope before a new authorized snapshot is created.
 - Clients can detect missing, duplicated, stale, or out-of-order delta delivery
   through an exact base-revision comparison.
 - Coalesced deltas can reduce delivery overhead without hiding continuity.
-- Cursor state does not advance when validation fails.
+- Cursor state advances only after continuity validation and successful application.
 - Slow consumers recover through a bounded resnapshot path instead of creating
   unbounded server queues.
 - Authorization changes have an explicit projection-rebuild path.
