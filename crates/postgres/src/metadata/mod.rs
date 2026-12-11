@@ -3,6 +3,7 @@
 mod asset_repository;
 mod definition_repository;
 mod device_repository;
+mod record_revision;
 mod registration_repository;
 mod relationship_repository;
 mod signal_binding_repository;

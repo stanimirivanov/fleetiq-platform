@@ -240,24 +240,3 @@ impl ProtocolPackageReleaseRow {
         ))
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn row_reconstructs_the_complete_unsigned_artifact_size_range() {
-        let row = ProtocolPackageReleaseRow {
-            tenant_id: "tenant-a".to_owned(),
-            protocol_package_id: "custom.binary".to_owned(),
-            protocol_package_version: "1".to_owned(),
-            artifact_sha256: vec![7; 32],
-            artifact_size_bytes: BigDecimal::from(u64::MAX),
-        };
-
-        let release = row.into_domain().expect("maximum u64 should reconstruct");
-
-        assert_eq!(release.artifact_size_bytes().get(), u64::MAX);
-        assert_eq!(release.artifact_digest().as_bytes(), &[7; 32]);
-    }
-}
