@@ -4,9 +4,10 @@ use fleetiq_protocol_sdk::FrameBoundary;
 
 /// Host-owned unread transport input for one protocol session.
 ///
-/// The buffer has a hard byte limit. Appending is atomic: input that would cross
-/// the limit is rejected without changing the bytes already retained. A package
-/// only receives a borrowed view when the host asks it to locate the first frame.
+/// The buffer has a hard unread-byte limit. Appending is atomic: input that would
+/// cross the limit is rejected without changing the bytes already retained. A
+/// package only receives a borrowed view when the host asks it to locate the first
+/// frame.
 ///
 /// Cloning and equality use the unread bytes and configured limit. Debug
 /// formatting reports only the unread length and limit.

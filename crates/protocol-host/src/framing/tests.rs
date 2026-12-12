@@ -34,6 +34,17 @@ fn newline_boundary(input: &[u8]) -> FrameBoundary {
     }
 }
 
+#[track_caller]
+fn assert_next_newline_frame(buffer: &mut SessionInputBuffer, expected: &[u8]) {
+    let FramePoll::Frame(frame) = buffer
+        .poll_frame(|input| Ok::<_, Infallible>(newline_boundary(input)))
+        .expect("the setup frame is valid")
+    else {
+        panic!("expected a complete newline-terminated frame in test setup");
+    };
+    assert_eq!(frame.as_bytes(), expected);
+}
+
 #[test]
 fn fragmented_binary_input_is_retained_until_the_frame_is_complete() {
     let mut buffer = SessionInputBuffer::new(limit(32));
@@ -106,9 +117,7 @@ fn coalesced_structured_frames_are_extracted_one_at_a_time() {
 fn input_that_crosses_the_unread_limit_after_consumption_is_rejected_atomically() {
     let mut buffer = SessionInputBuffer::new(limit(5));
     buffer.push(b"x\nabc").expect("coalesced input fits");
-    buffer
-        .poll_frame(|input| Ok::<_, Infallible>(newline_boundary(input)))
-        .expect("first frame can be consumed");
+    assert_next_newline_frame(&mut buffer, b"x\n");
 
     buffer.push(b"de").expect("five unread bytes fit exactly");
     assert_eq!(buffer.len(), 5);
@@ -126,9 +135,7 @@ fn input_that_crosses_the_unread_limit_after_consumption_is_rejected_atomically(
 fn a_package_cannot_consume_bytes_that_are_not_available() {
     let mut buffer = SessionInputBuffer::new(limit(8));
     buffer.push(b"x\nabc").expect("coalesced input fits");
-    buffer
-        .poll_frame(|input| Ok::<_, Infallible>(newline_boundary(input)))
-        .expect("first frame can be consumed");
+    assert_next_newline_frame(&mut buffer, b"x\n");
 
     let result = buffer.poll_frame::<Infallible>(|_| Ok(FrameBoundary::Frame { length: limit(4) }));
 
@@ -157,9 +164,7 @@ impl Error for TestPackageError {}
 fn a_package_failure_preserves_unread_input() {
     let mut buffer = SessionInputBuffer::new(limit(8));
     buffer.push(b"x\nabc").expect("coalesced input fits");
-    buffer
-        .poll_frame(|input| Ok::<_, Infallible>(newline_boundary(input)))
-        .expect("first frame can be consumed");
+    assert_next_newline_frame(&mut buffer, b"x\n");
 
     assert_eq!(
         buffer.poll_frame(|input| {
@@ -251,9 +256,7 @@ fn session_input_debug_reports_only_unread_length_and_limit() {
     assert!(!debug.contains(numeric_sentinel));
     assert_eq!(debug, "SessionInputBuffer { length: 8, limit: 16, .. }");
 
-    buffer
-        .poll_frame(|input| Ok::<_, Infallible>(newline_boundary(input)))
-        .expect("first frame can be consumed");
+    assert_next_newline_frame(&mut buffer, b"x\n");
 
     let debug = format!("{buffer:?}");
     assert!(!debug.contains("secret"));
