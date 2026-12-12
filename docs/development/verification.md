@@ -595,6 +595,26 @@ their limits. A complete receipt requires all three controls to appear. The
 `frame_limit_controls_caught` field is true when the tests catch all three.
 Use `missed_mutations` to identify surviving changes to observable behavior.
 
+### SDK process-output mutation pilot
+
+Dispatch **CI** with `pilot=mutation-sdk-process-output` for the branch or tag
+to measure. From a clean checkout, install cargo-mutants 27.1.0 and GNU
+timeout and run `cargo xtask verify --group mutation-sdk-process-output`.
+The pilot mutates only `crates/protocol-sdk/src/process_output.rs` and runs
+the locked `fleetiq-protocol-sdk` `process_output` integration test binary.
+Those public SDK tests include the versioned JSON fixtures exercised by the
+normal workspace test gate. The pilot uses the same budgets and evidence
+format as the [domain mutation pilot](#domain-mutation-pilot). It requires
+neither PostgreSQL nor Docker.
+
+The control changes the shared text and decimal byte limit check from
+`>` to `==`, allowing values over the limit and rejecting values at the
+limit. A complete receipt requires this control. The receipt field
+`output_byte_limit_control_caught` reports whether the integration tests
+caught it. Use `missed_mutations` to identify surviving changes to observable
+behavior, including other mutations of the decimal scale and coefficient
+checks.
+
 ## Ingestion measurement artifacts
 
 The Rust job retains synthetic aggregate reports from

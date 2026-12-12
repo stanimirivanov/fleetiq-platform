@@ -116,7 +116,7 @@ fn closed_requests_reject_forged_context_invalid_identifiers_and_collection_over
     bad = asset.clone();
     bad["external_identifiers"][0]["authority"] = json!("");
     assert!(!check.is_valid(&bad));
-    let mut omitted = asset.clone();
+    let mut omitted = asset;
     omitted["external_identifiers"][0]
         .as_object_mut()
         .unwrap()

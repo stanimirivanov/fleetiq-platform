@@ -18,6 +18,7 @@ pub(super) enum Target {
     Identifier,
     LiveCursor,
     FrameProcessing,
+    SdkProcessOutput,
 }
 
 struct TargetMetadata {
@@ -49,6 +50,15 @@ impl Target {
 
     const fn control(self) -> Control {
         self.metadata().control
+    }
+
+    const fn baseline_failure(self) -> &'static str {
+        match self {
+            Self::SdkProcessOutput => {
+                "the unmodified SDK process_output integration test suite did not pass"
+            }
+            _ => "the unmodified crate test suite did not pass",
+        }
     }
 
     const fn metadata(self) -> TargetMetadata {
@@ -103,6 +113,20 @@ impl Target {
                     )),
                 },
             },
+            Self::SdkProcessOutput => TargetMetadata {
+                name: "sdk-process-output",
+                package: "fleetiq-protocol-sdk",
+                file: "crates/protocol-sdk/src/process_output.rs",
+                control: Control {
+                    receipt_field: "output_byte_limit_control_caught",
+                    function_name: "check_bytes",
+                    mutation_suffix: "replace > with == in check_bytes",
+                    required_matches: Some((
+                        1,
+                        "mutation report lacks the SDK output byte limit control",
+                    )),
+                },
+            },
         }
     }
 }
@@ -128,7 +152,7 @@ pub(super) fn run(command: &mut Command, target: Target) -> Result<Value, Outcom
     match code {
         Some(0 | 2 | 3) => {}
         Some(4) => {
-            eprintln!("mutation pilot incomplete: the unmodified crate baseline failed");
+            eprintln!("mutation pilot incomplete: {}", target.baseline_failure());
             return Err(failure);
         }
         Some(124 | 137) => {
@@ -206,7 +230,7 @@ fn summarize(
             .and_then(|phases| phases.last())
             .is_none_or(|phase| phase["phase"] != "Test")
     {
-        return Err("the unmodified crate test suite did not pass");
+        return Err(target.baseline_failure());
     }
 
     let (mut caught, mut missed, mut unviable, mut timed_out) = (0_u64, Vec::new(), 0_u64, 0_u64);
@@ -534,6 +558,54 @@ mod tests {
         assert_eq!(
             summarize(target, &selected, &report, Some(0)),
             Err("mutation report requires all three frame limit controls"),
+        );
+    }
+
+    #[test]
+    fn sdk_process_output_evidence_requires_the_weakened_byte_limit_control() {
+        let control = json!({
+            "name": "crates/protocol-sdk/src/process_output.rs:74:20: replace > with == in check_bytes",
+            "file": "crates/protocol-sdk/src/process_output.rs",
+            "package": "fleetiq-protocol-sdk",
+            "function": { "function_name": "check_bytes" },
+        });
+        let selected = json!([control]);
+        let mut report = json!({
+            "cargo_mutants_version": Tool::Mutants.expected(),
+            "end_time": "2026-12-12T12:00:00Z",
+            "total_mutants": 1,
+            "caught": 0,
+            "missed": 1,
+            "timeout": 0,
+            "unviable": 0,
+            "outcomes": [
+                { "scenario": "Baseline", "summary": "Success", "phase_results": [{ "phase": "Test" }] },
+                { "scenario": { "Mutant": control }, "summary": "MissedMutant" },
+            ],
+        });
+        let target = Target::SdkProcessOutput;
+        let receipt = summarize(target, &selected, &report, Some(2)).unwrap();
+        assert_eq!(receipt["target"], "sdk-process-output");
+        assert_eq!(receipt["output_byte_limit_control_caught"], false);
+        assert_eq!(receipt["missed_mutations"], json!([control["name"]]));
+
+        report["outcomes"][1]["summary"] = json!("CaughtMutant");
+        report["caught"] = json!(1);
+        report["missed"] = json!(0);
+        let receipt = summarize(target, &selected, &report, Some(0)).unwrap();
+        assert_eq!(receipt["output_byte_limit_control_caught"], true);
+
+        report["outcomes"][1]["scenario"]["Mutant"]["function"]["function_name"] =
+            json!("check_decimal_scale");
+        assert_eq!(
+            summarize(target, &selected, &report, Some(0)),
+            Err("mutation report lacks the SDK output byte limit control"),
+        );
+
+        report["outcomes"][0]["summary"] = json!("Failure");
+        assert_eq!(
+            summarize(target, &selected, &report, Some(0)),
+            Err("the unmodified SDK process_output integration test suite did not pass"),
         );
     }
 }
