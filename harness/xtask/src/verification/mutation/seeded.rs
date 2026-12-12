@@ -3,14 +3,17 @@
 use std::{
     env, fs,
     path::{Path, PathBuf},
-    process::{Command, Output},
+    process::{Command, Output, Stdio},
     time::{Duration, Instant},
 };
 
 use serde_json::{Value, json};
 
 use super::Target;
-use crate::verification::isolation::{Scratch, committed_source};
+use crate::verification::{
+    isolation::{Scratch, committed_source},
+    regular_file,
+};
 
 const POLL: &str = ".poll_component_frame(component, budgets.framing(), session_state, input)";
 const POLL_CLONE: &str =
@@ -25,6 +28,7 @@ pub(super) struct SessionTurn {
 impl SessionTurn {
     pub(super) fn prepare(root: &Path, scratch: &Scratch) -> Result<Self, String> {
         let source = committed_source(root, scratch)?;
+        seeded_file(&source, Target::WasmSessionTurn.file())?;
         let cargo_target = env::var_os("CARGO_TARGET_DIR")
             .filter(|path| !path.is_empty())
             .map_or_else(|| scratch.0.join("target"), |path| root.join(path));
@@ -52,7 +56,7 @@ impl SessionTurn {
         deadline: Instant,
         receipt: &mut Value,
     ) -> Result<(), &'static str> {
-        let file = self.source.join(target.file());
+        let file = seeded_file(&self.source, target.file())?;
         let source =
             fs::read_to_string(&file).map_err(|_| "could not read seeded control source")?;
         fs::write(file, replace_poll(&source)?)
@@ -117,6 +121,7 @@ impl SessionTurn {
                 "--test=component_turn",
             ])
             .args(extra_args)
+            .stderr(Stdio::inherit())
             .output()
             .map_err(|_| "could not start the bounded seeded control command")?;
         if Instant::now() >= deadline
@@ -126,6 +131,14 @@ impl SessionTurn {
         }
         Ok(output)
     }
+}
+
+fn seeded_file(root: &Path, relative: &str) -> Result<PathBuf, &'static str> {
+    if !fs::symlink_metadata(root).is_ok_and(|metadata| metadata.is_dir()) {
+        return Err("seeded control source directory must not be redirected");
+    }
+    regular_file(root, relative)
+        .map_err(|_| "seeded control source must be a regular file without path redirects")
 }
 
 fn replace_poll(source: &str) -> Result<String, &'static str> {
@@ -178,6 +191,39 @@ impl SeedOutcome {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn the_seed_requires_a_regular_file_without_archive_path_redirects() {
+        use std::os::unix::fs::symlink;
+
+        let scratch = Scratch::create("mutation-seed-fixture").unwrap();
+        let source = scratch.0.join("source");
+        let outside = scratch.0.join("outside");
+        fs::create_dir_all(source.join("adapter")).unwrap();
+        fs::create_dir(&outside).unwrap();
+        let session_turn = "adapter/session_turn.rs";
+        let source_file = source.join(session_turn);
+        let fixture_file = outside.join("session_turn.rs");
+        fs::write(&source_file, "ordinary source").unwrap();
+        fs::write(&fixture_file, "temporary fixture").unwrap();
+        assert_eq!(seeded_file(&source, session_turn).unwrap(), source_file);
+        assert!(seeded_file(&source, "adapter").is_err());
+
+        fs::remove_file(&source_file).unwrap();
+        symlink(&fixture_file, &source_file).unwrap();
+        assert!(seeded_file(&source, session_turn).is_err());
+        fs::remove_file(&source_file).unwrap();
+
+        fs::remove_dir(source.join("adapter")).unwrap();
+        symlink(&outside, source.join("adapter")).unwrap();
+        assert!(seeded_file(&source, session_turn).is_err());
+        assert!(seeded_file(&source, "../outside/session_turn.rs").is_err());
+
+        let redirected_source = scratch.0.join("redirected-source");
+        symlink(&outside, &redirected_source).unwrap();
+        assert!(seeded_file(&redirected_source, "session_turn.rs").is_err());
+    }
 
     #[test]
     fn the_seed_replaces_only_the_expected_call_and_fails_closed_if_it_moves() {

@@ -17,7 +17,10 @@ pub(crate) mod sql_style;
 
 pub(crate) use catalogue::Group;
 
-use std::{fs, path::Path};
+use std::{
+    fs,
+    path::{Component, Path, PathBuf},
+};
 
 /// Prints the executable inventory without claiming verification occurred.
 pub(crate) fn list() -> Result<(), String> {
@@ -56,8 +59,16 @@ pub(crate) fn pre_push() -> Result<(), String> {
 }
 
 fn read_regular(root: &Path, relative: &str) -> Result<String, String> {
+    fs::read_to_string(regular_file(root, relative)?)
+        .map_err(|error| format!("cannot read {relative} as UTF-8: {}", error.kind()))
+}
+
+fn regular_file(root: &Path, relative: &str) -> Result<PathBuf, String> {
     let mut candidate = root.to_path_buf();
     for component in Path::new(relative).components() {
+        let Component::Normal(component) = component else {
+            return Err(format!("{relative} must stay within its source directory"));
+        };
         candidate.push(component);
         let metadata = fs::symlink_metadata(&candidate)
             .map_err(|error| format!("cannot read {relative}: {}", error.kind()))?;
@@ -68,6 +79,5 @@ fn read_regular(root: &Path, relative: &str) -> Result<String, String> {
     if !candidate.is_file() {
         return Err(format!("{relative} must be a regular file"));
     }
-    fs::read_to_string(candidate)
-        .map_err(|error| format!("cannot read {relative} as UTF-8: {}", error.kind()))
+    Ok(candidate)
 }
