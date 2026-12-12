@@ -114,52 +114,54 @@ fn zero_frame_length_is_rejected_with_its_resource_report() {
 }
 
 #[test]
-fn fuel_exhaustion_and_sandbox_shutdown_complete_before_a_long_tick() {
+fn fuel_exhaustion_preserves_unread_input_with_a_long_epoch_tick() {
     let sandbox = WasmSandbox::new(Duration::from_secs(60), nonzero_usize(1 << 20)).unwrap();
     let component = admit(&sandbox, Fixture::Infinite);
-    with_watchdog(
+    let state = state_with_limit(b"old", 8);
+    let mut input = buffer(b"unread");
+    let low_fuel = budget_with(NonZeroU64::new(1_000).unwrap(), Duration::from_secs(60));
+
+    let (polled, input) = with_watchdog(
         "fuel must interrupt framing and teardown must wake the ticker",
         move || {
-            let state = state_with_limit(b"old", 8);
-            let mut input = buffer(b"unread");
-            let low_fuel = budget_with(NonZeroU64::new(1_000).unwrap(), Duration::from_secs(60));
-
-            let error = sandbox
-                .poll_component_frame(&component, low_fuel, &state, &mut input)
-                .unwrap_err();
-
-            assert!(matches!(
-                error,
-                ProtocolFramePollError::Invocation(ProtocolComponentInvocationError::Invocation(
-                    InvocationError::FuelExhausted
-                ))
-            ));
-            assert_eq!(input.as_bytes(), b"unread");
+            let polled = sandbox.poll_component_frame(&component, low_fuel, &state, &mut input);
             drop(sandbox);
+            (polled, input)
         },
     );
+
+    assert!(matches!(
+        polled.unwrap_err(),
+        ProtocolFramePollError::Invocation(ProtocolComponentInvocationError::Invocation(
+            InvocationError::FuelExhausted
+        ))
+    ));
+    assert_eq!(input.as_bytes(), b"unread");
 }
 
 #[test]
 fn epoch_deadline_interrupts_runaway_framing_with_abundant_fuel() {
-    with_watchdog("the epoch ticker must interrupt runaway framing", || {
-        let (sandbox, component) = compiled(Fixture::Infinite);
-        let state = state_with_limit(b"old", 8);
-        let mut input = buffer(b"unread");
-        let short_deadline = budget_with(NonZeroU64::MAX, Duration::from_millis(10));
+    let (sandbox, component) = compiled(Fixture::Infinite);
+    let state = state_with_limit(b"old", 8);
+    let mut input = buffer(b"unread");
+    let short_deadline = budget_with(NonZeroU64::MAX, Duration::from_millis(10));
 
-        let error = sandbox
-            .poll_component_frame(&component, short_deadline, &state, &mut input)
-            .unwrap_err();
+    let (polled, input) = with_watchdog(
+        "the epoch ticker must interrupt runaway framing",
+        move || {
+            let polled =
+                sandbox.poll_component_frame(&component, short_deadline, &state, &mut input);
+            (polled, input)
+        },
+    );
 
-        assert!(matches!(
-            error,
-            ProtocolFramePollError::Invocation(ProtocolComponentInvocationError::Invocation(
-                InvocationError::DeadlineExceeded
-            ))
-        ));
-        assert_eq!(input.as_bytes(), b"unread");
-    });
+    assert!(matches!(
+        polled.unwrap_err(),
+        ProtocolFramePollError::Invocation(ProtocolComponentInvocationError::Invocation(
+            InvocationError::DeadlineExceeded
+        ))
+    ));
+    assert_eq!(input.as_bytes(), b"unread");
 }
 
 #[test]

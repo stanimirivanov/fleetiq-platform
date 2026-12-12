@@ -31,8 +31,10 @@ impl WasmSandbox {
     ///
     /// The ticker advances the sandbox engine's epoch after each tick interval.
     /// Invocation wall times round up to a whole number of ticks on this shared
-    /// clock. A shorter tick improves precision and wakes the ticker more often.
-    /// Dropping the sandbox wakes and joins its ticker.
+    /// clock. The elapsed time to interruption is approximate and depends on
+    /// the tick phase at invocation start, thread scheduling, and when the guest
+    /// reaches an epoch check. A shorter tick improves precision and wakes the
+    /// ticker more often. Dropping the sandbox wakes and joins its ticker.
     ///
     /// The stack limit is approximate and applies to WebAssembly execution
     /// across every store using this engine.

@@ -21,24 +21,33 @@ mod session_turn;
 use fixture::nonzero_usize;
 
 #[test]
-fn idle_sandbox_drops_before_the_next_epoch_tick() {
-    with_watchdog("dropping the sandbox must wake its ticker", || {
-        let sandbox = WasmSandbox::new(Duration::from_secs(60), nonzero_usize(1 << 20)).unwrap();
+fn idle_sandbox_drop_wakes_the_epoch_ticker() {
+    let sandbox = WasmSandbox::new(Duration::from_secs(60), nonzero_usize(1 << 20)).unwrap();
+    with_watchdog("dropping the sandbox must wake its ticker", move || {
         drop(sandbox);
     });
 }
 
-fn with_watchdog(message: &str, check: impl FnOnce() + Send + 'static) {
-    let (completed, watchdog) = mpsc::channel();
+fn with_watchdog<T: Send + 'static>(
+    message: &str,
+    check: impl FnOnce() -> T + Send + 'static,
+) -> T {
+    let (started, ready) = mpsc::channel();
+    let (running, watchdog) = mpsc::channel::<()>();
     let worker = thread::spawn(move || {
-        check();
-        completed.send(()).unwrap();
+        started.send(()).unwrap();
+        let result = check();
+        drop(running);
+        result
     });
 
-    assert_ne!(
+    // Start the hang guard once the worker has reached the operation.
+    ready.recv().unwrap();
+    // The worker closes the channel when the check returns or unwinds.
+    assert_eq!(
         watchdog.recv_timeout(Duration::from_secs(3)),
-        Err(RecvTimeoutError::Timeout),
+        Err(RecvTimeoutError::Disconnected),
         "{message}"
     );
-    worker.join().unwrap();
+    worker.join().unwrap()
 }

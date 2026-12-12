@@ -1,5 +1,9 @@
+use fleetiq_domain::IdentifierError;
 use fleetiq_protocol_host::{FramePoll, FrameProcessingValidationError, StagedReply};
-use fleetiq_protocol_sdk::{DecodedValue, ReplyRelease};
+use fleetiq_protocol_sdk::{
+    DecodedMeasurementError, DecodedOutput, DecodedValue, ObservationQuality, ProposedReplyError,
+    ReplyRelease, UnitId, UnixTimeMillis,
+};
 use fleetiq_protocol_wasm::{
     ComponentOutputError, ProtocolComponentInvocationError, ProtocolFramePollError,
     ProtocolFrameProcessingError, ProtocolSessionTurn, ProtocolSessionTurnBudgets,
@@ -62,18 +66,7 @@ fn one_turn_preserves_frame_identity_and_ordered_effects_and_reports() {
     assert!(processing_report.fuel_consumed() > 0);
     assert_ne!(framing_report, processing_report);
 
-    let readings = output
-        .decoded_outputs()
-        .iter()
-        .map(|reading| (reading.signal_id().as_str(), reading.value()))
-        .collect::<Vec<_>>();
-    assert_eq!(
-        readings,
-        [
-            ("frame", &DecodedValue::Text("abc".into())),
-            ("state", &DecodedValue::Text("old".into())),
-        ]
-    );
+    assert_ordered_readings(output.decoded_outputs());
 
     let [
         StagedReply::AwaitingDurableAcceptance(deferred),
@@ -206,32 +199,133 @@ fn host_validation_failure_returns_frame_and_does_not_apply_state() {
 }
 
 #[test]
-fn invalid_guest_output_returns_only_the_frame_and_reports() {
+fn invalid_guest_outputs_return_only_the_frame_and_reports() {
     let (sandbox, component) = compiled(Fixture::OrderedEffects);
-    let mut state = state_with_limit(b"old", 8);
-    let mut input = buffer(b"!badnext");
+    let cases = [
+        (
+            b"!sample",
+            ComponentOutputError::InvalidDecimal { output_index: 1 },
+        ),
+        (
+            b"Esample",
+            ComponentOutputError::InvalidEndpointId {
+                output_index: 1,
+                source: IdentifierError::SurroundingWhitespace,
+            },
+        ),
+        (
+            b"Ssample",
+            ComponentOutputError::InvalidSignalId {
+                output_index: 1,
+                source: IdentifierError::SurroundingWhitespace,
+            },
+        ),
+        (
+            b"Usample",
+            ComponentOutputError::InvalidMeasurement {
+                output_index: 1,
+                source: DecodedMeasurementError::UnitRequiresNumericValue,
+            },
+        ),
+        (
+            b"Rsample",
+            ComponentOutputError::InvalidReply {
+                reply_index: 1,
+                source: ProposedReplyError::Empty,
+            },
+        ),
+    ];
+    let gate = gate();
 
-    let error = sandbox
-        .run_component_session_turn(&component, budgets(), &gate(), &mut state, &mut input)
-        .unwrap_err();
+    for (expected_frame, expected_error) in cases {
+        let mut state = state_with_limit(b"private", 8);
+        let mut input = buffer(expected_frame);
+        input.push(b"tail").unwrap();
 
-    assert!(matches!(
-        error,
-        ProtocolSessionTurnError::Processing {
-            source: ProtocolFrameProcessingError::Invocation(
-                ProtocolComponentInvocationError::InvalidOutput {
-                    source: ComponentOutputError::InvalidDecimal { output_index: 1 },
-                    report,
-                }
-            ),
+        let error = sandbox
+            .run_component_session_turn(&component, budgets(), &gate, &mut state, &mut input)
+            .expect_err("an invalid guest effect must reject the entire batch");
+
+        assert!(!error.to_string().contains("private"));
+        let ProtocolSessionTurnError::Processing {
+            source:
+                ProtocolFrameProcessingError::Invocation(
+                    ProtocolComponentInvocationError::InvalidOutput { source, report },
+                ),
             frame,
             framing_report,
-        } if frame.as_bytes() == b"!ba"
-            && framing_report.fuel_consumed() > 0
-            && report.fuel_consumed() > 0
-    ));
-    assert_eq!(state.as_bytes(), b"old");
-    assert_eq!(input.as_bytes(), b"dnext");
+        } = error
+        else {
+            panic!("expected invalid guest output for {expected_error:?}, got {error:?}");
+        };
+        assert_eq!(source, expected_error);
+        assert!(framing_report.fuel_consumed() > 0);
+        assert!(report.fuel_consumed() > 0);
+        assert_eq!(frame.as_bytes(), expected_frame);
+        assert_eq!(state.as_bytes(), b"private");
+        assert_eq!(input.as_bytes(), b"tail");
+    }
+}
+
+fn assert_ordered_readings(outputs: &[DecodedOutput]) {
+    let readings = outputs
+        .iter()
+        .map(|reading| {
+            (
+                reading.endpoint_id().as_str(),
+                reading.signal_id().as_str(),
+                reading.value(),
+                reading.source_unit().map(UnitId::as_str),
+                reading.quality(),
+                reading.device_recorded_at().map(UnixTimeMillis::get),
+            )
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        readings,
+        [
+            (
+                "main",
+                "frame",
+                &DecodedValue::Text("abc".into()),
+                None,
+                ObservationQuality::Good,
+                None,
+            ),
+            (
+                "main",
+                "state",
+                &DecodedValue::Text("old".into()),
+                None,
+                ObservationQuality::Good,
+                None,
+            ),
+            (
+                "main",
+                "enabled",
+                &DecodedValue::Boolean(true),
+                None,
+                ObservationQuality::Good,
+                None,
+            ),
+            (
+                "main",
+                "voltage",
+                &DecodedValue::Decimal("67.250".parse().unwrap()),
+                Some("volt"),
+                ObservationQuality::Uncertain,
+                Some(1_725_000_000_000),
+            ),
+            (
+                "main",
+                "speed",
+                &DecodedValue::Integer(1_720),
+                Some("revolutions-per-minute"),
+                ObservationQuality::Good,
+                None,
+            ),
+        ]
+    );
 }
 
 fn budgets() -> ProtocolSessionTurnBudgets {
