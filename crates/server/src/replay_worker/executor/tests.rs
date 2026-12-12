@@ -11,6 +11,20 @@ async fn missing_executor_is_retryable() {
         Err(ReplayFailure::Unavailable)
     ));
 }
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn child_exit_two_rejects_even_when_stdout_is_valid_json() {
+    let (_cancel, cancelled) = oneshot::channel();
+    let result = supervise::<serde_json::Value>(
+        PathBuf::from("/bin/sh"),
+        b"printf '{}'; exit 2\n".to_vec(),
+        cancelled,
+    )
+    .await;
+    assert_eq!(result, Err(ReplayFailure::Rejected));
+}
+
 #[test]
 fn response_envelope_cannot_smuggle_transport_replies() {
     let response = ReplayResponse {

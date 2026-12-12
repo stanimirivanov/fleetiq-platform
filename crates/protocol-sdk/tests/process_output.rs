@@ -110,6 +110,7 @@ fn native_conversion_enforces_text_bytes_and_decimal_bytes_and_scale() {
     for value in [
         DecodedValue::Text(boundary_text.clone()),
         DecodedValue::Decimal(decimal_digits.parse().unwrap()),
+        DecodedValue::Decimal(format!("-{}", "9".repeat(255)).parse().unwrap()),
         DecodedValue::Decimal("1e-128".parse().unwrap()),
         DecodedValue::Decimal("1e128".parse().unwrap()),
     ] {
@@ -120,6 +121,8 @@ fn native_conversion_enforces_text_bytes_and_decimal_bytes_and_scale() {
     for value in [
         DecodedValue::Text(format!("{boundary_text}x")),
         DecodedValue::Decimal(format!("{decimal_digits}9").parse().unwrap()),
+        DecodedValue::Decimal(format!("1{}", "0".repeat(256)).parse().unwrap()),
+        DecodedValue::Decimal(format!("-{decimal_digits}").parse().unwrap()),
         DecodedValue::Decimal("1e-129".parse().unwrap()),
         DecodedValue::Decimal("1e129".parse().unwrap()),
     ] {

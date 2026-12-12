@@ -11,6 +11,8 @@ use crate::{
 
 const TEXT_MAX_BYTES: usize = 8192;
 const DECIMAL_MAX_BYTES: usize = 256;
+// 2^851 exceeds 10^256, and default formatting preserves all coefficient digits.
+const DECIMAL_MAX_COEFFICIENT_BITS: u64 = 851;
 const DECIMAL_MAX_ABSOLUTE_SCALE: u64 = 128;
 
 #[derive(Serialize, Deserialize)]
@@ -28,9 +30,14 @@ impl ReplayValue {
             DecodedValue::Boolean(value) => Self::Boolean(*value),
             DecodedValue::Integer(value) => Self::Integer(*value),
             DecodedValue::Decimal(value) => {
+                let (coefficient, scale) = value.as_bigint_and_scale();
+                let coefficient_bits = coefficient.bits();
+                if coefficient_bits > DECIMAL_MAX_COEFFICIENT_BITS {
+                    return Err(InvalidReplayOutput);
+                }
                 // BigDecimal displays zero with scale zero regardless of its stored scale.
-                if !value.to_ref().is_zero() {
-                    check_decimal_scale(value.fractional_digit_count())?;
+                if coefficient_bits != 0 {
+                    check_decimal_scale(scale)?;
                 }
                 let encoded = value.to_string();
                 check_bytes(&encoded, DECIMAL_MAX_BYTES)?;
