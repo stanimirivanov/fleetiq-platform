@@ -141,7 +141,7 @@ fn framing_failure_preserves_state_and_unread_input() {
     assert!(
         error
             .source()
-            .is_some_and(|source| source.is::<ProtocolFramePollError>())
+            .is_some_and(<dyn Error>::is::<ProtocolFramePollError>)
     );
     assert!(matches!(
         error,
@@ -166,7 +166,7 @@ fn processing_rejection_returns_the_consumed_frame_and_preserves_state() {
     assert!(
         error
             .source()
-            .is_some_and(|source| source.is::<ProtocolFrameProcessingError>())
+            .is_some_and(<dyn Error>::is::<ProtocolFrameProcessingError>)
     );
     assert!(matches!(
         error,
