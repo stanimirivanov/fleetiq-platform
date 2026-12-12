@@ -1,24 +1,29 @@
-//! Executable protocol-component fixtures shared by adapter tests.
+//! Guest and host fixtures for public component turn tests.
 
 use std::{
+    convert::Infallible,
     num::{NonZeroU64, NonZeroUsize},
     time::Duration,
 };
 
-use wit_component::{ComponentEncoder, StringEncoding, embed_component_metadata};
-use wit_parser::Resolve;
-
-use crate::{
+use fleetiq_protocol_host::{
+    FramePoll, FrameProcessingGate, FrameProcessingLimits, SessionInputBuffer, SessionState,
+    WireFrame,
+};
+use fleetiq_protocol_sdk::{FrameBoundary, SessionStateAction};
+use fleetiq_protocol_wasm::{
     AdmittedProtocolComponent, ComponentAdmissionPolicy, InvocationBudget, PROTOCOL_PACKAGE_WIT,
     WasmSandbox,
 };
+use wit_component::{ComponentEncoder, StringEncoding, embed_component_metadata};
+use wit_parser::Resolve;
 
 #[derive(Clone, Copy)]
 pub(super) enum Fixture {
     StatefulFrame,
     NeedMoreData,
     StateLengthFrame,
-    StateLengthFrameAndReplaceState,
+    OrderedEffects,
     OversizedFrame,
     FrameThenReject,
     PackageRejection,
@@ -29,13 +34,17 @@ pub(super) enum Fixture {
 }
 
 pub(super) fn compiled(fixture: Fixture) -> (WasmSandbox, AdmittedProtocolComponent) {
-    let bytes = component(fixture);
     let sandbox = sandbox();
-    let policy = ComponentAdmissionPolicy::new(nonzero_usize(bytes.len()));
-    let component = sandbox
-        .admit_protocol_component(package(), &bytes, policy)
-        .expect("fixture implements the protocol-package world");
+    let component = admit(&sandbox, fixture);
     (sandbox, component)
+}
+
+pub(super) fn admit(sandbox: &WasmSandbox, fixture: Fixture) -> AdmittedProtocolComponent {
+    let bytes = component(fixture);
+    let policy = ComponentAdmissionPolicy::new(nonzero_usize(bytes.len()));
+    sandbox
+        .admit_protocol_component(package(), &bytes, policy)
+        .expect("fixture implements the protocol-package world")
 }
 
 fn package() -> fleetiq_telemetry::ProtocolPackageRef {
@@ -46,9 +55,13 @@ fn package() -> fleetiq_telemetry::ProtocolPackageRef {
 }
 
 pub(super) fn budget() -> InvocationBudget {
+    budget_with(NonZeroU64::new(1_000_000).unwrap(), Duration::from_secs(1))
+}
+
+pub(super) fn budget_with(fuel: NonZeroU64, wall_time: Duration) -> InvocationBudget {
     InvocationBudget::new(
-        NonZeroU64::new(1_000_000).unwrap(),
-        Duration::from_secs(1),
+        fuel,
+        wall_time,
         nonzero_usize(1 << 20),
         nonzero_usize(1_000),
     )
@@ -76,8 +89,22 @@ fn component(fixture: Fixture) -> Vec<u8> {
 }
 
 fn core_module(fixture: Fixture) -> Vec<u8> {
-    let locate_body = locate_body(fixture);
-    let process_body = process_body(fixture);
+    let (locate_body, process_body) = match fixture {
+        Fixture::StatefulFrame => (STATEFUL_FRAME, REQUIRE_FRESH_PROCESSING),
+        Fixture::NeedMoreData => (EMPTY_SUCCESS, "unreachable"),
+        Fixture::StateLengthFrame => (FRAME_FROM_STATE_LENGTH, EMPTY_SUCCESS),
+        Fixture::OversizedFrame => (FOUR_BYTE_FRAME, EMPTY_SUCCESS),
+        Fixture::FrameThenReject => (FOUR_BYTE_FRAME, PACKAGE_REJECTION),
+        Fixture::PackageRejection => (PACKAGE_REJECTION, PACKAGE_REJECTION),
+        Fixture::ZeroLengthFrame => (ZERO_BYTE_FRAME, EMPTY_SUCCESS),
+        Fixture::ReplaceState => (EMPTY_SUCCESS, REPLACE_STATE),
+        Fixture::Infinite => ("(loop $spin br $spin) unreachable", EMPTY_SUCCESS),
+        Fixture::Trap => ("unreachable", "unreachable"),
+        Fixture::OrderedEffects => {
+            return wat::parse_str(include_str!("../fixtures/ordered_turn.wat"))
+                .expect("ordered turn fixture is valid");
+        }
+    };
 
     wat::parse_str(format!(
         r#"
@@ -117,62 +144,46 @@ fn core_module(fixture: Fixture) -> Vec<u8> {
     .expect("fixture core module is valid")
 }
 
-fn locate_body(fixture: Fixture) -> &'static str {
-    match fixture {
-        Fixture::StatefulFrame => {
-            r"
-            i32.const 0
-            i32.const 0
-            i32.store
-            i32.const 4
-            i32.const 1
-            i32.store
-            global.get $calls
-            i32.const 1
-            i32.add
-            global.set $calls
-            i32.const 8
-            global.get $calls
-            i32.store
-            i32.const 0
-        "
-        }
-        Fixture::NeedMoreData | Fixture::ReplaceState => "i32.const 0",
-        Fixture::StateLengthFrame | Fixture::StateLengthFrameAndReplaceState => {
-            FRAME_FROM_STATE_LENGTH
-        }
-        Fixture::OversizedFrame | Fixture::FrameThenReject => FOUR_BYTE_FRAME,
-        Fixture::PackageRejection => package_rejection_body(),
-        Fixture::ZeroLengthFrame => ZERO_BYTE_FRAME,
-        Fixture::Infinite => "(loop $spin br $spin) unreachable",
-        Fixture::Trap => "unreachable",
-    }
-}
+const EMPTY_SUCCESS: &str = "i32.const 0";
 
-fn process_body(fixture: Fixture) -> &'static str {
-    match fixture {
-        Fixture::PackageRejection | Fixture::FrameThenReject => package_rejection_body(),
-        Fixture::ReplaceState | Fixture::StateLengthFrameAndReplaceState => {
-            r"
-            i32.const 12
-            i32.const 1
-            i32.store
-            i32.const 16
-            i32.const 64
-            i32.store
-            i32.const 20
-            i32.const 4
-            i32.store
-            i32.const 64
-            i32.const 0x7478656e
-            i32.store
-            i32.const 0
-        "
-        }
-        Fixture::Trap => "unreachable",
-        _ => "i32.const 0",
-    }
-}
+const STATEFUL_FRAME: &str = r"
+    i32.const 0
+    i32.const 0
+    i32.store
+    i32.const 4
+    i32.const 1
+    i32.store
+    global.get $calls
+    i32.const 1
+    i32.add
+    global.set $calls
+    i32.const 8
+    global.get $calls
+    i32.store
+    i32.const 0
+";
+
+const REQUIRE_FRESH_PROCESSING: &str = r"
+    (if (global.get $calls) (then unreachable))
+    (global.set $calls (i32.const 1))
+    i32.const 0
+";
+
+const REPLACE_STATE: &str = r"
+    i32.const 12
+    i32.const 1
+    i32.store
+    i32.const 16
+    i32.const 64
+    i32.store
+    i32.const 20
+    i32.const 4
+    i32.store
+    i32.const 64
+    i32.const 0x7478656e
+    i32.store
+    i32.const 0
+";
 
 const FRAME_FROM_STATE_LENGTH: &str = r"
     i32.const 0
@@ -213,23 +224,63 @@ const ZERO_BYTE_FRAME: &str = r"
     i32.const 0
 ";
 
-const fn package_rejection_body() -> &'static str {
-    r"
-        i32.const 0
-        i32.const 1
-        i32.store
-        i32.const 4
-        i32.const 42
-        i32.store
-        i32.const 0
-    "
-}
+const PACKAGE_REJECTION: &str = r"
+    i32.const 0
+    i32.const 1
+    i32.store
+    i32.const 4
+    i32.const 42
+    i32.store
+    i32.const 0
+";
 
 pub(super) fn sandbox() -> WasmSandbox {
     WasmSandbox::new(Duration::from_millis(2), nonzero_usize(1 << 20))
         .expect("test sandbox configuration is valid")
 }
 
-fn nonzero_usize(value: usize) -> NonZeroUsize {
+pub(super) fn nonzero_usize(value: usize) -> NonZeroUsize {
     NonZeroUsize::new(value).expect("test value is nonzero")
+}
+
+pub(super) fn state_with_limit(initial: &[u8], limit: usize) -> SessionState {
+    let mut state = SessionState::new(nonzero_usize(limit));
+    state
+        .update(|_| {
+            Ok::<_, Infallible>(SessionStateAction::Replace(
+                initial.to_vec().into_boxed_slice(),
+            ))
+        })
+        .unwrap();
+    state
+}
+
+pub(super) fn buffer(bytes: &[u8]) -> SessionInputBuffer {
+    let mut input = SessionInputBuffer::new(nonzero_usize(32));
+    input.push(bytes).unwrap();
+    input
+}
+
+pub(super) fn frame(bytes: &[u8]) -> WireFrame {
+    let mut input = buffer(bytes);
+    match input
+        .poll_frame(|_| {
+            Ok::<_, Infallible>(FrameBoundary::Frame {
+                length: nonzero_usize(bytes.len()),
+            })
+        })
+        .unwrap()
+    {
+        FramePoll::Frame(frame) => frame,
+        FramePoll::NeedMoreData => panic!("complete fixture frame was not extracted"),
+    }
+}
+
+pub(super) fn gate() -> FrameProcessingGate {
+    FrameProcessingGate::new(FrameProcessingLimits::new(
+        nonzero_usize(8),
+        nonzero_usize(4),
+        nonzero_usize(32),
+        nonzero_usize(64),
+    ))
 }

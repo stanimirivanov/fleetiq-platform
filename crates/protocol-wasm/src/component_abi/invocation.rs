@@ -175,6 +175,3 @@ const fn package_rejection(
         report,
     }
 }
-
-#[cfg(test)]
-mod tests;

@@ -1,16 +1,10 @@
-use std::{convert::Infallible, num::NonZeroUsize};
-
-use fleetiq_protocol_host::{
-    FramePoll, FrameProcessingGate, FrameProcessingLimits, FrameProcessingValidationError,
-    SessionInputBuffer, SessionState, WireFrame,
+use fleetiq_protocol_host::FrameProcessingValidationError;
+use fleetiq_protocol_wasm::{
+    InvocationError, ProtocolComponentInvocationError, ProtocolFramePollError,
+    ProtocolFrameProcessingError,
 };
-use fleetiq_protocol_sdk::{FrameBoundary, SessionStateAction};
 
-use super::ProtocolFrameProcessingError;
-use crate::{
-    ProtocolComponentInvocationError,
-    component_abi::test_support::{Fixture, budget, compiled},
-};
+use super::fixture::{Fixture, budget, buffer, compiled, frame, gate, sandbox, state_with_limit};
 
 #[test]
 fn valid_component_output_is_applied_to_the_same_session_state() {
@@ -80,43 +74,33 @@ fn package_rejection_preserves_state_and_bypasses_the_host_gate() {
     ));
 }
 
-fn state_with_limit(initial: &[u8], limit: usize) -> SessionState {
-    let mut state = SessionState::new(nonzero(limit));
-    state
-        .update(|_| {
-            Ok::<_, Infallible>(SessionStateAction::Replace(
-                initial.to_vec().into_boxed_slice(),
-            ))
-        })
-        .unwrap();
-    state
-}
+#[test]
+fn foreign_sandboxes_reject_components_without_consuming_input_or_changing_state() {
+    let (_owner, component) = compiled(Fixture::StatefulFrame);
+    let foreign = sandbox();
+    let mut state = state_with_limit(b"old", 8);
+    let mut input = buffer(b"unread");
+    let frame = frame(b"frame");
 
-fn frame(bytes: &[u8]) -> WireFrame {
-    let mut input = SessionInputBuffer::new(nonzero(bytes.len()));
-    input.push(bytes).unwrap();
-    match input
-        .poll_frame(|_| {
-            Ok::<_, Infallible>(FrameBoundary::Frame {
-                length: nonzero(bytes.len()),
-            })
-        })
-        .unwrap()
-    {
-        FramePoll::Frame(frame) => frame,
-        FramePoll::NeedMoreData => panic!("complete fixture frame was not extracted"),
-    }
-}
+    let framing_error = foreign
+        .poll_component_frame(&component, budget(), &state, &mut input)
+        .unwrap_err();
+    let processing_error = foreign
+        .process_component_frame(&component, budget(), &gate(), &mut state, &frame)
+        .unwrap_err();
 
-fn gate() -> FrameProcessingGate {
-    FrameProcessingGate::new(FrameProcessingLimits::new(
-        nonzero(8),
-        nonzero(4),
-        nonzero(32),
-        nonzero(64),
-    ))
-}
-
-fn nonzero(value: usize) -> NonZeroUsize {
-    NonZeroUsize::new(value).expect("test value is nonzero")
+    assert!(matches!(
+        framing_error,
+        ProtocolFramePollError::Invocation(ProtocolComponentInvocationError::Invocation(
+            InvocationError::Runtime(_)
+        ))
+    ));
+    assert!(matches!(
+        processing_error,
+        ProtocolFrameProcessingError::Invocation(ProtocolComponentInvocationError::Invocation(
+            InvocationError::Runtime(_)
+        ))
+    ));
+    assert_eq!(input.as_bytes(), b"unread");
+    assert_eq!(state.as_bytes(), b"old");
 }

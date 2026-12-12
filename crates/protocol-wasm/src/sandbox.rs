@@ -1,10 +1,7 @@
 use std::{
     fmt,
     num::NonZeroUsize,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::mpsc::{self, RecvTimeoutError, Sender},
     thread::{self, JoinHandle},
     time::Duration,
 };
@@ -25,16 +22,20 @@ pub struct WasmSandbox {
     engine: Engine,
     epoch_tick: Duration,
     max_wasm_stack_bytes: NonZeroUsize,
-    stop_ticker: Arc<AtomicBool>,
+    stop_ticker: Option<Sender<()>>,
     ticker: Option<JoinHandle<()>>,
 }
 
 impl WasmSandbox {
     /// Creates a sandbox with an explicit guest stack limit and starts its ticker.
     ///
-    /// The tick controls deadline resolution. A shorter tick improves precision
-    /// but wakes the ticker more frequently. The stack limit is approximate and
-    /// applies to WebAssembly execution across every store using this engine.
+    /// The ticker advances the sandbox engine's epoch after each tick interval.
+    /// Invocation wall times round up to a whole number of ticks on this shared
+    /// clock. A shorter tick improves precision and wakes the ticker more often.
+    /// Dropping the sandbox wakes and joins its ticker.
+    ///
+    /// The stack limit is approximate and applies to WebAssembly execution
+    /// across every store using this engine.
     ///
     /// # Errors
     ///
@@ -80,17 +81,12 @@ impl WasmSandbox {
             config.memory_reservation_for_growth(0);
         }
         let engine = Engine::new(&config).map_err(SandboxCreationError::Engine)?;
-        let stop_ticker = Arc::new(AtomicBool::new(false));
+        let (stop_ticker, shutdown) = mpsc::channel();
         let ticker_engine = engine.clone();
-        let ticker_stop = Arc::clone(&stop_ticker);
         let ticker = thread::Builder::new()
             .name("fleetiq-wasm-epoch".to_owned())
             .spawn(move || {
-                loop {
-                    thread::sleep(epoch_tick);
-                    if ticker_stop.load(Ordering::Acquire) {
-                        break;
-                    }
+                while let Err(RecvTimeoutError::Timeout) = shutdown.recv_timeout(epoch_tick) {
                     ticker_engine.increment_epoch();
                 }
             })
@@ -100,7 +96,7 @@ impl WasmSandbox {
             engine,
             epoch_tick,
             max_wasm_stack_bytes,
-            stop_ticker,
+            stop_ticker: Some(stop_ticker),
             ticker: Some(ticker),
         })
     }
@@ -277,7 +273,8 @@ impl fmt::Debug for WasmSandbox {
 
 impl Drop for WasmSandbox {
     fn drop(&mut self) {
-        self.stop_ticker.store(true, Ordering::Release);
+        // Disconnect the channel to wake the ticker before waiting for it.
+        drop(self.stop_ticker.take());
         if let Some(ticker) = self.ticker.take() {
             // Wait for the ticker to stop even during unwinding.
             drop(ticker.join());
