@@ -13,6 +13,7 @@ mod decoded_output;
 mod framing;
 mod identity_claim;
 mod invocation;
+mod process_output;
 mod reply;
 mod session_state;
 

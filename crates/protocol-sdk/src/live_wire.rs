@@ -1,6 +1,6 @@
 //! Closed private live-child envelope. Unlike replay, this carries gated proposals.
 //! Neither a proposed identity nor a serialized reply grants transport authority.
-use crate::replay_wire::ReplayOutput;
+use crate::process_output::ReplayOutput;
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LiveRequest {
-    /// Version-one live limits and interpretation.
+    /// Must equal 1, the private JSON envelope version.
     pub policy: u32,
     /// Exact execution identity shared with recovery.
     pub execution: [u8; 32],

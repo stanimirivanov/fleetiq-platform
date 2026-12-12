@@ -7,7 +7,8 @@ use super::*;
 // An explicit reviewed baseline, independent of the metadata being mutated.
 // Archive owns bytes/parquet/SHA-256; history owns exact BigDecimal summaries.
 // The SQL audit adds server test-only indoc and harness proc-macro2 spans.
-const REVIEWED_EXTERNAL_EDGES: usize = 66;
+// The private output contract adds SDK test-only serde_json.
+const REVIEWED_EXTERNAL_EDGES: usize = 67;
 
 #[test]
 fn current_workspace_matches_exact_external_ownership() {

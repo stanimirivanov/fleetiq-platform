@@ -284,8 +284,10 @@ claim. No Wasmtime dependency enters server or postgres; no new library is added
 
 Stateful replay adds server-to-protocol-sdk for the private process envelope.
 The SDK uses existing workspace serde (derive/std) for closed DTOs and SHA-256
-for the versioned execution identity; the Wasm adapter owns serde_json encoding.
-These are existing audited library families, with no new resolver versions.
+for the versioned execution identity. The supervised process boundary owns
+production JSON encoding. The SDK uses workspace serde_json only in development
+to verify the private envelopes through its external conversion tests. These are
+existing audited library families, with no new resolver versions.
 The ingestion policy still has no database/process/Wasmtime dependency, and the
 server still does not link the Wasm adapter. JSON is confined to the supervised
 child boundary; native domain constructors validate its decoded values. See
