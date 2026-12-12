@@ -101,7 +101,7 @@ impl LiveExecutor for IsolatedLive {
         validate_response(response, request.execution, unread.len(), identify)
     }
 }
-fn validate_response(
+pub(super) fn validate_response(
     response: LiveResponse,
     execution: [u8; 32],
     unread_len: usize,

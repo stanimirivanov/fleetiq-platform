@@ -113,6 +113,53 @@ async fn real_tcp_fragments_coalescing_reconnect_and_trusted_provenance(pool: Pg
     closed(&mut reconnected).await;
 }
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn ipc_reply_flags_control_delivery_when_enqueue_fails(pool: PgPool) {
+    let channel = seed(&pool).await;
+    let Running {
+        address,
+        stop,
+        task,
+        polls: _polls,
+        mut done,
+    } = start(&pool, channel).await;
+    let mut admitted = TcpStream::connect(address).await.unwrap();
+    admitted.write_all(b"H0").await.unwrap();
+    reply(&mut admitted, b'P').await;
+    completed(&mut done, 1).await;
+
+    sqlx::raw_sql(indoc::indoc! { r"
+        CREATE FUNCTION ingestion.reject_test_accepted_frame ()
+            RETURNS TRIGGER
+            LANGUAGE plpgsql
+            AS $$
+        BEGIN
+            RAISE EXCEPTION 'synthetic accepted frame failure';
+        END
+        $$;
+
+        CREATE TRIGGER reject_test_accepted_frame
+            BEFORE INSERT ON ingestion.accepted_messages
+            FOR EACH ROW
+            EXECUTE FUNCTION ingestion.reject_test_accepted_frame ();
+        " })
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    // The true IPC flag withholds the acknowledgement when raw persistence fails.
+    admitted.write_all(b"D7").await.unwrap();
+    closed(&mut admitted).await;
+
+    // The false flag allows a processing reply before the same enqueue failure.
+    let mut fresh = TcpStream::connect(address).await.unwrap();
+    fresh.write_all(b"H1").await.unwrap();
+    reply(&mut fresh, b'P').await;
+    closed(&mut fresh).await;
+
+    stop.send(()).unwrap();
+    task.await.unwrap().unwrap();
+}
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
 async fn failed_checkpoint_keeps_raw_input_for_reply_free_recovery(pool: PgPool) {
     let channel = seed(&pool).await;
     let Running {

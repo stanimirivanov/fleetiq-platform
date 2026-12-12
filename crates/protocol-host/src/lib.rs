@@ -14,5 +14,5 @@ pub use processing_gate::{
     AppliedFrameProcessingOutput, FrameProcessingGate, FrameProcessingLimits,
     FrameProcessingValidationError,
 };
-pub use reply_gate::{DeferredReply, OutboundReply, ReplyGate, ReplyStagingError, StagedReply};
+pub use reply_gate::{DeferredReply, OutboundReply, ReplyStagingError, StagedReply};
 pub use session_state::{SessionState, SessionStateUpdateError};

@@ -4,7 +4,8 @@ use std::{convert::Infallible, error::Error, fmt, num::NonZeroUsize};
 
 use fleetiq_protocol_sdk::{DecodedOutput, FrameProcessingOutput};
 
-use crate::{ReplyGate, ReplyStagingError, SessionState, SessionStateUpdateError, StagedReply};
+use crate::reply_gate::stage_reply;
+use crate::{ReplyStagingError, SessionState, SessionStateUpdateError, StagedReply};
 
 /// Hard host limits for one complete frame-processing result.
 ///
@@ -61,16 +62,12 @@ impl FrameProcessingLimits {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FrameProcessingGate {
     limits: FrameProcessingLimits,
-    reply_gate: ReplyGate,
 }
 
 impl FrameProcessingGate {
     /// Creates a processing gate with explicit per-frame limits.
     pub const fn new(limits: FrameProcessingLimits) -> Self {
-        Self {
-            reply_gate: ReplyGate::new(limits.reply_bytes),
-            limits,
-        }
+        Self { limits }
     }
 
     /// Validates and applies every proposed effect from one processed frame.
@@ -120,8 +117,7 @@ impl FrameProcessingGate {
             .into_iter()
             .enumerate()
             .map(|(index, reply)| {
-                self.reply_gate
-                    .stage(reply)
+                stage_reply(reply, self.limits.reply_bytes)
                     .map_err(|source| FrameProcessingValidationError::Reply { index, source })
             })
             .collect::<Result<Vec<_>, _>>()?;

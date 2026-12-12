@@ -82,6 +82,10 @@ continuity.
 The host validates output counts, reply counts, individual and aggregate reply
 bytes, state size, identifiers, timestamps, values, and pointer-length ranges
 before applying any proposed effect. Failure leaves prior session state intact.
+`FrameProcessingGate::apply` stages replies in package order. A per-reply
+failure reports the reply's zero-based position and its staging error. An
+isolated worker transfers the validated proposal and its release condition so
+the receiving host can restage it.
 
 ## Durability and retries
 
@@ -97,8 +101,16 @@ successful decoding even when the package emits no observations. Child rows are
 batched with set-based SQL. A retry compares the complete immutable batch.
 
 The `fleetiq-ingestion` application capability returns the exact pending value
-after an ambiguous storage failure so the caller can retry without reconstruction. Replies gated only on
-raw-message durability remain independent of later decoded-result persistence.
+after an ambiguous storage failure so the caller can retry without
+reconstruction. Ingestion binds withheld replies to the trusted tenant and
+message identity before storage. On append, the owning operation checks the
+returned immutable content against the candidate and issues a receipt after
+confirming durability. Settlement consumes the bound batch and checks the
+receipt's tenant and message identity before returning replies in emission order.
+The append operation and live turn each own issuance of their operation-specific
+receipt. Released durability-gated replies retain the accepted-message ID. Raw-message
+acceptance suffices for these replies independently of decoded-result
+persistence.
 
 ## Resource and failure boundaries
 
@@ -115,7 +127,8 @@ separate outcomes. Package-controlled bytes stay out of routine errors.
 ## Related decisions
 
 The detailed contracts and consequences are recorded in
-[ADRs 0004–0040](../adr/README.md). The
+[ADRs 0004–0040](../adr/README.md). [ADR 0164](../adr/0164-bind-deferred-replies-to-durable-frame-acceptance.md)
+records the proposed reply staging and frame-bound settlement decision. The
 [current state](../development/current-state.md) identifies which lifecycle and
 runtime capabilities are implemented today.
 
@@ -128,10 +141,11 @@ IPC, quotas and shutdown. Historical replay has no transport reply port.
 
 Each live turn validates its observation batch, successor state and ordered
 replies before any write. The connection sends the leading processing-ready
-replies, confirms durable enqueue, then sends the held replies in package order.
-It uses an exact fenced claim to complete the batch and durable checkpoint. The
-live owner advances its in-memory checkpoint and sequence and consumes the frame
-only after observing successful completion of that exact work.
+replies, confirms durable enqueue of the exact bound frame, then settles and
+sends the held replies in package order. It uses an exact fenced claim to
+complete the batch and durable checkpoint. The live owner advances its in-memory
+checkpoint and sequence and consumes the frame only after observing successful
+completion of that exact work.
 
 Dropping a polled turn makes the session reject subsequent input and steps. A
 reply write already in progress has uncertain delivery. Cancellation while

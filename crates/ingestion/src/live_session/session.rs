@@ -10,6 +10,7 @@ use crate::{
 use fleetiq_domain::UnixTimeMillis;
 use fleetiq_protocol_host::SessionState;
 use std::{fmt, num::NonZeroUsize};
+pub(crate) use turn::ConfirmedEnqueue;
 
 /// A live checkpoint must fit the durable replay state budget.
 const LIVE_STATE_LIMIT: NonZeroUsize = NonZeroUsize::new(REPLAY_STATE_LIMIT).unwrap();

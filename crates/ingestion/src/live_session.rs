@@ -8,6 +8,7 @@ use crate::{
 };
 use fleetiq_protocol_sdk::{DecodedOutput, DeviceIdentityClaim, ProposedReply};
 use fleetiq_telemetry::AcceptedMessage;
+pub(crate) use session::ConfirmedEnqueue;
 pub use session::{LiveSession, LiveStep};
 use std::{error::Error, fmt, future::Future};
 /// Live routing additionally needs bounded admission before an unknown peer executes.

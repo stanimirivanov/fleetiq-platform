@@ -1,58 +1,37 @@
 use std::{error::Error, fmt, num::NonZeroUsize};
 
 use fleetiq_protocol_sdk::{ProposedReply, ReplyRelease};
-use fleetiq_telemetry::{AcceptedMessage, AcceptedMessageId};
+use fleetiq_telemetry::AcceptedMessageId;
 
-/// Host policy that validates and stages protocol-package replies.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct ReplyGate {
+pub(super) fn stage_reply(
+    proposed: ProposedReply,
     limit: NonZeroUsize,
-}
-
-impl ReplyGate {
-    /// Creates a reply gate with the given hard per-reply byte limit.
-    pub const fn new(limit: NonZeroUsize) -> Self {
-        Self { limit }
+) -> Result<StagedReply, ReplyStagingError> {
+    if proposed.len() > limit.get() {
+        return Err(ReplyStagingError::LimitExceeded {
+            limit: limit.get(),
+            attempted: proposed.len(),
+        });
     }
 
-    /// Validates and stages a package-proposed reply.
-    ///
-    /// Replies released after processing become immediately accessible to host
-    /// transport code. Replies tied to durable acceptance remain opaque behind a
-    /// [`DeferredReply`] until the caller supplies the corresponding accepted
-    /// message. A trusted IPC adapter may instead transfer the still-gated
-    /// proposal with [`DeferredReply::into_proposal`].
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ReplyStagingError::LimitExceeded`] when the proposed reply is
-    /// larger than the configured limit.
-    pub fn stage(&self, proposed: ProposedReply) -> Result<StagedReply, ReplyStagingError> {
-        if proposed.len() > self.limit.get() {
-            return Err(ReplyStagingError::LimitExceeded {
-                limit: self.limit.get(),
-                attempted: proposed.len(),
-            });
+    Ok(match proposed.release() {
+        ReplyRelease::AfterProcessing => {
+            let (bytes, _) = proposed.into_parts();
+            StagedReply::Ready(OutboundReply(bytes))
         }
-
-        let (bytes, release) = proposed.into_parts();
-        Ok(match release {
-            ReplyRelease::AfterProcessing => {
-                StagedReply::Ready(OutboundReply::after_processing(bytes))
-            }
-            ReplyRelease::AfterDurableAcceptance => {
-                StagedReply::AwaitingDurableAcceptance(DeferredReply(bytes))
-            }
-        })
-    }
-
-    /// Returns the configured hard per-reply byte limit.
-    pub const fn limit(&self) -> NonZeroUsize {
-        self.limit
-    }
+        ReplyRelease::AfterDurableAcceptance => {
+            StagedReply::AwaitingDurableAcceptance(DeferredReply(proposed))
+        }
+    })
 }
 
 /// A validated reply classified by its remaining release condition.
+///
+/// Stage proposals through [`crate::FrameProcessingGate::apply`].
+///
+/// ```compile_fail,E0603
+/// use fleetiq_protocol_host::reply_gate::stage_reply;
+/// ```
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum StagedReply {
     /// The reply may be passed to host transport code.
@@ -61,43 +40,33 @@ pub enum StagedReply {
     AwaitingDurableAcceptance(DeferredReply),
 }
 
-/// A validated durability-gated proposal. Only [`Self::release`] constructs an
-/// outbound reply; [`Self::into_proposal`] transfers an untrusted IPC proposal
-/// while retaining its release condition.
+/// A validated proposal withheld for acceptance of its triggering frame.
+///
+/// Ingestion binds the proposal to the frame before persistence and settles it
+/// only after confirming durable acceptance. Trusted IPC may transfer the
+/// proposal for restaging with [`Self::into_proposal`].
+///
+/// An accepted-message value alone cannot authorize release.
+///
+/// ```compile_fail,E0599
+/// use fleetiq_protocol_host::DeferredReply;
+/// use fleetiq_telemetry::AcceptedMessage;
+///
+/// fn release_without_durable_confirmation(reply: DeferredReply, message: &AcceptedMessage) {
+///     let _ = reply.release(message);
+/// }
+/// ```
 #[derive(Clone, Eq, PartialEq)]
-pub struct DeferredReply(Box<[u8]>);
+pub struct DeferredReply(ProposedReply);
 
 impl DeferredReply {
     /// Transfers this opaque reply back into a proposal for a trusted IPC adapter.
     /// The durable-acceptance condition is preserved. This never creates an
     /// outbound reply; the receiving host must restage it and prove acceptance.
     ///
-    /// # Panics
-    /// Panics if the private nonempty-reply invariant is broken. All constructors
-    /// validate this invariant before a deferred reply can exist.
     #[must_use]
-    pub fn into_proposal(self) -> fleetiq_protocol_sdk::ProposedReply {
-        #[expect(
-            clippy::expect_used,
-            reason = "ReplyGate::stage takes bytes from a validated nonempty ProposedReply; no other path constructs DeferredReply"
-        )]
-        let proposal = fleetiq_protocol_sdk::ProposedReply::new(
-            Vec::from(self.0),
-            fleetiq_protocol_sdk::ReplyRelease::AfterDurableAcceptance,
-        )
-        .expect("deferred replies originate from nonempty validated proposals");
-        proposal
-    }
-    /// Releases the reply after the triggering frame has been durably accepted.
-    ///
-    /// The caller must supply the [`AcceptedMessage`] created for the frame whose
-    /// processing proposed this reply. Its identity is retained on the resulting
-    /// [`OutboundReply`] as release evidence.
-    pub fn release(self, accepted: &AcceptedMessage) -> OutboundReply {
-        OutboundReply {
-            bytes: self.0,
-            durable_acceptance: Some(accepted.id().clone()),
-        }
+    pub fn into_proposal(self) -> ProposedReply {
+        self.0
     }
 
     /// Returns the deferred reply length without exposing its bytes.
@@ -122,46 +91,36 @@ impl fmt::Debug for DeferredReply {
     }
 }
 
-/// Reply bytes validated and released for host-controlled transport output.
+/// Reply bytes validated and ready after processing.
 #[derive(Clone, Eq, PartialEq)]
-pub struct OutboundReply {
-    bytes: Box<[u8]>,
-    durable_acceptance: Option<AcceptedMessageId>,
-}
+pub struct OutboundReply(Box<[u8]>);
 
 impl OutboundReply {
-    fn after_processing(bytes: Box<[u8]>) -> Self {
-        Self {
-            bytes,
-            durable_acceptance: None,
-        }
-    }
-
     /// Returns the bytes that host transport code may write.
     pub fn as_bytes(&self) -> &[u8] {
-        &self.bytes
+        &self.0
     }
 
     /// Consumes the reply and returns the bytes for host transport output.
     pub fn into_bytes(self) -> Box<[u8]> {
-        self.bytes
+        self.0
     }
 
     /// Returns the reply length in bytes.
     pub fn len(&self) -> usize {
-        self.bytes.len()
+        self.0.len()
     }
 
     /// Returns whether the reply has no bytes.
     ///
     /// An outbound reply originates from a nonempty [`ProposedReply`].
     pub fn is_empty(&self) -> bool {
-        self.bytes.is_empty()
+        self.0.is_empty()
     }
 
-    /// Returns durable-acceptance evidence when the release required it.
+    /// Returns no durable-acceptance evidence for this processing-ready reply.
     pub const fn durable_acceptance(&self) -> Option<&AcceptedMessageId> {
-        self.durable_acceptance.as_ref()
+        None
     }
 }
 
@@ -170,7 +129,6 @@ impl fmt::Debug for OutboundReply {
         formatter
             .debug_struct("OutboundReply")
             .field("length", &self.len())
-            .field("durable_acceptance", &self.durable_acceptance)
             .finish_non_exhaustive()
     }
 }

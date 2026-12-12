@@ -11,7 +11,7 @@ use fleetiq_protocol_sdk::{
     SourceSignalId,
 };
 use fleetiq_telemetry::{
-    AcceptedMessage, AcceptedMessageId, ProtocolPackageId, ProtocolPackageRef,
+    AcceptedMessage, AcceptedMessageId, AcceptedPayload, ProtocolPackageId, ProtocolPackageRef,
     ProtocolPackageVersion,
 };
 
@@ -25,7 +25,7 @@ fn preparation_binds_exact_frame_and_withholds_durable_effects() {
     assert_eq!(prepared.ready_replies().len(), 1);
     assert_eq!(prepared.ready_replies()[0].as_bytes(), b"send-now");
     assert_eq!(prepared.pending().decoded_output_count(), 1);
-    assert_eq!(prepared.pending().deferred_reply_count(), 1);
+    assert_eq!(prepared.pending().deferred_reply_count(), 2);
     assert_eq!(
         prepared.pending().candidate().payload().as_bytes(),
         b"private-frame"
@@ -60,11 +60,18 @@ async fn durable_acceptance_assembles_observations_and_releases_deferred_replies
         accepted.message().device_asset_id()
     );
     assert_eq!(observation.source().signal_id().as_str(), "private.signal");
-    assert_eq!(accepted.released_replies().len(), 1);
-    assert_eq!(accepted.released_replies()[0].as_bytes(), b"later");
+    let replies = accepted.released_replies();
     assert_eq!(
-        accepted.released_replies()[0].durable_acceptance(),
-        Some(accepted.message().id())
+        replies
+            .iter()
+            .map(crate::ReleasedFrameReply::as_bytes)
+            .collect::<Vec<_>>(),
+        [b"later-first".as_slice(), b"later-second".as_slice()]
+    );
+    assert!(
+        replies
+            .iter()
+            .all(|reply| reply.durable_acceptance() == Some(accepted.message().id()))
     );
 }
 
@@ -79,7 +86,7 @@ async fn exact_retry_retains_the_log_disposition() {
 
     assert!(!accepted.append_outcome().was_appended());
     assert_eq!(accepted.observations().len(), 1);
-    assert_eq!(accepted.released_replies().len(), 1);
+    assert_eq!(accepted.released_replies().len(), 2);
 }
 
 #[tokio::test]
@@ -92,39 +99,69 @@ async fn append_failure_returns_all_pending_work_for_retry() {
         .await
         .unwrap_err();
 
-    assert!(matches!(
-        error,
-        FrameAcceptanceError::Append {
-            source: StubError,
-            ref pending,
-        } if pending.candidate().payload().as_bytes() == b"private-frame"
-            && pending.decoded_output_count() == 1
-            && pending.deferred_reply_count() == 1
-    ));
+    let FrameAcceptanceError::Append {
+        source: StubError,
+        pending,
+    } = error
+    else {
+        panic!("append failure must retain the pending frame")
+    };
+    assert_eq!(pending.candidate().payload().as_bytes(), b"private-frame");
+    assert_eq!(pending.decoded_output_count(), 1);
+    assert_eq!(pending.deferred_reply_count(), 2);
+    let retried = pending
+        .accept(&StubLog::new(StubMode::AlreadyPresent))
+        .await
+        .unwrap();
+    assert_eq!(
+        retried
+            .released_replies()
+            .iter()
+            .map(crate::ReleasedFrameReply::as_bytes)
+            .collect::<Vec<_>>(),
+        [b"later-first".as_slice(), b"later-second".as_slice()]
+    );
 }
 
 #[tokio::test]
-async fn mismatched_log_result_releases_no_gated_effect() {
-    let (_, pending) = prepared_frame().into_parts();
+async fn append_mismatch_releases_no_gated_effect_and_preserves_pending_work() {
+    for (mode, tenant_id, message_id, payload) in [
+        (
+            StubMode::WrongFrame,
+            "tenant-a",
+            "other-message",
+            b"private-frame".as_slice(),
+        ),
+        (
+            StubMode::WrongTenant,
+            "tenant-b",
+            "message-1",
+            b"private-frame".as_slice(),
+        ),
+        (
+            StubMode::WrongPayload,
+            "tenant-a",
+            "message-1",
+            b"different-frame".as_slice(),
+        ),
+    ] {
+        let (_, pending) = prepared_frame().into_parts();
 
-    let error = pending
-        .accept(&StubLog::new(StubMode::Mismatched))
-        .await
-        .unwrap_err();
+        let error = pending.accept(&StubLog::new(mode)).await.unwrap_err();
 
-    assert!(matches!(
-        error,
-        FrameAcceptanceError::LogContractViolation {
-            ref pending,
-            ref returned,
-        } if pending.decoded_output_count() == 1
-            && pending.deferred_reply_count() == 1
-            && matches!(
-                returned.as_ref(),
-                AcceptedMessageAppendOutcome::Appended(message)
-                    if message.id().as_str() == "other-message"
-            )
-    ));
+        assert!(matches!(
+            error,
+            FrameAcceptanceError::LogContractViolation {
+                ref pending,
+                ref returned,
+            } if pending.candidate().payload().as_bytes() == b"private-frame"
+                && pending.decoded_output_count() == 1
+                && pending.deferred_reply_count() == 2
+                && returned.message().tenant_id().as_str() == tenant_id
+                && returned.message().id().as_str() == message_id
+                && returned.message().payload().as_bytes() == payload
+        ));
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -132,7 +169,9 @@ enum StubMode {
     Append,
     AlreadyPresent,
     Fail,
-    Mismatched,
+    WrongFrame,
+    WrongTenant,
+    WrongPayload,
 }
 
 struct StubLog {
@@ -160,9 +199,28 @@ impl AcceptedMessageLog for StubLog {
                 candidate.clone().into_accepted_message(),
             )),
             StubMode::Fail => Err(StubError),
-            StubMode::Mismatched => Ok(AcceptedMessageAppendOutcome::Appended(mismatched_message(
+            StubMode::WrongFrame => Ok(AcceptedMessageAppendOutcome::Appended(mismatched_message(
                 candidate,
+                candidate.tenant_id().clone(),
+                AcceptedMessageId::new("other-message").unwrap(),
+                candidate.payload().clone(),
             ))),
+            StubMode::WrongTenant => {
+                Ok(AcceptedMessageAppendOutcome::Appended(mismatched_message(
+                    candidate,
+                    TenantId::new("tenant-b").unwrap(),
+                    candidate.id().clone(),
+                    candidate.payload().clone(),
+                )))
+            }
+            StubMode::WrongPayload => {
+                Ok(AcceptedMessageAppendOutcome::Appended(mismatched_message(
+                    candidate,
+                    candidate.tenant_id().clone(),
+                    candidate.id().clone(),
+                    AcceptedPayload::new(b"different-frame".as_slice()),
+                )))
+            }
         };
         future::ready(result)
     }
@@ -200,21 +258,26 @@ fn package_ref() -> ProtocolPackageRef {
     )
 }
 
-fn mismatched_message(candidate: &PendingAcceptedMessage) -> AcceptedMessage {
+fn mismatched_message(
+    candidate: &PendingAcceptedMessage,
+    tenant_id: TenantId,
+    message_id: AcceptedMessageId,
+    payload: AcceptedPayload,
+) -> AcceptedMessage {
     AcceptedMessage::new(
-        AcceptedMessageId::new("other-message").unwrap(),
-        candidate.tenant_id().clone(),
+        message_id,
+        tenant_id,
         candidate.device_asset_id().clone(),
         candidate.protocol_package().clone(),
         candidate.received_at(),
-        candidate.payload().clone(),
+        payload,
     )
 }
 
 fn applied_output() -> AppliedFrameProcessingOutput {
     let gate = FrameProcessingGate::new(FrameProcessingLimits::new(
         nonzero(2),
-        nonzero(2),
+        nonzero(3),
         nonzero(16),
         nonzero(32),
     ));
@@ -232,8 +295,16 @@ fn applied_output() -> AppliedFrameProcessingOutput {
             SessionStateAction::Keep,
             vec![
                 ProposedReply::new(b"send-now".as_slice(), ReplyRelease::AfterProcessing).unwrap(),
-                ProposedReply::new(b"later".as_slice(), ReplyRelease::AfterDurableAcceptance)
-                    .unwrap(),
+                ProposedReply::new(
+                    b"later-first".as_slice(),
+                    ReplyRelease::AfterDurableAcceptance,
+                )
+                .unwrap(),
+                ProposedReply::new(
+                    b"later-second".as_slice(),
+                    ReplyRelease::AfterDurableAcceptance,
+                )
+                .unwrap(),
             ],
         ),
     )

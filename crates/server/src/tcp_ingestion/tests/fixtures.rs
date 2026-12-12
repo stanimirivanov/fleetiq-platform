@@ -10,8 +10,9 @@ use fleetiq_postgres::{
     PostgresProtocolArtifactStore, PostgresProtocolPackageCatalog, PostgresReplayError,
 };
 use fleetiq_protocol_sdk::{
-    DecodedMeasurement, DecodedOutput, DecodedValue, DeviceIdentityClaim, ObservationQuality,
-    ProposedReply, ReplyRelease,
+    DecodedMeasurement, DecodedOutput, DecodedValue, ObservationQuality,
+    live_wire::{LiveReply, LiveResponse, LiveTurn},
+    replay_wire::{ReplayOutput, replay_fingerprint},
 };
 use fleetiq_telemetry::{
     AcceptedMessage, ProtocolPackageId, ProtocolPackageRef, ProtocolPackageVersion,
@@ -163,34 +164,38 @@ impl LiveExecutor for Execution {
         if unread.len() < 2 {
             return Ok(None);
         }
-        Ok(Some(fleetiq_ingestion::LivePrepared {
-            consumed: 2,
-            identity: identify.then(|| {
-                DeviceIdentityClaim::new(
-                    "serial".into(),
-                    if unread[0] == b'X' {
-                        "missing"
-                    } else {
-                        "registered"
-                    }
-                    .into(),
-                )
-                .unwrap()
+        let execution = replay_fingerprint();
+        let response = LiveResponse {
+            execution,
+            turn: Some(LiveTurn {
+                consumed: 2,
+                identity: identify.then(|| {
+                    (
+                        "serial".into(),
+                        if unread[0] == b'X' {
+                            "missing"
+                        } else {
+                            "registered"
+                        }
+                        .into(),
+                    )
+                }),
+                state: vec![1],
+                outputs: if identify {
+                    vec![]
+                } else {
+                    outputs(unread[1])
+                        .iter()
+                        .map(ReplayOutput::from_output)
+                        .collect()
+                },
+                replies: vec![LiveReply {
+                    bytes: if identify { vec![b'P'] } else { vec![b'A'] },
+                    durable: !identify,
+                }],
             }),
-            state: vec![1],
-            outputs: if identify { vec![] } else { outputs(unread[1]) },
-            replies: vec![
-                ProposedReply::new(
-                    if identify { vec![b'P'] } else { vec![b'A'] },
-                    if identify {
-                        ReplyRelease::AfterProcessing
-                    } else {
-                        ReplyRelease::AfterDurableAcceptance
-                    },
-                )
-                .unwrap(),
-            ],
-        }))
+        };
+        executor::validate_response(response, execution, unread.len(), identify)
     }
 }
 impl ReplayExecutor for Execution {
