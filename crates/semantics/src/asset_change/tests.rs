@@ -1,7 +1,13 @@
+use std::{
+    convert::Infallible,
+    future::{Future, ready},
+};
+
 use fleetiq_domain::{
-    AssetId, DefinitionVersion, DeviceEndpointId, PropertyDefinitionId, PropertyDefinitionRef,
-    RecordRevision, SignalBindingId, SignalSource, SignalTarget, SourceSignalId, TenantId, UnitId,
-    UnixTimeMillis,
+    AssetId, DefinitionName, DefinitionVersion, DeviceEndpointId, EffectiveInterval,
+    PropertyDefinition, PropertyDefinitionId, PropertyDefinitionRef, PropertyValueKind,
+    RecordRevision, RecordedRevision, SignalBinding, SignalBindingId, SignalSource, SignalTarget,
+    SourceSignalId, TenantId, UnitId, UnixTimeMillis,
 };
 use fleetiq_telemetry::{
     AcceptedMessageId, DecodedMeasurement, DecodedObservation, DecodedObservationId, DecodedValue,
@@ -10,11 +16,14 @@ use fleetiq_telemetry::{
 };
 
 use super::{AssetPropertyChange, AssetPropertyChangeError, EventTimeBasis};
-use crate::{BoundObservation, ResolutionContext, SignalBindingProvenance};
+use crate::{
+    BoundObservation, PropertyDefinitionView, ResolutionContext, ResolutionOutcome,
+    SignalBindingResolver, SignalBindingSnapshotQuery, SignalBindingView,
+};
 
-#[test]
-fn selects_device_time_without_losing_semantic_or_source_lineage() {
-    let bound = bound_observation(Some(instant(1_000)));
+#[tokio::test]
+async fn selects_device_time_without_losing_semantic_or_source_lineage() {
+    let bound = bound_observation(Some(instant(1_000))).await;
 
     let change = AssetPropertyChange::new(bound, EventTimeBasis::DeviceRecorded)
         .expect("device time should be available");
@@ -39,9 +48,9 @@ fn selects_device_time_without_losing_semantic_or_source_lineage() {
     );
 }
 
-#[test]
-fn receipt_time_remains_an_explicit_choice_when_device_time_exists() {
-    let bound = bound_observation(Some(instant(1_000)));
+#[tokio::test]
+async fn receipt_time_remains_an_explicit_choice_when_device_time_exists() {
+    let bound = bound_observation(Some(instant(1_000))).await;
 
     let change = AssetPropertyChange::new(bound, EventTimeBasis::ReceivedAt)
         .expect("receipt time should always be available");
@@ -57,9 +66,12 @@ fn receipt_time_remains_an_explicit_choice_when_device_time_exists() {
     );
 }
 
-#[test]
-fn rejects_device_time_selection_when_the_evidence_is_absent() {
-    let result = AssetPropertyChange::new(bound_observation(None), EventTimeBasis::DeviceRecorded);
+#[tokio::test]
+async fn rejects_device_time_selection_when_the_evidence_is_absent() {
+    let result = AssetPropertyChange::new(
+        bound_observation(None).await,
+        EventTimeBasis::DeviceRecorded,
+    );
 
     assert_eq!(
         result,
@@ -67,10 +79,11 @@ fn rejects_device_time_selection_when_the_evidence_is_absent() {
     );
 }
 
-#[test]
-fn receipt_time_is_available_without_a_device_timestamp() {
-    let change = AssetPropertyChange::new(bound_observation(None), EventTimeBasis::ReceivedAt)
-        .expect("receipt time should always be available");
+#[tokio::test]
+async fn receipt_time_is_available_without_a_device_timestamp() {
+    let change =
+        AssetPropertyChange::new(bound_observation(None).await, EventTimeBasis::ReceivedAt)
+            .expect("receipt time should always be available");
 
     assert_eq!(change.event_at(), instant(1_100));
     assert_eq!(
@@ -82,15 +95,15 @@ fn receipt_time_is_available_without_a_device_timestamp() {
     );
 }
 
-#[test]
-fn corrected_binding_revision_produces_a_distinct_change_identity() {
+#[tokio::test]
+async fn corrected_binding_revision_produces_a_distinct_change_identity() {
     let original = AssetPropertyChange::new(
-        bound_observation_with_revision(Some(instant(1_000)), 3),
+        bound_observation_with_revision(Some(instant(1_000)), 3).await,
         EventTimeBasis::DeviceRecorded,
     )
     .expect("device time should be available");
     let corrected = AssetPropertyChange::new(
-        bound_observation_with_revision(Some(instant(1_000)), 4),
+        bound_observation_with_revision(Some(instant(1_000)), 4).await,
         EventTimeBasis::DeviceRecorded,
     )
     .expect("device time should be available");
@@ -102,11 +115,11 @@ fn corrected_binding_revision_produces_a_distinct_change_identity() {
     );
 }
 
-fn bound_observation(device_recorded_at: Option<UnixTimeMillis>) -> BoundObservation {
-    bound_observation_with_revision(device_recorded_at, 3)
+async fn bound_observation(device_recorded_at: Option<UnixTimeMillis>) -> BoundObservation {
+    bound_observation_with_revision(device_recorded_at, 3).await
 }
 
-fn bound_observation_with_revision(
+async fn bound_observation_with_revision(
     device_recorded_at: Option<UnixTimeMillis>,
     binding_revision: u64,
 ) -> BoundObservation {
@@ -135,21 +148,72 @@ fn bound_observation_with_revision(
         ObservationTimes::new(device_recorded_at, instant(1_100)),
     );
 
-    BoundObservation::new(
-        observation,
+    let reference = PropertyDefinitionRef::new(
+        PropertyDefinitionId::new("rotational.speed").expect("valid property ID"),
+        DefinitionVersion::new(2).expect("valid definition version"),
+    );
+    let binding = SignalBinding::new(
+        observation.tenant_id().clone(),
+        SignalBindingId::new("binding-1").expect("valid binding ID"),
+        RecordedRevision::new(
+            RecordRevision::new(binding_revision).expect("valid binding revision"),
+            instant(1_200),
+        ),
+        observation.source().clone(),
         SignalTarget::new(
             AssetId::new("motor-1").expect("valid target asset ID"),
-            PropertyDefinitionRef::new(
-                PropertyDefinitionId::new("rotational.speed").expect("valid property ID"),
-                DefinitionVersion::new(2).expect("valid definition version"),
-            ),
+            reference.clone(),
         ),
-        SignalBindingProvenance::new(
-            SignalBindingId::new("binding-1").expect("valid binding ID"),
-            RecordRevision::new(binding_revision).expect("valid binding revision"),
-        ),
-        ResolutionContext::new(instant(1_000), instant(1_200)),
+        EffectiveInterval::new(instant(1_000), None).expect("valid effective interval"),
+    );
+    let property = PropertyDefinition::new(
+        reference,
+        DefinitionName::new("Rotational speed").expect("valid definition name"),
+        PropertyValueKind::Integer,
+        Some(UnitId::new("rpm").expect("valid unit ID")),
     )
+    .expect("valid property definition");
+
+    let outcome = SignalBindingResolver::new(BindingView(binding), DefinitionView(property))
+        .resolve(
+            observation,
+            ResolutionContext::new(instant(1_000), instant(1_200)),
+        )
+        .await
+        .expect("test views should be available");
+    let ResolutionOutcome::Bound(bound) = outcome else {
+        panic!("test observation should bind");
+    };
+    bound
+}
+
+struct BindingView(SignalBinding);
+
+impl SignalBindingView for BindingView {
+    type Error = Infallible;
+
+    fn find_for_source(
+        &self,
+        _tenant_id: &TenantId,
+        _source: &SignalSource,
+        _query: SignalBindingSnapshotQuery,
+    ) -> impl Future<Output = Result<Vec<SignalBinding>, Self::Error>> + Send {
+        ready(Ok(vec![self.0.clone()]))
+    }
+}
+
+struct DefinitionView(PropertyDefinition);
+
+impl PropertyDefinitionView for DefinitionView {
+    type Error = Infallible;
+
+    fn find_property<'a>(
+        &'a self,
+        _tenant_id: &'a TenantId,
+        _reference: &'a PropertyDefinitionRef,
+    ) -> impl Future<Output = Result<Option<PropertyDefinition>, Self::Error>> + Send + 'a {
+        ready(Ok(Some(self.0.clone())))
+    }
 }
 
 const fn instant(value: i64) -> UnixTimeMillis {

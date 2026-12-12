@@ -10,6 +10,3 @@ pub use model::{
 };
 pub use ports::{PropertyDefinitionView, SignalBindingSnapshotQuery, SignalBindingView};
 pub use resolver::{ResolutionError, SignalBindingResolver};
-
-#[cfg(test)]
-mod tests;

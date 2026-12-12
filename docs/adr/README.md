@@ -225,3 +225,4 @@ introducing a new record.
 | [0162](0162-complete-identity-keyset-pages-in-the-application.md) | Complete identity keyset pages in the application | Proposed |
 | [0163](0163-guard-live-delta-application.md) | Guard live delta application | Proposed |
 | [0164](0164-bind-deferred-replies-to-durable-frame-acceptance.md) | Bind deferred replies to durable frame acceptance | Proposed |
+| [0165](0165-validate-semantic-read-results.md) | Validate semantic read results | Proposed |

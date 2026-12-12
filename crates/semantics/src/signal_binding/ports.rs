@@ -45,7 +45,22 @@ pub trait SignalBindingView: Send + Sync {
     /// The infrastructure-specific lookup failure.
     type Error: Error + Send + Sync + 'static;
 
-    /// Finds bindings selecting a source in one bitemporal snapshot.
+    /// Finds bindings for a source at the requested effective and known times.
+    ///
+    /// For snapshot discovery, select the highest revision for each binding
+    /// identity in the requested tenant among revisions recorded at or before
+    /// [`SignalBindingSnapshotQuery::known_at`]. Include that revision if it
+    /// selects the requested source and its effective interval contains
+    /// [`SignalBindingSnapshotQuery::effective_at`] (start inclusive, end
+    /// exclusive). Apply both filters to the selected revision so a superseded
+    /// revision cannot reappear when a correction moves it outside the request.
+    /// Return an empty vector when no selected revision applies.
+    ///
+    /// On retry with a durable selection, replay the exact pinned binding
+    /// identity and revision and skip discovery. The durable lineage checks
+    /// still apply before committing the interpretation. For either path, the
+    /// resolver checks each returned row's tenant, source, effective interval,
+    /// and recorded time against the request.
     fn find_for_source(
         &self,
         tenant_id: &TenantId,
@@ -60,6 +75,11 @@ pub trait PropertyDefinitionView: Send + Sync {
     type Error: Error + Send + Sync + 'static;
 
     /// Finds one exact tenant-owned property-definition version.
+    ///
+    /// Return a definition only if it belongs to the requested tenant and its
+    /// ID and version match `reference`. Return `None` if that exact definition
+    /// is absent. The resolver verifies the returned reference before checking
+    /// compatibility.
     fn find_property<'a>(
         &'a self,
         tenant_id: &'a TenantId,

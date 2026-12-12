@@ -1,3 +1,7 @@
+//! Semantic observation resolution through public read views.
+
+#![cfg(test)]
+
 use std::{
     error::Error,
     fmt,
@@ -7,16 +11,18 @@ use std::{
 use fleetiq_domain::{
     AssetId, DefinitionName, DefinitionVersion, DeviceEndpointId, EffectiveInterval,
     PropertyDefinition, PropertyDefinitionId, PropertyDefinitionRef, PropertyValueKind,
-    RecordRevision, SignalBinding, SignalBindingId, SignalSource, SignalTarget, SourceSignalId,
-    TenantId, UnitId, UnixTimeMillis,
+    RecordRevision, RecordedRevision, SignalBinding, SignalBindingId, SignalSource, SignalTarget,
+    SourceSignalId, TenantId, UnitId, UnixTimeMillis,
+};
+use fleetiq_semantics::{
+    PropertyDefinitionView, ResolutionContext, ResolutionError, ResolutionOutcome,
+    SignalBindingResolver, SignalBindingSnapshotQuery, SignalBindingView, UnresolvedReason,
 };
 use fleetiq_telemetry::{
     AcceptedMessageId, DecodedMeasurement, DecodedObservation, DecodedObservationId, DecodedValue,
     ObservationQuality, ObservationTimes, ProtocolPackageId, ProtocolPackageRef,
     ProtocolPackageVersion,
 };
-
-use super::*;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct TestRepositoryError;
@@ -29,7 +35,6 @@ impl fmt::Display for TestRepositoryError {
 
 impl Error for TestRepositoryError {}
 
-#[derive(Clone)]
 struct BindingView {
     result: Result<Vec<SignalBinding>, TestRepositoryError>,
     expected_context: ResolutionContext,
@@ -52,9 +57,9 @@ impl SignalBindingView for BindingView {
     }
 }
 
-#[derive(Clone)]
-struct DefinitionView {
-    result: Result<Option<PropertyDefinition>, TestRepositoryError>,
+enum DefinitionView {
+    Response(Result<Option<PropertyDefinition>, TestRepositoryError>),
+    UnexpectedLookup,
 }
 
 impl PropertyDefinitionView for DefinitionView {
@@ -62,10 +67,15 @@ impl PropertyDefinitionView for DefinitionView {
 
     fn find_property<'a>(
         &'a self,
-        _tenant_id: &'a TenantId,
-        _reference: &'a PropertyDefinitionRef,
+        tenant_id: &'a TenantId,
+        reference: &'a PropertyDefinitionRef,
     ) -> impl Future<Output = Result<Option<PropertyDefinition>, Self::Error>> + Send + 'a {
-        ready(self.result.clone())
+        assert_eq!(tenant_id.as_str(), "tenant-a");
+        assert_eq!(reference, &property_reference());
+        let Self::Response(result) = self else {
+            panic!("this resolution must finish without a definition lookup");
+        };
+        ready(result.clone())
     }
 }
 
@@ -89,25 +99,48 @@ fn signal_source() -> SignalSource {
 }
 
 fn binding(id: &str) -> SignalBinding {
+    binding_at(id, "tenant-a", signal_source(), 1_000, Some(1_100), 2_000)
+}
+
+fn binding_at(
+    id: &str,
+    tenant: &str,
+    source: SignalSource,
+    effective_from: i64,
+    effective_until: Option<i64>,
+    recorded_at: i64,
+) -> SignalBinding {
     SignalBinding::new(
-        TenantId::new("tenant-a").expect("valid tenant ID"),
+        TenantId::new(tenant).expect("valid tenant ID"),
         SignalBindingId::new(id).expect("valid binding ID"),
-        fleetiq_domain::RecordedRevision::new(
+        RecordedRevision::new(
             RecordRevision::new(2).expect("valid revision"),
-            UnixTimeMillis::new(150),
+            UnixTimeMillis::new(recorded_at),
         ),
-        signal_source(),
+        source,
         SignalTarget::new(
             AssetId::new("power-system-1").expect("valid target asset ID"),
             property_reference(),
         ),
-        EffectiveInterval::new(UnixTimeMillis::new(0), None).expect("valid interval"),
+        EffectiveInterval::new(
+            UnixTimeMillis::new(effective_from),
+            effective_until.map(UnixTimeMillis::new),
+        )
+        .expect("valid interval"),
     )
 }
 
 fn property(kind: PropertyValueKind, unit: Option<&str>) -> PropertyDefinition {
+    property_with_reference(property_reference(), kind, unit)
+}
+
+fn property_with_reference(
+    reference: PropertyDefinitionRef,
+    kind: PropertyValueKind,
+    unit: Option<&str>,
+) -> PropertyDefinition {
     PropertyDefinition::new(
-        property_reference(),
+        reference,
         DefinitionName::new("Electrical voltage").expect("valid definition name"),
         kind,
         unit.map(|value| UnitId::new(value).expect("valid unit ID")),
@@ -143,14 +176,14 @@ fn context() -> ResolutionContext {
 
 fn resolver(
     bindings: Result<Vec<SignalBinding>, TestRepositoryError>,
-    property: Result<Option<PropertyDefinition>, TestRepositoryError>,
+    definitions: DefinitionView,
 ) -> SignalBindingResolver<BindingView, DefinitionView> {
     SignalBindingResolver::new(
         BindingView {
             result: bindings,
             expected_context: context(),
         },
-        DefinitionView { result: property },
+        definitions,
     )
 }
 
@@ -159,7 +192,7 @@ async fn binds_one_exactly_compatible_observation_with_full_provenance() {
     let decoded = observation(DecodedValue::Integer(48), Some("volt"));
     let outcome = resolver(
         Ok(vec![binding("binding-1")]),
-        Ok(Some(property(PropertyValueKind::Integer, Some("volt")))),
+        DefinitionView::Response(Ok(Some(property(PropertyValueKind::Integer, Some("volt"))))),
     )
     .resolve(decoded.clone(), context())
     .await
@@ -178,9 +211,84 @@ async fn binds_one_exactly_compatible_observation_with_full_provenance() {
 }
 
 #[tokio::test]
+async fn rejects_binding_rows_outside_the_requested_snapshot() {
+    let source = signal_source();
+    let wrong_source = SignalSource::new(
+        source.device_asset_id().clone(),
+        source.endpoint_id().clone(),
+        SourceSignalId::new("bus.current").expect("valid signal ID"),
+    );
+    let invalid_bindings = [
+        binding_at(
+            "wrong-tenant",
+            "tenant-b",
+            source.clone(),
+            1_000,
+            None,
+            2_000,
+        ),
+        binding_at("wrong-source", "tenant-a", wrong_source, 1_000, None, 2_000),
+        binding_at(
+            "not-yet-effective",
+            "tenant-a",
+            source.clone(),
+            1_001,
+            None,
+            2_000,
+        ),
+        binding_at("expired", "tenant-a", source.clone(), 0, Some(1_000), 2_000),
+        binding_at(
+            "recorded-after-cutoff",
+            "tenant-a",
+            source,
+            1_000,
+            None,
+            2_001,
+        ),
+    ];
+
+    for invalid_binding in invalid_bindings {
+        let binding_id = invalid_binding.id().clone();
+        let error = resolver(Ok(vec![invalid_binding]), DefinitionView::UnexpectedLookup)
+            .resolve(
+                observation(DecodedValue::Integer(48), Some("volt")),
+                context(),
+            )
+            .await
+            .expect_err(binding_id.as_str());
+        assert!(
+            matches!(error, ResolutionError::InvalidBindingResponse),
+            "{binding_id}: {error}"
+        );
+    }
+
+    let error = resolver(
+        Ok(vec![
+            binding("binding-1"),
+            binding_at(
+                "wrong-tenant",
+                "tenant-b",
+                signal_source(),
+                1_000,
+                None,
+                2_000,
+            ),
+        ]),
+        DefinitionView::UnexpectedLookup,
+    )
+    .resolve(
+        observation(DecodedValue::Integer(48), Some("volt")),
+        context(),
+    )
+    .await
+    .expect_err("one valid row must not hide another row's contract violation");
+    assert!(matches!(error, ResolutionError::InvalidBindingResponse));
+}
+
+#[tokio::test]
 async fn retains_an_observation_when_no_effective_binding_exists() {
     let decoded = observation(DecodedValue::Integer(48), Some("volt"));
-    let outcome = resolver(Ok(vec![]), Ok(None))
+    let outcome = resolver(Ok(vec![]), DefinitionView::UnexpectedLookup)
         .resolve(decoded.clone(), context())
         .await
         .expect("repository view should be available");
@@ -197,7 +305,7 @@ async fn retains_an_observation_when_no_effective_binding_exists() {
 async fn reports_all_ambiguous_bindings_in_deterministic_order() {
     let outcome = resolver(
         Ok(vec![binding("binding-z"), binding("binding-a")]),
-        Err(TestRepositoryError),
+        DefinitionView::UnexpectedLookup,
     )
     .resolve(
         observation(DecodedValue::Integer(48), Some("volt")),
@@ -212,19 +320,25 @@ async fn reports_all_ambiguous_bindings_in_deterministic_order() {
     let UnresolvedReason::AmbiguousBindings { candidates } = unresolved.reason() else {
         panic!("ambiguity should identify its candidates");
     };
-    assert_eq!(candidates[0].binding_id().as_str(), "binding-a");
-    assert_eq!(candidates[1].binding_id().as_str(), "binding-z");
+    let identities: Vec<_> = candidates
+        .iter()
+        .map(|candidate| (candidate.binding_id().as_str(), candidate.revision().get()))
+        .collect();
+    assert_eq!(identities, [("binding-a", 2), ("binding-z", 2)]);
 }
 
 #[tokio::test]
 async fn reports_a_missing_exact_property_definition() {
-    let outcome = resolver(Ok(vec![binding("binding-1")]), Ok(None))
-        .resolve(
-            observation(DecodedValue::Integer(48), Some("volt")),
-            context(),
-        )
-        .await
-        .expect("repository views should be available");
+    let outcome = resolver(
+        Ok(vec![binding("binding-1")]),
+        DefinitionView::Response(Ok(None)),
+    )
+    .resolve(
+        observation(DecodedValue::Integer(48), Some("volt")),
+        context(),
+    )
+    .await
+    .expect("repository views should be available");
 
     let ResolutionOutcome::Unresolved(unresolved) = outcome else {
         panic!("missing semantic metadata must remain unresolved");
@@ -238,10 +352,41 @@ async fn reports_a_missing_exact_property_definition() {
 }
 
 #[tokio::test]
+async fn rejects_nonmatching_definitions_before_considering_compatibility() {
+    let mismatched_definitions = [
+        ("electrical.current", 1, PropertyValueKind::Integer),
+        ("electrical.voltage", 2, PropertyValueKind::Integer),
+        ("electrical.voltage", 2, PropertyValueKind::Decimal),
+    ];
+
+    for (property_id, property_version, kind) in mismatched_definitions {
+        let reference = PropertyDefinitionRef::new(
+            PropertyDefinitionId::new(property_id).expect("valid property ID"),
+            version(property_version),
+        );
+        let property = property_with_reference(reference, kind, Some("volt"));
+        let error = resolver(
+            Ok(vec![binding("binding-1")]),
+            DefinitionView::Response(Ok(Some(property))),
+        )
+        .resolve(
+            observation(DecodedValue::Integer(48), Some("volt")),
+            context(),
+        )
+        .await
+        .expect_err("the adapter must return the exact requested definition");
+        assert!(
+            matches!(error, ResolutionError::InvalidDefinitionResponse),
+            "{property_id} v{property_version} ({kind:?}): {error}",
+        );
+    }
+}
+
+#[tokio::test]
 async fn reports_value_kind_and_unit_incompatibility_separately() {
     let kind_outcome = resolver(
         Ok(vec![binding("binding-1")]),
-        Ok(Some(property(PropertyValueKind::Decimal, Some("volt")))),
+        DefinitionView::Response(Ok(Some(property(PropertyValueKind::Decimal, Some("volt"))))),
     )
     .resolve(
         observation(DecodedValue::Integer(48), Some("volt")),
@@ -262,7 +407,7 @@ async fn reports_value_kind_and_unit_incompatibility_separately() {
 
     let unit_outcome = resolver(
         Ok(vec![binding("binding-1")]),
-        Ok(Some(property(PropertyValueKind::Integer, Some("volt")))),
+        DefinitionView::Response(Ok(Some(property(PropertyValueKind::Integer, Some("volt"))))),
     )
     .resolve(
         observation(DecodedValue::Integer(48), Some("millivolt")),
@@ -284,7 +429,7 @@ async fn reports_value_kind_and_unit_incompatibility_separately() {
 
 #[tokio::test]
 async fn distinguishes_operational_repository_failures() {
-    let binding_error = resolver(Err(TestRepositoryError), Ok(None))
+    let binding_error = resolver(Err(TestRepositoryError), DefinitionView::UnexpectedLookup)
         .resolve(
             observation(DecodedValue::Integer(48), Some("volt")),
             context(),
@@ -296,13 +441,16 @@ async fn distinguishes_operational_repository_failures() {
         ResolutionError::BindingRepository(TestRepositoryError)
     ));
 
-    let definition_error = resolver(Ok(vec![binding("binding-1")]), Err(TestRepositoryError))
-        .resolve(
-            observation(DecodedValue::Integer(48), Some("volt")),
-            context(),
-        )
-        .await
-        .expect_err("definition repository failure should be operational");
+    let definition_error = resolver(
+        Ok(vec![binding("binding-1")]),
+        DefinitionView::Response(Err(TestRepositoryError)),
+    )
+    .resolve(
+        observation(DecodedValue::Integer(48), Some("volt")),
+        context(),
+    )
+    .await
+    .expect_err("definition repository failure should be operational");
     assert!(matches!(
         definition_error,
         ResolutionError::DefinitionRepository(TestRepositoryError)

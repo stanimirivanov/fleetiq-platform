@@ -43,7 +43,7 @@ pub struct SignalBindingProvenance {
 }
 
 impl SignalBindingProvenance {
-    pub(crate) fn new(binding_id: SignalBindingId, revision: RecordRevision) -> Self {
+    pub(super) fn new(binding_id: SignalBindingId, revision: RecordRevision) -> Self {
         Self {
             binding_id,
             revision,
@@ -65,7 +65,8 @@ impl SignalBindingProvenance {
 ///
 /// The decoded observation remains embedded so source lineage, decoder
 /// provenance, timestamps, quality, and value survive attribution. Exact kind
-/// and unit compatibility has been verified.
+/// and unit compatibility has been verified against the referenced property
+/// definition, and the binding matches the requested source and snapshot.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BoundObservation {
     observation: DecodedObservation,
@@ -75,7 +76,7 @@ pub struct BoundObservation {
 }
 
 impl BoundObservation {
-    pub(crate) fn new(
+    pub(super) fn new(
         observation: DecodedObservation,
         target: SignalTarget,
         binding: SignalBindingProvenance,
