@@ -1,7 +1,7 @@
 //! Versioned internal process envelope, separate from the guest WIT contract.
 //! Parents bound encoded bytes before parsing. Every field is untrusted again
 //! when reconstructed into native protocol values; no replies cross this boundary.
-use std::fmt;
+use std::{fmt, sync::OnceLock};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -10,15 +10,22 @@ pub use crate::process_output::{InvalidReplayOutput, ReplayOutput};
 
 /// Conservative execution identity: reviewed policy plus exact locked dependencies.
 /// A changed lock requires draining with the prior immutable runtime.
+///
+/// The result is cached per process, with concurrent first callers sharing one
+/// lazy initialization.
 #[must_use]
 pub fn replay_fingerprint() -> [u8; 32] {
-    let mut hash = Sha256::new();
-    hash.update(b"fleetiq-replay-policy-2\0");
-    hash.update(include_bytes!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../Cargo.lock"
-    )));
-    hash.finalize().into()
+    static FINGERPRINT: OnceLock<[u8; 32]> = OnceLock::new();
+
+    *FINGERPRINT.get_or_init(|| {
+        let mut hash = Sha256::new();
+        hash.update(b"fleetiq-replay-policy-2\0");
+        hash.update(include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../Cargo.lock"
+        )));
+        hash.finalize().into()
+    })
 }
 /// Maximum JSON request bytes, including the eight-MiB artifact's numeric encoding.
 pub const REPLAY_REQUEST_LIMIT: u64 = 48 * 1024 * 1024;
