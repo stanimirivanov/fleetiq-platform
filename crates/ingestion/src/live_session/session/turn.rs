@@ -3,7 +3,7 @@ use super::{
     LIVE_STATE_LIMIT, LiveExecutor, LiveReplayRepository, LiveReplySink, LiveRoutingRepository,
     LiveSession, LiveSessionError, LiveStep, PinnedProtocolSession, UnixTimeMillis,
 };
-use crate::reply_settlement::{DurableFrameReceipt, PendingReplies};
+use crate::reply_settlement::PendingReplies;
 use crate::{
     DecodedObservationBatch, LivePrepared, REPLAY_OUTPUT_LIMIT, ReplayEffects, ReplayWork,
 };
@@ -23,6 +23,15 @@ const LIVE_OUTPUT_LIMIT: NonZeroUsize = NonZeroUsize::new(REPLAY_OUTPUT_LIMIT).u
 const MAX_REPLY_COUNT: NonZeroUsize = NonZeroUsize::new(16).unwrap();
 const MAX_REPLY_BYTES: NonZeroUsize = NonZeroUsize::new(4096).unwrap();
 const MAX_TOTAL_REPLY_BYTES: NonZeroUsize = NonZeroUsize::new(16384).unwrap();
+
+// Only this module can issue evidence once the exact work is durably enqueued.
+pub(crate) struct ConfirmedEnqueue<'a>(&'a AcceptedMessage);
+
+impl<'a> ConfirmedEnqueue<'a> {
+    pub(crate) const fn into_message(self) -> &'a AcceptedMessage {
+        self.0
+    }
+}
 
 struct ValidatedTurn {
     work: ReplayWork,
@@ -59,9 +68,9 @@ impl<R: LiveRoutingRepository, Q: LiveReplayRepository, E: LiveExecutor> LiveSes
         if !self.repository.enqueue(&work).await.map_err(storage)? {
             return Err(LiveSessionError::Rejected);
         }
-        let receipt = DurableFrameReceipt::confirmed(&work.message);
+        let receipt = ConfirmedEnqueue(&work.message);
         for reply in held_replies
-            .release_held(&receipt)
+            .release_held(receipt)
             .map_err(|_| LiveSessionError::Rejected)?
         {
             sink.send(reply.as_bytes())

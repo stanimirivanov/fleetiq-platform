@@ -192,31 +192,31 @@ fn check_packet(
     package: &ProtocolPackageRef,
     state: &mut SessionState,
     input: &mut SessionInputBuffer,
-    frame: Vec<u8>,
+    frame: &[u8],
 ) {
     if input.as_bytes().is_empty() {
-        input.push(&frame).unwrap();
+        input.push(frame).unwrap();
     }
     let ProtocolSessionTurn::Processed(decoded) = turn(s, c, state, input, 1200).unwrap() else {
         panic!("AVL")
     };
     assert_eq!(input.as_bytes().len(), 0);
     assert_eq!(state.as_bytes(), [1]);
-    check_outputs(&decoded, package, &frame);
+    check_outputs(&decoded, package, frame);
     // Fresh instances with explicit state must replay the same outputs.
-    input.push(&frame).unwrap();
+    input.push(frame).unwrap();
     let ProtocolSessionTurn::Processed(repeated) = turn(s, c, state, input, 1200).unwrap() else {
         panic!("replay")
     };
     assert_eq!(decoded.output(), repeated.output());
-    let mut bad = frame.clone();
+    let mut bad = frame.to_vec();
     let last = bad.len() - 1;
     bad[last] ^= 1;
     input.push(&bad).unwrap();
     assert!(turn(s, c, state, input, 1200).is_err());
     assert_eq!(state.as_bytes(), [1]);
     *input = SessionInputBuffer::new(nz(2560));
-    input.push(&frame).unwrap();
+    input.push(frame).unwrap();
     assert!(turn(s, c, state, input, 1).is_err());
     assert_eq!(state.as_bytes(), [1]);
     *input = SessionInputBuffer::new(nz(2560));
@@ -245,7 +245,7 @@ fn built_teltonika_identifies_frames_replays_and_preserves_ack_and_error_gates()
         )),
     ] {
         check_packet(
-            &sandbox, &component, &package, &mut state, &mut input, frame,
+            &sandbox, &component, &package, &mut state, &mut input, &frame,
         );
     }
 }

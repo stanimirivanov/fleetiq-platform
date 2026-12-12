@@ -92,6 +92,13 @@ pub enum FrameAcceptanceError<E> {
         /// Mismatched outcome returned by the log implementation.
         returned: Box<AcceptedMessageAppendOutcome>,
     },
+    /// The held replies were bound to a different tenant or message identity.
+    ReplyBindingMismatch {
+        /// Original candidate and gated effects that were not released.
+        pending: Box<PendingFrameAcceptance>,
+        /// Completed durable append matching the candidate.
+        append_outcome: Box<AcceptedMessageAppendOutcome>,
+    },
     /// The message is durable, but decoded-output positions could not be assembled.
     ObservationAssembly {
         /// Deterministic observation-identity assembly failure.
@@ -114,6 +121,9 @@ impl<E: fmt::Display> fmt::Display for FrameAcceptanceError<E> {
             Self::LogContractViolation { .. } => {
                 formatter.write_str("accepted-message log returned different immutable content")
             }
+            Self::ReplyBindingMismatch { .. } => {
+                formatter.write_str("held replies were bound to a different tenant or message")
+            }
             Self::ObservationAssembly { source, .. } => {
                 write!(formatter, "decoded-observation assembly failed: {source}")
             }
@@ -126,7 +136,7 @@ impl<E: Error + 'static> Error for FrameAcceptanceError<E> {
         match self {
             Self::Append { source, .. } => Some(source),
             Self::ObservationAssembly { source, .. } => Some(source),
-            Self::LogContractViolation { .. } => None,
+            Self::LogContractViolation { .. } | Self::ReplyBindingMismatch { .. } => None,
         }
     }
 }

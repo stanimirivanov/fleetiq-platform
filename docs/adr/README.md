@@ -224,3 +224,4 @@ introducing a new record.
 | [0161](0161-publish-original-frozen-export-bytes.md) | Publish original frozen export bytes | Proposed |
 | [0162](0162-complete-identity-keyset-pages-in-the-application.md) | Complete identity keyset pages in the application | Proposed |
 | [0163](0163-guard-live-delta-application.md) | Guard live delta application | Proposed |
+| [0164](0164-bind-deferred-replies-to-durable-frame-acceptance.md) | Bind deferred replies to durable frame acceptance | Proposed |

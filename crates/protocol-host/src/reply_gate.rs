@@ -26,6 +26,12 @@ pub(super) fn stage_reply(
 }
 
 /// A validated reply classified by its remaining release condition.
+///
+/// Stage proposals through [`crate::FrameProcessingGate::apply`].
+///
+/// ```compile_fail,E0603
+/// use fleetiq_protocol_host::reply_gate::stage_reply;
+/// ```
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum StagedReply {
     /// The reply may be passed to host transport code.

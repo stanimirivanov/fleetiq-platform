@@ -11,7 +11,7 @@ use fleetiq_protocol_sdk::{
     SourceSignalId,
 };
 use fleetiq_telemetry::{
-    AcceptedMessage, AcceptedMessageId, ProtocolPackageId, ProtocolPackageRef,
+    AcceptedMessage, AcceptedMessageId, AcceptedPayload, ProtocolPackageId, ProtocolPackageRef,
     ProtocolPackageVersion,
 };
 
@@ -124,10 +124,26 @@ async fn append_failure_returns_all_pending_work_for_retry() {
 }
 
 #[tokio::test]
-async fn acceptance_for_another_frame_or_tenant_releases_no_gated_effect() {
-    for (mode, tenant_id, message_id) in [
-        (StubMode::WrongFrame, "tenant-a", "other-message"),
-        (StubMode::WrongTenant, "tenant-b", "message-1"),
+async fn append_mismatch_releases_no_gated_effect_and_preserves_pending_work() {
+    for (mode, tenant_id, message_id, payload) in [
+        (
+            StubMode::WrongFrame,
+            "tenant-a",
+            "other-message",
+            b"private-frame".as_slice(),
+        ),
+        (
+            StubMode::WrongTenant,
+            "tenant-b",
+            "message-1",
+            b"private-frame".as_slice(),
+        ),
+        (
+            StubMode::WrongPayload,
+            "tenant-a",
+            "message-1",
+            b"different-frame".as_slice(),
+        ),
     ] {
         let (_, pending) = prepared_frame().into_parts();
 
@@ -138,10 +154,12 @@ async fn acceptance_for_another_frame_or_tenant_releases_no_gated_effect() {
             FrameAcceptanceError::LogContractViolation {
                 ref pending,
                 ref returned,
-            } if pending.decoded_output_count() == 1
+            } if pending.candidate().payload().as_bytes() == b"private-frame"
+                && pending.decoded_output_count() == 1
                 && pending.deferred_reply_count() == 2
                 && returned.message().tenant_id().as_str() == tenant_id
                 && returned.message().id().as_str() == message_id
+                && returned.message().payload().as_bytes() == payload
         ));
     }
 }
@@ -153,6 +171,7 @@ enum StubMode {
     Fail,
     WrongFrame,
     WrongTenant,
+    WrongPayload,
 }
 
 struct StubLog {
@@ -184,12 +203,22 @@ impl AcceptedMessageLog for StubLog {
                 candidate,
                 candidate.tenant_id().clone(),
                 AcceptedMessageId::new("other-message").unwrap(),
+                candidate.payload().clone(),
             ))),
             StubMode::WrongTenant => {
                 Ok(AcceptedMessageAppendOutcome::Appended(mismatched_message(
                     candidate,
                     TenantId::new("tenant-b").unwrap(),
                     candidate.id().clone(),
+                    candidate.payload().clone(),
+                )))
+            }
+            StubMode::WrongPayload => {
+                Ok(AcceptedMessageAppendOutcome::Appended(mismatched_message(
+                    candidate,
+                    candidate.tenant_id().clone(),
+                    candidate.id().clone(),
+                    AcceptedPayload::new(b"different-frame".as_slice()),
                 )))
             }
         };
@@ -233,6 +262,7 @@ fn mismatched_message(
     candidate: &PendingAcceptedMessage,
     tenant_id: TenantId,
     message_id: AcceptedMessageId,
+    payload: AcceptedPayload,
 ) -> AcceptedMessage {
     AcceptedMessage::new(
         message_id,
@@ -240,7 +270,7 @@ fn mismatched_message(
         candidate.device_asset_id().clone(),
         candidate.protocol_package().clone(),
         candidate.received_at(),
-        candidate.payload().clone(),
+        payload,
     )
 }
 

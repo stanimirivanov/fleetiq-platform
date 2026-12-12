@@ -4,13 +4,15 @@ use fleetiq_domain::TenantId;
 use fleetiq_protocol_host::{DeferredReply, StagedReply};
 use fleetiq_telemetry::{AcceptedMessage, AcceptedMessageId};
 
+use crate::{frame_acceptance::ConfirmedAppend, live_session::ConfirmedEnqueue};
+
 /// A reply made eligible by ingestion after durable acceptance of a frame.
 ///
 /// A durability-gated reply retains the message ID from the matching receipt.
 /// Ingestion issues those receipts inside its durable operations.
 ///
 /// ```compile_fail,E0603
-/// use fleetiq_ingestion::reply_settlement::DurableFrameReceipt;
+/// use fleetiq_ingestion::reply_settlement::PendingReplies;
 /// ```
 #[derive(Clone, Eq, PartialEq)]
 pub struct ReleasedFrameReply {
@@ -63,15 +65,6 @@ impl fmt::Debug for ReleasedFrameReply {
     }
 }
 
-/// Evidence issued by ingestion after the owning storage operation succeeds.
-pub(crate) struct DurableFrameReceipt<'a>(&'a AcceptedMessage);
-
-impl<'a> DurableFrameReceipt<'a> {
-    pub(crate) const fn confirmed(message: &'a AcceptedMessage) -> Self {
-        Self(message)
-    }
-}
-
 /// One frame's held replies in package-emission order.
 #[derive(Clone, Eq, PartialEq)]
 pub(crate) struct PendingReplies<T> {
@@ -99,10 +92,9 @@ impl<T> PendingReplies<T> {
 
     fn release_with(
         self,
-        receipt: &DurableFrameReceipt<'_>,
+        message: &AcceptedMessage,
         mut release: impl FnMut(T, &AcceptedMessageId) -> ReleasedFrameReply,
     ) -> Result<Vec<ReleasedFrameReply>, Self> {
-        let message = receipt.0;
         if message.tenant_id() != &self.tenant_id || message.id() != &self.message_id {
             return Err(self);
         }
@@ -118,9 +110,12 @@ impl<T> PendingReplies<T> {
 impl PendingReplies<DeferredReply> {
     pub(crate) fn release(
         self,
-        receipt: &DurableFrameReceipt<'_>,
+        receipt: ConfirmedAppend<'_>,
     ) -> Result<Vec<ReleasedFrameReply>, Self> {
-        self.release_with(receipt, ReleasedFrameReply::after_durable_acceptance)
+        self.release_with(
+            receipt.into_message(),
+            ReleasedFrameReply::after_durable_acceptance,
+        )
     }
 
     pub(crate) fn into_deferred_replies(self) -> Box<[DeferredReply]> {
@@ -131,9 +126,9 @@ impl PendingReplies<DeferredReply> {
 impl PendingReplies<StagedReply> {
     pub(crate) fn release_held(
         self,
-        receipt: &DurableFrameReceipt<'_>,
+        receipt: ConfirmedEnqueue<'_>,
     ) -> Result<Vec<ReleasedFrameReply>, Self> {
-        self.release_with(receipt, |reply, message_id| match reply {
+        self.release_with(receipt.into_message(), |reply, message_id| match reply {
             StagedReply::Ready(reply) => ReleasedFrameReply {
                 bytes: reply.into_bytes(),
                 durable_acceptance: None,
@@ -158,9 +153,7 @@ mod tests {
         AcceptedPayload, ProtocolPackageId, ProtocolPackageRef, ProtocolPackageVersion,
     };
 
-    use super::{
-        AcceptedMessage, AcceptedMessageId, DurableFrameReceipt, PendingReplies, TenantId,
-    };
+    use super::{AcceptedMessage, AcceptedMessageId, PendingReplies, TenantId};
 
     #[test]
     fn held_replies_require_a_receipt_for_the_bound_tenant_and_message() {
@@ -193,7 +186,9 @@ mod tests {
 
             assert!(
                 pending
-                    .release_held(&DurableFrameReceipt::confirmed(&accepted))
+                    .release_with(&accepted, |_, _| panic!(
+                        "a mismatched receipt cannot release a reply"
+                    ))
                     .is_err()
             );
         }

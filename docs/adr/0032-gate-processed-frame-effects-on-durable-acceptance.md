@@ -3,10 +3,6 @@
 - Status: accepted
 - Date: 2026-09-14
 
-Implementation update, 12 December 2026. Ingestion owns deferred reply
-settlement using a frame-bound receipt after durable acceptance. See the
-[current reply contract](../architecture/ingestion.md#durability-and-retries).
-
 ## Context
 
 A successful protocol session turn produces one exact wire frame, ordered

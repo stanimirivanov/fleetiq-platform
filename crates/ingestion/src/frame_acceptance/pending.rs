@@ -2,10 +2,20 @@ use std::fmt;
 
 use fleetiq_protocol_host::DeferredReply;
 use fleetiq_protocol_sdk::{DecodedOutput, assemble_observations};
+use fleetiq_telemetry::AcceptedMessage;
 
 use super::result::{DurablyAcceptedFrame, FrameAcceptanceError};
-use crate::reply_settlement::{DurableFrameReceipt, PendingReplies};
+use crate::reply_settlement::PendingReplies;
 use crate::{AcceptedMessageLog, PendingAcceptedMessage};
+
+// Only this module can issue evidence once the returned message matches the candidate.
+pub(crate) struct ConfirmedAppend<'a>(&'a AcceptedMessage);
+
+impl<'a> ConfirmedAppend<'a> {
+    pub(crate) const fn into_message(self) -> &'a AcceptedMessage {
+        self.0
+    }
+}
 
 /// Processed frame effects withheld until accepted-message durability succeeds.
 #[derive(Clone, Eq, PartialEq)]
@@ -58,8 +68,10 @@ impl PendingFrameAcceptance {
     ///
     /// Returns [`FrameAcceptanceError::Append`] when the durable log fails,
     /// [`FrameAcceptanceError::LogContractViolation`] when it returns a different
-    /// accepted message, or [`FrameAcceptanceError::ObservationAssembly`] when
-    /// output positions cannot be represented by observation identity.
+    /// accepted message, [`FrameAcceptanceError::ObservationAssembly`] when
+    /// output positions cannot be represented by observation identity, or
+    /// [`FrameAcceptanceError::ReplyBindingMismatch`] when the held replies
+    /// fail the receipt's frame identity check.
     ///
     /// # Example
     ///
@@ -185,16 +197,16 @@ impl PendingFrameAcceptance {
                 });
             }
         };
-        let receipt = DurableFrameReceipt::confirmed(append_outcome.message());
-        let released_replies = match self.deferred_replies.release(&receipt) {
+        let receipt = ConfirmedAppend(append_outcome.message());
+        let released_replies = match self.deferred_replies.release(receipt) {
             Ok(replies) => replies,
             Err(deferred_replies) => {
-                return Err(FrameAcceptanceError::LogContractViolation {
+                return Err(FrameAcceptanceError::ReplyBindingMismatch {
                     pending: Box::new(Self {
                         deferred_replies,
                         ..self
                     }),
-                    returned: Box::new(append_outcome),
+                    append_outcome: Box::new(append_outcome),
                 });
             }
         };

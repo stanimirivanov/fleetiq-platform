@@ -133,7 +133,7 @@ pub(super) const PACKAGE_POLICIES: &[PackagePolicy] = &[
         name: "fleetiq-protocol-host",
         role: CrateRole::Policy,
         normal: &["fleetiq-protocol-sdk", "fleetiq-telemetry"],
-        development: &["fleetiq-domain"],
+        development: NONE,
         build: NONE,
     },
     PackagePolicy {

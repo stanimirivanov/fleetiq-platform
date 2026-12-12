@@ -8,10 +8,9 @@ mod accepted_message_log;
 mod decoded_observation_log;
 mod frame_acceptance;
 mod observation_persistence;
-mod reply_settlement;
-pub use reply_settlement::ReleasedFrameReply;
 mod protocol_artifacts;
 mod protocol_package_catalog;
+mod reply_settlement;
 pub use protocol_artifacts::{
     MAX_PROTOCOL_ARTIFACT_BYTES, PROTOCOL_ADMISSION_POLICY, ProtocolAdmission,
     ProtocolAdmissionWorld, ProtocolArtifact, ProtocolArtifactError, ProtocolArtifactStore,
@@ -36,6 +35,7 @@ pub use observation_persistence::{
 pub use protocol_package_catalog::{
     ProtocolPackageCatalog, ProtocolPackageRegistrationOutcome, ProtocolPackageRelease,
 };
+pub use reply_settlement::ReleasedFrameReply;
 
 mod protocol_routing;
 pub use protocol_routing::{
