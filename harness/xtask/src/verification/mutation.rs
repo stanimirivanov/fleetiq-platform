@@ -20,6 +20,13 @@ pub(super) enum Target {
     FrameProcessing,
 }
 
+struct TargetMetadata {
+    name: &'static str,
+    package: &'static str,
+    file: &'static str,
+    control: Control,
+}
+
 struct Control {
     receipt_field: &'static str,
     function_name: &'static str,
@@ -29,62 +36,72 @@ struct Control {
 
 impl Target {
     const fn name(self) -> &'static str {
-        match self {
-            Self::Relationship => "relationship",
-            Self::Identifier => "identifier",
-            Self::LiveCursor => "live-cursor",
-            Self::FrameProcessing => "frame-processing",
-        }
+        self.metadata().name
     }
 
     pub(super) const fn package(self) -> &'static str {
-        match self {
-            Self::Relationship | Self::Identifier => "fleetiq-domain",
-            Self::LiveCursor => "fleetiq-live",
-            Self::FrameProcessing => "fleetiq-protocol-host",
-        }
+        self.metadata().package
     }
 
     pub(super) const fn file(self) -> &'static str {
-        match self {
-            Self::Relationship => "crates/domain/src/relationship.rs",
-            Self::Identifier => "crates/domain/src/identifier.rs",
-            Self::LiveCursor => "crates/live/src/revision.rs",
-            Self::FrameProcessing => "crates/protocol-host/src/processing_gate.rs",
-        }
+        self.metadata().file
     }
 
     const fn control(self) -> Control {
+        self.metadata().control
+    }
+
+    const fn metadata(self) -> TargetMetadata {
         match self {
-            Self::Relationship => Control {
-                receipt_field: "interval_control_caught",
-                function_name: "EffectiveInterval::contains",
-                mutation_suffix: "replace < with <= in EffectiveInterval::contains",
-                required_matches: None,
+            Self::Relationship => TargetMetadata {
+                name: "relationship",
+                package: "fleetiq-domain",
+                file: "crates/domain/src/relationship.rs",
+                control: Control {
+                    receipt_field: "interval_control_caught",
+                    function_name: "EffectiveInterval::contains",
+                    mutation_suffix: "replace < with <= in EffectiveInterval::contains",
+                    required_matches: None,
+                },
             },
-            Self::Identifier => Control {
-                receipt_field: "identifier_limit_control_caught",
-                function_name: "validate",
-                mutation_suffix: "replace > with >= in validate",
-                required_matches: None,
+            Self::Identifier => TargetMetadata {
+                name: "identifier",
+                package: "fleetiq-domain",
+                file: "crates/domain/src/identifier.rs",
+                control: Control {
+                    receipt_field: "identifier_limit_control_caught",
+                    function_name: "validate",
+                    mutation_suffix: "replace > with >= in validate",
+                    required_matches: None,
+                },
             },
-            Self::LiveCursor => Control {
-                receipt_field: "base_revision_control_caught",
-                function_name: "RevisionCursor::try_apply_delta",
-                mutation_suffix: "replace != with == in RevisionCursor::try_apply_delta",
-                required_matches: Some((
-                    1,
-                    "mutation report lacks the live cursor base revision control",
-                )),
+            Self::LiveCursor => TargetMetadata {
+                name: "live-cursor",
+                package: "fleetiq-live",
+                file: "crates/live/src/revision.rs",
+                control: Control {
+                    receipt_field: "base_revision_control_caught",
+                    function_name: "RevisionCursor::try_apply_delta",
+                    mutation_suffix: "replace != with == in RevisionCursor::try_apply_delta",
+                    required_matches: Some((
+                        1,
+                        "mutation report lacks the live cursor base revision control",
+                    )),
+                },
             },
-            Self::FrameProcessing => Control {
-                receipt_field: "frame_limit_controls_caught",
-                function_name: "FrameProcessingGate::apply",
-                mutation_suffix: "replace > with >= in FrameProcessingGate::apply",
-                required_matches: Some((
-                    3,
-                    "mutation report requires all three frame limit controls",
-                )),
+            Self::FrameProcessing => TargetMetadata {
+                name: "frame-processing",
+                package: "fleetiq-protocol-host",
+                file: "crates/protocol-host/src/processing_gate.rs",
+                control: Control {
+                    receipt_field: "frame_limit_controls_caught",
+                    function_name: "FrameProcessingGate::apply",
+                    mutation_suffix: "replace > with >= in FrameProcessingGate::apply",
+                    required_matches: Some((
+                        3,
+                        "mutation report requires all three frame limit controls",
+                    )),
+                },
             },
         }
     }
