@@ -26,7 +26,7 @@ latest known revision during discovery or the exact pinned revision on retry.
 [Resolver implementation](../../crates/semantics/src/signal_binding/resolver.rs),
 [Durable semantic processing (ADR 0118)](0118-run-durable-semantic-processing.md).
 
-A response that violates the port contract returns
+When a response fails these resolver checks, resolution returns
 `ResolutionError::InvalidBindingResponse` or
 `ResolutionError::InvalidDefinitionResponse`. Missing or incompatible
 configuration produces an unresolved outcome.
