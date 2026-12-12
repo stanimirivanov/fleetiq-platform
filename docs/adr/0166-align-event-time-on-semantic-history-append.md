@@ -14,9 +14,11 @@ path accepted changes with independent timestamps, bypassing that policy.
 
 ## Decision
 
-`EventTimeBasis::select` chooses a preserved device or receipt timestamp.
-The history processor uses the selection as its effective-time cutoff and
-rejects mismatched exact changes with `SemanticHistoryError::EventTimeMismatch`
+[`EventTimeBasis::select`](../../crates/semantics/src/asset_change.rs) chooses a
+preserved device or receipt timestamp. The
+[history processor](../../crates/history/src/processing.rs) uses the selection
+as its effective-time cutoff and rejects mismatched exact changes with
+`SemanticHistoryError::EventTimeMismatch`
 before accessing the log. The caller can re-resolve the original observation
 using its saved basis and knowledge cutoff. After an ambiguous append, an
 aligned change retries with its original identity and bypasses semantic reads.
