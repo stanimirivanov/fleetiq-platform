@@ -5,9 +5,8 @@ use fleetiq_domain::{
     PropertyDefinition, PropertyDefinitionRef, SignalBinding, SignalSource, TenantId,
 };
 use fleetiq_semantics::{
-    AssetPropertyChange, EventTimeBasis, PropertyDefinitionView, ResolutionContext,
-    ResolutionOutcome, SignalBindingResolver, SignalBindingSnapshotQuery, SignalBindingView,
-    UnresolvedReason,
+    AssetPropertyChange, PropertyDefinitionView, ResolutionContext, ResolutionOutcome,
+    SignalBindingResolver, SignalBindingSnapshotQuery, SignalBindingView, UnresolvedReason,
 };
 use std::{error::Error, fmt};
 
@@ -64,12 +63,10 @@ impl<
         if observation.tenant_id() != request.tenant_id() || observation.id() != request.id() {
             return Err(SemanticWorkerError::Source);
         }
-        let event_at = match request.basis() {
-            EventTimeBasis::DeviceRecorded => observation
-                .device_recorded_at()
-                .ok_or(SemanticWorkerError::Source)?,
-            EventTimeBasis::ReceivedAt => observation.received_at(),
-        };
+        let event_at = request
+            .basis()
+            .select(&observation)
+            .map_err(|_| SemanticWorkerError::Source)?;
         let resolver = SignalBindingResolver::new(
             SelectedBindings {
                 view: &self.bindings,

@@ -52,8 +52,10 @@ where
     /// # Examples
     ///
     /// Attribute a decoded voltage to the battery using its device time and
-    /// an explicit knowledge cutoff. The in-memory views contain one binding
-    /// revision and its exact property definition.
+    /// an explicit knowledge cutoff. The semantic history processor uses the
+    /// selected event time as the binding effective time. This example follows
+    /// that policy using views with one binding revision and its exact property
+    /// definition.
     ///
     /// ```
     /// # use std::convert::Infallible;
@@ -70,7 +72,10 @@ where
     /// #     ProtocolPackageRef, ProtocolPackageVersion,
     /// # };
     /// use fleetiq_domain::UnixTimeMillis;
-    /// use fleetiq_semantics::{ResolutionContext, ResolutionOutcome, SignalBindingResolver};
+    /// use fleetiq_semantics::{
+    ///     AssetPropertyChange, EventTimeBasis, ResolutionContext, ResolutionOutcome,
+    ///     SignalBindingResolver,
+    /// };
     ///
     /// # struct Bindings(SignalBinding);
     /// # impl SignalBindingView for Bindings {
@@ -133,13 +138,18 @@ where
     /// #     ObservationTimes::new(Some(UnixTimeMillis::new(100)), UnixTimeMillis::new(110)),
     /// # );
     /// let resolver = SignalBindingResolver::new(Bindings(binding), Definitions(tenant, property));
-    /// let effective_at = observation.device_recorded_at().expect("device time is present");
-    /// let context = ResolutionContext::new(effective_at, UnixTimeMillis::new(120));
+    /// let basis = EventTimeBasis::DeviceRecorded;
+    /// let event_at = basis.select(&observation)?;
+    /// let context = ResolutionContext::new(event_at, UnixTimeMillis::new(120));
     /// let ResolutionOutcome::Bound(bound) = resolver.resolve(observation, context).await? else {
     ///     panic!("the example binding and property are compatible");
     /// };
     /// assert_eq!(bound.target().asset_id().as_str(), "battery-1");
     /// assert_eq!(bound.target().property().version().get(), 1);
+    ///
+    /// let change = AssetPropertyChange::new(bound, basis)?;
+    /// assert_eq!(change.event_at(), UnixTimeMillis::new(100));
+    /// assert_eq!(change.event_at(), change.bound_observation().context().effective_at());
     /// # Ok(())
     /// # }
     /// ```

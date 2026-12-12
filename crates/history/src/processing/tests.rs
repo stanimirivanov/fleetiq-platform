@@ -96,16 +96,44 @@ impl AssetPropertyChangeLog for Changes {
     }
 }
 
-struct LostAppendResponse;
+struct LostAppendResponse(Changes);
 
 impl AssetPropertyChangeLog for LostAppendResponse {
     type Error = TestError;
 
-    fn append<'a>(
+    async fn append(
+        &self,
+        change: &AssetPropertyChange,
+    ) -> Result<PropertyChangeAppendOutcome, Self::Error> {
+        self.0.append(change).await?;
+        Err(TestError)
+    }
+}
+
+struct UnexpectedSemanticReads;
+
+impl SignalBindingView for UnexpectedSemanticReads {
+    type Error = TestError;
+
+    fn find_for_source(
+        &self,
+        _tenant: &TenantId,
+        _source: &SignalSource,
+        _query: SignalBindingSnapshotQuery,
+    ) -> impl Future<Output = Result<Vec<SignalBinding>, Self::Error>> + Send {
+        std::future::poll_fn(|_| panic!("exact append must bypass binding reads"))
+    }
+}
+
+impl PropertyDefinitionView for UnexpectedSemanticReads {
+    type Error = TestError;
+
+    fn find_property<'a>(
         &'a self,
-        _change: &'a AssetPropertyChange,
-    ) -> impl Future<Output = Result<PropertyChangeAppendOutcome, Self::Error>> + Send + 'a {
-        ready(Err(TestError))
+        _tenant: &'a TenantId,
+        _reference: &'a PropertyDefinitionRef,
+    ) -> impl Future<Output = Result<Option<PropertyDefinition>, Self::Error>> + Send + 'a {
+        std::future::poll_fn(|_| panic!("exact append must bypass definition reads"))
     }
 }
 
@@ -178,7 +206,7 @@ fn processor(
 }
 
 #[tokio::test]
-async fn selected_device_time_is_binding_time_and_exact_retry_is_idempotent() {
+async fn selected_device_time_is_binding_time_and_reprocessing_is_idempotent() {
     let log = Changes::default();
     let processor = processor(Ok(vec![binding()]), 1000, log.clone());
     let decoded = observation(Some(1000));
@@ -308,38 +336,99 @@ async fn unresolved_and_read_failure_never_append() {
 }
 
 #[tokio::test]
-async fn append_failure_retains_exact_change_for_retry_without_resolution() {
-    let failing = SemanticHistoryProcessor::new(
-        SignalBindingResolver::new(
-            Bindings {
-                result: Ok(vec![binding()]),
-                expected_at: UnixTimeMillis::new(1000),
-            },
-            Definitions,
-        ),
-        LostAppendResponse,
+async fn exact_append_rejects_misaligned_time_before_accessing_the_log() {
+    let resolver = SignalBindingResolver::new(
+        Bindings {
+            result: Ok(vec![binding()]),
+            expected_at: UnixTimeMillis::new(1000),
+        },
+        Definitions,
     );
-    let error = failing
-        .process(
+    let outcome = resolver
+        .resolve(
             observation(Some(1000)),
-            UnixTimeMillis::new(150),
-            EventTimeBasis::DeviceRecorded,
+            ResolutionContext::new(UnixTimeMillis::new(1000), UnixTimeMillis::new(150)),
         )
         .await
-        .expect_err("append response should fail");
-    assert!(matches!(error, SemanticHistoryError::Append { .. }));
-    let SemanticHistoryRetry::Change(change) = error.into_retry() else {
-        panic!("exact change must be retained")
+        .unwrap();
+    let ResolutionOutcome::Bound(bound) = outcome else {
+        panic!("binding should resolve")
     };
-    let expected_id = change.id().clone();
-    // A read adapter that fails must never be called by append_change.
-    let retry = processor(Err(TestError), 1000, Changes::default())
+    let change = AssetPropertyChange::new(bound, EventTimeBasis::ReceivedAt).unwrap();
+    let log = Changes::default();
+    let history = processor(Err(TestError), 1000, log.clone());
+    let error = history
+        .append_change(change.clone())
+        .await
+        .expect_err("mismatched time must fail");
+    assert!(matches!(
+        &error,
+        SemanticHistoryError::EventTimeMismatch { change: rejected } if **rejected == change
+    ));
+    assert!(error.source().is_none());
+    assert!(log.0.lock().unwrap().is_empty());
+
+    let SemanticHistoryRetry::Observation {
+        observation,
+        known_at,
+        basis,
+    } = error.into_retry()
+    else {
+        panic!("the observation must be re-resolved at the selected time")
+    };
+    assert_eq!(*observation, *change.bound_observation().observation());
+    assert_eq!(known_at, UnixTimeMillis::new(150));
+    assert_eq!(basis, EventTimeBasis::ReceivedAt);
+    let realigned = processor(Ok(vec![binding()]), 1100, log)
+        .process(*observation, known_at, basis)
+        .await
+        .expect("re-resolving at receipt time should succeed");
+    let SemanticHistoryOutcome::Recorded { change, append } = realigned else {
+        panic!("the realigned change should be recorded");
+    };
+    assert_eq!(append, PropertyChangeAppendOutcome::Appended);
+    assert_eq!(
+        change.bound_observation().context().effective_at(),
+        UnixTimeMillis::new(1100)
+    );
+}
+
+#[tokio::test]
+async fn lost_append_response_retries_the_committed_change_without_semantic_reads() {
+    for (basis, expected_at) in [
+        (EventTimeBasis::DeviceRecorded, 1000),
+        (EventTimeBasis::ReceivedAt, 1100),
+    ] {
+        let log = Changes::default();
+        let failing = SemanticHistoryProcessor::new(
+            SignalBindingResolver::new(
+                Bindings {
+                    result: Ok(vec![binding()]),
+                    expected_at: UnixTimeMillis::new(expected_at),
+                },
+                Definitions,
+            ),
+            LostAppendResponse(log.clone()),
+        );
+        let error = failing
+            .process(observation(Some(1000)), UnixTimeMillis::new(150), basis)
+            .await
+            .expect_err("append response should fail after committing");
+        assert!(matches!(error, SemanticHistoryError::Append { .. }));
+        let SemanticHistoryRetry::Change(change) = error.into_retry() else {
+            panic!("exact change must be retained")
+        };
+        let retry = SemanticHistoryProcessor::new(
+            SignalBindingResolver::new(UnexpectedSemanticReads, UnexpectedSemanticReads),
+            log.clone(),
+        )
         .append_change(*change)
         .await
         .expect("exact append retry should succeed");
-    let SemanticHistoryOutcome::Recorded { change, append } = retry else {
-        panic!("change should be recorded")
-    };
-    assert_eq!(append, PropertyChangeAppendOutcome::Appended);
-    assert_eq!(change.id(), &expected_id);
+        let SemanticHistoryOutcome::Recorded { change, append } = retry else {
+            panic!("change should be recorded")
+        };
+        assert_eq!(append, PropertyChangeAppendOutcome::AlreadyPresent);
+        assert_eq!(log.0.lock().unwrap().as_slice(), &[change]);
+    }
 }

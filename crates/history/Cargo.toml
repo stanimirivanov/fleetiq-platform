@@ -1,6 +1,6 @@
 [package]
 name = "fleetiq-history"
-version = "0.1.0"
+version = "0.2.0"
 description = "Durable semantic property-history boundary for FleetIQ"
 edition.workspace = true
 publish = false

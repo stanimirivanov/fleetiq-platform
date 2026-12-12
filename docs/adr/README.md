@@ -226,3 +226,4 @@ introducing a new record.
 | [0163](0163-guard-live-delta-application.md) | Guard live delta application | Proposed |
 | [0164](0164-bind-deferred-replies-to-durable-frame-acceptance.md) | Bind deferred replies to durable frame acceptance | Proposed |
 | [0165](0165-validate-semantic-read-results.md) | Validate semantic read results | Proposed |
+| [0166](0166-align-event-time-on-semantic-history-append.md) | Align event time on semantic history append | Proposed |

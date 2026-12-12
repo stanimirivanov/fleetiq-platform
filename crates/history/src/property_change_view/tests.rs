@@ -7,6 +7,8 @@ use fleetiq_telemetry::{
     ObservationTimes, ProtocolPackageId, ProtocolPackageRef, ProtocolPackageVersion,
 };
 
+use fleetiq_semantics::EventTimeBasis;
+
 use super::*;
 
 fn observation(message_id: &str) -> DecodedObservation {
@@ -55,10 +57,10 @@ fn target() -> SignalTarget {
 }
 
 #[test]
-fn preserves_exact_interpretation_and_first_resolution_context() {
+fn preserves_stored_interpretation_with_independent_effective_time() {
     let source = observation("message-1");
     let id = identity(&source);
-    let first = ResolutionContext::new(UnixTimeMillis::new(1000), UnixTimeMillis::new(150));
+    let first = ResolutionContext::new(UnixTimeMillis::new(1100), UnixTimeMillis::new(150));
     let stored = StoredPropertyChange::new(
         id.clone(),
         source.clone(),
@@ -71,6 +73,7 @@ fn preserves_exact_interpretation_and_first_resolution_context() {
     assert_eq!(stored.observation(), &source);
     assert_eq!(stored.tenant_id().as_str(), "tenant-a");
     assert_eq!(stored.target().asset_id().as_str(), "power-system-1");
+    assert_eq!(stored.event_at(), UnixTimeMillis::new(1000));
     assert_eq!(stored.first_resolution(), first);
 }
 
