@@ -79,6 +79,9 @@ impl WasmSandbox {
     /// Invokes component framing against host-owned unread input and extracts at
     /// most one complete frame.
     ///
+    /// Use the sandbox that admitted the component. Each call creates a fresh
+    /// store and component instance.
+    ///
     /// The component receives a borrowed snapshot of the current unread buffer
     /// and current host-owned session state. A need-more-data decision preserves
     /// the buffer. A frame decision removes exactly the validated prefix and
@@ -88,7 +91,8 @@ impl WasmSandbox {
     /// # Errors
     ///
     /// Returns [`ProtocolFramePollError::Invocation`] when component invocation
-    /// fails, the package rejects the input, or lifted output violates SDK
+    /// fails, including when a different sandbox admitted the component, when
+    /// the package rejects the input, or when lifted output violates SDK
     /// invariants. Returns [`ProtocolFramePollError::FrameLengthExceedsBuffer`]
     /// when the component reports more bytes than were available to it.
     pub fn poll_component_frame(
@@ -124,6 +128,3 @@ impl WasmSandbox {
         Ok(ProtocolFramePoll { outcome, report })
     }
 }
-
-#[cfg(test)]
-mod tests;

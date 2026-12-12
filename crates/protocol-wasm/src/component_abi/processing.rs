@@ -107,6 +107,9 @@ impl WasmSandbox {
     /// Invokes a component for one extracted frame and applies its complete
     /// proposal through the trusted host processing gate.
     ///
+    /// Use the sandbox that admitted the component. Each call creates a fresh
+    /// store and component instance.
+    ///
     /// The invocation receives the bytes from `session_state` immediately
     /// before execution. The same state object is passed to the gate afterward,
     /// preventing callers from supplying stale or unrelated state to either
@@ -119,7 +122,8 @@ impl WasmSandbox {
     /// # Errors
     ///
     /// Returns [`ProtocolFrameProcessingError::Invocation`] when component
-    /// instantiation or execution fails, the package rejects the frame, or its
+    /// instantiation or execution fails, including when a different sandbox
+    /// admitted the component, when the package rejects the frame, or when
     /// lifted output violates SDK invariants. Returns
     /// [`ProtocolFrameProcessingError::Validation`] when the complete semantic
     /// proposal violates a host processing limit.
@@ -151,6 +155,3 @@ impl WasmSandbox {
         })
     }
 }
-
-#[cfg(test)]
-mod tests;

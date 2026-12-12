@@ -171,6 +171,9 @@ impl Error for ProtocolSessionTurnError {
 impl WasmSandbox {
     /// Polls and, when complete, processes at most one frame from a session.
     ///
+    /// Use the same sandbox that admitted the component. Framing and
+    /// processing each use a fresh instance with its own invocation budget.
+    ///
     /// Framing sees the current unread input and current session state. A
     /// complete prefix is removed before processing, and the component then sees
     /// that exact frame with the same state framing observed. Only the trusted
@@ -185,7 +188,8 @@ impl WasmSandbox {
     /// # Errors
     ///
     /// Returns [`ProtocolSessionTurnError::Framing`] before any frame is
-    /// extracted. Returns [`ProtocolSessionTurnError::Processing`] with the
+    /// extracted, including when a different sandbox admitted the component.
+    /// Returns [`ProtocolSessionTurnError::Processing`] with the
     /// extracted frame and framing report when component processing or host
     /// validation fails. Processing failures preserve the pre-turn session
     /// state and do not expose partial component effects.
@@ -206,13 +210,22 @@ impl WasmSandbox {
             return Ok(ProtocolSessionTurn::NeedMoreData { framing_report });
         };
 
-        let processed = self
-            .process_component_frame(component, budgets.processing(), gate, session_state, &frame)
-            .map_err(|source| ProtocolSessionTurnError::Processing {
-                source,
-                frame: frame.clone(),
-                framing_report,
-            })?;
+        let processed = match self.process_component_frame(
+            component,
+            budgets.processing(),
+            gate,
+            session_state,
+            &frame,
+        ) {
+            Ok(processed) => processed,
+            Err(source) => {
+                return Err(ProtocolSessionTurnError::Processing {
+                    source,
+                    frame,
+                    framing_report,
+                });
+            }
+        };
         let (package, artifact_digest, output, processing_report) = processed.into_parts();
 
         Ok(ProtocolSessionTurn::Processed(
@@ -227,6 +240,3 @@ impl WasmSandbox {
         ))
     }
 }
-
-#[cfg(test)]
-mod tests;

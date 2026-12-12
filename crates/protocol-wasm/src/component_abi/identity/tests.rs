@@ -1,5 +1,5 @@
 use super::*;
-use crate::{PROTOCOL_PACKAGE_WIT, component_abi::test_support};
+use crate::PROTOCOL_PACKAGE_WIT;
 use fleetiq_protocol_sdk::FramingInput;
 use std::{
     fmt::Write as _,
@@ -47,10 +47,14 @@ fn package() -> ProtocolPackageRef {
 fn nz(n: usize) -> NonZeroUsize {
     NonZeroUsize::new(n).unwrap()
 }
+fn sandbox() -> WasmSandbox {
+    WasmSandbox::new(Duration::from_millis(2), nz(1 << 20)).unwrap()
+}
+
 #[test]
 fn legacy_world_stays_usable_but_does_not_gain_an_identity_export() {
     let bytes = component(PROTOCOL_PACKAGE_WIT, "protocol-package", false);
-    let sandbox = test_support::sandbox();
+    let sandbox = sandbox();
     let policy = ComponentAdmissionPolicy::new(nz(bytes.len()));
     assert!(
         sandbox
@@ -68,7 +72,7 @@ fn identity_world_cannot_import_host_capabilities() {
         "{PROTOCOL_PACKAGE_WIT}\n{IDENTITY_PROTOCOL_PACKAGE_WIT}\nworld imported {{ include identity-protocol-package; import dangerous: func(); }}"
     );
     let bytes = component(&source, "imported", false);
-    let sandbox = test_support::sandbox();
+    let sandbox = sandbox();
     assert!(matches!(
         sandbox.admit_identity_protocol_component(
             package(),
@@ -82,7 +86,7 @@ fn identity_world_cannot_import_host_capabilities() {
 fn invalid_lifted_claim_is_rejected_by_host_validation() {
     let source = format!("{PROTOCOL_PACKAGE_WIT}\n{IDENTITY_PROTOCOL_PACKAGE_WIT}");
     let bytes = component(&source, "identity-protocol-package", true);
-    let sandbox = test_support::sandbox();
+    let sandbox = sandbox();
     let admitted = sandbox
         .admit_identity_protocol_component(
             package(),

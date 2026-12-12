@@ -71,7 +71,8 @@ impl WasmSandbox {
     /// engine, rejects every host import, and creates typed pre-instantiation
     /// bindings for the exact WIT world compiled into this host. Compilation
     /// remains outside per-invocation fuel and epoch budgets and must eventually
-    /// run on bounded activation capacity.
+    /// run on bounded activation capacity. Invoke the admitted component on
+    /// this same sandbox.
     ///
     /// # Errors
     ///
