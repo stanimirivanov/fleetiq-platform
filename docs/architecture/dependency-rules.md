@@ -269,6 +269,8 @@ canonical ABI allocations have capacity equal to length. They also allow
 `clippy::mem_forget` because the pinned WIT generator uses `mem::forget` to
 transfer ownership of buffers to the canonical ABI without dropping them first.
 The sensor requires the exact attribute and rejects extra allowances there.
+The [repository policy owner](../../.github/CODEOWNERS) reviews this allowance
+when the pinned `wit-bindgen` version changes.
 Handwritten code keeps the full Clippy policy.
 
 Protocol artifact admission adds ingestion-to-access evidence and pure SHA-256
