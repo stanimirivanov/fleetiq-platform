@@ -17,13 +17,14 @@ pub(super) enum Target {
     Relationship,
     Identifier,
     LiveCursor,
+    FrameProcessing,
 }
 
 struct Control {
     receipt_field: &'static str,
     function_name: &'static str,
     mutation_suffix: &'static str,
-    missing_error: Option<&'static str>,
+    required_matches: Option<(usize, &'static str)>,
 }
 
 impl Target {
@@ -32,6 +33,7 @@ impl Target {
             Self::Relationship => "relationship",
             Self::Identifier => "identifier",
             Self::LiveCursor => "live-cursor",
+            Self::FrameProcessing => "frame-processing",
         }
     }
 
@@ -39,6 +41,7 @@ impl Target {
         match self {
             Self::Relationship | Self::Identifier => "fleetiq-domain",
             Self::LiveCursor => "fleetiq-live",
+            Self::FrameProcessing => "fleetiq-protocol-host",
         }
     }
 
@@ -47,6 +50,7 @@ impl Target {
             Self::Relationship => "crates/domain/src/relationship.rs",
             Self::Identifier => "crates/domain/src/identifier.rs",
             Self::LiveCursor => "crates/live/src/revision.rs",
+            Self::FrameProcessing => "crates/protocol-host/src/processing_gate.rs",
         }
     }
 
@@ -56,19 +60,31 @@ impl Target {
                 receipt_field: "interval_control_caught",
                 function_name: "EffectiveInterval::contains",
                 mutation_suffix: "replace < with <= in EffectiveInterval::contains",
-                missing_error: None,
+                required_matches: None,
             },
             Self::Identifier => Control {
                 receipt_field: "identifier_limit_control_caught",
                 function_name: "validate",
                 mutation_suffix: "replace > with >= in validate",
-                missing_error: None,
+                required_matches: None,
             },
             Self::LiveCursor => Control {
                 receipt_field: "base_revision_control_caught",
                 function_name: "RevisionCursor::try_apply_delta",
                 mutation_suffix: "replace != with == in RevisionCursor::try_apply_delta",
-                missing_error: Some("mutation report lacks the live cursor base revision control"),
+                required_matches: Some((
+                    1,
+                    "mutation report lacks the live cursor base revision control",
+                )),
+            },
+            Self::FrameProcessing => Control {
+                receipt_field: "frame_limit_controls_caught",
+                function_name: "FrameProcessingGate::apply",
+                mutation_suffix: "replace > with >= in FrameProcessingGate::apply",
+                required_matches: Some((
+                    3,
+                    "mutation report requires all three frame limit controls",
+                )),
             },
         }
     }
@@ -178,8 +194,8 @@ fn summarize(
 
     let (mut caught, mut missed, mut unviable, mut timed_out) = (0_u64, Vec::new(), 0_u64, 0_u64);
     let control = target.control();
-    let mut control_seen = false;
-    let mut control_caught = false;
+    let mut controls_seen = 0;
+    let mut controls_caught = 0;
     for outcome in mutants {
         let invalid_outcome = "outcome does not match a unique selected mutation";
         let mutant = outcome.pointer("/scenario/Mutant").ok_or(invalid_outcome)?;
@@ -191,11 +207,11 @@ fn summarize(
                 .pointer("/function/function_name")
                 .and_then(Value::as_str)
                 == Some(control.function_name);
-        control_seen |= is_control;
+        controls_seen += usize::from(is_control);
         match outcome["summary"].as_str() {
             Some("CaughtMutant") => {
                 caught += 1;
-                control_caught |= is_control;
+                controls_caught += usize::from(is_control);
             }
             Some("MissedMutant") => missed.push(name),
             Some("Unviable") => unviable += 1,
@@ -220,7 +236,9 @@ fn summarize(
     {
         return Err("mutation report does not account for every selected case");
     }
-    if !control_seen && let Some(error) = control.missing_error {
+    if let Some((required, error)) = control.required_matches
+        && controls_seen != required
+    {
         return Err(error);
     }
     missed.sort_unstable();
@@ -232,7 +250,7 @@ fn summarize(
         "missed": missed.len(),
         "unviable": unviable,
         "timed_out": timed_out,
-        (control.receipt_field): control_caught,
+        (control.receipt_field): controls_seen > 0 && controls_caught == controls_seen,
         "selected_mutations": selected_mutations,
         "missed_mutations": missed,
     }))
@@ -433,5 +451,72 @@ mod tests {
         let receipt = summarize(target, &selected, &missed_control, Some(2)).unwrap();
         assert_eq!(receipt["base_revision_control_caught"], false);
         assert_eq!(receipt["missed"], 2);
+    }
+
+    #[test]
+    fn frame_processing_evidence_distinguishes_caught_surviving_and_unviable_mutants() {
+        let file = "crates/protocol-host/src/processing_gate.rs";
+        let mutant = |location, description, function| {
+            json!({
+                "name": format!("{file}:{location}: {description}"),
+                "file": file,
+                "package": "fleetiq-protocol-host",
+                "function": { "function_name": function },
+            })
+        };
+        let [output_limit, reply_limit, byte_limit] =
+            ["92:34", "99:26", "109:30"].map(|location| {
+                mutant(
+                    location,
+                    "replace > with >= in FrameProcessingGate::apply",
+                    "FrameProcessingGate::apply",
+                )
+            });
+        let unviable = mutant(
+            "90:9",
+            "replace FrameProcessingGate::apply -> Result<AppliedFrameProcessingOutput, FrameProcessingValidationError> with Ok(Default::default())",
+            "FrameProcessingGate::apply",
+        );
+        let mut selected = json!([output_limit, reply_limit, byte_limit, unviable]);
+        let mut report = json!({
+            "cargo_mutants_version": Tool::Mutants.expected(),
+            "end_time": "2026-12-12T12:00:00Z",
+            "total_mutants": 4,
+            "caught": 3,
+            "missed": 0,
+            "timeout": 0,
+            "unviable": 1,
+            "outcomes": [
+                { "scenario": "Baseline", "summary": "Success", "phase_results": [{ "phase": "Test" }] },
+                { "scenario": { "Mutant": output_limit }, "summary": "CaughtMutant" },
+                { "scenario": { "Mutant": reply_limit }, "summary": "CaughtMutant" },
+                { "scenario": { "Mutant": byte_limit }, "summary": "CaughtMutant" },
+                { "scenario": { "Mutant": unviable }, "summary": "Unviable" },
+            ],
+        });
+        let target = Target::FrameProcessing;
+        let receipt = summarize(target, &selected, &report, Some(0)).unwrap();
+        assert_eq!(receipt["target"], "frame-processing");
+        assert_eq!(receipt["baseline_passed"], true);
+        assert_eq!(receipt["frame_limit_controls_caught"], true);
+
+        report["outcomes"][3]["summary"] = json!("MissedMutant");
+        report["caught"] = json!(2);
+        report["missed"] = json!(1);
+        let receipt = summarize(target, &selected, &report, Some(2)).unwrap();
+        assert_eq!(receipt["frame_limit_controls_caught"], false);
+        assert_eq!(receipt["caught"], 2);
+        assert_eq!(receipt["missed"], 1);
+        assert_eq!(receipt["unviable"], 1);
+        assert_eq!(receipt["missed_mutations"], json!([byte_limit["name"]]));
+
+        selected.as_array_mut().unwrap().remove(2);
+        report["outcomes"].as_array_mut().unwrap().remove(3);
+        report["total_mutants"] = json!(3);
+        report["missed"] = json!(0);
+        assert_eq!(
+            summarize(target, &selected, &report, Some(0)),
+            Err("mutation report requires all three frame limit controls"),
+        );
     }
 }

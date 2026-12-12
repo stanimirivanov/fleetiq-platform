@@ -46,7 +46,8 @@ fn advisory_dispatch_choices_are_separate_from_pull_request_verification() {
             "coverage",
             "mutation",
             "mutation-identifier",
-            "mutation-live-cursor"
+            "mutation-live-cursor",
+            "mutation-frame-processing",
         ]
     );
     assert!(
@@ -63,7 +64,7 @@ fn advisory_dispatch_choices_are_separate_from_pull_request_verification() {
     assert_eq!(
         jobs["mutation"]["if"].as_str(),
         Some(
-            "github.event_name == 'workflow_dispatch' && (inputs.pilot == 'mutation' || inputs.pilot == 'mutation-identifier' || inputs.pilot == 'mutation-live-cursor')"
+            "github.event_name == 'workflow_dispatch' && (inputs.pilot == 'mutation' || inputs.pilot == 'mutation-identifier' || inputs.pilot == 'mutation-live-cursor' || inputs.pilot == 'mutation-frame-processing')"
         )
     );
     assert!(jobs["coverage"]["needs"].is_badvalue());
@@ -71,7 +72,12 @@ fn advisory_dispatch_choices_are_separate_from_pull_request_verification() {
     assert!(jobs["mutation"]["services"].is_badvalue());
     assert_eq!(jobs["mutation"]["timeout-minutes"].as_i64(), Some(15));
     let mutation_steps = jobs["mutation"]["steps"].as_vec().unwrap();
-    for choice in ["mutation", "mutation-identifier", "mutation-live-cursor"] {
+    for choice in [
+        "mutation",
+        "mutation-identifier",
+        "mutation-live-cursor",
+        "mutation-frame-processing",
+    ] {
         let command = format!("cargo xtask verify --group {choice}");
         let condition = format!("inputs.pilot == '{choice}'");
         assert_eq!(
@@ -93,7 +99,8 @@ fn advisory_dispatch_choices_are_separate_from_pull_request_verification() {
             "always() && (steps.relationship.outcome == 'success' \
              || steps.relationship.outcome == 'failure' \
              || steps.identifier.outcome == 'success' || steps.identifier.outcome == 'failure' \
-             || steps.live_cursor.outcome == 'success' || steps.live_cursor.outcome == 'failure')"
+             || steps.live_cursor.outcome == 'success' || steps.live_cursor.outcome == 'failure' \
+             || steps.frame_processing.outcome == 'success' || steps.frame_processing.outcome == 'failure')"
         )
     );
     assert_eq!(

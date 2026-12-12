@@ -579,6 +579,22 @@ public cursor API. The receipt includes `base_revision_control_caught` and
 requires the generated control to be present in the evidence. Use the
 `missed_mutations` names to group survivors by observable contract behavior.
 
+### Frame processing mutation pilot
+
+Dispatch **CI** with `pilot=mutation-frame-processing` for the branch or tag
+to measure. From a clean checkout, install cargo-mutants 27.1.0 and GNU
+timeout and run `cargo xtask verify --group mutation-frame-processing`.
+The pilot mutates only `crates/protocol-host/src/processing_gate.rs` and runs
+the full locked `fleetiq-protocol-host` crate test suite with the same budgets
+and evidence format as the [domain mutation pilot](#domain-mutation-pilot).
+It requires neither PostgreSQL nor Docker.
+
+Three controls change the decoded-output count, reply count, and combined
+reply-byte checks in `FrameProcessingGate::apply` to reject values exactly at
+their limits. A complete receipt requires all three controls to appear. The
+`frame_limit_controls_caught` field is true when the tests catch all three.
+Use `missed_mutations` to identify surviving changes to observable behavior.
+
 ## Ingestion measurement artifacts
 
 The Rust job retains synthetic aggregate reports from

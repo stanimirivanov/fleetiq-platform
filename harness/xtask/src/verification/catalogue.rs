@@ -20,6 +20,7 @@ pub(crate) enum Group {
     Mutation,
     MutationIdentifier,
     MutationLiveCursor,
+    MutationFrameProcessing,
     RustIsolation,
     Openapi,
     Fizzbee,
@@ -39,6 +40,7 @@ impl Group {
             "mutation" => Some(Self::Mutation),
             "mutation-identifier" => Some(Self::MutationIdentifier),
             "mutation-live-cursor" => Some(Self::MutationLiveCursor),
+            "mutation-frame-processing" => Some(Self::MutationFrameProcessing),
             "rust-isolation" => Some(Self::RustIsolation),
             "openapi" => Some(Self::Openapi),
             "fizzbee" => Some(Self::Fizzbee),
@@ -69,6 +71,7 @@ impl Group {
             Self::Mutation => "mutation",
             Self::MutationIdentifier => "mutation-identifier",
             Self::MutationLiveCursor => "mutation-live-cursor",
+            Self::MutationFrameProcessing => "mutation-frame-processing",
             Self::RustIsolation => "rust-isolation",
             Self::Openapi => "openapi",
             Self::Fizzbee => "fizzbee",
@@ -82,6 +85,7 @@ impl Group {
             Self::Mutation => Some(Target::Relationship),
             Self::MutationIdentifier => Some(Target::Identifier),
             Self::MutationLiveCursor => Some(Target::LiveCursor),
+            Self::MutationFrameProcessing => Some(Target::FrameProcessing),
             _ => None,
         }
     }
@@ -512,6 +516,11 @@ pub(crate) static CHECKS: &[Check] = &[
         "timeout --kill-after=5s 12m cargo mutants --no-config --package fleetiq-live --file crates/live/src/revision.rs --cargo-arg=--locked --all-features --baseline run --build-timeout 120 --timeout 30 --jobs 2",
         "Advisory live revision and cursor mutation results with a passing crate baseline",
     ),
+    mutation_check!(
+        MutationFrameProcessing,
+        "timeout --kill-after=5s 12m cargo mutants --no-config --package fleetiq-protocol-host --file crates/protocol-host/src/processing_gate.rs --cargo-arg=--locked --all-features --baseline run --build-timeout 120 --timeout 30 --jobs 2",
+        "Advisory frame-output limit and rejection mutation results with a passing crate baseline",
+    ),
     Check {
         id: "doctests",
         group: Group::RustTests,
@@ -716,7 +725,7 @@ mod tests {
 
     #[test]
     fn inventory_ids_are_unique_and_every_explicit_group_has_checks() {
-        assert_eq!(CHECKS.len(), 29);
+        assert_eq!(CHECKS.len(), 30);
         let ids: BTreeSet<_> = CHECKS.iter().map(|check| check.id).collect();
         assert_eq!(ids.len(), CHECKS.len());
         for group in [
@@ -729,6 +738,7 @@ mod tests {
             Group::Mutation,
             Group::MutationIdentifier,
             Group::MutationLiveCursor,
+            Group::MutationFrameProcessing,
             Group::RustIsolation,
             Group::Openapi,
             Group::Fizzbee,
