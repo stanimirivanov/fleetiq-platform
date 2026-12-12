@@ -17,6 +17,7 @@ on:
           - mutation
           - mutation-identifier
           - mutation-live-cursor
+          - mutation-frame-processing
 
 permissions:
   contents: read
@@ -340,7 +341,8 @@ jobs:
     name: Rust mutation pilot
     if: >-
       github.event_name == 'workflow_dispatch' && (inputs.pilot == 'mutation'
-      || inputs.pilot == 'mutation-identifier' || inputs.pilot == 'mutation-live-cursor')
+      || inputs.pilot == 'mutation-identifier' || inputs.pilot == 'mutation-live-cursor'
+      || inputs.pilot == 'mutation-frame-processing')
     runs-on: ubuntu-26.04
     timeout-minutes: 15
 
@@ -368,11 +370,17 @@ jobs:
         if: inputs.pilot == 'mutation-live-cursor'
         run: @verify:mutation-live-cursor@
 
+      - name: Measure frame processing mutation results
+        id: frame_processing
+        if: inputs.pilot == 'mutation-frame-processing'
+        run: @verify:mutation-frame-processing@
+
       - name: Publish mutation evidence
         if: >-
           always() && (steps.relationship.outcome == 'success' || steps.relationship.outcome == 'failure'
           || steps.identifier.outcome == 'success' || steps.identifier.outcome == 'failure'
-          || steps.live_cursor.outcome == 'success' || steps.live_cursor.outcome == 'failure')
+          || steps.live_cursor.outcome == 'success' || steps.live_cursor.outcome == 'failure'
+          || steps.frame_processing.outcome == 'success' || steps.frame_processing.outcome == 'failure')
         uses: actions/upload-artifact@@action:upload-artifact@
         with:
           name: harness-mutation

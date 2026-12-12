@@ -1,4 +1,5 @@
 # Integration test crates use cfg(test) to include their fixture helpers in these exemptions.
+allow-dbg-in-tests = true
 allow-expect-in-tests = true
 allow-indexing-slicing-in-tests = true
 allow-panic-in-tests = true

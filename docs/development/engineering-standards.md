@@ -132,6 +132,12 @@ reproduction commands.
 - Clippy exempts intentional `panic!` calls in tests. Use `cfg(test)` to mark
   integration test helpers that rely on the exemption. If a test stub needs
   `todo!` or `unimplemented!`, give the specific fixture a reasoned exception.
+- Clippy denies `dbg!` in production code in both Rust workspaces. Test code
+  may use it through `allow-dbg-in-tests`. It can print opaque protocol bytes
+  and other values directly to standard error.
+- Clippy denies `std::mem::forget` on values with destructors because it
+  bypasses resource cleanup. Use ordinary destruction or transfer ownership
+  to the component responsible for cleanup.
 - Clippy denies `let _ = …` for must-use values. Handle failures through the
   established error path. For a best-effort operation, explicitly discard
   its result and document the reason when the operation does not make it clear.
