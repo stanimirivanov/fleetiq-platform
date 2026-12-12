@@ -10,7 +10,9 @@ use wasmtime::{Config, Engine, Module, ResourceLimiter, Store};
 
 use crate::{
     InvocationBudget, InvocationError, ModuleAdmissionError, ModuleAdmissionPolicy,
-    SandboxCreationError, error::classify_invocation_error,
+    SandboxCreationError,
+    error::classify_invocation_error,
+    worker_policy::{EPOCH_TICK, STACK_BYTES},
 };
 
 const MAX_TABLES_PER_MODULE: u32 = 1;
@@ -51,14 +53,10 @@ impl WasmSandbox {
         Self::configured(epoch_tick, max_wasm_stack_bytes, false)
     }
 
-    /// Replay runs inside a two-GiB process ceiling. Wasmtime's default four-GiB
-    /// linear-memory reservation cannot fit, even for a tiny bounded guest.
-    pub(crate) fn for_replay() -> Result<Self, SandboxCreationError> {
-        Self::configured(
-            Duration::from_millis(10),
-            const { NonZeroUsize::new(64 * 1024).unwrap() },
-            true,
-        )
+    /// Turn workers run inside a two-GiB process ceiling. Wasmtime's default
+    /// four-GiB linear-memory reservation cannot fit, even for a tiny guest.
+    pub(crate) fn for_worker() -> Result<Self, SandboxCreationError> {
+        Self::configured(EPOCH_TICK, STACK_BYTES, true)
     }
 
     fn configured(
