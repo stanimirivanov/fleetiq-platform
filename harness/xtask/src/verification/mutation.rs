@@ -52,6 +52,15 @@ impl Target {
         self.metadata().control
     }
 
+    const fn baseline_failure(self) -> &'static str {
+        match self {
+            Self::SdkProcessOutput => {
+                "the unmodified SDK process_output integration test suite did not pass"
+            }
+            _ => "the unmodified crate test suite did not pass",
+        }
+    }
+
     const fn metadata(self) -> TargetMetadata {
         match self {
             Self::Relationship => TargetMetadata {
@@ -143,7 +152,7 @@ pub(super) fn run(command: &mut Command, target: Target) -> Result<Value, Outcom
     match code {
         Some(0 | 2 | 3) => {}
         Some(4) => {
-            eprintln!("mutation pilot incomplete: the unmodified crate baseline failed");
+            eprintln!("mutation pilot incomplete: {}", target.baseline_failure());
             return Err(failure);
         }
         Some(124 | 137) => {
@@ -221,7 +230,7 @@ fn summarize(
             .and_then(|phases| phases.last())
             .is_none_or(|phase| phase["phase"] != "Test")
     {
-        return Err("the unmodified crate test suite did not pass");
+        return Err(target.baseline_failure());
     }
 
     let (mut caught, mut missed, mut unviable, mut timed_out) = (0_u64, Vec::new(), 0_u64, 0_u64);
@@ -591,6 +600,12 @@ mod tests {
         assert_eq!(
             summarize(target, &selected, &report, Some(0)),
             Err("mutation report lacks the SDK output byte limit control"),
+        );
+
+        report["outcomes"][0]["summary"] = json!("Failure");
+        assert_eq!(
+            summarize(target, &selected, &report, Some(0)),
+            Err("the unmodified SDK process_output integration test suite did not pass"),
         );
     }
 }

@@ -238,7 +238,7 @@ pub(crate) struct Check {
 }
 
 macro_rules! mutation_check {
-    ($group:ident, $command:literal, $outcome:literal $(, $test_arg:literal)* $(,)?) => {{
+    ($group:ident, $command:literal, $outcome:literal $(, integration_test = $integration_test:literal)? $(,)?) => {{
         const TARGET: Target = Group::$group
             .mutation_target()
             .expect("mutation check group has a target");
@@ -266,7 +266,7 @@ macro_rules! mutation_check {
                 "30",
                 "--jobs",
                 "2",
-                $($test_arg,)*
+                $(concat!("--cargo-test-arg=--test=", $integration_test),)?
             ],
             command: $command,
             outcome: $outcome,
@@ -530,7 +530,7 @@ pub(crate) static CHECKS: &[Check] = &[
         MutationSdkProcessOutput,
         "timeout --kill-after=5s 12m cargo mutants --no-config --package fleetiq-protocol-sdk --file crates/protocol-sdk/src/process_output.rs --cargo-arg=--locked --all-features --baseline run --build-timeout 120 --timeout 30 --jobs 2 --cargo-test-arg=--test=process_output",
         "Advisory SDK process-output limit mutation results with a passing public integration baseline",
-        "--cargo-test-arg=--test=process_output",
+        integration_test = "process_output",
     ),
     Check {
         id: "doctests",
