@@ -1,10 +1,11 @@
 use super::*;
 use fleetiq_domain::{ActorId, DeviceEndpointId, SourceSignalId, TenantId, UnixTimeMillis};
 use fleetiq_ingestion::{
-    DecodedObservationBatch, ProtocolAdmission, ProtocolAdmissionWorld, ProtocolArtifact,
-    ProtocolArtifactStore, ProtocolChannelId, ProtocolPackageCatalog, ProtocolPackageRelease,
-    ProtocolRouteCommand, ProtocolRouteSelection, ProtocolRoutingRepository, ReplayEffects,
-    ReplayExecutor, ReplayFailure, ReplayLease, ReplayRepository, ReplayWork,
+    DecodedObservationBatch, LiveExecutionFailure, ProtocolAdmission, ProtocolAdmissionWorld,
+    ProtocolArtifact, ProtocolArtifactStore, ProtocolChannelId, ProtocolPackageCatalog,
+    ProtocolPackageRelease, ProtocolRouteCommand, ProtocolRouteSelection,
+    ProtocolRoutingRepository, ReplayEffects, ReplayExecutor, ReplayFailure, ReplayLease,
+    ReplayRepository, ReplayWork,
 };
 use fleetiq_postgres::{
     PostgresProtocolArtifactStore, PostgresProtocolPackageCatalog, PostgresReplayError,
@@ -158,8 +159,7 @@ impl LiveExecutor for Execution {
         unread: &[u8],
         _: &[u8],
         identify: bool,
-    ) -> Result<Option<fleetiq_ingestion::LivePrepared>, fleetiq_ingestion::LiveExecutionFailure>
-    {
+    ) -> Result<Option<fleetiq_ingestion::LivePrepared>, LiveExecutionFailure> {
         self.polls.send(unread.len()).await.unwrap();
         if unread.len() < 2 {
             return Ok(None);
@@ -186,8 +186,9 @@ impl LiveExecutor for Execution {
                 } else {
                     outputs(unread[1])
                         .iter()
-                        .map(ReplayOutput::from_output)
-                        .collect()
+                        .map(ReplayOutput::try_from_output)
+                        .collect::<Result<Vec<_>, _>>()
+                        .map_err(|_| LiveExecutionFailure::Rejected)?
                 },
                 replies: vec![LiveReply {
                     bytes: if identify { vec![b'P'] } else { vec![b'A'] },
