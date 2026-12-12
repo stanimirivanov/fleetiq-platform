@@ -1,16 +1,20 @@
 //! Run bounded mutation pilots and publish only validated mutation metadata.
 
+mod seeded;
+
 use std::{
     collections::BTreeSet,
     env, fs,
-    path::{Path, PathBuf},
+    path::Path,
     process::Command,
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant},
 };
 
 use serde_json::{Value, json};
 
-use super::{catalogue::Tool, runner::Outcome};
+use super::{catalogue::Tool, isolation::Scratch, runner::Outcome};
+
+const RUN_LIMIT: Duration = Duration::from_mins(12);
 
 #[derive(Clone, Copy)]
 pub(super) enum Target {
@@ -27,7 +31,21 @@ struct TargetMetadata {
     package: &'static str,
     file: &'static str,
     controls: &'static [Control],
+    policy: Policy,
 }
+
+#[derive(Clone, Copy)]
+struct Policy {
+    build_timeout: &'static str,
+    jobs: &'static str,
+    baseline_failure: &'static str,
+}
+
+const CRATE_POLICY: Policy = Policy {
+    build_timeout: "120",
+    jobs: "2",
+    baseline_failure: "the unmodified crate test suite did not pass",
+};
 
 struct Control {
     receipt_field: &'static str,
@@ -83,29 +101,15 @@ impl Target {
     }
 
     pub(super) const fn build_timeout(self) -> &'static str {
-        match self {
-            Self::WasmSessionTurn => "300",
-            _ => "120",
-        }
+        self.metadata().policy.build_timeout
     }
 
     pub(super) const fn jobs(self) -> &'static str {
-        match self {
-            Self::WasmSessionTurn => "1",
-            _ => "2",
-        }
+        self.metadata().policy.jobs
     }
 
     const fn baseline_failure(self) -> &'static str {
-        match self {
-            Self::SdkProcessOutput => {
-                "the unmodified SDK process_output integration test suite did not pass"
-            }
-            Self::WasmSessionTurn => {
-                "the unmodified WASM component_turn integration test suite did not pass"
-            }
-            _ => "the unmodified crate test suite did not pass",
-        }
+        self.metadata().policy.baseline_failure
     }
 
     const fn metadata(self) -> TargetMetadata {
@@ -114,6 +118,7 @@ impl Target {
                 name: "relationship",
                 package: "fleetiq-domain",
                 file: "crates/domain/src/relationship.rs",
+                policy: CRATE_POLICY,
                 controls: &[Control {
                     receipt_field: "interval_control_caught",
                     function_name: "EffectiveInterval::contains",
@@ -125,6 +130,7 @@ impl Target {
                 name: "identifier",
                 package: "fleetiq-domain",
                 file: "crates/domain/src/identifier.rs",
+                policy: CRATE_POLICY,
                 controls: &[Control {
                     receipt_field: "identifier_limit_control_caught",
                     function_name: "validate",
@@ -136,6 +142,7 @@ impl Target {
                 name: "live-cursor",
                 package: "fleetiq-live",
                 file: "crates/live/src/revision.rs",
+                policy: CRATE_POLICY,
                 controls: &[Control {
                     receipt_field: "base_revision_control_caught",
                     function_name: "RevisionCursor::try_apply_delta",
@@ -150,6 +157,7 @@ impl Target {
                 name: "frame-processing",
                 package: "fleetiq-protocol-host",
                 file: "crates/protocol-host/src/processing_gate.rs",
+                policy: CRATE_POLICY,
                 controls: &[Control {
                     receipt_field: "frame_limit_controls_caught",
                     function_name: "FrameProcessingGate::apply",
@@ -164,6 +172,10 @@ impl Target {
                 name: "sdk-process-output",
                 package: "fleetiq-protocol-sdk",
                 file: "crates/protocol-sdk/src/process_output.rs",
+                policy: Policy {
+                    baseline_failure: "the unmodified SDK process_output integration test suite did not pass",
+                    ..CRATE_POLICY
+                },
                 controls: &[Control {
                     receipt_field: "output_byte_limit_control_caught",
                     function_name: "check_bytes",
@@ -178,38 +190,41 @@ impl Target {
                 name: "wasm-session-turn",
                 package: "fleetiq-protocol-wasm",
                 file: "crates/protocol-wasm/src/component_abi/session_turn.rs",
-                controls: &[
-                    Control {
-                        receipt_field: "skipped_frame_consumption_control_caught",
-                        function_name: "WasmSandbox::run_component_session_turn",
-                        mutation_suffix: "with Err(ProtocolSessionTurnError::Framing(ProtocolFramePollError::Invocation(crate::ProtocolComponentInvocationError::Invocation(crate::InvocationError::FuelExhausted))))",
-                        required_matches: Some((
-                            1,
-                            "mutation report lacks the WASM early framing failure control",
-                        )),
-                    },
-                    Control {
-                        receipt_field: "missing_error_source_control_caught",
-                        function_name: "<impl Error for ProtocolSessionTurnError>::source",
-                        mutation_suffix: "with None",
-                        required_matches: Some((
-                            1,
-                            "mutation report lacks the WASM error source control",
-                        )),
-                    },
-                ],
+                policy: Policy {
+                    build_timeout: "300",
+                    jobs: "1",
+                    baseline_failure: "the unmodified WASM component_turn integration test suite did not pass",
+                },
+                controls: &[Control {
+                    receipt_field: "missing_error_source_control_caught",
+                    function_name: "<impl Error for ProtocolSessionTurnError>::source",
+                    mutation_suffix: "with None",
+                    required_matches: Some((
+                        1,
+                        "mutation report lacks the WASM error source control",
+                    )),
+                }],
             },
         }
     }
 }
 
-pub(super) fn run(command: &mut Command, target: Target) -> Result<Value, Outcome> {
-    let scratch = Scratch::create().map_err(not_run)?;
+pub(super) fn run(root: &Path, command: &mut Command, target: Target) -> Result<Value, Outcome> {
+    let scratch = Scratch::create("mutation").map_err(|reason| not_run(&reason))?;
+    let seeded = if matches!(target, Target::WasmSessionTurn) {
+        let session_turn =
+            seeded::SessionTurn::prepare(root, &scratch).map_err(|reason| not_run(&reason))?;
+        session_turn.configure(command);
+        Some(session_turn)
+    } else {
+        None
+    };
     for (name, _) in env::vars_os() {
         if name.to_string_lossy().starts_with("CARGO_MUTANTS_") {
             command.env_remove(name);
         }
     }
+    let deadline = Instant::now() + RUN_LIMIT;
     let status = command
         .env("CARGO_MUTANTS_OUTPUT", &scratch.0)
         .env("RUSTFLAGS", "-D warnings")
@@ -240,14 +255,24 @@ pub(super) fn run(command: &mut Command, target: Target) -> Result<Value, Outcom
     }
 
     let output = scratch.0.join("mutants.out");
-    let report = read_json(&output.join("outcomes.json")).and_then(|outcomes| {
-        let selected = read_json(&output.join("mutants.json"))?;
-        summarize(target, &selected, &outcomes, code)
-    });
-    report.map_err(|reason| {
-        eprintln!("mutation pilot incomplete: {reason}");
-        failure
-    })
+    let mut receipt = read_json(&output.join("outcomes.json"))
+        .and_then(|outcomes| {
+            let selected = read_json(&output.join("mutants.json"))?;
+            summarize(target, &selected, &outcomes, code)
+        })
+        .map_err(|reason| {
+            eprintln!("mutation pilot incomplete: {reason}");
+            failure
+        })?;
+    if let Some(session_turn) = seeded {
+        session_turn
+            .run(target, deadline, &mut receipt)
+            .map_err(|reason| {
+                eprintln!("mutation pilot incomplete: {reason}");
+                Outcome::Failed { exit_code: None }
+            })?;
+    }
+    Ok(receipt)
 }
 
 fn not_run(reason: &str) -> Outcome {
@@ -284,6 +309,9 @@ fn summarize(
         return Err("mutation report lacks the pinned version or a final timestamp");
     }
     let selected = selected.as_array().ok_or("missing selected mutations")?;
+    if matches!(target, Target::WasmSessionTurn) && selected.len() != 1 {
+        return Err("WASM mutation report must select only the generated error source control");
+    }
     let mut remaining = selected
         .iter()
         .map(|mutant| name(target, mutant))
@@ -359,31 +387,6 @@ fn summarize(
         );
     }
     Ok(Value::Object(evidence))
-}
-
-struct Scratch(PathBuf);
-
-impl Scratch {
-    fn create() -> Result<Self, &'static str> {
-        let stamp = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_err(|_| "could not timestamp the mutation scratch directory")?;
-        let directory = env::temp_dir().join(format!(
-            "fleetiq-mutation-{}-{}",
-            std::process::id(),
-            stamp.as_nanos()
-        ));
-        fs::create_dir(&directory).map_err(|_| "could not create a fresh mutation directory")?;
-        Ok(Self(directory))
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        if fs::remove_dir_all(&self.0).is_err() {
-            eprintln!("could not clean up the mutation scratch directory");
-        }
-    }
 }
 
 #[cfg(test)]

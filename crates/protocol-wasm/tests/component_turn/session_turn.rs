@@ -53,7 +53,6 @@ fn one_turn_preserves_frame_identity_and_ordered_effects_and_reports() {
     assert_eq!(processed.framing_report(), expected_framing_report);
     assert_eq!(processed.processing_report(), expected_processing_report);
     assert_eq!(state.as_bytes(), b"next");
-    assert_eq!(input.as_bytes(), b"de");
     let debug = format!("{processed:?}");
     assert!(!debug.contains("abc"));
 
@@ -81,6 +80,11 @@ fn one_turn_preserves_frame_identity_and_ordered_effects_and_reports() {
     assert_eq!(&*bytes, b"commit");
     assert_eq!(release, ReplyRelease::AfterDurableAcceptance);
     assert_eq!(ready.as_bytes(), b"ready");
+    assert_eq!(
+        input.as_bytes(),
+        b"de",
+        "successful session turn should consume exactly one frame"
+    );
 }
 
 #[test]

@@ -634,22 +634,24 @@ its verification receipt as `harness-wasm-release-workers`.
 ### WASM session-turn mutation pilot
 
 Dispatch **CI** with `pilot=mutation-wasm-session-turn` for the branch or tag
-to measure. From a clean checkout with cargo-mutants 27.1.0 and GNU timeout,
-run `cargo xtask verify --group mutation-wasm-session-turn`. The pilot runs the
-locked public `fleetiq-protocol-wasm` `component_turn` integration suite against
-a passing unmodified baseline. It needs neither PostgreSQL nor Docker.
+to measure. From a clean checkout with cargo-mutants 27.1.0, GNU tar and GNU
+timeout, run `cargo xtask verify --group mutation-wasm-session-turn`. The pilot
+runs the locked public `fleetiq-protocol-wasm` `component_turn` integration suite
+against a passing unmodified baseline. It needs neither PostgreSQL nor Docker.
 
-The two selected mutations are confined to
-`crates/protocol-wasm/src/component_abi/session_turn.rs`. An early framing
-failure skips reading and consuming the frame. The other mutation drops the
-underlying source from public turn errors. The `harness-mutation` receipt
-reports these as `skipped_frame_consumption_control_caught` and
-`missing_error_source_control_caught`. Both controls must be accounted for
-to publish a complete receipt. Missed controls remain advisory.
+The pilot takes a private copy of the committed source. The cargo-mutants phase
+runs the baseline and removes the underlying source from public turn errors.
+The verification group then runs a seeded change that makes frame polling
+consume bytes from a clone of the session input. The turn returns the same
+result and effects, with the caller’s unread bytes intact. The pilot counts this control as caught when the
+seeded source compiles and the public byte-consumption assertion fails. The
+`harness-mutation` receipt records `skipped_frame_consumption_control_caught`
+and `missing_error_source_control_caught`, along with both outcomes. Missed
+controls remain advisory.
 
-The pilot runs one worker with a five-minute per-mutant build limit to
-accommodate Wasmtime compilation. It retains the 30-second per-mutant test
-limit, 12-minute whole-run deadline and 15-minute CI job budget.
+Both phases share the 12-minute whole-run deadline and the 15-minute CI job
+budget. The pilot runs one worker with a five-minute per-mutant build limit and
+a 30-second per-mutant test limit.
 
 ## Ingestion measurement artifacts
 

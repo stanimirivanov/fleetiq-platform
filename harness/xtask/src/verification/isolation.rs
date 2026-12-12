@@ -16,26 +16,7 @@ pub(super) fn run(root: &Path) -> Result<(), String> {
         "commit tracked changes before proving application isolation",
     )?;
     let scratch = Scratch::create("app-isolation")?;
-    let archive = scratch.0.join("source.tar");
-    let application = scratch.0.join("application");
-    fs::create_dir(&application).map_err(|_| "could not create the application directory")?;
-    checked(
-        git(root)
-            .arg("archive")
-            .args(["--format=tar", "--output"])
-            .arg(&archive)
-            .arg("HEAD"),
-        "archive the exact committed source",
-    )?;
-    checked(
-        Command::new("tar")
-            .arg("-xf")
-            .arg(&archive)
-            .arg("-C")
-            .arg(&application),
-        "unpack the committed source",
-    )?;
-    fs::remove_file(archive).map_err(|_| "could not remove the source archive")?;
+    let application = committed_source(root, &scratch)?;
     fs::remove_dir_all(application.join("harness"))
         .map_err(|_| "could not remove harness/ from the isolated tree")?;
 
@@ -72,6 +53,30 @@ pub(super) fn run(root: &Path) -> Result<(), String> {
     )?;
     println!("application isolation passed: locked build, full Nextest suite, and doctests");
     Ok(())
+}
+
+pub(super) fn committed_source(root: &Path, scratch: &Scratch) -> Result<PathBuf, String> {
+    let archive = scratch.0.join("source.tar");
+    let application = scratch.0.join("source");
+    fs::create_dir(&application).map_err(|_| "could not create the isolated source directory")?;
+    checked(
+        git(root)
+            .arg("archive")
+            .args(["--format=tar", "--output"])
+            .arg(&archive)
+            .arg("HEAD"),
+        "archive the exact committed source",
+    )?;
+    checked(
+        Command::new("tar")
+            .arg("-xf")
+            .arg(&archive)
+            .arg("-C")
+            .arg(&application),
+        "unpack the committed source",
+    )?;
+    fs::remove_file(archive).map_err(|_| "could not remove the source archive")?;
+    Ok(application)
 }
 
 pub(super) fn cargo(source: &Path, target: &Path) -> Command {

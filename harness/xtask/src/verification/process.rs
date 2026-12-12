@@ -272,7 +272,7 @@ impl Executor for System<'_> {
             let mut command = Command::new(check.program);
             command.current_dir(self.root).args(&args);
             isolate_cargo_context(&mut command);
-            match super::mutation::run(&mut command, target) {
+            match super::mutation::run(self.root, &mut command, target) {
                 Ok(mutation) => {
                     self.mutation = Some(mutation);
                     Outcome::Passed

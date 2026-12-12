@@ -251,7 +251,8 @@ macro_rules! mutation_check {
     (
         $group:ident, $command:literal, $outcome:literal
         $(, integration_test = $integration_test:literal)?
-        $(, mutation_options = [$($option:literal),+ $(,)?])?
+        $(, mutation_filter = $filter:literal)?
+        $(, extra_tools = [$($extra_tool:ident),+ $(,)?])?
         $(,)?
     ) => {{
         const TARGET: Target = Group::$group
@@ -281,13 +282,13 @@ macro_rules! mutation_check {
                 "30",
                 "--jobs",
                 TARGET.jobs(),
-                $($($option,)+)?
+                $($filter,)?
                 $(concat!("--cargo-test-arg=--test=", $integration_test),)?
             ],
             command: $command,
             outcome: $outcome,
             prerequisites: &[],
-            tools: &[Tool::Rust, Tool::Git, Tool::Mutants],
+            tools: &[Tool::Rust, Tool::Git, Tool::Mutants, $($(Tool::$extra_tool,)+)?],
             acceptance: false,
         }
     }};
@@ -569,13 +570,11 @@ pub(crate) static CHECKS: &[Check] = &[
     ),
     mutation_check!(
         MutationWasmSessionTurn,
-        r"timeout --kill-after=5s 12m cargo mutants --no-config --package fleetiq-protocol-wasm --file crates/protocol-wasm/src/component_abi/session_turn.rs --cargo-arg=--locked --all-features --baseline run --build-timeout 300 --timeout 30 --jobs 1 --error=ProtocolSessionTurnError::Framing(ProtocolFramePollError::Invocation(crate::ProtocolComponentInvocationError::Invocation(crate::InvocationError::FuelExhausted))) --re=run_component_session_turn.*with.Err\(|ProtocolSessionTurnError>::source.*with.None$ --cargo-test-arg=--test=component_turn",
+        "timeout --kill-after=5s 12m cargo mutants --no-config --package fleetiq-protocol-wasm --file crates/protocol-wasm/src/component_abi/session_turn.rs --cargo-arg=--locked --all-features --baseline run --build-timeout 300 --timeout 30 --jobs 1 --re=with.None$ --cargo-test-arg=--test=component_turn",
         "Advisory WASM frame consumption and failure reporting results with a passing public integration baseline",
         integration_test = "component_turn",
-        mutation_options = [
-            "--error=ProtocolSessionTurnError::Framing(ProtocolFramePollError::Invocation(crate::ProtocolComponentInvocationError::Invocation(crate::InvocationError::FuelExhausted)))",
-            r"--re=run_component_session_turn.*with.Err\(|ProtocolSessionTurnError>::source.*with.None$",
-        ],
+        mutation_filter = "--re=with.None$",
+        extra_tools = [Tar],
     ),
     Check {
         id: "doctests",
@@ -839,6 +838,28 @@ mod tests {
                 check.prerequisites.contains(&Prerequisite::TrustedBase),
             );
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn wasm_mutation_display_command_passes_the_catalogue_arguments_to_the_shell() {
+        let check = Group::MutationWasmSessionTurn.checks().next().unwrap();
+        let output = std::process::Command::new("sh")
+            .arg("-c")
+            .arg(format!(
+                "timeout() {{ printf '%s\\n' \"$@\"; }}\n{}",
+                check.command
+            ))
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        assert_eq!(
+            String::from_utf8(output.stdout)
+                .unwrap()
+                .lines()
+                .collect::<Vec<_>>(),
+            check.args,
+        );
     }
 
     #[test]
