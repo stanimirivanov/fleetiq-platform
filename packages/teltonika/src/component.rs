@@ -3,7 +3,8 @@
 #[allow(
     unsafe_code,
     clippy::same_length_and_capacity,
-    reason = "Generated canonical ABI exports use unsafe and allocate buffers with capacity equal to length"
+    clippy::mem_forget,
+    reason = "Generated canonical ABI exports use unsafe, allocate buffers with capacity equal to length, and transfer ownership with mem::forget"
 )]
 mod bindings;
 mod observations;

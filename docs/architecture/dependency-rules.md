@@ -264,9 +264,12 @@ allow/expect/cfg_attr allowances. The generated file must contain only the
 reviewed generator and export invocations, preventing handwritten unsafe from
 entering the exception. No allowlist permits runtime/application unsafe code.
 
-The owner also approved only `clippy::same_length_and_capacity` on those generated
-modules: canonical ABI allocations have capacity equal to length. The sensor
-rejects extra allowances there; handwritten code keeps the full Clippy policy.
+Those generated modules allow `clippy::same_length_and_capacity` because
+canonical ABI allocations have capacity equal to length. They also allow
+`clippy::mem_forget` because the pinned WIT generator uses `mem::forget` to
+transfer ownership of buffers to the canonical ABI without dropping them first.
+The sensor requires the exact attribute and rejects extra allowances there.
+Handwritten code keeps the full Clippy policy.
 
 Protocol artifact admission adds ingestion-to-access evidence and pure SHA-256
 validation, server-to-ingestion/telemetry composition and Linux-only rlimit in

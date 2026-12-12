@@ -10,8 +10,7 @@ const GENERATED: &[&str] = &[
     "examples/custom-protocol/src/component/bindings.rs",
     "packages/teltonika/src/component/bindings.rs",
 ];
-const GENERATED_ALLOWANCE_REASON: &str =
-    "Generated canonical ABI exports use unsafe and allocate buffers with capacity equal to length";
+const GENERATED_ALLOWANCE_REASON: &str = "Generated canonical ABI exports use unsafe, allocate buffers with capacity equal to length, and transfer ownership with mem::forget";
 const GLUE: &str = r#"wit_bindgen::generate!({path:"../../crates/protocol-wasm/wit",world:"identity-protocol-package"});use super::Package;export!(Package);"#;
 fn compact(s: &str) -> String {
     s.chars().filter(|c| !c.is_whitespace()).collect()
@@ -21,16 +20,22 @@ fn is_generated_allowance(attr: &Attribute) -> bool {
     attr.parse_args_with(|input: syn::parse::ParseStream<'_>| {
         let rust_lint: syn::Ident = input.parse()?;
         input.parse::<syn::Token![,]>()?;
-        let tool: syn::Ident = input.parse()?;
+        let capacity_tool: syn::Ident = input.parse()?;
         input.parse::<syn::Token![::]>()?;
-        let clippy_lint: syn::Ident = input.parse()?;
+        let capacity_lint: syn::Ident = input.parse()?;
+        input.parse::<syn::Token![,]>()?;
+        let ownership_tool: syn::Ident = input.parse()?;
+        input.parse::<syn::Token![::]>()?;
+        let ownership_lint: syn::Ident = input.parse()?;
         input.parse::<syn::Token![,]>()?;
         let reason: syn::Ident = input.parse()?;
         input.parse::<syn::Token![=]>()?;
         let value: syn::LitStr = input.parse()?;
         Ok(rust_lint == "unsafe_code"
-            && tool == "clippy"
-            && clippy_lint == "same_length_and_capacity"
+            && capacity_tool == "clippy"
+            && capacity_lint == "same_length_and_capacity"
+            && ownership_tool == "clippy"
+            && ownership_lint == "mem_forget"
             && reason == "reason"
             && value.value() == GENERATED_ALLOWANCE_REASON)
     })
@@ -176,7 +181,7 @@ pub(super) fn check(root: &Path) -> Result<(), Vec<String>> {
 mod tests {
     use super::*;
 
-    const ALLOWANCE: &str = r#"#[allow(unsafe_code, clippy::same_length_and_capacity, reason = "Generated canonical ABI exports use unsafe and allocate buffers with capacity equal to length")] mod bindings;"#;
+    const ALLOWANCE: &str = r#"#[allow(unsafe_code, clippy::same_length_and_capacity, clippy::mem_forget, reason = "Generated canonical ABI exports use unsafe, allocate buffers with capacity equal to length, and transfer ownership with mem::forget")] mod bindings;"#;
 
     fn assert_allowance_rejected(path: &str, source: &str) {
         let diagnostic = inspect(path, source).expect_err(source);
@@ -197,7 +202,6 @@ mod tests {
             "#[allow(unsafe_code, clippy::all)] mod bindings;",
             "#[allow(unsafe_code, clippy::same_length_and_capacity, unused)] mod bindings;",
             "#[allow(unsafe_code, clippy::same_length_and_capacity)] mod bindings;",
-            r#"#[allow(unsafe_code, clippy::same_length_and_capacity, unused, reason = "Generated canonical ABI exports use unsafe and allocate buffers with capacity equal to length")] mod bindings;"#,
             r#"#[allow(unsafe_code, clippy::same_length_and_capacity, reason = "")] mod bindings;"#,
             "#[expect(unsafe_code)] fn f() {}",
             "#[cfg_attr(any(),allow(unsafe_code))] fn f() {}",
@@ -206,6 +210,10 @@ mod tests {
         ] {
             assert_allowance_rejected(OWNER, source);
         }
+        let missing = ALLOWANCE.replace("clippy::mem_forget, ", "");
+        assert_allowance_rejected(OWNER, &missing);
+        let extra = ALLOWANCE.replace("reason = ", "unused, reason = ");
+        assert_allowance_rejected(OWNER, &extra);
         assert_allowance_rejected(
             "crates/domain/src/lib.rs",
             "#[allow(unsafe_code)] mod bindings;",
