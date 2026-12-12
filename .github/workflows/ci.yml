@@ -19,6 +19,7 @@ on:
           - mutation-live-cursor
           - mutation-frame-processing
           - mutation-sdk-process-output
+          - mutation-wasm-session-turn
 
 permissions:
   contents: read
@@ -343,7 +344,8 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' && (inputs.pilot == 'mutation'
       || inputs.pilot == 'mutation-identifier' || inputs.pilot == 'mutation-live-cursor'
-      || inputs.pilot == 'mutation-frame-processing' || inputs.pilot == 'mutation-sdk-process-output')
+      || inputs.pilot == 'mutation-frame-processing' || inputs.pilot == 'mutation-sdk-process-output'
+      || inputs.pilot == 'mutation-wasm-session-turn')
     runs-on: ubuntu-26.04
     timeout-minutes: 15
 
@@ -381,13 +383,19 @@ jobs:
         if: inputs.pilot == 'mutation-sdk-process-output'
         run: cargo xtask verify --group mutation-sdk-process-output
 
+      - name: Measure WASM session-turn mutation results
+        id: wasm_session_turn
+        if: inputs.pilot == 'mutation-wasm-session-turn'
+        run: cargo xtask verify --group mutation-wasm-session-turn
+
       - name: Publish mutation evidence
         if: >-
           always() && (steps.relationship.outcome == 'success' || steps.relationship.outcome == 'failure'
           || steps.identifier.outcome == 'success' || steps.identifier.outcome == 'failure'
           || steps.live_cursor.outcome == 'success' || steps.live_cursor.outcome == 'failure'
           || steps.frame_processing.outcome == 'success' || steps.frame_processing.outcome == 'failure'
-          || steps.sdk_process_output.outcome == 'success' || steps.sdk_process_output.outcome == 'failure')
+          || steps.sdk_process_output.outcome == 'success' || steps.sdk_process_output.outcome == 'failure'
+          || steps.wasm_session_turn.outcome == 'success' || steps.wasm_session_turn.outcome == 'failure')
         uses: actions/upload-artifact@v7
         with:
           name: harness-mutation
@@ -423,9 +431,32 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  wasm-release-workers:
+    if: github.event_name == 'pull_request'
+    name: WASM release workers
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+
+    steps:
+      - *rust-checkout
+      - *rust-toolchain
+
+      - name: Test release Linux workers
+        id: verify
+        run: cargo xtask verify --group wasm-release-workers
+
+      - name: Publish release worker verification evidence
+        if: always() && steps.verify.outcome != 'skipped'
+        uses: actions/upload-artifact@v7
+        with:
+          name: harness-wasm-release-workers
+          path: target/verification/*.json
+          if-no-files-found: error
+          retention-days: 14
+
   rust:
     name: Rust quality gate
-    needs: [rust-static, rust-tests, rust-isolation]
+    needs: [rust-static, rust-tests, rust-isolation, wasm-release-workers]
     if: ${{ always() && github.event_name == 'pull_request' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 2
@@ -434,7 +465,8 @@ jobs:
         if: >-
           needs.rust-static.result != 'success' ||
           needs.rust-tests.result != 'success' ||
-          needs.rust-isolation.result != 'success'
+          needs.rust-isolation.result != 'success' ||
+          needs.wasm-release-workers.result != 'success'
         run: exit 1
 
   local-compose:

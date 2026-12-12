@@ -199,13 +199,15 @@ inspection; it is not a result report. Run a group from the repository root:
 | Supply chain | `cargo xtask verify --group supply-chain` | cargo-deny and cargo-machete for both locked workspaces |
 | SQL style | `cargo xtask verify --group sql-style` | [pgFormatter and inline SQL checks for tracked Rust](harness.md#sql-formatting) |
 | Rust | `cargo xtask verify --group rust` | Rust and workspace SQL formatting, SQLx metadata, workspace Clippy, bounded workspace tests, separate doctests, rustdoc, and [application-only isolation](../../harness/README.md#application-isolation) |
+| WASM release workers | `cargo xtask verify --group wasm-release-workers` | Locked Linux `process_output` suite under the release profile |
 | OpenAPI | `cargo xtask verify --group openapi` | Modular contract linting, reference and extraction rules, and committed bundle freshness |
 | FizzBee | `cargo xtask verify --group fizzbee` | Checker-output fixtures, bounded safety assertions and all required witnesses for the alert acknowledgement and durable replay lease fencing models |
 | Acceptance | `cargo xtask verify --group acceptance --base origin/main` | Exactly the twenty canonical application and harness acceptance checks in contributor-policy order |
 
 Scope is explicit; the runner does not guess from changed files. Acceptance
 includes scanner fixtures and the independently built harness sensor tests.
-Application isolation, OpenAPI and FizzBee have their own inventory entries.
+Application isolation, WASM release workers, OpenAPI and FizzBee have their own
+inventory entries.
 The CI architecture group and complete workspace Nextest command run the
 harness sensor tests. The OpenAPI and FizzBee jobs run their focused groups
 independently.
@@ -333,13 +335,14 @@ pushes to main are not validated by this workflow; passing PR checks remain the
 merge-validation boundary. Other workflows and repository branch rules are
 configured separately.
 
-CI invokes the same architecture, supply-chain, Rust, OpenAPI and FizzBee
-groups after prerequisite setup. The **FizzBee model checks** PR job owns the
+CI invokes the same architecture, supply-chain, Rust, release-worker, OpenAPI
+and FizzBee groups after prerequisite setup. The **FizzBee model checks** PR job owns the
 T1 FizzBee group and publishes its metadata on executed success and failure.
 Unix symlink fixtures exercise actual filesystem redirects. Compose
 qualification retains its own job and producer negative fixtures, scanned OCI
 artifact and redacted image evidence. Verification jobs start independently,
-and the Rust quality gate combines the results of its three Rust jobs.
+and the Rust quality gate combines the results of its three database-backed
+jobs and the WASM release-workers job.
 Branch protection must require each applicable job; job independence does not
 make an unsuccessful architecture result acceptable.
 
@@ -396,17 +399,20 @@ or rolling a Dependabot proposal back. Ordinary checks never repair policy.
 | Rust static checks | `cargo xtask verify --group rust-static` runs Rust and workspace SQL formatting, SQLx metadata, Clippy and rustdoc across their existing scopes |
 | Rust application tests | `cargo xtask verify --group rust-tests` runs full Nextest and application doctests and retains the existing measurement artifacts |
 | Rust application isolation | `cargo xtask verify --group rust-isolation` proves the locked build and full suite with the harness removed |
-| Rust quality gate | Reports success only when all three Rust jobs succeed. A failed, canceled, or skipped Rust job cannot provide a passing status |
+| WASM release workers | Pinned Rust runs the locked release `process_output` suite on a separate Linux runner without a database service |
+| Rust quality gate | Reports success only when all four Rust jobs succeed. A failed, canceled, or skipped Rust job fails the gate |
 | Local Compose smoke test | Docker Compose and the separately declared image build tools |
 
 Rust checks must not read Node action outputs, resolve tools through npm/npx,
 or require a package-manager cache hit. JavaScript action implementations use
 their own declared runtime; that does not install Node tooling for Rust commands.
 Each verification job owns its setup and runs without a `needs` edge to architecture.
-The three Rust jobs run on separate runners with independent PostgreSQL services.
-They share the same pinned SQLx CLI setup and apply migrations before verification.
-The isolation job starts without a compiled artifact cache. The existing
-`cargo xtask verify --group rust` command still runs all three scopes locally.
+The static, application test, and isolation jobs run on separate runners with
+independent PostgreSQL services. They share the same pinned SQLx CLI setup and
+apply migrations before verification. The isolation and release-worker jobs
+start without a compiled artifact cache. Run the three database-backed scopes
+locally with `cargo xtask verify --group rust` and the release-worker suite with
+`cargo xtask verify --group wasm-release-workers`.
 The `Rust quality gate` status retains its name for branch protection.
 Jobs select the Ubuntu 26.04 image family explicitly;
 GitHub still updates each hosted image within its family.
@@ -614,6 +620,36 @@ limit. A complete receipt requires this control. The receipt field
 caught it. Use `missed_mutations` to identify surviving changes to observable
 behavior, including other mutations of the decimal scale and coefficient
 checks.
+
+### Release Linux workers
+
+Run `cargo xtask verify --group wasm-release-workers` on Linux. It runs the
+existing `fleetiq-protocol-wasm` `process_output` integration suite with locked
+dependencies and the product release profile. The tests execute Cargo's built
+admission, replay and live worker binaries. They check successful response
+contents and whole-response rejection when a worker encounters an invalid or
+over-limit response. The job starts independently of PostgreSQL and publishes
+its verification receipt as `harness-wasm-release-workers`.
+
+### WASM session-turn mutation pilot
+
+Dispatch **CI** with `pilot=mutation-wasm-session-turn` for the branch or tag
+to measure. From a clean checkout with cargo-mutants 27.1.0 and GNU timeout,
+run `cargo xtask verify --group mutation-wasm-session-turn`. The pilot runs the
+locked public `fleetiq-protocol-wasm` `component_turn` integration suite against
+a passing unmodified baseline. It needs neither PostgreSQL nor Docker.
+
+The two selected mutations are confined to
+`crates/protocol-wasm/src/component_abi/session_turn.rs`. An early framing
+failure skips reading and consuming the frame. The other mutation drops the
+underlying source from public turn errors. The `harness-mutation` receipt
+reports these as `skipped_frame_consumption_control_caught` and
+`missing_error_source_control_caught`. Both controls must be accounted for
+to publish a complete receipt. Missed controls remain advisory.
+
+The pilot runs one worker with a five-minute per-mutant build limit to
+accommodate Wasmtime compilation. It retains the 30-second per-mutant test
+limit, 12-minute whole-run deadline and 15-minute CI job budget.
 
 ## Ingestion measurement artifacts
 

@@ -197,6 +197,11 @@ impl Executor for System<'_> {
                         return Err("FizzBee verification requires Linux x86-64".into());
                     }
                 }
+                Prerequisite::LinuxWorkers => {
+                    if !cfg!(target_os = "linux") {
+                        return Err("release worker checks require a Linux host".into());
+                    }
+                }
                 Prerequisite::TrustedBase => {
                     if self.base.as_ref().map_err(Clone::clone)?.is_none() {
                         return Err("explicit trusted base required; use --base with the current published/event base".into());

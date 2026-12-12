@@ -1,3 +1,5 @@
+use std::error::Error;
+
 use fleetiq_domain::IdentifierError;
 use fleetiq_protocol_host::{FramePoll, FrameProcessingValidationError, StagedReply};
 use fleetiq_protocol_sdk::{
@@ -132,6 +134,11 @@ fn framing_failure_preserves_state_and_unread_input() {
         .run_component_session_turn(&component, budgets(), &gate(), &mut state, &mut input)
         .unwrap_err();
 
+    assert!(
+        error
+            .source()
+            .is_some_and(|source| source.is::<ProtocolFramePollError>())
+    );
     assert!(matches!(
         error,
         ProtocolSessionTurnError::Framing(ProtocolFramePollError::Invocation(
@@ -152,6 +159,11 @@ fn processing_rejection_returns_the_consumed_frame_and_preserves_state() {
         .run_component_session_turn(&component, budgets(), &gate(), &mut state, &mut input)
         .unwrap_err();
 
+    assert!(
+        error
+            .source()
+            .is_some_and(|source| source.is::<ProtocolFrameProcessingError>())
+    );
     assert!(matches!(
         error,
         ProtocolSessionTurnError::Processing {

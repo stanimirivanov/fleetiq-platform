@@ -22,7 +22,9 @@ pub(crate) enum Group {
     MutationLiveCursor,
     MutationFrameProcessing,
     MutationSdkProcessOutput,
+    MutationWasmSessionTurn,
     RustIsolation,
+    WasmReleaseWorkers,
     Openapi,
     Fizzbee,
     SqlStyle,
@@ -43,7 +45,9 @@ impl Group {
             "mutation-live-cursor" => Some(Self::MutationLiveCursor),
             "mutation-frame-processing" => Some(Self::MutationFrameProcessing),
             "mutation-sdk-process-output" => Some(Self::MutationSdkProcessOutput),
+            "mutation-wasm-session-turn" => Some(Self::MutationWasmSessionTurn),
             "rust-isolation" => Some(Self::RustIsolation),
+            "wasm-release-workers" => Some(Self::WasmReleaseWorkers),
             "openapi" => Some(Self::Openapi),
             "fizzbee" => Some(Self::Fizzbee),
             "sql-style" => Some(Self::SqlStyle),
@@ -75,7 +79,9 @@ impl Group {
             Self::MutationLiveCursor => "mutation-live-cursor",
             Self::MutationFrameProcessing => "mutation-frame-processing",
             Self::MutationSdkProcessOutput => "mutation-sdk-process-output",
+            Self::MutationWasmSessionTurn => "mutation-wasm-session-turn",
             Self::RustIsolation => "rust-isolation",
+            Self::WasmReleaseWorkers => "wasm-release-workers",
             Self::Openapi => "openapi",
             Self::Fizzbee => "fizzbee",
             Self::SqlStyle => "sql-style",
@@ -90,6 +96,7 @@ impl Group {
             Self::MutationLiveCursor => Some(Target::LiveCursor),
             Self::MutationFrameProcessing => Some(Target::FrameProcessing),
             Self::MutationSdkProcessOutput => Some(Target::SdkProcessOutput),
+            Self::MutationWasmSessionTurn => Some(Target::WasmSessionTurn),
             _ => None,
         }
     }
@@ -130,6 +137,7 @@ pub(crate) enum Prerequisite {
     NextestConfiguration,
     ObjectStoreFixture,
     FizzbeeHost,
+    LinuxWorkers,
 }
 
 impl Prerequisite {
@@ -137,6 +145,7 @@ impl Prerequisite {
         match self {
             Self::ObjectStoreFixture => "object-store-fixture",
             Self::FizzbeeHost => "fizzbee-host",
+            Self::LinuxWorkers => "linux-workers",
             Self::TrustedBase => "trusted-base",
             Self::Database => "database",
             Self::OpenapiDependencies => "openapi-dependencies",
@@ -150,6 +159,7 @@ impl Prerequisite {
                 "Local Linux Docker, GNU timeout and the pinned RustFS archive fixture; tests enforce ownership and cleanup"
             }
             Self::FizzbeeHost => "Linux x86-64 for the pinned FizzBee release",
+            Self::LinuxWorkers => "Linux for the worker process_output integration suite",
             Self::TrustedBase => "An explicit trusted base resolving to an ancestor commit",
             Self::Database => {
                 "DATABASE_URL for fully migrated PostgreSQL 18.6; the real gates prove schema compatibility"
@@ -238,7 +248,12 @@ pub(crate) struct Check {
 }
 
 macro_rules! mutation_check {
-    ($group:ident, $command:literal, $outcome:literal $(, integration_test = $integration_test:literal)? $(,)?) => {{
+    (
+        $group:ident, $command:literal, $outcome:literal
+        $(, integration_test = $integration_test:literal)?
+        $(, mutation_options = [$($option:literal),+ $(,)?])?
+        $(,)?
+    ) => {{
         const TARGET: Target = Group::$group
             .mutation_target()
             .expect("mutation check group has a target");
@@ -261,11 +276,12 @@ macro_rules! mutation_check {
                 "--baseline",
                 "run",
                 "--build-timeout",
-                "120",
+                TARGET.build_timeout(),
                 "--timeout",
                 "30",
                 "--jobs",
-                "2",
+                TARGET.jobs(),
+                $($($option,)+)?
                 $(concat!("--cargo-test-arg=--test=", $integration_test),)?
             ],
             command: $command,
@@ -479,6 +495,25 @@ pub(crate) static CHECKS: &[Check] = &[
         acceptance: true,
     },
     Check {
+        id: "wasm-release-workers",
+        group: Group::WasmReleaseWorkers,
+        program: "cargo",
+        args: &[
+            "test",
+            "--release",
+            "--locked",
+            "--package",
+            "fleetiq-protocol-wasm",
+            "--test",
+            "process_output",
+        ],
+        command: "cargo test --release --locked --package fleetiq-protocol-wasm --test process_output",
+        outcome: "Release Linux workers emit valid whole responses and reject invalid responses",
+        prerequisites: &[Prerequisite::LinuxWorkers],
+        tools: &[Tool::Rust],
+        acceptance: false,
+    },
+    Check {
         id: "coverage",
         group: Group::Coverage,
         program: "cargo",
@@ -531,6 +566,16 @@ pub(crate) static CHECKS: &[Check] = &[
         "timeout --kill-after=5s 12m cargo mutants --no-config --package fleetiq-protocol-sdk --file crates/protocol-sdk/src/process_output.rs --cargo-arg=--locked --all-features --baseline run --build-timeout 120 --timeout 30 --jobs 2 --cargo-test-arg=--test=process_output",
         "Advisory SDK process-output limit mutation results with a passing public integration baseline",
         integration_test = "process_output",
+    ),
+    mutation_check!(
+        MutationWasmSessionTurn,
+        r"timeout --kill-after=5s 12m cargo mutants --no-config --package fleetiq-protocol-wasm --file crates/protocol-wasm/src/component_abi/session_turn.rs --cargo-arg=--locked --all-features --baseline run --build-timeout 300 --timeout 30 --jobs 1 --error=ProtocolSessionTurnError::Framing(ProtocolFramePollError::Invocation(crate::ProtocolComponentInvocationError::Invocation(crate::InvocationError::FuelExhausted))) --re=run_component_session_turn.*with.Err\(|ProtocolSessionTurnError>::source.*with.None$ --cargo-test-arg=--test=component_turn",
+        "Advisory WASM frame consumption and failure reporting results with a passing public integration baseline",
+        integration_test = "component_turn",
+        mutation_options = [
+            "--error=ProtocolSessionTurnError::Framing(ProtocolFramePollError::Invocation(crate::ProtocolComponentInvocationError::Invocation(crate::InvocationError::FuelExhausted)))",
+            r"--re=run_component_session_turn.*with.Err\(|ProtocolSessionTurnError>::source.*with.None$",
+        ],
     ),
     Check {
         id: "doctests",
@@ -736,7 +781,7 @@ mod tests {
 
     #[test]
     fn inventory_ids_are_unique_and_every_explicit_group_has_checks() {
-        assert_eq!(CHECKS.len(), 31);
+        assert_eq!(CHECKS.len(), 33);
         let ids: BTreeSet<_> = CHECKS.iter().map(|check| check.id).collect();
         assert_eq!(ids.len(), CHECKS.len());
         for group in [
@@ -751,7 +796,9 @@ mod tests {
             Group::MutationLiveCursor,
             Group::MutationFrameProcessing,
             Group::MutationSdkProcessOutput,
+            Group::MutationWasmSessionTurn,
             Group::RustIsolation,
+            Group::WasmReleaseWorkers,
             Group::Openapi,
             Group::Fizzbee,
             Group::SqlStyle,

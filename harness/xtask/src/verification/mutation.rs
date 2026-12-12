@@ -19,13 +19,14 @@ pub(super) enum Target {
     LiveCursor,
     FrameProcessing,
     SdkProcessOutput,
+    WasmSessionTurn,
 }
 
 struct TargetMetadata {
     name: &'static str,
     package: &'static str,
     file: &'static str,
-    control: Control,
+    controls: &'static [Control],
 }
 
 struct Control {
@@ -33,6 +34,35 @@ struct Control {
     function_name: &'static str,
     mutation_suffix: &'static str,
     required_matches: Option<(usize, &'static str)>,
+}
+
+impl Control {
+    fn caught(&self, outcomes: &[Value]) -> Result<bool, &'static str> {
+        let matching = outcomes.iter().filter(|outcome| {
+            let Some(mutant) = outcome.pointer("/scenario/Mutant") else {
+                return false;
+            };
+            mutant["name"]
+                .as_str()
+                .is_some_and(|name| name.ends_with(self.mutation_suffix))
+                && mutant
+                    .pointer("/function/function_name")
+                    .and_then(Value::as_str)
+                    == Some(self.function_name)
+        });
+        let (seen, caught) = matching.fold((0, 0), |(seen, caught), outcome| {
+            (
+                seen + 1,
+                caught + usize::from(outcome["summary"] == "CaughtMutant"),
+            )
+        });
+        if let Some((required, error)) = self.required_matches
+            && seen != required
+        {
+            return Err(error);
+        }
+        Ok(seen > 0 && caught == seen)
+    }
 }
 
 impl Target {
@@ -48,14 +78,31 @@ impl Target {
         self.metadata().file
     }
 
-    const fn control(self) -> Control {
-        self.metadata().control
+    const fn controls(self) -> &'static [Control] {
+        self.metadata().controls
+    }
+
+    pub(super) const fn build_timeout(self) -> &'static str {
+        match self {
+            Self::WasmSessionTurn => "300",
+            _ => "120",
+        }
+    }
+
+    pub(super) const fn jobs(self) -> &'static str {
+        match self {
+            Self::WasmSessionTurn => "1",
+            _ => "2",
+        }
     }
 
     const fn baseline_failure(self) -> &'static str {
         match self {
             Self::SdkProcessOutput => {
                 "the unmodified SDK process_output integration test suite did not pass"
+            }
+            Self::WasmSessionTurn => {
+                "the unmodified WASM component_turn integration test suite did not pass"
             }
             _ => "the unmodified crate test suite did not pass",
         }
@@ -67,29 +114,29 @@ impl Target {
                 name: "relationship",
                 package: "fleetiq-domain",
                 file: "crates/domain/src/relationship.rs",
-                control: Control {
+                controls: &[Control {
                     receipt_field: "interval_control_caught",
                     function_name: "EffectiveInterval::contains",
                     mutation_suffix: "replace < with <= in EffectiveInterval::contains",
                     required_matches: None,
-                },
+                }],
             },
             Self::Identifier => TargetMetadata {
                 name: "identifier",
                 package: "fleetiq-domain",
                 file: "crates/domain/src/identifier.rs",
-                control: Control {
+                controls: &[Control {
                     receipt_field: "identifier_limit_control_caught",
                     function_name: "validate",
                     mutation_suffix: "replace > with >= in validate",
                     required_matches: None,
-                },
+                }],
             },
             Self::LiveCursor => TargetMetadata {
                 name: "live-cursor",
                 package: "fleetiq-live",
                 file: "crates/live/src/revision.rs",
-                control: Control {
+                controls: &[Control {
                     receipt_field: "base_revision_control_caught",
                     function_name: "RevisionCursor::try_apply_delta",
                     mutation_suffix: "replace != with == in RevisionCursor::try_apply_delta",
@@ -97,13 +144,13 @@ impl Target {
                         1,
                         "mutation report lacks the live cursor base revision control",
                     )),
-                },
+                }],
             },
             Self::FrameProcessing => TargetMetadata {
                 name: "frame-processing",
                 package: "fleetiq-protocol-host",
                 file: "crates/protocol-host/src/processing_gate.rs",
-                control: Control {
+                controls: &[Control {
                     receipt_field: "frame_limit_controls_caught",
                     function_name: "FrameProcessingGate::apply",
                     mutation_suffix: "replace > with >= in FrameProcessingGate::apply",
@@ -111,13 +158,13 @@ impl Target {
                         3,
                         "mutation report requires all three frame limit controls",
                     )),
-                },
+                }],
             },
             Self::SdkProcessOutput => TargetMetadata {
                 name: "sdk-process-output",
                 package: "fleetiq-protocol-sdk",
                 file: "crates/protocol-sdk/src/process_output.rs",
-                control: Control {
+                controls: &[Control {
                     receipt_field: "output_byte_limit_control_caught",
                     function_name: "check_bytes",
                     mutation_suffix: "replace > with == in check_bytes",
@@ -125,7 +172,32 @@ impl Target {
                         1,
                         "mutation report lacks the SDK output byte limit control",
                     )),
-                },
+                }],
+            },
+            Self::WasmSessionTurn => TargetMetadata {
+                name: "wasm-session-turn",
+                package: "fleetiq-protocol-wasm",
+                file: "crates/protocol-wasm/src/component_abi/session_turn.rs",
+                controls: &[
+                    Control {
+                        receipt_field: "skipped_frame_consumption_control_caught",
+                        function_name: "WasmSandbox::run_component_session_turn",
+                        mutation_suffix: "with Err(ProtocolSessionTurnError::Framing(ProtocolFramePollError::Invocation(crate::ProtocolComponentInvocationError::Invocation(crate::InvocationError::FuelExhausted))))",
+                        required_matches: Some((
+                            1,
+                            "mutation report lacks the WASM early framing failure control",
+                        )),
+                    },
+                    Control {
+                        receipt_field: "missing_error_source_control_caught",
+                        function_name: "<impl Error for ProtocolSessionTurnError>::source",
+                        mutation_suffix: "with None",
+                        required_matches: Some((
+                            1,
+                            "mutation report lacks the WASM error source control",
+                        )),
+                    },
+                ],
             },
         }
     }
@@ -234,26 +306,14 @@ fn summarize(
     }
 
     let (mut caught, mut missed, mut unviable, mut timed_out) = (0_u64, Vec::new(), 0_u64, 0_u64);
-    let control = target.control();
-    let mut controls_seen = 0;
-    let mut controls_caught = 0;
     for outcome in mutants {
         let invalid_outcome = "outcome does not match a unique selected mutation";
         let mutant = outcome.pointer("/scenario/Mutant").ok_or(invalid_outcome)?;
         let name = name(target, mutant)
             .filter(|name| remaining.remove(name))
             .ok_or(invalid_outcome)?;
-        let is_control = name.ends_with(control.mutation_suffix)
-            && mutant
-                .pointer("/function/function_name")
-                .and_then(Value::as_str)
-                == Some(control.function_name);
-        controls_seen += usize::from(is_control);
         match outcome["summary"].as_str() {
-            Some("CaughtMutant") => {
-                caught += 1;
-                controls_caught += usize::from(is_control);
-            }
+            Some("CaughtMutant") => caught += 1,
             Some("MissedMutant") => missed.push(name),
             Some("Unviable") => unviable += 1,
             Some("Timeout") => timed_out += 1,
@@ -277,24 +337,28 @@ fn summarize(
     {
         return Err("mutation report does not account for every selected case");
     }
-    if let Some((required, error)) = control.required_matches
-        && controls_seen != required
-    {
-        return Err(error);
-    }
     missed.sort_unstable();
-    Ok(json!({
-        "target": target.name(),
-        "baseline_passed": true,
-        "selected": selected.len(),
-        "caught": caught,
-        "missed": missed.len(),
-        "unviable": unviable,
-        "timed_out": timed_out,
-        (control.receipt_field): controls_seen > 0 && controls_caught == controls_seen,
-        "selected_mutations": selected_mutations,
-        "missed_mutations": missed,
-    }))
+    let mut evidence = [
+        ("target", json!(target.name())),
+        ("baseline_passed", json!(true)),
+        ("selected", json!(selected.len())),
+        ("caught", json!(caught)),
+        ("missed", json!(missed.len())),
+        ("unviable", json!(unviable)),
+        ("timed_out", json!(timed_out)),
+        ("selected_mutations", json!(selected_mutations)),
+        ("missed_mutations", json!(missed)),
+    ]
+    .into_iter()
+    .map(|(key, value)| (key.to_owned(), value))
+    .collect::<serde_json::Map<_, _>>();
+    for control in target.controls() {
+        evidence.insert(
+            control.receipt_field.to_owned(),
+            json!(control.caught(mutants)?),
+        );
+    }
+    Ok(Value::Object(evidence))
 }
 
 struct Scratch(PathBuf);
