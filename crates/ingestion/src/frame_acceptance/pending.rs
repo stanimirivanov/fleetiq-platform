@@ -4,6 +4,7 @@ use fleetiq_protocol_host::DeferredReply;
 use fleetiq_protocol_sdk::{DecodedOutput, assemble_observations};
 
 use super::result::{DurablyAcceptedFrame, FrameAcceptanceError};
+use crate::reply_settlement::{DurableFrameReceipt, PendingReplies};
 use crate::{AcceptedMessageLog, PendingAcceptedMessage};
 
 /// Processed frame effects withheld until accepted-message durability succeeds.
@@ -11,7 +12,7 @@ use crate::{AcceptedMessageLog, PendingAcceptedMessage};
 pub struct PendingFrameAcceptance {
     candidate: PendingAcceptedMessage,
     decoded_outputs: Vec<DecodedOutput>,
-    deferred_replies: Vec<DeferredReply>,
+    deferred_replies: PendingReplies<DeferredReply>,
 }
 
 impl PendingFrameAcceptance {
@@ -21,9 +22,13 @@ impl PendingFrameAcceptance {
         deferred_replies: Vec<DeferredReply>,
     ) -> Self {
         Self {
+            deferred_replies: PendingReplies::bind(
+                candidate.tenant_id(),
+                candidate.id(),
+                deferred_replies,
+            ),
             candidate,
             decoded_outputs,
-            deferred_replies,
         }
     }
 
@@ -58,9 +63,10 @@ impl PendingFrameAcceptance {
     ///
     /// # Example
     ///
-    /// A processing reply is eligible immediately. The accepted message supplies
-    /// provenance for the decoded measurement and releases the durable reply
-    /// only after the log reports acceptance.
+    /// Preparing the frame binds deferred replies to the trusted tenant and
+    /// message identity. A processing reply is eligible immediately. Once the
+    /// log confirms that the exact frame is durable, ingestion uses that receipt
+    /// to release the bound replies with their accepted-message identity.
     ///
     /// ```
     /// use std::{convert::Infallible, num::NonZeroUsize};
@@ -175,15 +181,23 @@ impl PendingFrameAcceptance {
                     source,
                     append_outcome: Box::new(append_outcome),
                     decoded_outputs: self.decoded_outputs.into_boxed_slice(),
-                    deferred_replies: self.deferred_replies.into_boxed_slice(),
+                    deferred_replies: self.deferred_replies.into_deferred_replies(),
                 });
             }
         };
-        let released_replies = self
-            .deferred_replies
-            .into_iter()
-            .map(|reply| reply.release(append_outcome.message()))
-            .collect();
+        let receipt = DurableFrameReceipt::confirmed(append_outcome.message());
+        let released_replies = match self.deferred_replies.release(&receipt) {
+            Ok(replies) => replies,
+            Err(deferred_replies) => {
+                return Err(FrameAcceptanceError::LogContractViolation {
+                    pending: Box::new(Self {
+                        deferred_replies,
+                        ..self
+                    }),
+                    returned: Box::new(append_outcome),
+                });
+            }
+        };
 
         Ok(DurablyAcceptedFrame::new(
             append_outcome,

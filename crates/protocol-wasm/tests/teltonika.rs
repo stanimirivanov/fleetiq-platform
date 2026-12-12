@@ -1,19 +1,17 @@
 //! Conformance of the real source-built Teltonika component through host gates.
 #![cfg(test)]
 
-use fleetiq_domain::{AssetId, TenantId, UnixTimeMillis};
 use fleetiq_protocol_host::{
     FrameProcessingGate, FrameProcessingLimits, SessionInputBuffer, SessionState, StagedReply,
 };
-use fleetiq_protocol_sdk::FramingInput;
+use fleetiq_protocol_sdk::{FramingInput, ReplyRelease};
 use fleetiq_protocol_wasm::{
     AdmittedIdentityProtocolComponent, ComponentAdmissionPolicy, InvocationBudget,
     ProcessedProtocolSessionTurn, ProtocolSessionTurn, ProtocolSessionTurnBudgets,
     ProtocolSessionTurnError, WasmSandbox,
 };
 use fleetiq_telemetry::{
-    AcceptedMessage, AcceptedMessageId, AcceptedPayload, ObservationQuality, ProtocolPackageId,
-    ProtocolPackageRef, ProtocolPackageVersion,
+    ObservationQuality, ProtocolPackageId, ProtocolPackageRef, ProtocolPackageVersion,
 };
 use std::{
     fs,
@@ -151,7 +149,7 @@ fn check_outputs(
     decoded: &ProcessedProtocolSessionTurn,
     package: &ProtocolPackageRef,
     frame: &[u8],
-) -> AcceptedMessage {
+) {
     assert_eq!(decoded.package(), package);
     assert_eq!(decoded.frame().as_bytes(), frame);
     let values = decoded.output().decoded_outputs();
@@ -180,24 +178,13 @@ fn check_outputs(
         .unwrap();
     assert_eq!(uncertain.quality(), ObservationQuality::Uncertain);
     assert_eq!(values[3].quality(), ObservationQuality::Good);
-    // An in-memory witness exercises the existing release gate, not a DB commit.
-    let accepted = AcceptedMessage::new(
-        AcceptedMessageId::new("teltonika-message").unwrap(),
-        TenantId::new("tenant-a").unwrap(),
-        AssetId::new("device-1").unwrap(),
-        package.clone(),
-        UnixTimeMillis::new(1_700_000_001_500),
-        AcceptedPayload::new(frame),
-    );
-    let StagedReply::AwaitingDurableAcceptance(deferred) =
-        decoded.output().staged_replies()[0].clone()
+    let [StagedReply::AwaitingDurableAcceptance(deferred)] = decoded.output().staged_replies()
     else {
         panic!("deferred AVL ACK")
     };
-    let ready = deferred.release(&accepted);
-    assert_eq!(ready.as_bytes(), [0, 0, 0, 2]);
-    assert_eq!(ready.durable_acceptance(), Some(accepted.id()));
-    accepted
+    let (bytes, release) = deferred.clone().into_proposal().into_parts();
+    assert_eq!(bytes.as_ref(), [0, 0, 0, 2]);
+    assert_eq!(release, ReplyRelease::AfterDurableAcceptance);
 }
 fn check_packet(
     s: &WasmSandbox,
@@ -215,21 +202,21 @@ fn check_packet(
     };
     assert_eq!(input.as_bytes().len(), 0);
     assert_eq!(state.as_bytes(), [1]);
-    let accepted = check_outputs(&decoded, package, &frame);
+    check_outputs(&decoded, package, &frame);
     // Fresh instances with explicit state must replay the same outputs.
     input.push(&frame).unwrap();
     let ProtocolSessionTurn::Processed(repeated) = turn(s, c, state, input, 1200).unwrap() else {
         panic!("replay")
     };
     assert_eq!(decoded.output(), repeated.output());
-    let mut bad = frame;
+    let mut bad = frame.clone();
     let last = bad.len() - 1;
     bad[last] ^= 1;
     input.push(&bad).unwrap();
     assert!(turn(s, c, state, input, 1200).is_err());
     assert_eq!(state.as_bytes(), [1]);
     *input = SessionInputBuffer::new(nz(2560));
-    input.push(accepted.payload().as_bytes()).unwrap();
+    input.push(&frame).unwrap();
     assert!(turn(s, c, state, input, 1).is_err());
     assert_eq!(state.as_bytes(), [1]);
     *input = SessionInputBuffer::new(nz(2560));
@@ -379,6 +366,10 @@ fn live_envelope_frames_fragments_and_preserves_identity_state_and_reply_stages(
     assert_eq!(data.outputs.len(), 26);
     assert_eq!(data.replies[0].bytes, [0, 0, 0, packet[9]]);
     assert!(data.replies[0].durable);
+    assert_eq!(
+        serde_json::to_value(&data.replies).unwrap(),
+        serde_json::json!([{ "bytes": [0, 0, 0, packet[9]], "durable": true }])
+    );
     assert!(fleetiq_protocol_wasm::live_turn(request(packet, vec![], true)).is_err());
     #[cfg(target_os = "linux")]
     {

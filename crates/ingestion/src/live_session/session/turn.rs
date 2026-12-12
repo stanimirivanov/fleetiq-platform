@@ -3,6 +3,7 @@ use super::{
     LIVE_STATE_LIMIT, LiveExecutor, LiveReplayRepository, LiveReplySink, LiveRoutingRepository,
     LiveSession, LiveSessionError, LiveStep, PinnedProtocolSession, UnixTimeMillis,
 };
+use crate::reply_settlement::{DurableFrameReceipt, PendingReplies};
 use crate::{
     DecodedObservationBatch, LivePrepared, REPLAY_OUTPUT_LIMIT, ReplayEffects, ReplayWork,
 };
@@ -28,7 +29,7 @@ struct ValidatedTurn {
     batch: DecodedObservationBatch,
     successor: SessionState,
     leading_replies: Vec<OutboundReply>,
-    held_replies: Vec<StagedReply>,
+    held_replies: PendingReplies<StagedReply>,
     new_pin: Option<PinnedProtocolSession>,
 }
 
@@ -58,12 +59,12 @@ impl<R: LiveRoutingRepository, Q: LiveReplayRepository, E: LiveExecutor> LiveSes
         if !self.repository.enqueue(&work).await.map_err(storage)? {
             return Err(LiveSessionError::Rejected);
         }
-        for reply in held_replies {
-            let released = match reply {
-                StagedReply::Ready(reply) => reply,
-                StagedReply::AwaitingDurableAcceptance(reply) => reply.release(&work.message),
-            };
-            sink.send(released.as_bytes())
+        let receipt = DurableFrameReceipt::confirmed(&work.message);
+        for reply in held_replies
+            .release_held(&receipt)
+            .map_err(|_| LiveSessionError::Rejected)?
+        {
+            sink.send(reply.as_bytes())
                 .await
                 .map_err(LiveSessionError::Transport)?;
         }
@@ -229,6 +230,8 @@ impl ValidatedTurn {
                 reply => held_replies.push(reply),
             }
         }
+        let held_replies =
+            PendingReplies::bind(work.message.tenant_id(), work.message.id(), held_replies);
         Ok(Self {
             work,
             batch,

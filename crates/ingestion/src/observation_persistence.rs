@@ -1,11 +1,10 @@
 use std::{error::Error, fmt};
 
-use fleetiq_protocol_host::OutboundReply;
 use fleetiq_telemetry::{AcceptedMessage, DecodedObservation};
 
 use crate::{
     DecodedObservationAppendOutcome, DecodedObservationBatch, DecodedObservationBatchError,
-    DecodedObservationLog, DurablyAcceptedFrame,
+    DecodedObservationLog, DurablyAcceptedFrame, ReleasedFrameReply,
 };
 
 /// Complete accepted-frame effects awaiting decoded-result durability.
@@ -13,7 +12,7 @@ use crate::{
 pub struct PendingObservationPersistence {
     accepted_message_was_appended: bool,
     batch: DecodedObservationBatch,
-    released_replies: Vec<OutboundReply>,
+    released_replies: Vec<ReleasedFrameReply>,
 }
 
 impl PendingObservationPersistence {
@@ -36,7 +35,7 @@ impl PendingObservationPersistence {
     ///
     /// Observation persistence does not change reply eligibility. Callers may
     /// pass these replies to transport while the batch append is pending.
-    pub fn released_replies(&self) -> &[OutboundReply] {
+    pub fn released_replies(&self) -> &[ReleasedFrameReply] {
         &self.released_replies
     }
 
@@ -90,7 +89,7 @@ pub struct DurablyPersistedFrame {
     accepted_message_was_appended: bool,
     observation_append_outcome: DecodedObservationAppendOutcome,
     batch: DecodedObservationBatch,
-    released_replies: Vec<OutboundReply>,
+    released_replies: Vec<ReleasedFrameReply>,
 }
 
 impl DurablyPersistedFrame {
@@ -120,7 +119,7 @@ impl DurablyPersistedFrame {
     }
 
     /// Returns replies released by accepted-message durability.
-    pub fn released_replies(&self) -> &[OutboundReply] {
+    pub fn released_replies(&self) -> &[ReleasedFrameReply] {
         &self.released_replies
     }
 
@@ -131,7 +130,7 @@ impl DurablyPersistedFrame {
         bool,
         DecodedObservationAppendOutcome,
         DecodedObservationBatch,
-        Vec<OutboundReply>,
+        Vec<ReleasedFrameReply>,
     ) {
         (
             self.accepted_message_was_appended,

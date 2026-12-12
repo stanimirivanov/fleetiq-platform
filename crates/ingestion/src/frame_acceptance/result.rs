@@ -1,25 +1,25 @@
 use std::{error::Error, fmt};
 
-use fleetiq_protocol_host::{DeferredReply, OutboundReply};
+use fleetiq_protocol_host::DeferredReply;
 use fleetiq_protocol_sdk::{DecodedOutput, ObservationAssemblyError};
 use fleetiq_telemetry::{AcceptedMessage, DecodedObservation};
 
 use super::PendingFrameAcceptance;
-use crate::AcceptedMessageAppendOutcome;
+use crate::{AcceptedMessageAppendOutcome, ReleasedFrameReply};
 
 /// Accepted message, trusted observations, and newly released replies.
 #[derive(Clone, Eq, PartialEq)]
 pub struct DurablyAcceptedFrame {
     append_outcome: AcceptedMessageAppendOutcome,
     observations: Vec<DecodedObservation>,
-    released_replies: Vec<OutboundReply>,
+    released_replies: Vec<ReleasedFrameReply>,
 }
 
 impl DurablyAcceptedFrame {
     pub(super) fn new(
         append_outcome: AcceptedMessageAppendOutcome,
         observations: Vec<DecodedObservation>,
-        released_replies: Vec<OutboundReply>,
+        released_replies: Vec<ReleasedFrameReply>,
     ) -> Self {
         Self {
             append_outcome,
@@ -44,7 +44,7 @@ impl DurablyAcceptedFrame {
     }
 
     /// Returns replies released by this durability transition in package order.
-    pub fn released_replies(&self) -> &[OutboundReply] {
+    pub fn released_replies(&self) -> &[ReleasedFrameReply] {
         &self.released_replies
     }
 
@@ -54,7 +54,7 @@ impl DurablyAcceptedFrame {
     ) -> (
         AcceptedMessageAppendOutcome,
         Vec<DecodedObservation>,
-        Vec<OutboundReply>,
+        Vec<ReleasedFrameReply>,
     ) {
         (
             self.append_outcome,

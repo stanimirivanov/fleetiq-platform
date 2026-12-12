@@ -8,6 +8,8 @@ mod accepted_message_log;
 mod decoded_observation_log;
 mod frame_acceptance;
 mod observation_persistence;
+mod reply_settlement;
+pub use reply_settlement::ReleasedFrameReply;
 mod protocol_artifacts;
 mod protocol_package_catalog;
 pub use protocol_artifacts::{
