@@ -103,6 +103,11 @@ pub fn live_turn(request: LiveRequest) -> Result<LiveResponse, ReplayExecutionEr
     let consumed = turn.frame().as_bytes().len();
     let (_, _, _, output, _, _) = turn.into_parts();
     let (outputs, replies) = output.into_parts();
+    let outputs = outputs
+        .iter()
+        .map(ReplayOutput::try_from_output)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| Rejected)?;
     let replies = replies.into_iter().map(proposal).collect();
     Ok(LiveResponse {
         execution: request.execution,
@@ -110,7 +115,7 @@ pub fn live_turn(request: LiveRequest) -> Result<LiveResponse, ReplayExecutionEr
             consumed,
             identity,
             state: state.as_bytes().to_vec(),
-            outputs: outputs.iter().map(ReplayOutput::from_output).collect(),
+            outputs,
             replies,
         }),
     })

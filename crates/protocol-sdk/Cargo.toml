@@ -13,5 +13,8 @@ serde = { workspace = true, features = ["std"] }
 fleetiq-domain = { path = "../domain" }
 fleetiq-telemetry = { path = "../telemetry" }
 
+[dev-dependencies]
+serde_json.workspace = true
+
 [lints]
 workspace = true

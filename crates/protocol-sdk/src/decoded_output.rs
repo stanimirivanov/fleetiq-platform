@@ -1,3 +1,5 @@
+use std::fmt;
+
 use fleetiq_domain::{DeviceEndpointId, SourceSignalId, UnitId, UnixTimeMillis};
 use fleetiq_telemetry::{DecodedMeasurement, DecodedValue, ObservationQuality};
 
@@ -7,7 +9,27 @@ use fleetiq_telemetry::{DecodedMeasurement, DecodedValue, ObservationQuality};
 /// and describes the decoded measurement. It cannot choose tenant, device,
 /// protocol-package, or host receipt-time provenance; the protocol host adds
 /// those fields when it assembles a decoded observation.
-#[derive(Clone, Debug, Eq, PartialEq)]
+///
+/// A host that sends an output to another process validates its wire limits
+/// before serialization.
+///
+/// ```
+/// use fleetiq_protocol_sdk::{
+///     DecodedMeasurement, DecodedOutput, DecodedValue, DeviceEndpointId, ObservationQuality,
+///     SourceSignalId, replay_wire::ReplayOutput,
+/// };
+///
+/// let output = DecodedOutput::new(
+///     DeviceEndpointId::new("main")?,
+///     SourceSignalId::new("temperature")?,
+///     DecodedMeasurement::new(DecodedValue::Integer(42), None, ObservationQuality::Good)?,
+///     None,
+/// );
+/// let wire = ReplayOutput::try_from_output(&output)?;
+/// assert_eq!(wire.into_output()?, output);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+#[derive(Clone, Eq, PartialEq)]
 pub struct DecodedOutput {
     endpoint_id: DeviceEndpointId,
     signal_id: SourceSignalId,
@@ -80,5 +102,17 @@ impl DecodedOutput {
             self.measurement,
             self.device_recorded_at,
         )
+    }
+}
+
+impl fmt::Debug for DecodedOutput {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("DecodedOutput")
+            .field(
+                "value",
+                &format_args!("{:?}(<redacted>)", self.value().kind()),
+            )
+            .finish_non_exhaustive()
     }
 }

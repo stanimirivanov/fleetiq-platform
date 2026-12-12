@@ -54,10 +54,11 @@ same complete output and successor state; it never rewinds a later checkpoint.
 
 ## Limits and failures
 
-| Boundary | Policy version 1 |
+| Boundary | Limit |
 |:--|:--|
 | Frame / state | 1 byte to 64 KiB / up to 16 KiB |
 | Outputs / replies proposed by guest | 1200 / 16 |
+| Per reading | Text up to 8192 UTF-8 bytes. Decimal wire text up to 256 bytes with absolute scale up to 128 |
 | Reply bytes each / total | 4096 / 16384; always discarded in recovery |
 | Guest fuel per framing/process invocation | 50 million |
 | Guest deadline / linear memory / table elements | 5 seconds / 16 MiB / 1000 |
@@ -67,7 +68,9 @@ same complete output and successor state; it never rewinds a later checkpoint.
 | Request / response encoded bytes | 48 MiB / 2 MiB |
 | Claims | 30 seconds, at most three attempts |
 
-Rejected component output or framing poisons the work without advancing state.
+The live and replay children reject an entire batch if a reading exceeds these
+limits. The parent independently validates each deserialized reading. Rejected
+component output or framing poisons replay work without advancing state.
 Transient executor failures leave a pending lease; after the third expired attempt,
 compatible workers quarantine it as poisoned. The session cannot skip a poisoned
 turn. Do not edit rows, drop guards, reset generations or delete evidence to retry.
@@ -84,6 +87,11 @@ retention automation is supplied yet.
 The session execution fingerprint is SHA-256 of the versioned replay policy tag
 and exact Cargo.lock bytes embedded in the worker/executor. Both processes verify
 it; claims and exhausted-lease cleanup leave other fingerprints untouched.
+
+The output validation change uses the `fleetiq-replay-policy-2` execution tag
+and retains private JSON envelope version 1. A child now returns a categorized
+rejection for an out-of-policy reading before emitting effects. Deploy the host
+and its live and replay children from the same immutable image.
 
 Drain sessions using their original immutable image before changing the lock or
 replay policy, or retain that image for its sessions. A changed dependency lock,

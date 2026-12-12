@@ -1,4 +1,4 @@
-//! Trusted replay policy version one; transport replies are discarded here.
+//! Isolated replay execution; transport replies are discarded here.
 use crate::{
     ComponentAdmissionPolicy, InvocationBudget, ProtocolSessionTurn, ProtocolSessionTurnBudgets,
     WasmSandbox,
@@ -94,17 +94,19 @@ pub fn replay_frame(request: ReplayRequest) -> Result<ReplayResponse, ReplayExec
     if !input.as_bytes().is_empty() || turn.frame().as_bytes() != request.frame {
         return Err(ReplayExecutionError::Rejected);
     }
+    let outputs = turn
+        .output()
+        .decoded_outputs()
+        .iter()
+        .map(ReplayOutput::try_from_output)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| ReplayExecutionError::Rejected)?;
     // Ready and deferred replies die with `turn`; recovery has no socket handle.
     Ok(ReplayResponse {
         policy: 1,
         execution: request.execution,
         state: state.as_bytes().to_vec(),
-        outputs: turn
-            .output()
-            .decoded_outputs()
-            .iter()
-            .map(ReplayOutput::from_output)
-            .collect(),
+        outputs,
     })
 }
 /// Closed replay failure; guest diagnostic trees never cross IPC.
