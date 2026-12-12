@@ -46,6 +46,18 @@ pub trait SignalBindingView: Send + Sync {
     type Error: Error + Send + Sync + 'static;
 
     /// Finds bindings selecting a source in one bitemporal snapshot.
+    ///
+    /// The adapter owns latest-known revision selection. For each binding
+    /// identity in the requested tenant, select the highest revision recorded
+    /// at or before [`SignalBindingSnapshotQuery::known_at`]. Include that
+    /// revision if it selects the requested source and its effective interval
+    /// contains [`SignalBindingSnapshotQuery::effective_at`] (start inclusive,
+    /// end exclusive). Apply both filters to the selected revision so a
+    /// superseded revision cannot reappear when a correction moves it outside
+    /// the request.
+    ///
+    /// Return an empty vector when no selected revision applies. The resolver
+    /// checks that each returned row matches the request before using it.
     fn find_for_source(
         &self,
         tenant_id: &TenantId,
@@ -60,6 +72,11 @@ pub trait PropertyDefinitionView: Send + Sync {
     type Error: Error + Send + Sync + 'static;
 
     /// Finds one exact tenant-owned property-definition version.
+    ///
+    /// Return a definition only if it belongs to the requested tenant and its
+    /// ID and version match `reference`. Return `None` if that exact definition
+    /// is absent. The resolver verifies the returned reference before checking
+    /// compatibility.
     fn find_property<'a>(
         &'a self,
         tenant_id: &'a TenantId,

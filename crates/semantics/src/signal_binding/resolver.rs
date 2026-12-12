@@ -16,33 +16,133 @@ pub struct SignalBindingResolver<B, D> {
     definitions: D,
 }
 
-impl<B, D> SignalBindingResolver<B, D> {
+impl<B, D> SignalBindingResolver<B, D>
+where
+    B: SignalBindingView,
+    D: PropertyDefinitionView,
+{
     /// Constructs a resolver from consumer-owned semantic read views.
+    ///
+    /// Both views must implement their respective read ports.
+    ///
+    /// ```compile_fail,E0277
+    /// use fleetiq_semantics::SignalBindingResolver;
+    ///
+    /// let _resolver = SignalBindingResolver::new((), ());
+    /// ```
     pub const fn new(bindings: B, definitions: D) -> Self {
         Self {
             bindings,
             definitions,
         }
     }
-}
 
-impl<B, D> SignalBindingResolver<B, D>
-where
-    B: SignalBindingView,
-    D: PropertyDefinitionView,
-{
     /// Attributes one decoded observation without guessing missing policy.
     ///
     /// Exactly one effective binding must exist. Value kind and source unit must
     /// equal the exact property's declared kind and canonical unit. Expected
     /// configuration problems return [`ResolutionOutcome::Unresolved`] so the
-    /// observation can be diagnosed and retried. Repository failures remain
-    /// operational errors.
+    /// observation can be diagnosed and retried.
     ///
     /// # Errors
     ///
-    /// Returns [`ResolutionError`] when either repository cannot serve the
-    /// requested view.
+    /// Returns [`ResolutionError`] for read failures and for responses that
+    /// disagree with the requested binding snapshot or property reference.
+    ///
+    /// # Examples
+    ///
+    /// Attribute a decoded voltage to the battery using its device time and
+    /// an explicit knowledge cutoff. The in-memory views contain one binding
+    /// revision and its exact property definition.
+    ///
+    /// ```
+    /// # use std::convert::Infallible;
+    /// # use fleetiq_domain::{
+    /// #     AssetId, DefinitionName, DefinitionVersion, DeviceEndpointId, EffectiveInterval,
+    /// #     PropertyDefinition, PropertyDefinitionId, PropertyDefinitionRef, PropertyValueKind,
+    /// #     RecordRevision, RecordedRevision, SignalBinding, SignalBindingId, SignalSource,
+    /// #     SignalTarget, SourceSignalId, TenantId, UnitId,
+    /// # };
+    /// # use fleetiq_semantics::{PropertyDefinitionView, SignalBindingSnapshotQuery, SignalBindingView};
+    /// # use fleetiq_telemetry::{
+    /// #     AcceptedMessageId, DecodedMeasurement, DecodedObservation, DecodedObservationId,
+    /// #     DecodedValue, ObservationQuality, ObservationTimes, ProtocolPackageId,
+    /// #     ProtocolPackageRef, ProtocolPackageVersion,
+    /// # };
+    /// use fleetiq_domain::UnixTimeMillis;
+    /// use fleetiq_semantics::{ResolutionContext, ResolutionOutcome, SignalBindingResolver};
+    ///
+    /// # struct Bindings(SignalBinding);
+    /// # impl SignalBindingView for Bindings {
+    /// #     type Error = Infallible;
+    /// #     async fn find_for_source(
+    /// #         &self, tenant: &TenantId, source: &SignalSource, query: SignalBindingSnapshotQuery,
+    /// #     ) -> Result<Vec<SignalBinding>, Infallible> {
+    /// #         let binding = &self.0;
+    /// #         Ok(if binding.tenant_id() == tenant && binding.source() == source
+    /// #             && binding.is_effective_at(query.effective_at())
+    /// #             && binding.recorded_at() <= query.known_at()
+    /// #         {
+    /// #             vec![binding.clone()]
+    /// #         } else {
+    /// #             Vec::new()
+    /// #         })
+    /// #     }
+    /// # }
+    /// # struct Definitions(TenantId, PropertyDefinition);
+    /// # impl PropertyDefinitionView for Definitions {
+    /// #     type Error = Infallible;
+    /// #     async fn find_property(
+    /// #         &self, tenant: &TenantId, reference: &PropertyDefinitionRef,
+    /// #     ) -> Result<Option<PropertyDefinition>, Infallible> {
+    /// #         Ok((tenant == &self.0 && reference == self.1.reference()).then(|| self.1.clone()))
+    /// #     }
+    /// # }
+    /// # #[tokio::main(flavor = "current_thread")]
+    /// # async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    /// # let tenant = TenantId::new("tenant-a")?;
+    /// # let source = SignalSource::new(
+    /// #     AssetId::new("gateway-1")?, DeviceEndpointId::new("can")?,
+    /// #     SourceSignalId::new("bus.voltage")?,
+    /// # );
+    /// # let reference = PropertyDefinitionRef::new(
+    /// #     PropertyDefinitionId::new("electrical.voltage")?, DefinitionVersion::new(1)?,
+    /// # );
+    /// # let property = PropertyDefinition::new(
+    /// #     reference.clone(), DefinitionName::new("Voltage")?,
+    /// #     PropertyValueKind::Integer, Some(UnitId::new("volt")?),
+    /// # )?;
+    /// # let binding = SignalBinding::new(
+    /// #     tenant.clone(), SignalBindingId::new("battery-voltage")?,
+    /// #     RecordedRevision::new(RecordRevision::new(1)?, UnixTimeMillis::new(10)),
+    /// #     source.clone(), SignalTarget::new(AssetId::new("battery-1")?, reference),
+    /// #     EffectiveInterval::new(UnixTimeMillis::new(20), None)?,
+    /// # );
+    /// # let observation = DecodedObservation::new(
+    /// #     DecodedObservationId::new(
+    /// #         AcceptedMessageId::new("message-1")?,
+    /// #         ProtocolPackageRef::new(
+    /// #             ProtocolPackageId::new("example.can")?, ProtocolPackageVersion::new("1")?,
+    /// #         ),
+    /// #         0,
+    /// #     ),
+    /// #     tenant.clone(), source,
+    /// #     DecodedMeasurement::new(
+    /// #         DecodedValue::Integer(48), Some(UnitId::new("volt")?), ObservationQuality::Good,
+    /// #     )?,
+    /// #     ObservationTimes::new(Some(UnixTimeMillis::new(100)), UnixTimeMillis::new(110)),
+    /// # );
+    /// let resolver = SignalBindingResolver::new(Bindings(binding), Definitions(tenant, property));
+    /// let effective_at = observation.device_recorded_at().expect("device time is present");
+    /// let context = ResolutionContext::new(effective_at, UnixTimeMillis::new(120));
+    /// let ResolutionOutcome::Bound(bound) = resolver.resolve(observation, context).await? else {
+    ///     panic!("the example binding and property are compatible");
+    /// };
+    /// assert_eq!(bound.target().asset_id().as_str(), "battery-1");
+    /// assert_eq!(bound.target().property().version().get(), 1);
+    /// # Ok(())
+    /// # }
+    /// ```
     pub async fn resolve(
         &self,
         observation: DecodedObservation,
@@ -57,6 +157,15 @@ where
             )
             .await
             .map_err(ResolutionError::BindingRepository)?;
+
+        if bindings.iter().any(|binding| {
+            binding.tenant_id() != observation.tenant_id()
+                || binding.source() != observation.source()
+                || !binding.is_effective_at(context.effective_at())
+                || binding.recorded_at() > context.known_at()
+        }) {
+            return Err(ResolutionError::InvalidBindingResponse);
+        }
 
         let binding = match select_binding(bindings) {
             Ok(binding) => binding,
@@ -80,6 +189,10 @@ where
                 context,
             ));
         };
+
+        if property.reference() != property_reference {
+            return Err(ResolutionError::InvalidDefinitionResponse);
+        }
 
         if let Err(reason) = validate_compatibility(&observation, &property) {
             return Ok(unresolved(observation, reason, context));
@@ -144,13 +257,17 @@ fn unresolved(
     ResolutionOutcome::Unresolved(UnresolvedObservation::new(observation, reason, context))
 }
 
-/// Operational failure while loading semantic resolution state.
+/// Read failure or adapter contract violation during semantic resolution.
 #[derive(Debug)]
 pub enum ResolutionError<B, D> {
     /// The signal-binding repository could not serve the requested snapshot.
     BindingRepository(B),
+    /// The binding view returned a row outside the requested snapshot.
+    InvalidBindingResponse,
     /// The semantic-definition repository could not load the target property.
     DefinitionRepository(D),
+    /// The definition view returned a different property identity or version.
+    InvalidDefinitionResponse,
 }
 
 impl<B: fmt::Display, D: fmt::Display> fmt::Display for ResolutionError<B, D> {
@@ -159,8 +276,13 @@ impl<B: fmt::Display, D: fmt::Display> fmt::Display for ResolutionError<B, D> {
             Self::BindingRepository(error) => {
                 write!(formatter, "signal-binding lookup failed: {error}")
             }
+            Self::InvalidBindingResponse => formatter
+                .write_str("signal-binding lookup returned a row outside the requested snapshot"),
             Self::DefinitionRepository(error) => {
                 write!(formatter, "property-definition lookup failed: {error}")
+            }
+            Self::InvalidDefinitionResponse => {
+                formatter.write_str("property-definition lookup returned a different reference")
             }
         }
     }
@@ -171,6 +293,7 @@ impl<B: Error + 'static, D: Error + 'static> Error for ResolutionError<B, D> {
         match self {
             Self::BindingRepository(error) => Some(error),
             Self::DefinitionRepository(error) => Some(error),
+            Self::InvalidBindingResponse | Self::InvalidDefinitionResponse => None,
         }
     }
 }
