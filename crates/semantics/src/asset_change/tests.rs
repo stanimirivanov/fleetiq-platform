@@ -115,6 +115,22 @@ async fn corrected_binding_revision_produces_a_distinct_change_identity() {
     );
 }
 
+#[tokio::test]
+async fn coincident_timestamps_have_distinct_ids_for_each_basis() {
+    let bound = bound_observation(Some(instant(1_100))).await;
+    let device = AssetPropertyChange::new(bound.clone(), EventTimeBasis::DeviceRecorded).unwrap();
+    let receipt = AssetPropertyChange::new(bound, EventTimeBasis::ReceivedAt).unwrap();
+
+    assert_eq!(device.event_at(), instant(1_100));
+    assert_eq!(receipt.event_at(), instant(1_100));
+    assert_eq!(
+        device.id().event_time_basis(),
+        EventTimeBasis::DeviceRecorded
+    );
+    assert_eq!(receipt.id().event_time_basis(), EventTimeBasis::ReceivedAt);
+    assert_ne!(device.id(), receipt.id());
+}
+
 async fn bound_observation(device_recorded_at: Option<UnixTimeMillis>) -> BoundObservation {
     bound_observation_with_revision(device_recorded_at, 3).await
 }

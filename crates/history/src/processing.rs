@@ -56,18 +56,15 @@ where
         known_at: UnixTimeMillis,
         basis: EventTimeBasis,
     ) -> Result<SemanticHistoryOutcome, SemanticHistoryError<B::Error, D::Error, L::Error>> {
-        let effective_at = match basis {
-            EventTimeBasis::DeviceRecorded => {
-                let Some(device_time) = observation.device_recorded_at() else {
-                    return Err(SemanticHistoryError::MissingDeviceRecordedTime {
-                        observation: Box::new(observation),
-                        known_at,
-                        basis,
-                    });
-                };
-                device_time
+        let effective_at = match basis.select(&observation) {
+            Ok(event_at) => event_at,
+            Err(AssetPropertyChangeError::MissingDeviceRecordedTime) => {
+                return Err(SemanticHistoryError::MissingDeviceRecordedTime {
+                    observation: Box::new(observation),
+                    known_at,
+                    basis,
+                });
             }
-            EventTimeBasis::ReceivedAt => observation.received_at(),
         };
         let retry_observation = observation.clone();
         let context = ResolutionContext::new(effective_at, known_at);
@@ -105,11 +102,18 @@ where
     ///
     /// # Errors
     ///
-    /// Returns the append error together with the unchanged candidate.
+    /// Returns [`SemanticHistoryError::EventTimeMismatch`] before any append
+    /// when the change's event time differs from the binding effective time.
+    /// Returns an append error together with the unchanged candidate.
     pub async fn append_change(
         &self,
         change: AssetPropertyChange,
     ) -> Result<SemanticHistoryOutcome, SemanticHistoryError<B::Error, D::Error, L::Error>> {
+        if change.bound_observation().context().effective_at() != change.event_at() {
+            return Err(SemanticHistoryError::EventTimeMismatch {
+                change: Box::new(change),
+            });
+        }
         match self.log.append(&change).await {
             Ok(append) => Ok(SemanticHistoryOutcome::Recorded { change, append }),
             Err(source) => Err(SemanticHistoryError::Append {
@@ -215,6 +219,11 @@ pub enum SemanticHistoryError<B, D, L> {
         /// Originally selected timestamp basis.
         basis: EventTimeBasis,
     },
+    /// Event time differs from the binding effective time; no append occurred.
+    EventTimeMismatch {
+        /// The exact rejected interpretation.
+        change: Box<AssetPropertyChange>,
+    },
     /// Durable append failed or its outcome was ambiguous.
     Append {
         /// Exact append-side cause.
@@ -225,7 +234,11 @@ pub enum SemanticHistoryError<B, D, L> {
 }
 
 impl<B, D, L> SemanticHistoryError<B, D, L> {
-    /// Recovers the exact input needed for a safe retry.
+    /// Recovers the input needed for retry.
+    ///
+    /// An event-time mismatch retains the observation, knowledge cutoff, and
+    /// basis for resolution at the selected event time. An ambiguous append
+    /// retains the complete interpretation for exact retry.
     pub fn into_retry(self) -> SemanticHistoryRetry {
         match self {
             Self::MissingDeviceRecordedTime {
@@ -249,6 +262,14 @@ impl<B, D, L> SemanticHistoryError<B, D, L> {
                 known_at,
                 basis,
             },
+            Self::EventTimeMismatch { change } => {
+                let bound = change.bound_observation();
+                SemanticHistoryRetry::Observation {
+                    observation: Box::new(bound.observation().clone()),
+                    known_at: bound.context().known_at(),
+                    basis: change.event_time_basis(),
+                }
+            }
             Self::Append { change, .. } => SemanticHistoryRetry::Change(change),
         }
     }
@@ -260,6 +281,7 @@ impl<B, D, L> fmt::Debug for SemanticHistoryError<B, D, L> {
             Self::MissingDeviceRecordedTime { .. } => "missing device time",
             Self::Resolution { .. } => "resolution failure",
             Self::ChangeConstruction { .. } => "change construction failure",
+            Self::EventTimeMismatch { .. } => "event time mismatch",
             Self::Append { .. } => "history append failure",
         };
         formatter
@@ -279,6 +301,9 @@ impl<B, D, L> fmt::Display for SemanticHistoryError<B, D, L> {
             Self::ChangeConstruction { .. } => {
                 formatter.write_str("semantic change construction failed")
             }
+            Self::EventTimeMismatch { .. } => {
+                formatter.write_str("event time differs from binding effective time")
+            }
             Self::Append { .. } => formatter.write_str("semantic history append failed"),
         }
     }
@@ -292,7 +317,7 @@ where
 {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
-            Self::MissingDeviceRecordedTime { .. } => None,
+            Self::MissingDeviceRecordedTime { .. } | Self::EventTimeMismatch { .. } => None,
             Self::Resolution { source, .. } => Some(source),
             Self::ChangeConstruction { source, .. } => Some(source),
             Self::Append { source, .. } => Some(source),

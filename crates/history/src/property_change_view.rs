@@ -3,7 +3,7 @@
 use std::{error::Error, fmt, future::Future};
 
 use fleetiq_domain::{SignalTarget, TenantId, UnixTimeMillis};
-use fleetiq_semantics::{AssetPropertyChangeId, EventTimeBasis, ResolutionContext};
+use fleetiq_semantics::{AssetPropertyChangeId, ResolutionContext};
 use fleetiq_telemetry::DecodedObservation;
 
 use crate::{ObservationInterpretationPage, ObservationInterpretationPageQuery};
@@ -38,12 +38,10 @@ impl StoredPropertyChange {
         if observation.id() != id.observation_id() {
             return Err(InvalidStoredPropertyChange::ObservationIdentity);
         }
-        let expected_time = match id.event_time_basis() {
-            EventTimeBasis::DeviceRecorded => observation
-                .device_recorded_at()
-                .ok_or(InvalidStoredPropertyChange::EventTime)?,
-            EventTimeBasis::ReceivedAt => observation.received_at(),
-        };
+        let expected_time = id
+            .event_time_basis()
+            .select(&observation)
+            .map_err(|_| InvalidStoredPropertyChange::EventTime)?;
         if event_at != expected_time {
             return Err(InvalidStoredPropertyChange::EventTime);
         }

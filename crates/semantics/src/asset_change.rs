@@ -3,7 +3,9 @@ use std::{error::Error, fmt};
 use fleetiq_domain::{
     RecordRevision, SignalBindingId, SignalTarget, TenantId, UnitId, UnixTimeMillis,
 };
-use fleetiq_telemetry::{DecodedObservationId, DecodedValue, ObservationQuality};
+use fleetiq_telemetry::{
+    DecodedObservation, DecodedObservationId, DecodedValue, ObservationQuality,
+};
 
 use crate::BoundObservation;
 
@@ -12,6 +14,60 @@ use crate::BoundObservation;
 /// Selection is an explicit caller policy. The change contract does not infer
 /// whether a device clock is trustworthy or whether receipt time is a suitable
 /// fallback.
+///
+/// The semantic history processor uses the selected timestamp as its binding
+/// effective time. [`AssetPropertyChange::new`] accepts a bound observation
+/// with an independently chosen binding effective time.
+///
+/// # Examples
+///
+/// ```
+/// use fleetiq_domain::UnixTimeMillis;
+/// use fleetiq_semantics::{AssetPropertyChangeError, EventTimeBasis};
+/// # use fleetiq_domain::{
+/// #     AssetId, DeviceEndpointId, PropertyValue, SignalSource, SourceSignalId, TenantId,
+/// # };
+/// # use fleetiq_telemetry::{
+/// #     AcceptedMessageId, DecodedMeasurement, DecodedObservation, DecodedObservationId,
+/// #     ObservationQuality, ObservationTimes, ProtocolPackageId, ProtocolPackageRef,
+/// #     ProtocolPackageVersion,
+/// # };
+/// #
+/// # fn observation(device: Option<UnixTimeMillis>, received: UnixTimeMillis) -> DecodedObservation {
+/// #     DecodedObservation::new(
+/// #         DecodedObservationId::new(
+/// #             AcceptedMessageId::new("message-1").unwrap(),
+/// #             ProtocolPackageRef::new(
+/// #                 ProtocolPackageId::new("example.protocol").unwrap(),
+/// #                 ProtocolPackageVersion::new("1").unwrap(),
+/// #             ),
+/// #             0,
+/// #         ),
+/// #         TenantId::new("tenant-1").unwrap(),
+/// #         SignalSource::new(
+/// #             AssetId::new("gateway-1").unwrap(),
+/// #             DeviceEndpointId::new("can").unwrap(),
+/// #             SourceSignalId::new("motor.speed").unwrap(),
+/// #         ),
+/// #         DecodedMeasurement::new(PropertyValue::Integer(1200), None, ObservationQuality::Good)
+/// #             .unwrap(),
+/// #         ObservationTimes::new(device, received),
+/// #     )
+/// # }
+///
+/// let device = UnixTimeMillis::new(1_000);
+/// let received = UnixTimeMillis::new(1_100);
+/// let recorded = observation(Some(device), received);
+/// assert_eq!(EventTimeBasis::DeviceRecorded.select(&recorded), Ok(device));
+/// assert_eq!(EventTimeBasis::ReceivedAt.select(&recorded), Ok(received));
+///
+/// let without_device_time = observation(None, received);
+/// assert_eq!(
+///     EventTimeBasis::DeviceRecorded.select(&without_device_time),
+///     Err(AssetPropertyChangeError::MissingDeviceRecordedTime),
+/// );
+/// assert_eq!(EventTimeBasis::ReceivedAt.select(&without_device_time), Ok(received));
+/// ```
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum EventTimeBasis {
     /// Use the timestamp reported by the device.
@@ -20,12 +76,31 @@ pub enum EventTimeBasis {
     ReceivedAt,
 }
 
+impl EventTimeBasis {
+    /// Selects the event time from the observation's preserved timestamps.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AssetPropertyChangeError::MissingDeviceRecordedTime`] when
+    /// [`Self::DeviceRecorded`] was selected and the device supplied no time.
+    pub fn select(
+        self,
+        observation: &DecodedObservation,
+    ) -> Result<UnixTimeMillis, AssetPropertyChangeError> {
+        match self {
+            Self::DeviceRecorded => observation
+                .device_recorded_at()
+                .ok_or(AssetPropertyChangeError::MissingDeviceRecordedTime),
+            Self::ReceivedAt => Ok(observation.received_at()),
+        }
+    }
+}
+
 /// Deterministically identifies one semantic interpretation of an observation.
 ///
 /// Binding provenance distinguishes a corrected attribution from the
 /// interpretation produced by an earlier binding revision. The event-time
-/// basis distinguishes policy choices that place the same observation at a
-/// different event-time instant.
+/// basis distinguishes policy choices even when both timestamps coincide.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct AssetPropertyChangeId {
     observation_id: DecodedObservationId,
@@ -96,11 +171,12 @@ pub struct AssetPropertyChange {
     id: AssetPropertyChangeId,
     bound_observation: BoundObservation,
     event_at: UnixTimeMillis,
-    event_time_basis: EventTimeBasis,
 }
 
 impl AssetPropertyChange {
     /// Creates an asset-property change using one preserved timestamp.
+    ///
+    /// The selected event time and the binding effective time are independent.
     ///
     /// # Errors
     ///
@@ -111,13 +187,7 @@ impl AssetPropertyChange {
         bound_observation: BoundObservation,
         event_time_basis: EventTimeBasis,
     ) -> Result<Self, AssetPropertyChangeError> {
-        let event_at = match event_time_basis {
-            EventTimeBasis::DeviceRecorded => bound_observation
-                .observation()
-                .device_recorded_at()
-                .ok_or(AssetPropertyChangeError::MissingDeviceRecordedTime)?,
-            EventTimeBasis::ReceivedAt => bound_observation.observation().received_at(),
-        };
+        let event_at = event_time_basis.select(bound_observation.observation())?;
 
         let id = AssetPropertyChangeId::new(&bound_observation, event_time_basis);
 
@@ -125,7 +195,6 @@ impl AssetPropertyChange {
             id,
             bound_observation,
             event_at,
-            event_time_basis,
         })
     }
 
@@ -166,7 +235,7 @@ impl AssetPropertyChange {
 
     /// Returns which preserved timestamp supplied the event time.
     pub const fn event_time_basis(&self) -> EventTimeBasis {
-        self.event_time_basis
+        self.id.event_time_basis()
     }
 
     /// Returns the bound observation with complete source and binding lineage.
