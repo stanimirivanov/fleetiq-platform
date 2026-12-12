@@ -10,6 +10,9 @@ pub use crate::process_output::{InvalidReplayOutput, ReplayOutput};
 
 /// Conservative execution identity: reviewed policy plus exact locked dependencies.
 /// A changed lock requires draining with the prior immutable runtime.
+///
+/// The result is cached per process, with concurrent first callers sharing one
+/// lazy initialization.
 #[must_use]
 pub fn replay_fingerprint() -> [u8; 32] {
     static FINGERPRINT: OnceLock<[u8; 32]> = OnceLock::new();
