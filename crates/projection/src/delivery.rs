@@ -29,6 +29,25 @@ pub enum DeliveryDecision {
 ///
 /// A forward jump inside the window is safe only because delivery replaces the
 /// complete exact-property state. It is not permission to skip historical events.
+///
+/// # Examples
+///
+/// A consumer at revision 10 can replace its complete state at revision 266
+/// in the same generation. One additional revision exceeds the resume window.
+///
+/// ```
+/// use fleetiq_projection::{delivery_decision, DeliveryDecision, DeliveryPosition};
+///
+/// let previous = DeliveryPosition { generation: 2, revision: 10 };
+/// let current = DeliveryPosition { revision: 266, ..previous };
+/// assert_eq!(delivery_decision(Some(previous), current), DeliveryDecision::Replace);
+///
+/// let expired = DeliveryPosition { revision: 267, ..current };
+/// assert_eq!(
+///     delivery_decision(Some(previous), expired),
+///     DeliveryDecision::ResumeWindowExceeded,
+/// );
+/// ```
 #[must_use]
 pub const fn delivery_decision(
     previous: Option<DeliveryPosition>,
