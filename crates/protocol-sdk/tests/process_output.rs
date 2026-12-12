@@ -129,6 +129,26 @@ fn native_conversion_enforces_text_bytes_and_decimal_bytes_and_scale() {
 }
 
 #[test]
+fn native_decimal_zero_keeps_its_canonical_wire_value() {
+    for decimal in ["0e-129", "0e129"] {
+        let native = output(
+            DecodedValue::Decimal(decimal.parse().unwrap()),
+            None,
+            ObservationQuality::Good,
+        );
+        let wire = ReplayOutput::try_from_output(&native).unwrap();
+        let mut encoded = serde_json::to_value(wire).unwrap();
+        assert_eq!(encoded["value"], serde_json::json!({"Decimal": "0"}));
+        let wire: ReplayOutput = serde_json::from_value(encoded.clone()).unwrap();
+        assert_eq!(wire.into_output().unwrap(), native);
+
+        encoded["value"]["Decimal"] = serde_json::json!(decimal);
+        let wire: ReplayOutput = serde_json::from_value(encoded).unwrap();
+        assert!(wire.into_output().is_err());
+    }
+}
+
+#[test]
 fn parent_revalidates_serialized_readings_and_metadata() {
     use serde_json::{Value, json};
 

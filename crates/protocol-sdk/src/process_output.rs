@@ -28,7 +28,10 @@ impl ReplayValue {
             DecodedValue::Boolean(value) => Self::Boolean(*value),
             DecodedValue::Integer(value) => Self::Integer(*value),
             DecodedValue::Decimal(value) => {
-                check_decimal_scale(value.fractional_digit_count())?;
+                // BigDecimal displays zero with scale zero regardless of its stored scale.
+                if !value.to_ref().is_zero() {
+                    check_decimal_scale(value.fractional_digit_count())?;
+                }
                 let encoded = value.to_string();
                 check_bytes(&encoded, DECIMAL_MAX_BYTES)?;
                 Self::Decimal(encoded)
