@@ -21,6 +21,7 @@ pub(crate) enum Group {
     MutationIdentifier,
     MutationLiveCursor,
     MutationFrameProcessing,
+    MutationSdkProcessOutput,
     RustIsolation,
     Openapi,
     Fizzbee,
@@ -41,6 +42,7 @@ impl Group {
             "mutation-identifier" => Some(Self::MutationIdentifier),
             "mutation-live-cursor" => Some(Self::MutationLiveCursor),
             "mutation-frame-processing" => Some(Self::MutationFrameProcessing),
+            "mutation-sdk-process-output" => Some(Self::MutationSdkProcessOutput),
             "rust-isolation" => Some(Self::RustIsolation),
             "openapi" => Some(Self::Openapi),
             "fizzbee" => Some(Self::Fizzbee),
@@ -72,6 +74,7 @@ impl Group {
             Self::MutationIdentifier => "mutation-identifier",
             Self::MutationLiveCursor => "mutation-live-cursor",
             Self::MutationFrameProcessing => "mutation-frame-processing",
+            Self::MutationSdkProcessOutput => "mutation-sdk-process-output",
             Self::RustIsolation => "rust-isolation",
             Self::Openapi => "openapi",
             Self::Fizzbee => "fizzbee",
@@ -86,6 +89,7 @@ impl Group {
             Self::MutationIdentifier => Some(Target::Identifier),
             Self::MutationLiveCursor => Some(Target::LiveCursor),
             Self::MutationFrameProcessing => Some(Target::FrameProcessing),
+            Self::MutationSdkProcessOutput => Some(Target::SdkProcessOutput),
             _ => None,
         }
     }
@@ -234,7 +238,7 @@ pub(crate) struct Check {
 }
 
 macro_rules! mutation_check {
-    ($group:ident, $command:literal, $outcome:literal $(,)?) => {{
+    ($group:ident, $command:literal, $outcome:literal $(, $test_arg:literal)* $(,)?) => {{
         const TARGET: Target = Group::$group
             .mutation_target()
             .expect("mutation check group has a target");
@@ -262,6 +266,7 @@ macro_rules! mutation_check {
                 "30",
                 "--jobs",
                 "2",
+                $($test_arg,)*
             ],
             command: $command,
             outcome: $outcome,
@@ -521,6 +526,12 @@ pub(crate) static CHECKS: &[Check] = &[
         "timeout --kill-after=5s 12m cargo mutants --no-config --package fleetiq-protocol-host --file crates/protocol-host/src/processing_gate.rs --cargo-arg=--locked --all-features --baseline run --build-timeout 120 --timeout 30 --jobs 2",
         "Advisory frame-output limit and rejection mutation results with a passing crate baseline",
     ),
+    mutation_check!(
+        MutationSdkProcessOutput,
+        "timeout --kill-after=5s 12m cargo mutants --no-config --package fleetiq-protocol-sdk --file crates/protocol-sdk/src/process_output.rs --cargo-arg=--locked --all-features --baseline run --build-timeout 120 --timeout 30 --jobs 2 --cargo-test-arg=--test=process_output",
+        "Advisory SDK process-output limit mutation results with a passing public integration baseline",
+        "--cargo-test-arg=--test=process_output",
+    ),
     Check {
         id: "doctests",
         group: Group::RustTests,
@@ -725,7 +736,7 @@ mod tests {
 
     #[test]
     fn inventory_ids_are_unique_and_every_explicit_group_has_checks() {
-        assert_eq!(CHECKS.len(), 30);
+        assert_eq!(CHECKS.len(), 31);
         let ids: BTreeSet<_> = CHECKS.iter().map(|check| check.id).collect();
         assert_eq!(ids.len(), CHECKS.len());
         for group in [
@@ -739,6 +750,7 @@ mod tests {
             Group::MutationIdentifier,
             Group::MutationLiveCursor,
             Group::MutationFrameProcessing,
+            Group::MutationSdkProcessOutput,
             Group::RustIsolation,
             Group::Openapi,
             Group::Fizzbee,

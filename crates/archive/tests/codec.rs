@@ -117,7 +117,7 @@ fn rejects_parquet_that_declares_other_columns() {
     reordered.swap(0, 1);
     let mut raw_binary = declarations.clone();
     raw_binary[0] = "required binary tenant;".into();
-    let mut nested = declarations.clone();
+    let mut nested = declarations;
     nested[0] = "required group organization { required binary tenant (UTF8); }".into();
     for (schema_change, declarations) in [
         ("renamed", renamed),

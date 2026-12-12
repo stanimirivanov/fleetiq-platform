@@ -48,6 +48,7 @@ fn advisory_dispatch_choices_are_separate_from_pull_request_verification() {
             "mutation-identifier",
             "mutation-live-cursor",
             "mutation-frame-processing",
+            "mutation-sdk-process-output",
         ]
     );
     assert!(
@@ -64,7 +65,7 @@ fn advisory_dispatch_choices_are_separate_from_pull_request_verification() {
     assert_eq!(
         jobs["mutation"]["if"].as_str(),
         Some(
-            "github.event_name == 'workflow_dispatch' && (inputs.pilot == 'mutation' || inputs.pilot == 'mutation-identifier' || inputs.pilot == 'mutation-live-cursor' || inputs.pilot == 'mutation-frame-processing')"
+            "github.event_name == 'workflow_dispatch' && (inputs.pilot == 'mutation' || inputs.pilot == 'mutation-identifier' || inputs.pilot == 'mutation-live-cursor' || inputs.pilot == 'mutation-frame-processing' || inputs.pilot == 'mutation-sdk-process-output')"
         )
     );
     assert!(jobs["coverage"]["needs"].is_badvalue());
@@ -77,6 +78,7 @@ fn advisory_dispatch_choices_are_separate_from_pull_request_verification() {
         "mutation-identifier",
         "mutation-live-cursor",
         "mutation-frame-processing",
+        "mutation-sdk-process-output",
     ] {
         let command = format!("cargo xtask verify --group {choice}");
         let condition = format!("inputs.pilot == '{choice}'");
@@ -100,7 +102,8 @@ fn advisory_dispatch_choices_are_separate_from_pull_request_verification() {
              || steps.relationship.outcome == 'failure' \
              || steps.identifier.outcome == 'success' || steps.identifier.outcome == 'failure' \
              || steps.live_cursor.outcome == 'success' || steps.live_cursor.outcome == 'failure' \
-             || steps.frame_processing.outcome == 'success' || steps.frame_processing.outcome == 'failure')"
+             || steps.frame_processing.outcome == 'success' || steps.frame_processing.outcome == 'failure' \
+             || steps.sdk_process_output.outcome == 'success' || steps.sdk_process_output.outcome == 'failure')"
         )
     );
     assert_eq!(

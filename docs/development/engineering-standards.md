@@ -138,6 +138,9 @@ reproduction commands.
 - Clippy denies `std::mem::forget` on values with destructors because it
   bypasses resource cleanup. Use ordinary destruction or transfer ownership
   to the component responsible for cleanup.
+- Clippy denies `redundant_clone` in both Rust workspaces. Move an owned
+  value when the original is no longer needed, or borrow it when the receiver
+  accepts a reference.
 - Clippy denies `let _ = …` for must-use values. Handle failures through the
   established error path. For a best-effort operation, explicitly discard
   its result and document the reason when the operation does not make it clear.

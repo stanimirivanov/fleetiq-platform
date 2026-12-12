@@ -127,7 +127,7 @@ fn closed_nested_commands_reject_forged_context_invalid_types_and_unbounded_refe
         let mut bad = payload.clone();
         bad["effective_interval"]["unknown"] = json!(0);
         assert!(!check.is_valid(&bad));
-        let mut bad = payload.clone();
+        let mut bad = payload;
         bad["effective_interval"]["start_ms"] = json!("0");
         assert!(!check.is_valid(&bad));
     }

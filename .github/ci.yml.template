@@ -18,6 +18,7 @@ on:
           - mutation-identifier
           - mutation-live-cursor
           - mutation-frame-processing
+          - mutation-sdk-process-output
 
 permissions:
   contents: read
@@ -342,7 +343,7 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' && (inputs.pilot == 'mutation'
       || inputs.pilot == 'mutation-identifier' || inputs.pilot == 'mutation-live-cursor'
-      || inputs.pilot == 'mutation-frame-processing')
+      || inputs.pilot == 'mutation-frame-processing' || inputs.pilot == 'mutation-sdk-process-output')
     runs-on: ubuntu-26.04
     timeout-minutes: 15
 
@@ -375,12 +376,18 @@ jobs:
         if: inputs.pilot == 'mutation-frame-processing'
         run: @verify:mutation-frame-processing@
 
+      - name: Measure SDK process-output mutation results
+        id: sdk_process_output
+        if: inputs.pilot == 'mutation-sdk-process-output'
+        run: @verify:mutation-sdk-process-output@
+
       - name: Publish mutation evidence
         if: >-
           always() && (steps.relationship.outcome == 'success' || steps.relationship.outcome == 'failure'
           || steps.identifier.outcome == 'success' || steps.identifier.outcome == 'failure'
           || steps.live_cursor.outcome == 'success' || steps.live_cursor.outcome == 'failure'
-          || steps.frame_processing.outcome == 'success' || steps.frame_processing.outcome == 'failure')
+          || steps.frame_processing.outcome == 'success' || steps.frame_processing.outcome == 'failure'
+          || steps.sdk_process_output.outcome == 'success' || steps.sdk_process_output.outcome == 'failure')
         uses: actions/upload-artifact@@action:upload-artifact@
         with:
           name: harness-mutation
