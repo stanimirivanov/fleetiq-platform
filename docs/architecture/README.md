@@ -120,7 +120,7 @@ sequenceDiagram
     Provider-->>Browser: Redirect with code and state
     Browser->>Server: Callback + login cookie
     Server->>DB: Atomically consume bound attempt
-    Server->>Provider: Exchange code; discover keys and verify identity
+    Server->>Provider: Exchange code, discover keys and verify identity
     Server->>DB: Resolve active actor and store opaque session digest
     Server-->>Browser: 303 / + protected session cookie
     Browser->>Server: Metadata GET + session cookie
