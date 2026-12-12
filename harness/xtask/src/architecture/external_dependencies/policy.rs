@@ -131,7 +131,7 @@ pub(super) const PACKAGE_POLICIES: &[ExternalPackagePolicy] = &[
     ExternalPackagePolicy {
         name: "fleetiq-protocol-sdk",
         normal: &["serde", "sha2"],
-        development: NONE,
+        development: &["serde_json"],
         build: NONE,
     },
     ExternalPackagePolicy {
