@@ -107,6 +107,9 @@ pub use component_abi::{
 #[cfg(test)]
 mod tests;
 
+mod worker;
+mod worker_policy;
+
 mod replay;
 pub use replay::{ReplayExecutionError, replay_frame};
 
