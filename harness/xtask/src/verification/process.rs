@@ -197,6 +197,11 @@ impl Executor for System<'_> {
                         return Err("FizzBee verification requires Linux x86-64".into());
                     }
                 }
+                Prerequisite::LinuxWorkers => {
+                    if !cfg!(target_os = "linux") {
+                        return Err("release worker checks require a Linux host".into());
+                    }
+                }
                 Prerequisite::TrustedBase => {
                     if self.base.as_ref().map_err(Clone::clone)?.is_none() {
                         return Err("explicit trusted base required; use --base with the current published/event base".into());
@@ -267,7 +272,7 @@ impl Executor for System<'_> {
             let mut command = Command::new(check.program);
             command.current_dir(self.root).args(&args);
             isolate_cargo_context(&mut command);
-            match super::mutation::run(&mut command, target) {
+            match super::mutation::run(self.root, &mut command, target) {
                 Ok(mutation) => {
                     self.mutation = Some(mutation);
                     Outcome::Passed

@@ -118,6 +118,7 @@ metadata-only evidence.
 | `cargo sqlx prepare --check --workspace -- --all-targets --all-features` | Checked SQL matches the migrated database and committed `.sqlx` descriptions | T2; SQLx CLI and migrated PostgreSQL |
 | `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` | Workspace code passes the configured Rust static analysis | T2; migrated PostgreSQL for checked queries |
 | `cargo nextest run --workspace --all-features --locked --profile ci` | Complete unit/integration behavior with bounded database concurrency | T2; migrated PostgreSQL and pinned Nextest |
+| `cargo xtask verify --group wasm-release-workers` | Built release protocol workers satisfy existing success and whole-response rejection assertions | T2 for worker changes and required in PR CI. Linux with no database |
 | `cargo test --workspace --all-features --locked --doc` | Documentation and compile-fail authorization examples | T2; migrated PostgreSQL |
 | `cargo doc --workspace --no-deps --locked` | Public documentation builds with workspace rustdoc lints | T2; migrated PostgreSQL for checked queries |
 | `cargo xtask verify --check-ci` | Workflow structure and inventoried commands/tools match the template; workflow-owned action major tags satisfy repository, format, and consistency rules | T1; repository policy files; also performed before each runner group |
@@ -126,8 +127,8 @@ metadata-only evidence.
 
 The T2 commands, order, and unavailable-check protocol are canonical in
 [CONTRIBUTING.md](../../CONTRIBUTING.md#verification). CI starts the independent
-architecture, supply-chain, database-backed Rust, OpenAPI, and local Compose
-jobs on the candidate revision. The architecture job runs repository and
+architecture, supply-chain, database-backed Rust, release-worker, OpenAPI,
+and local Compose jobs on the candidate revision. The architecture job runs repository and
 dependency policy before its scanner setup, then runs the full T1 group. The
 [dependency management guide](dependency-management.md) records tool versions,
 exceptions, and update review.

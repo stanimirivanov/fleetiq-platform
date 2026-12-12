@@ -1,3 +1,5 @@
+use std::error::Error;
+
 use fleetiq_domain::IdentifierError;
 use fleetiq_protocol_host::{FramePoll, FrameProcessingValidationError, StagedReply};
 use fleetiq_protocol_sdk::{
@@ -51,7 +53,6 @@ fn one_turn_preserves_frame_identity_and_ordered_effects_and_reports() {
     assert_eq!(processed.framing_report(), expected_framing_report);
     assert_eq!(processed.processing_report(), expected_processing_report);
     assert_eq!(state.as_bytes(), b"next");
-    assert_eq!(input.as_bytes(), b"de");
     let debug = format!("{processed:?}");
     assert!(!debug.contains("abc"));
 
@@ -79,6 +80,11 @@ fn one_turn_preserves_frame_identity_and_ordered_effects_and_reports() {
     assert_eq!(&*bytes, b"commit");
     assert_eq!(release, ReplyRelease::AfterDurableAcceptance);
     assert_eq!(ready.as_bytes(), b"ready");
+    assert_eq!(
+        input.as_bytes(),
+        b"de",
+        "successful session turn should consume exactly one frame"
+    );
 }
 
 #[test]
@@ -132,6 +138,11 @@ fn framing_failure_preserves_state_and_unread_input() {
         .run_component_session_turn(&component, budgets(), &gate(), &mut state, &mut input)
         .unwrap_err();
 
+    assert!(
+        error
+            .source()
+            .is_some_and(<dyn Error>::is::<ProtocolFramePollError>)
+    );
     assert!(matches!(
         error,
         ProtocolSessionTurnError::Framing(ProtocolFramePollError::Invocation(
@@ -152,6 +163,11 @@ fn processing_rejection_returns_the_consumed_frame_and_preserves_state() {
         .run_component_session_turn(&component, budgets(), &gate(), &mut state, &mut input)
         .unwrap_err();
 
+    assert!(
+        error
+            .source()
+            .is_some_and(<dyn Error>::is::<ProtocolFrameProcessingError>)
+    );
     assert!(matches!(
         error,
         ProtocolSessionTurnError::Processing {

@@ -38,6 +38,8 @@
     {"id": "mutation-live-cursor", "paired_guide": "rust-acceptance", "remediation": "docs/development/verification.md#live-cursor-mutation-pilot", "blocking": true},
     {"id": "mutation-frame-processing", "paired_guide": "rust-acceptance", "remediation": "docs/development/verification.md#frame-processing-mutation-pilot", "blocking": true},
     {"id": "mutation-sdk-process-output", "paired_guide": "rust-acceptance", "remediation": "docs/development/verification.md#sdk-process-output-mutation-pilot", "blocking": true},
+    {"id": "mutation-wasm-session-turn", "paired_guide": "rust-acceptance", "remediation": "docs/development/verification.md#wasm-session-turn-mutation-pilot", "blocking": true},
+    {"id": "wasm-release-workers", "paired_guide": "rust-acceptance", "remediation": "docs/development/verification.md#release-linux-workers", "blocking": true},
     {"id": "coverage", "paired_guide": "rust-acceptance", "remediation": "docs/development/verification.md#application-coverage-pilot", "blocking": true},
     {"id": "doctests", "paired_guide": "rust-acceptance", "remediation": "docs/development/verification.md#parallel-test-execution-and-coverage", "blocking": true},
     {"id": "docs", "paired_guide": "rust-acceptance", "remediation": "docs/development/engineering-standards.md#documentation-and-modules", "blocking": true},

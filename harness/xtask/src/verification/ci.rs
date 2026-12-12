@@ -65,7 +65,9 @@ fn render(template: &str, workflow: &str) -> Result<String, String> {
         Group::MutationLiveCursor,
         Group::MutationFrameProcessing,
         Group::MutationSdkProcessOutput,
+        Group::MutationWasmSessionTurn,
         Group::RustIsolation,
+        Group::WasmReleaseWorkers,
         Group::Openapi,
         Group::Fizzbee,
     ] {

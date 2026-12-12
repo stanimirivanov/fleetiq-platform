@@ -49,6 +49,7 @@ fn advisory_dispatch_choices_are_separate_from_pull_request_verification() {
             "mutation-live-cursor",
             "mutation-frame-processing",
             "mutation-sdk-process-output",
+            "mutation-wasm-session-turn",
         ]
     );
     assert!(
@@ -65,7 +66,7 @@ fn advisory_dispatch_choices_are_separate_from_pull_request_verification() {
     assert_eq!(
         jobs["mutation"]["if"].as_str(),
         Some(
-            "github.event_name == 'workflow_dispatch' && (inputs.pilot == 'mutation' || inputs.pilot == 'mutation-identifier' || inputs.pilot == 'mutation-live-cursor' || inputs.pilot == 'mutation-frame-processing' || inputs.pilot == 'mutation-sdk-process-output')"
+            "github.event_name == 'workflow_dispatch' && (inputs.pilot == 'mutation' || inputs.pilot == 'mutation-identifier' || inputs.pilot == 'mutation-live-cursor' || inputs.pilot == 'mutation-frame-processing' || inputs.pilot == 'mutation-sdk-process-output' || inputs.pilot == 'mutation-wasm-session-turn')"
         )
     );
     assert!(jobs["coverage"]["needs"].is_badvalue());
@@ -79,6 +80,7 @@ fn advisory_dispatch_choices_are_separate_from_pull_request_verification() {
         "mutation-live-cursor",
         "mutation-frame-processing",
         "mutation-sdk-process-output",
+        "mutation-wasm-session-turn",
     ] {
         let command = format!("cargo xtask verify --group {choice}");
         let condition = format!("inputs.pilot == '{choice}'");
@@ -103,7 +105,8 @@ fn advisory_dispatch_choices_are_separate_from_pull_request_verification() {
              || steps.identifier.outcome == 'success' || steps.identifier.outcome == 'failure' \
              || steps.live_cursor.outcome == 'success' || steps.live_cursor.outcome == 'failure' \
              || steps.frame_processing.outcome == 'success' || steps.frame_processing.outcome == 'failure' \
-             || steps.sdk_process_output.outcome == 'success' || steps.sdk_process_output.outcome == 'failure')"
+             || steps.sdk_process_output.outcome == 'success' || steps.sdk_process_output.outcome == 'failure' \
+             || steps.wasm_session_turn.outcome == 'success' || steps.wasm_session_turn.outcome == 'failure')"
         )
     );
     assert_eq!(
@@ -784,6 +787,53 @@ fn rust_evidence_retains_alert_selection_measurements() {
 }
 
 #[test]
+fn release_wasm_worker_checks_are_required_and_independent_of_postgres() {
+    use crate::verification::catalogue::{Group, Prerequisite, Tool};
+
+    let workflow = generated();
+    let yaml = yaml_rust2::YamlLoader::load_from_str(&workflow).unwrap();
+    let jobs = &yaml[0]["jobs"];
+    let job = &jobs["wasm-release-workers"];
+    assert_eq!(
+        job["if"].as_str(),
+        Some("github.event_name == 'pull_request'")
+    );
+    assert_eq!(job["runs-on"].as_str(), Some("ubuntu-26.04"));
+    assert!(job["needs"].is_badvalue());
+    assert!(job["services"].is_badvalue());
+    assert!(job["env"].is_badvalue());
+    assert!(job["steps"].as_vec().unwrap().iter().any(|step| {
+        step["run"].as_str() == Some("cargo xtask verify --group wasm-release-workers")
+    }));
+
+    let mut checks = Group::parse("wasm-release-workers")
+        .expect("catalogue group for the release Linux workers")
+        .checks();
+    let check = checks.next().expect("release Linux worker check");
+    assert!(checks.next().is_none());
+    assert_eq!(
+        check.command,
+        "cargo test --release --locked --package fleetiq-protocol-wasm --test process_output"
+    );
+    assert_eq!(check.prerequisites, &[Prerequisite::LinuxWorkers]);
+    assert_eq!(check.tools, &[Tool::Rust]);
+
+    assert!(
+        jobs["rust"]["needs"]
+            .as_vec()
+            .unwrap()
+            .iter()
+            .any(|shard| { shard.as_str() == Some("wasm-release-workers") })
+    );
+    assert!(
+        jobs["rust"]["steps"][0]["if"]
+            .as_str()
+            .unwrap()
+            .contains("needs.wasm-release-workers.result != 'success'")
+    );
+}
+
+#[test]
 fn rust_rollup_waits_for_each_shard_and_rejects_non_success() {
     let candidate = generated();
     let yaml = yaml_rust2::YamlLoader::load_from_str(&candidate).unwrap();
@@ -796,7 +846,10 @@ fn rust_rollup_waits_for_each_shard_and_rejects_non_success() {
         .iter()
         .map(|name| name.as_str().unwrap())
         .collect();
-    assert_eq!(dependencies, shards);
+    assert_eq!(
+        dependencies,
+        [shards[0], shards[1], shards[2], "wasm-release-workers"]
+    );
     assert_eq!(rollup["name"].as_str(), Some("Rust quality gate"));
     assert_eq!(
         rollup["if"].as_str(),

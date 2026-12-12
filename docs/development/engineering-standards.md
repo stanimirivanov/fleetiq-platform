@@ -167,9 +167,10 @@ meaningful errors, and safety or concurrency behavior. Examples are compiled
 when practical and included only when they clarify correct use. Comments explain
 reasons, compatibility, ownership, query shape, or non-obvious limits.
 
-Crate roots use `//!` documentation for the crate contract. A crate README is
-added only for independent setup, configuration, deployment, publication, or
-external contribution. Do not duplicate rustdoc in a README.
+Crate roots use `//!` documentation for the crate contract. The shared
+rustdoc policy enforces that requirement for libraries and binaries.
+A crate README is added only for independent setup, configuration, deployment,
+publication, or external contribution. Do not duplicate rustdoc in a README.
 
 Put executable documentation examples on public items. Rustdoc rejects
 doctests on private items in both workspaces.
