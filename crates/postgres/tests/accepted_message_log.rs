@@ -211,3 +211,6 @@ fn pending_message(
         AcceptedPayload::new(payload),
     )
 }
+
+#[path = "accepted_message_log/first_receipt_trace.rs"]
+mod first_receipt_trace;
