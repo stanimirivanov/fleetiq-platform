@@ -58,6 +58,7 @@ pub use bootstrap::{
 };
 pub use browser_identity::{BrowserIdentityConfig, BrowserIdentityConfigError};
 pub use command::{ProcessCommand, ProcessCommandError};
+use config::AuthenticationMode;
 pub use config::{ServerConfig, ServerConfigError};
 pub use health::health_router;
 pub use http_api::api_router;
@@ -69,57 +70,62 @@ use sqlx::PgPool;
 
 /// Selects one HTTP authentication mode at the composition boundary.
 async fn application_router(pool: PgPool, config: &ServerConfig) -> Result<Router, ServerError> {
-    let mut router = Router::new().merge(health_router(pool.clone()));
-    if let Some(browser) = config.browser_identity() {
-        let provider = browser_identity::OidcClient::discover(browser.clone())
-            .await
-            .map_err(|_| ServerError::BrowserIdentityStartup)?;
-        let authentication =
-            browser_identity::BrowserRequestAuthenticator::new(pool.clone(), browser);
-        let mutation = mutation_guard::MutationGuard::Browser {
-            public_origin: browser.public_origin().to_owned(),
-        };
-        router = router
-            .merge(restore_routes::router(
-                pool.clone(),
-                authentication.clone(),
-                mutation.clone(),
-                config.archive().cloned(),
-            ))
-            .merge(protected_application_router(
-                pool.clone(),
-                authentication,
-                mutation,
-            ))
-            .merge(browser_identity::postgres_browser_router(
-                pool,
-                browser.clone(),
-                provider,
-            ));
-    } else if let Some(review) = config.token_review() {
-        let authentication = fleetiq_access::CallerAuthenticationService::new(
-            kubernetes_token_review::KubernetesTokenReviewer::new(review.clone())?,
-            fleetiq_postgres::PostgresActorIdentityResolver::new(pool.clone()),
-        );
-        router = router.merge(current_state::router(pool, authentication));
-    } else if let Some(bearer) = config.bearer_identity() {
-        let authentication = fleetiq_access::CallerAuthenticationService::new(
-            bearer_authentication::ConfiguredBearerAuthenticator::new(bearer.clone()),
-            fleetiq_postgres::PostgresActorIdentityResolver::new(pool.clone()),
-        );
-        router = router
-            .merge(restore_routes::router(
-                pool.clone(),
-                authentication.clone(),
-                mutation_guard::MutationGuard::Workload,
-                config.archive().cloned(),
-            ))
-            .merge(protected_application_router(
-                pool,
-                authentication,
-                mutation_guard::MutationGuard::Workload,
-            ));
-    }
+    let router = Router::new().merge(health_router(pool.clone()));
+    let router = match config.authentication() {
+        AuthenticationMode::Unconfigured => router,
+        AuthenticationMode::Browser(browser) => {
+            let provider = browser_identity::OidcClient::discover(browser.clone())
+                .await
+                .map_err(|_| ServerError::BrowserIdentityStartup)?;
+            let authentication =
+                browser_identity::BrowserRequestAuthenticator::new(pool.clone(), browser);
+            let mutation = mutation_guard::MutationGuard::Browser {
+                public_origin: browser.public_origin().to_owned(),
+            };
+            router
+                .merge(restore_routes::router(
+                    pool.clone(),
+                    authentication.clone(),
+                    mutation.clone(),
+                    config.archive().cloned(),
+                ))
+                .merge(protected_application_router(
+                    pool.clone(),
+                    authentication,
+                    mutation,
+                ))
+                .merge(browser_identity::postgres_browser_router(
+                    pool,
+                    browser.clone(),
+                    provider,
+                ))
+        }
+        AuthenticationMode::TokenReview(review) => {
+            let authentication = fleetiq_access::CallerAuthenticationService::new(
+                kubernetes_token_review::KubernetesTokenReviewer::new(review.as_ref().clone())?,
+                fleetiq_postgres::PostgresActorIdentityResolver::new(pool.clone()),
+            );
+            router.merge(current_state::router(pool, authentication))
+        }
+        AuthenticationMode::Bearer(bearer) => {
+            let authentication = fleetiq_access::CallerAuthenticationService::new(
+                bearer_authentication::ConfiguredBearerAuthenticator::new(bearer.clone()),
+                fleetiq_postgres::PostgresActorIdentityResolver::new(pool.clone()),
+            );
+            router
+                .merge(restore_routes::router(
+                    pool.clone(),
+                    authentication.clone(),
+                    mutation_guard::MutationGuard::Workload,
+                    config.archive().cloned(),
+                ))
+                .merge(protected_application_router(
+                    pool,
+                    authentication,
+                    mutation_guard::MutationGuard::Workload,
+                ))
+        }
+    };
     Ok(router.merge(api_router()))
 }
 

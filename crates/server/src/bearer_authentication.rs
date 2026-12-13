@@ -45,10 +45,12 @@ mod tests {
     use crate::ServerConfig;
 
     #[tokio::test]
-    async fn accepts_only_the_configured_credential() {
+    async fn accepts_only_the_replacement_credential() {
         let token = "a".repeat(64);
         let config = ServerConfig::from_values("postgres://localhost/test", "127.0.0.1:0")
             .expect("valid server configuration")
+            .with_bearer_identity("b".repeat(64), "workload", "previous-reader")
+            .expect("valid original bearer configuration")
             .with_bearer_identity(&token, "workload", "reader")
             .expect("valid bearer configuration");
         let authenticator = ConfiguredBearerAuthenticator::new(
@@ -58,7 +60,8 @@ mod tests {
                 .clone(),
         );
 
-        assert!(authenticator.authenticate(&token).await.unwrap().is_some());
+        let identity = authenticator.authenticate(&token).await.unwrap().unwrap();
+        assert_eq!(identity.subject().as_str(), "reader");
         assert!(
             authenticator
                 .authenticate(&"b".repeat(64))

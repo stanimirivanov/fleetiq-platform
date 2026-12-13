@@ -214,3 +214,46 @@ async fn invalid_missing_empty_mixed_and_oversized_ca_files_fail_closed()
     fixture.close().await?;
     Ok(())
 }
+
+#[tokio::test]
+async fn configured_browser_listener_uses_replacement_provider_and_mounts_guarded_routes()
+-> Result<(), Box<dyn Error>> {
+    use axum::{
+        body::Body,
+        http::{Request, StatusCode},
+    };
+    use tower::ServiceExt;
+
+    let fixture = Fixture::start().await?;
+    let untrusted = fixture.config();
+    let trusted = untrusted
+        .clone()
+        .with_additional_ca_bundle(fixture.bundle(&fixture.pem))?;
+    let config = crate::ServerConfig::from_values("postgres://unused/test", "127.0.0.1:0")?
+        .with_browser_identity(untrusted)?
+        .with_browser_identity(trusted)?;
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .connect_lazy("postgres://unused:unused@127.0.0.1:1/unused")?;
+    let router = crate::application_router(pool, &config).await?;
+
+    for (method, path, expected) in [
+        ("GET", "/api/v1", StatusCode::OK),
+        ("GET", "/api/v1/auth/session", StatusCode::UNAUTHORIZED),
+        ("POST", "/api/v1/auth/logout", StatusCode::FORBIDDEN),
+        ("GET", "/api/v1/me/tenants", StatusCode::UNAUTHORIZED),
+    ] {
+        let response = router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(method)
+                    .uri(path)
+                    .body(Body::empty())?,
+            )
+            .await?;
+        assert_eq!(response.status(), expected, "{method} {path}");
+    }
+
+    fixture.close().await?;
+    Ok(())
+}
