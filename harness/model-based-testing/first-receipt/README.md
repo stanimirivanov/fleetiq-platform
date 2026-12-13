@@ -70,6 +70,29 @@ accepted both captured traces and rejected the misclassified duplicate with
 including live Quint generation and excluding the probe's Cargo build. The probe
 consumed observations that the SQLx test had already collected.
 
+To repeat the probe, capture the replay command's combined output and save the
+JSON arrays from the `first receipt trace (exact)` and
+`first receipt trace (conflict)` lines as `exact.json` and `conflict.json`.
+Take the arrays from the live test output so the comparison uses PostgreSQL
+observations.
+
+1. In a scratch Cargo project outside this workspace, depend on
+   `quint-connect = "=0.1.2"`, `serde` with `derive`, and `serde_json`.
+   Use the pinned [Connect driver example][connect-driver] for the trait setup.
+2. Deserialize the array into states with the five string fields `phase`,
+   `retry`, `receipt`, `first_result`, and `retry_result`. Configure
+   `Driver::config` with `state: &["state"]`. In `Driver::step`, advance the
+   captured-state iterator once per action, including initialization, and
+   return that state from `State::from_driver`.
+3. With Quint 0.35.0 on `PATH`, call `runner::run_test` with the absolute path
+   to `first_receipt.qnt`, seed `"623"`, `max_samples: Some(1)`, and
+   `max_steps: Some(3)`. Use `initExact` for `exact.json` and `initConflict`
+   for `conflict.json`. Both runs should exit successfully.
+4. Repeat `initExact` with `.[-1].retry_result = "appended"` applied to the
+   captured array using `jq`. This run should return `State invariant failed`.
+
+[connect-driver]: https://docs.rs/crate/quint-connect/0.1.2/source/examples/two_phase_commit/mbt.rs
+
 Connect provides action dispatch and state comparison through a synchronous Rust
 `Driver::step`. Its released runner starts a `quint` subprocess through `PATH`
 and owns the generated trace replay internally. Reusing the PostgreSQL driver

@@ -114,10 +114,10 @@ async fn record_trace(
     .execute(pool)
     .await?;
     let mut controller = pool.begin().await?;
-    sqlx::query("SELECT pg_advisory_xact_lock(623)")
+    sqlx::query!("SELECT pg_advisory_xact_lock(623)")
         .execute(&mut *controller)
         .await?;
-    let controller_pid = sqlx::query_scalar("SELECT pg_backend_pid()")
+    let controller_pid = sqlx::query_scalar!("SELECT pg_backend_pid() AS \"pid!\"")
         .fetch_one(&mut *controller)
         .await?;
     let initial = pending_state("initial", retry_kind, &read_receipt(pool, original).await?);
@@ -210,17 +210,19 @@ async fn wait_for_blocked_backend(
         loop {
             // Each query is a fresh statement, so activity state is never
             // cached inside the advisory-lock controller's transaction.
-            let pid = sqlx::query_scalar(indoc::indoc! { r"
-                SELECT activity.pid
+            let pid = sqlx::query_scalar!(
+                r#"
+                SELECT activity.pid AS "pid!"
                 FROM pg_stat_activity AS activity
                     JOIN pg_locks AS lock ON lock.pid = activity.pid
                 WHERE activity.datname = current_database()
                     AND lock.locktype = $1
                     AND NOT lock.granted
                     AND $2 = ANY (pg_blocking_pids (activity.pid))
-                " })
-            .bind(lock_type)
-            .bind(blocker)
+                "#,
+                lock_type,
+                blocker
+            )
             .fetch_optional(pool)
             .await?;
             if let Some(pid) = pid {
@@ -235,7 +237,8 @@ async fn wait_for_blocked_backend(
 }
 
 async fn read_receipt(pool: &PgPool, original: &PendingAcceptedMessage) -> sqlx::Result<String> {
-    let rows = sqlx::query_as::<_, (String, String, String, i64, Vec<u8>)>(indoc::indoc! { r"
+    let rows = sqlx::query!(
+        r#"
         SELECT device_asset_id,
             protocol_package_id,
             protocol_package_version,
@@ -244,20 +247,22 @@ async fn read_receipt(pool: &PgPool, original: &PendingAcceptedMessage) -> sqlx:
         FROM ingestion.accepted_messages
         WHERE tenant_id = $1
             AND message_id = $2
-        " })
-    .bind(original.tenant_id().as_str())
-    .bind(original.id().as_str())
+        "#,
+        original.tenant_id().as_str(),
+        original.id().as_str()
+    )
     .fetch_all(pool)
     .await?;
     Ok(match rows.as_slice() {
         [] => "absent".into(),
-        [(device, package, version, received_at, payload)]
-            if device == original.device_asset_id().as_str()
-                && package == original.protocol_package().id().as_str()
-                && version == original.protocol_package().version().as_str()
-                && payload == original.payload().as_bytes() =>
+        [receipt]
+            if receipt.device_asset_id == original.device_asset_id().as_str()
+                && receipt.protocol_package_id == original.protocol_package().id().as_str()
+                && receipt.protocol_package_version
+                    == original.protocol_package().version().as_str()
+                && receipt.payload == original.payload().as_bytes() =>
         {
-            format!("original_at_{received_at}_ms")
+            format!("original_at_{}_ms", receipt.received_at_ms)
         }
         _ => "unexpected_durable_receipt".into(),
     })
