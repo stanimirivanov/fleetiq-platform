@@ -26,11 +26,10 @@ async fn checked_startup_and_retained_data_survive_the_released_schema_upgrade(
     let released = read_ledger(&pool).await?;
     assert_eq!(released.len(), RELEASED_MIGRATION_COUNT);
     assert!(released.iter().all(|(_, _, success)| *success));
-    let fingerprint: String = sqlx::query_scalar(
-        "SELECT encode(sha256(convert_to(string_agg(
-            version::text || ':' || encode(checksum, 'hex') || chr(10), '' ORDER BY version
-        ), 'UTF8')), 'hex') FROM public._sqlx_migrations",
-    )
+    let fingerprint: String = sqlx::query_scalar(indoc::indoc! { r"
+        SELECT encode(sha256 (convert_to(string_agg(version::text || ':' || encode(checksum, 'hex') || chr(10), '' ORDER BY version), 'UTF8')), 'hex')
+        FROM public._sqlx_migrations
+        " })
     .fetch_one(&pool)
     .await?;
     assert_eq!(
@@ -91,13 +90,15 @@ async fn read_ledger(pool: &PgPool) -> sqlx::Result<Vec<(i64, String, bool)>> {
 }
 
 async fn assert_retained_history(pool: &PgPool) -> Result<(), Box<dyn Error>> {
-    let history: Vec<(String, String, i64, i64, i64)> = sqlx::query_as(
-        "SELECT change.tenant_id, change.binding_id, change.event_at_ms,
-                change.resolution_known_at_ms, observation.value_integer
-         FROM history.asset_property_changes AS change
-         JOIN ingestion.decoded_observations AS observation USING
-              (tenant_id, message_id, protocol_package_id, protocol_package_version, output_index)",
-    )
+    let history: Vec<(String, String, i64, i64, i64)> = sqlx::query_as(indoc::indoc! { r"
+        SELECT change.tenant_id,
+            change.binding_id,
+            change.event_at_ms,
+            change.resolution_known_at_ms,
+            observation.value_integer
+        FROM history.asset_property_changes AS change
+            JOIN ingestion.decoded_observations AS observation USING (tenant_id, message_id, protocol_package_id, protocol_package_version, output_index)
+        " })
     .fetch_all(pool)
     .await?;
     assert_eq!(
@@ -144,12 +145,24 @@ async fn assert_retained_receipts(pool: &PgPool) -> Result<(), Box<dyn Error>> {
         );
     }
 
-    let cross_tenant_reference = sqlx::query(
-        "INSERT INTO ingestion.accepted_messages
-            (tenant_id, message_id, device_asset_id, protocol_package_id,
-             protocol_package_version, received_at_ms, payload)
-         VALUES ('tenant-b', 'cross-tenant', 'gateway-a', 'vendor.protocol', '1', 4000, 'frame')",
-    )
+    let cross_tenant_reference = sqlx::query(indoc::indoc! { r"
+        INSERT INTO ingestion.accepted_messages (
+            tenant_id,
+            message_id,
+            device_asset_id,
+            protocol_package_id,
+            protocol_package_version,
+            received_at_ms,
+            payload)
+        VALUES (
+            'tenant-b',
+            'cross-tenant',
+            'gateway-a',
+            'vendor.protocol',
+            '1',
+            4000,
+            'frame')
+        " })
     .execute(pool)
     .await;
     assert!(
