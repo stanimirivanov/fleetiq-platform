@@ -16,7 +16,7 @@ fleetiq-protocol-sdk = { path = "../protocol-sdk" }
 fleetiq-telemetry = { path = "../telemetry" }
 
 [dev-dependencies]
-tokio.workspace = true
+tokio = { workspace = true, features = ["macros", "rt"] }
 
 [lints]
 workspace = true

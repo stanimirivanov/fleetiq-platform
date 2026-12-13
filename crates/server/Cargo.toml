@@ -34,7 +34,7 @@ serde_json.workspace = true
 serde.workspace = true
 sqlx.workspace = true
 subtle.workspace = true
-tokio = { workspace = true, features = ["process", "io-util", "sync"] }
+tokio = { workspace = true, features = ["io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
 
 [dev-dependencies]
 indoc.workspace = true
@@ -45,7 +45,7 @@ tower.workspace = true
 # Real TLS fixtures generate ephemeral keys; neither dependency enters runtime.
 rcgen = { version = "=0.14.11", default-features = false, features = ["crypto", "ring", "pem"] }
 tokio-rustls = { version = "=0.26.6", default-features = false, features = ["ring", "tls12"] }
-tokio = { workspace = true, features = ["io-util", "sync", "test-util"] }
+tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true

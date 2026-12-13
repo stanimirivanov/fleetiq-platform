@@ -8,7 +8,8 @@ use super::*;
 // Archive owns bytes/parquet/SHA-256; history owns exact BigDecimal summaries.
 // The SQL audit adds server test-only indoc and harness proc-macro2 spans.
 // The private output contract adds SDK test-only serde_json.
-const REVIEWED_EXTERNAL_EDGES: usize = 67;
+// Archive tests own Tokio features for loopback TCP fixtures.
+const REVIEWED_EXTERNAL_EDGES: usize = 68;
 
 #[test]
 fn current_workspace_matches_exact_external_ownership() {
