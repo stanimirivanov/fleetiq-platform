@@ -1,6 +1,6 @@
 //! Fixed browser administration workflow with opt-in Schemathesis validation.
 
-use std::{process::Stdio, time::Duration};
+use std::{env, io, process::Stdio, time::Duration};
 
 use tokio::{io::AsyncWriteExt, process::Command, time::timeout};
 
@@ -88,20 +88,54 @@ async fn check_schemas(capture: &Value) -> Result<(), Box<dyn Error>> {
         env!("CARGO_MANIFEST_DIR"),
         "/../../scripts/schemathesis-pilot.py"
     );
+    let payload = serde_json::to_vec(capture)?;
+    let environment = ["PATH", "HOME", "XDG_CACHE_HOME", "UV_CACHE_DIR"]
+        .into_iter()
+        .filter_map(|name| env::var_os(name).map(|value| (name, value)));
     let mut validator = Command::new("uv")
-        .args(["run", "--offline", "--script", script])
-        .env_remove("DATABASE_URL")
+        .args([
+            "run",
+            "--offline",
+            "--locked",
+            "--no-config",
+            "--script",
+            script,
+        ])
+        .env_clear()
+        .envs(environment)
         .stdin(Stdio::piped())
+        .process_group(0)
         .kill_on_drop(true)
         .spawn()?;
-    {
+    let group = format!("-{}", validator.id().ok_or("validator PID unavailable")?);
+    let result = timeout(Duration::from_secs(30), async {
         let mut input = validator
             .stdin
             .take()
-            .ok_or("validator stdin unavailable")?;
-        input.write_all(&serde_json::to_vec(capture)?).await?;
-    }
-    let status = timeout(Duration::from_secs(30), validator.wait()).await??;
+            .ok_or_else(|| io::Error::other("validator stdin unavailable"))?;
+        input.write_all(&payload).await?;
+        drop(input);
+        validator.wait().await
+    })
+    .await;
+    let status = match result {
+        Ok(Ok(status)) => status,
+        failed => {
+            // uv supervises Python. End both processes before leaving the test.
+            let group_status = Command::new("kill")
+                .args(["-KILL", "--", &group])
+                .env_clear()
+                .envs(env::var_os("PATH").map(|path| ("PATH", path)))
+                .stderr(Stdio::null())
+                .status()
+                .await;
+            validator.kill().await?;
+            if !group_status?.success() {
+                return Err("could not end the local validator process group".into());
+            }
+            failed.map_err(|_| "local schema validator exceeded 30 seconds")??
+        }
+    };
     assert!(status.success(), "local schema validator failed: {status}");
     Ok(())
 }

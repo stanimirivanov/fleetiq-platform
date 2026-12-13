@@ -1,11 +1,12 @@
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["schemathesis==4.32.4"]
+# dependencies = ["requests", "schemathesis==4.32.4"]
 # ///
 
 """Validate fixed tenant administration exchanges captured by the router pilot."""
 
 import json
+import platform
 from pathlib import Path
 import sys
 
@@ -35,7 +36,8 @@ def main():
     capture = json.load(sys.stdin)
 
     request_body = next(provision.get_bodies_for_media_type("application/json"))
-    if not request_body.is_valid(capture["provision_request"]):
+    requested = capture["provision_request"]
+    if not request_body.is_valid(requested):
         sys.exit("provisionTenant request violated its JSON schema")
 
     for method, operation, status, saved in (
@@ -47,12 +49,19 @@ def main():
         if not operation.is_valid_response(response(method, **saved)):
             sys.exit(f"{operation.label} response violated its JSON schema")
 
-    altered = capture["catalogue_response"]["body"].copy()
+    provisioned = capture["provision_response"]["body"]
+    listed = capture["catalogue_response"]["body"]
+    expected_tenant = {"tenant_id": requested["tenant_id"], "state": "active"}
+    if provisioned["outcome"] != "provisioned" or expected_tenant not in listed["tenants"]:
+        sys.exit("Newly provisioned tenant was not active in catalogue read-back")
+
+    altered = listed.copy()
     del altered["next_after"]
     if catalogue.is_valid_response(response("GET", 200, "application/json", altered)):
         sys.exit("Negative control unexpectedly accepted a missing next_after")
 
-    print(f"Schemathesis {schemathesis.__version__}: POST 201 and GET 200 schemas passed")
+    print(f"Schemathesis {schemathesis.__version__} on Python {platform.python_version()}")
+    print("POST 201 and GET 200 schemas passed with the requested tenant active in read-back")
     print("Negative control: GET 200 rejected after removing required next_after")
 
 

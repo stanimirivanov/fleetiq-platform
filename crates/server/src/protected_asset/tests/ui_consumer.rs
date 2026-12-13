@@ -1,6 +1,6 @@
 //! Execute the asset catalogue requests used by the pinned `FleetIQ` UI.
 
-use std::{env, fs};
+use std::{env, fs::File, io::Read};
 
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -11,6 +11,7 @@ const OPERATION: &str = "/api/v1/tenants/{tenant_id}/assets";
 const TENANT: &str = "tenant-a";
 const PUBLISHED: &str = include_str!("../../../../../contracts/http/dist/openapi.json");
 // fleetiq-ui d4c9b1af241ffeabb59b112ff318cf034066a70f, contracts/http/source.json.
+const UI_PIN_MAX_BYTES: u64 = 1_048_576;
 const UI_PIN_SHA256: &str = "da4bcd28f497adbbfd2ca10f6280cb233480190bc98ef54bd60211e3465d106d";
 
 #[tokio::test]
@@ -18,7 +19,13 @@ const UI_PIN_SHA256: &str = "da4bcd28f497adbbfd2ca10f6280cb233480190bc98ef54bd60
 async fn asset_catalogue_matches_pinned_ui_contract() -> Result<(), Box<dyn Error>> {
     let path =
         env::var_os("FLEETIQ_UI_CONTRACT").ok_or("set FLEETIQ_UI_CONTRACT to the UI snapshot")?;
-    let pinned = fs::read(path)?;
+    let mut pinned = Vec::new();
+    File::open(path)?
+        .take(UI_PIN_MAX_BYTES + 1)
+        .read_to_end(&mut pinned)?;
+    if u64::try_from(pinned.len())? > UI_PIN_MAX_BYTES {
+        return Err("the UI snapshot exceeds its size limit".into());
+    }
     assert_eq!(
         crate::hex::encode(&Sha256::digest(&pinned)),
         UI_PIN_SHA256,
@@ -28,24 +35,28 @@ async fn asset_catalogue_matches_pinned_ui_contract() -> Result<(), Box<dyn Erro
         ("platform bundle", serde_json::from_str::<Value>(PUBLISHED)?),
         ("UI pin", serde_json::from_slice::<Value>(&pinned)?),
     ];
-    let app = router(
+    let app = router_with_assets(
         Some(actor()),
         Ok(AccessDecision::Allow),
-        Some(sample_asset()),
+        vec![sample_asset(), sample_asset_with_id("asset-2")],
         Calls::default(),
     );
     let base = format!("/api/v1/tenants/{TENANT}/assets");
 
-    for (limit, after, credential, expected) in [
-        (Some(1_u8), None, Some(TOKEN), StatusCode::OK),
-        (Some(1), Some("asset-1"), Some(TOKEN), StatusCode::OK),
-        (None, None, None, StatusCode::UNAUTHORIZED),
+    let limit = 1_u8;
+    let mut cursor: Option<String> = None;
+    for (credential, expected, use_cursor) in [
+        (Some(TOKEN), StatusCode::OK, false),
+        (Some(TOKEN), StatusCode::OK, true),
+        (None, StatusCode::UNAUTHORIZED, false),
     ] {
-        let path = match (limit, after) {
-            (Some(limit), Some(after)) => format!("{base}?limit={limit}&after={after}"),
-            (Some(limit), None) => format!("{base}?limit={limit}"),
-            _ => base.clone(),
-        };
+        let after = use_cursor.then(|| cursor.as_deref().expect("first page cursor"));
+        let mut query = url::form_urlencoded::Serializer::new(String::new());
+        query.append_pair("limit", &limit.to_string());
+        if let Some(after) = after {
+            query.append_pair("after", after);
+        }
+        let path = format!("{base}?{}", query.finish());
         let observed = app.clone().oneshot(request(&path, credential)).await?;
         assert_eq!(observed.status(), expected, "{path}");
         let media = observed.headers()[header::CONTENT_TYPE]
@@ -60,7 +71,7 @@ async fn asset_catalogue_matches_pinned_ui_contract() -> Result<(), Box<dyn Erro
                 .expect("listAssets parameters");
             for (field, location, value) in [
                 ("tenant_id", "path", Some(json!(TENANT))),
-                ("limit", "query", limit.map(|value| json!(value))),
+                ("limit", "query", Some(json!(limit))),
                 ("after", "query", after.map(|value| json!(value))),
             ] {
                 let parameter = parameters
@@ -84,12 +95,17 @@ async fn asset_catalogue_matches_pinned_ui_contract() -> Result<(), Box<dyn Erro
                 "{name}: {path} response must satisfy its {expected} {media} schema"
             );
         }
-        if after.is_some() {
-            assert_eq!(body, json!({"assets": [], "next_after": null}));
-        } else if credential.is_some() {
-            assert_eq!(body["assets"][0]["id"], "asset-1");
+        if expected == StatusCode::OK {
+            assert_eq!(body["assets"].as_array().expect("assets").len(), 1);
+            let expected_id = if use_cursor { "asset-2" } else { "asset-1" };
+            assert_eq!(body["assets"][0]["id"], expected_id);
             assert_eq!(body["assets"][0]["tenant_id"], TENANT);
-            assert_eq!(body["next_after"], Value::Null);
+            if use_cursor {
+                assert_eq!(body["next_after"], Value::Null);
+            } else {
+                cursor = body["next_after"].as_str().map(str::to_owned);
+                assert_eq!(cursor.as_deref(), Some("asset-1"));
+            }
         } else {
             assert_eq!(body["status"], 401);
         }

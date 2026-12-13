@@ -207,8 +207,9 @@ Existing operation IDs and payloads remain unchanged.
 ## UI compatibility and administrative contract pilot
 
 The catalogue compatibility check reads the UI snapshot directly. It checks
-the first page, an exclusive cursor, and the 401 response through the actual
-asset router with controlled downstream policy and data. The scenarios use
+the first page, follows its returned cursor to the second page, and checks the
+401 response through the asset router with controlled downstream policy and
+data. Every request includes the page limit. The scenarios use
 the request shape of the [UI asset reader](https://github.com/stanimirivanov/fleetiq-ui/blob/d4c9b1af241ffeabb59b112ff318cf034066a70f/apps/web/src/features/assets/api/live-metadata-reader.ts).
 For each request, the check validates the path and query parameter values and the actual response status,
 media type and JSON shape against both bundles.
@@ -218,8 +219,8 @@ Use FleetIQ UI baseline `1.0.0-baseline.39` from the UI pin commit
 The pin records platform revision `a40217ae14c467ec91de163e46ced68590731f6b`,
 artifact `contracts/http/dist/openapi.json`, and SHA-256
 `da4bcd28f497adbbfd2ca10f6280cb233480190bc98ef54bd60211e3465d106d`.
-Set the path to the snapshot in that checkout. The check verifies the digest
-before reading its schemas.
+Set the path to the snapshot in that checkout. The check limits the file read
+to approximately 1 MiB and verifies the digest before parsing its schemas.
 
 ```bash
 export FLEETIQ_UI_CONTRACT=/absolute/path/to/fleetiq-ui/contracts/http/fleetiq-v1-ui-baseline.openapi.json
@@ -229,36 +230,42 @@ cargo nextest run --locked -p fleetiq-server --lib --run-ignored only \
 
 For the opt-in administrative pilot, follow the
 [database and tool prerequisites](../../docs/development/verification.md#prepare-prerequisites)
-with a disposable local PostgreSQL 18.6 instance. Use Python 3.12 or later and
-uv. The pilot uses a fresh migrated SQLx test database, an in-process application
+with a disposable local PostgreSQL 18.6 instance. Run on Unix with Python 3.12
+or later and uv. Python 3.14.7 and uv 0.13.7 were used for this evaluation. The
+pilot uses a fresh migrated SQLx test database, an in-process application
 router, and the loopback TLS OIDC issuer fixture. It follows login and callback
 redirects, reads the operator session, then uses that session and the required
 browser headers to provision a synthetic tenant. The catalogue read-back
 returns the new tenant in the active state.
 
 ```bash
-uv sync --script scripts/schemathesis-pilot.py
+uv sync --locked --no-config --script scripts/schemathesis-pilot.py
 cargo nextest run --locked -p fleetiq-server --lib --run-ignored only \
   --success-output immediate -E 'test(schemathesis_admin_pilot)'
 ```
 
+The pilot runs uv in locked, offline mode with the committed script lockfile.
 Schemathesis 4.32.4 validates the fixed provision request and the captured 201
-and 200 responses using the committed bundle. The local validator receives
-only the synthetic JSON, response status and content type. It also checks
-a copy of the successful catalogue response with the required `next_after`
-field removed. A passing run prints
-`Negative control: GET 200 rejected after removing required next_after`.
-The altered fixture is used only for local schema validation.
+and 200 responses using the committed HTTP bundle. The validator checks the
+successful provision outcome and matches the tenant ID from the request to an
+active entry in the read-back. The local validator receives only synthetic
+JSON, response status and content type.
 
-The isolated warm Nextest run took 1.36 seconds including SQLx setup. The
-workflow and validation took 0.55 seconds inside the test, with Rust and the uv
-environment already prepared. The validator subprocess has a 30-second limit.
+To reproduce a schema mismatch, run the same pilot command. It also passes a
+copy of the read-back with the required `next_after` field removed to the local
+validator. The diagnostic is
+`Negative control: GET 200 rejected after removing required next_after`.
+
+The repair verification run took 2.78 seconds for the pilot including SQLx
+setup. The workflow and validation took 1.67 seconds inside the test with Rust
+compiled and the uv packages cached locally. Writing the capture to the
+subprocess and waiting for it share a 30-second deadline.
 
 Retain Schemathesis as an opt-in evaluation. The router and database tests
-remain the merge gate. The one workflow shows that the tool can detect
-schema drift in captured JSON, while workflow ordering and read-back still
-depend on the router assertions. Platform HTTP contract maintainers own the
-pilot.
+remain the merge gate. This pilot uses the tool for schema validation of
+captured exchanges in one stateful administrative workflow. The router test
+runs the workflow, and the validator checks the cross-step read-back.
+Platform HTTP contract maintainers own the pilot.
 
 ## Platform-access administration
 
