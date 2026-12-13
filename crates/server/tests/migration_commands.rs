@@ -1,7 +1,13 @@
 //! Exercises the published process commands, not an alternate test migration path.
 use fleetiq_server::{MigrationConfig, migrate_database, migration_inventory};
 use sqlx::{ConnectOptions, PgPool};
-use std::{error::Error, process::Command};
+use std::{error::Error, process::Command, time::Duration};
+use tokio::{net::TcpListener, process::Command as AsyncCommand, time::timeout};
+
+#[path = "migration_commands/release_upgrade.rs"]
+mod release_upgrade;
+
+const PROCESS_DEADLINE: Duration = Duration::from_secs(10);
 
 #[test]
 fn inventory_is_deterministic_ordered_and_needs_no_configuration() -> Result<(), Box<dyn Error>> {
@@ -61,8 +67,7 @@ async fn explicit_process_migrates_without_http_or_identity_and_repeats_safely(
             "migration must not emit diagnostics"
         );
     }
-    fleetiq_postgres::check_schema(&pool).await?;
-    Ok(())
+    assert_checked_startup_accepts_schema(&pool).await
 }
 
 #[sqlx::test(migrations = false)]
@@ -163,4 +168,41 @@ async fn migration_session_ignores_a_shadow_ledger_and_pins_public_history(
         .await?;
     assert_eq!(shadow, 999_999);
     Ok(())
+}
+
+fn database_process(pool: &PgPool) -> AsyncCommand {
+    let mut command = AsyncCommand::new(env!("CARGO_BIN_EXE_fleetiq-server"));
+    command
+        .env_clear()
+        .env(
+            "DATABASE_URL",
+            pool.connect_options().to_url_lossy().as_str(),
+        )
+        .kill_on_drop(true);
+    command
+}
+
+async fn assert_checked_startup_accepts_schema(pool: &PgPool) -> Result<(), Box<dyn Error>> {
+    let diagnostic = checked_startup_failure(pool).await?;
+    assert!(
+        diagnostic.starts_with("failed to bind HTTP listener:"),
+        "checked startup must accept the schema and reach listener binding"
+    );
+    Ok(())
+}
+
+async fn checked_startup_failure(pool: &PgPool) -> Result<String, Box<dyn Error>> {
+    // Keep exclusive ownership of the port while the process checks its schema.
+    // A compatible schema lets startup proceed to the occupied HTTP listener.
+    let occupied = TcpListener::bind("127.0.0.1:0").await?;
+    let output = timeout(
+        PROCESS_DEADLINE,
+        database_process(pool)
+            .args(["serve", "--check-schema"])
+            .env("FLEETIQ_BIND_ADDRESS", occupied.local_addr()?.to_string())
+            .output(),
+    )
+    .await??;
+    assert_eq!(output.status.code(), Some(1));
+    Ok(String::from_utf8_lossy(&output.stderr).trim().to_owned())
 }
