@@ -61,7 +61,7 @@ suite that builds checked SQL or uses services.
 | Replay fencing and rollback | Failed completion leaves pending state intact. Recovery can reclaim expired work after lock release, and stale work cannot commit effects. | `fleetiq-postgres`, `replay`; FizzBee durable replay lease fencing. |
 | Migration ledger and checked startup | A fresh install or supported upgrade preserves schema and data invariants. Checked startup accepts the expected ledger and rejects incompatible state. | `fleetiq-server` target `migration_commands` and library module `runtime`, plus the [migration criteria](sql-migrations.md) for a representative upgrade. |
 | Framing, guest admission, and reply release | Host policy and guest output remain bounded. Invalid output cannot become a host effect. A TCP reply follows its declared processing or durable-acceptance condition. | `fleetiq-protocol-host` library, `fleetiq-protocol-wasm` targets `component_turn`, `custom_protocol`, and `teltonika`; `fleetiq-server` library module `tcp_ingestion`. Release builds use the `wasm-release-workers` verification group. |
-| Browser identity, workload access, and guarded mutations | Browser writes enforce the configured Origin and CSRF header. A denied operation leaves durable state intact. Workload authorization follows the supported listener and route. OIDC callbacks enforce token trust, while existing sessions follow the configured trust binding. | `fleetiq-server` library module `browser_identity` and protected-route targets such as `platform_access_administration_contract`. See the [browser identity contract](../operations/browser-identity.md). |
+| Browser identity, workload access, and guarded mutations | Browser mutations require exactly one `Origin` matching the configured public origin and exactly one `X-FleetIQ-CSRF: 1` header. Missing, invalid, or duplicate guard headers are rejected. Protected browser requests that combine a session cookie and a bearer `Authorization` header are rejected. A denied operation leaves durable state intact. Workload authorization follows the supported listener and route. OIDC callbacks enforce token trust, while existing sessions follow the configured trust binding. | `fleetiq-server` library module `browser_identity` and protected-route targets such as `platform_access_administration_contract`. See the [browser workflow](../operations/browser-identity.md#browser-workflow). |
 | Published HTTP behavior | Status, headers, and payloads match the relevant operation, including bounded error behavior. | `fleetiq-server`, `openapi_contract` and the owning route contract target; `cargo xtask verify --group openapi`. |
 | Live projection and SSE recovery | Snapshot and replacement preserve generation and revision rules. Reconnect obeys the cursor contract and revocation stops delivery. | `fleetiq-live`, `guarded_application`; `fleetiq-postgres`, `current_state`; `fleetiq-server` library module `live_updates`. |
 | Archive publication and scoped restore | Verified objects retain their expected contents. Restore accepts only eligible evidence and hides an expired copy. | `fleetiq-archive`, `codec` and `objects`; `fleetiq-server`, `archive_publication` and `archive_restore`. |
@@ -79,7 +79,18 @@ guarantee.
 
 The [verification inventory](verification.md#select-an-explicit-group) and
 [contributor agreement](../../CONTRIBUTING.md#verification) define the required
-commands. The workspace runtime gate uses the pinned Nextest configuration with
+commands. Run these checks when changing their respective boundaries:
+
+- Run `cargo xtask architecture` to verify crate dependency direction and
+  ownership.
+- Run `cargo sqlx prepare --check --workspace -- --all-targets --all-features`
+  against the supported migrated PostgreSQL database to verify checked SQL
+  metadata. Follow the [SQLx prerequisites](verification.md#prepare-prerequisites).
+- For WIT changes, compare the candidate world with each supported released
+  world for interface compatibility. Verify admission and invocation with a
+  representative released guest.
+
+The workspace runtime gate uses the pinned Nextest configuration with
 retries disabled, reviewed resource groups, and isolated SQLx databases on the
 supported PostgreSQL 18.6 service. Nextest runs each test in its own process.
 Keep doctests in their separate Cargo gate. Report checks and prerequisites using
