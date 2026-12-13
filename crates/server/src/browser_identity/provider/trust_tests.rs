@@ -71,11 +71,13 @@ impl Fixture {
                         let state = served_state.clone();
                         connections.spawn(async move {
                             // Transport failures and deadlines apply only to this peer.
-                            let _ = tokio::time::timeout(
-                                Duration::from_secs(5),
-                                serve_peer(acceptor, stream, &issuer, &state),
-                            )
-                            .await;
+                            drop(
+                                tokio::time::timeout(
+                                    Duration::from_secs(5),
+                                    serve_peer(acceptor, stream, &issuer, &state),
+                                )
+                                .await,
+                            );
                         });
                     }
                     result = connections.join_next(), if !connections.is_empty() => {

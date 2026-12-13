@@ -111,7 +111,7 @@ async fn session_cookie(response: Response) -> Result<String, Box<dyn Error>> {
     assert_private_response(&response);
     let value = opaque_cookie(&response, SESSION_COOKIE);
     let cleared_login = response_cookie(&response, LOGIN_COOKIE);
-    assert!(cleared_login.value().is_empty());
+    assert_eq!(cleared_login.value(), "");
     assert_eq!(
         cleared_login
             .max_age()
