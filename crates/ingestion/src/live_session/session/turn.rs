@@ -55,7 +55,10 @@ impl StagedReplayBatch {
         if !self.work.matches(accepted) {
             return Err(LiveSessionError::Rejected);
         }
-        Ok(self.outputs.bind(accepted.message()))
+        Ok(DecodedObservationBatch::from_replay_outputs(
+            accepted.message(),
+            self.outputs,
+        ))
     }
 }
 
@@ -250,8 +253,8 @@ impl ValidatedTurn {
         .map_err(|_| LiveSessionError::Rejected)?;
         let (outputs, replies) = validated.into_parts();
         work.validate().map_err(|_| LiveSessionError::Rejected)?;
-        let outputs = ValidatedReplayOutputs::new(outputs, successor.as_bytes())
-            .map_err(|_| LiveSessionError::Rejected)?;
+        let outputs =
+            ValidatedReplayOutputs::new(outputs).map_err(|_| LiveSessionError::Rejected)?;
 
         // A ready reply after a durability-gated reply must wait in package order.
         let mut leading_replies = Vec::new();

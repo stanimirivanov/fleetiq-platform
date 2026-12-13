@@ -3,7 +3,7 @@
 mod worker;
 
 use crate::{DecodedObservationBatch, PendingAcceptedMessage, ProtocolAdmissionWorld};
-use fleetiq_protocol_sdk::{DecodedOutput, assemble_observation};
+use fleetiq_protocol_sdk::DecodedOutput;
 use fleetiq_telemetry::{AcceptedMessage, ProtocolArtifactDigest};
 use std::{error::Error, fmt, future::Future};
 pub use worker::{ReplayExecutor, ReplayFailure, ReplayTick, ReplayWorker};
@@ -201,8 +201,14 @@ impl ReplayEffects {
         work: &ReplayWork,
     ) -> Result<(DecodedObservationBatch, Vec<u8>), InvalidReplay> {
         work.validate()?;
-        let outputs = ValidatedReplayOutputs::new(self.outputs, &self.state)?;
-        Ok((outputs.bind(work.message()), self.state))
+        if self.state.len() > REPLAY_STATE_LIMIT {
+            return Err(InvalidReplay);
+        }
+        let outputs = ValidatedReplayOutputs::new(self.outputs)?;
+        Ok((
+            DecodedObservationBatch::from_replay_outputs(work.message(), outputs),
+            self.state,
+        ))
     }
 }
 
@@ -210,19 +216,15 @@ impl ReplayEffects {
 pub(crate) struct ValidatedReplayOutputs(Vec<DecodedOutput>);
 
 impl ValidatedReplayOutputs {
-    pub(crate) fn new(outputs: Vec<DecodedOutput>, state: &[u8]) -> Result<Self, InvalidReplay> {
-        if outputs.len() > REPLAY_OUTPUT_LIMIT || state.len() > REPLAY_STATE_LIMIT {
+    pub(crate) fn new(outputs: Vec<DecodedOutput>) -> Result<Self, InvalidReplay> {
+        if outputs.len() > REPLAY_OUTPUT_LIMIT {
             return Err(InvalidReplay);
         }
         Ok(Self(outputs))
     }
 
-    pub(crate) fn bind(self, message: &AcceptedMessage) -> DecodedObservationBatch {
-        let observations = (0..)
-            .zip(self.0)
-            .map(|(index, output)| assemble_observation(message, index, output))
-            .collect();
-        DecodedObservationBatch::from_validated_parts(message.clone(), observations)
+    pub(crate) fn into_indexed(self) -> impl Iterator<Item = (u32, DecodedOutput)> {
+        (0..).zip(self.0)
     }
 }
 

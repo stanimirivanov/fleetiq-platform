@@ -1,5 +1,7 @@
 use std::{error::Error, fmt, future::Future};
 
+use crate::replay::ValidatedReplayOutputs;
+use fleetiq_protocol_sdk::assemble_observation;
 use fleetiq_telemetry::{AcceptedMessage, DecodedObservation};
 
 /// One complete, ordered decoding result awaiting durable persistence.
@@ -77,15 +79,29 @@ impl DecodedObservationBatch {
         Ok(())
     }
 
-    // Callers must establish complete, ordered provenance before moving the
-    // parts here, either through validate or by deriving every observation
-    // from this message and its output position.
+    // Only application transitions that have just validated these borrowed
+    // parts may use this constructor. Moving ownership must not repeat copying
+    // the wire payload or the complete observation collection.
     pub(crate) fn from_validated_parts(
         message: AcceptedMessage,
         observations: Vec<DecodedObservation>,
     ) -> Self {
         Self {
             message,
+            observations,
+        }
+    }
+
+    pub(crate) fn from_replay_outputs(
+        message: &AcceptedMessage,
+        outputs: ValidatedReplayOutputs,
+    ) -> Self {
+        let observations = outputs
+            .into_indexed()
+            .map(|(index, output)| assemble_observation(message, index, output))
+            .collect();
+        Self {
+            message: message.clone(),
             observations,
         }
     }
