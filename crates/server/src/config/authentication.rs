@@ -1,8 +1,11 @@
-use std::{fmt, path::PathBuf};
+use std::fmt;
 
 use fleetiq_domain::{ExternalIdentity, ExternalIdentitySubject, IdentityAuthorityId};
 
-use super::{ServerConfigError, optional_environment, token_review::TokenReviewConfig};
+use super::{
+    ServerConfigError, optional_environment,
+    token_review::{TokenReviewConfig, TokenReviewSettings},
+};
 use crate::browser_identity::BrowserIdentityConfig;
 
 const BEARER_TOKEN: &str = "FLEETIQ_HTTP_BEARER_TOKEN";
@@ -114,38 +117,27 @@ impl AuthenticationMode {
                 Some(authority),
                 Some(uid),
                 Some(audience),
-            ] => self.with_token_review(
-                &origin,
-                ca.into(),
-                reviewer.into(),
-                &authority,
-                &uid,
-                &audience,
-            ),
+            ] => self.with_token_review(TokenReviewSettings {
+                origin: &origin,
+                ca_bundle: ca.into(),
+                reviewer_token_file: reviewer.into(),
+                authority: &authority,
+                service_account_uid: &uid,
+                audience: &audience,
+            }),
             _ => Err(ServerConfigError::IncompleteTokenReviewIdentity),
         }
     }
 
     pub(super) fn with_token_review(
         self,
-        origin: &str,
-        ca_bundle: PathBuf,
-        reviewer_token_file: PathBuf,
-        authority: &str,
-        service_account_uid: &str,
-        audience: &str,
+        settings: TokenReviewSettings<'_>,
     ) -> Result<Self, ServerConfigError> {
         if !matches!(self, Self::Unconfigured | Self::TokenReview(_)) {
             return Err(ServerConfigError::AmbiguousHttpIdentity);
         }
-        Ok(Self::TokenReview(Box::new(TokenReviewConfig::from_values(
-            origin,
-            ca_bundle,
-            reviewer_token_file,
-            authority,
-            service_account_uid,
-            audience,
-        )?)))
+        let config = TokenReviewConfig::from_settings(settings)?;
+        Ok(Self::TokenReview(Box::new(config)))
     }
 }
 

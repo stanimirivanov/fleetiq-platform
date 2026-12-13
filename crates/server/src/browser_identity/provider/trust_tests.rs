@@ -215,10 +215,9 @@ async fn invalid_missing_empty_mixed_and_oversized_ca_files_fail_closed()
     Ok(())
 }
 
-#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
-async fn configured_browser_listener_uses_replacement_provider_and_mounts_guarded_routes(
-    pool: sqlx::PgPool,
-) -> Result<(), Box<dyn Error>> {
+#[tokio::test]
+async fn configured_browser_listener_uses_replacement_provider_and_mounts_guarded_routes()
+-> Result<(), Box<dyn Error>> {
     use axum::{
         body::Body,
         http::{Request, StatusCode},
@@ -233,6 +232,8 @@ async fn configured_browser_listener_uses_replacement_provider_and_mounts_guarde
     let config = crate::ServerConfig::from_values("postgres://unused/test", "127.0.0.1:0")?
         .with_browser_identity(untrusted)?
         .with_browser_identity(trusted)?;
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .connect_lazy("postgres://unused:unused@127.0.0.1:1/unused")?;
     let router = crate::application_router(pool, &config).await?;
 
     for (method, path, expected) in [

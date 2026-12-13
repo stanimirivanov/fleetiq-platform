@@ -151,14 +151,16 @@ impl ServerConfig {
         service_account_uid: &str,
         audience: &str,
     ) -> Result<Self, ServerConfigError> {
-        self.authentication = self.authentication.with_token_review(
-            origin,
-            ca_bundle,
-            reviewer_token_file,
-            authority,
-            service_account_uid,
-            audience,
-        )?;
+        self.authentication =
+            self.authentication
+                .with_token_review(token_review::TokenReviewSettings {
+                    origin,
+                    ca_bundle,
+                    reviewer_token_file,
+                    authority,
+                    service_account_uid,
+                    audience,
+                })?;
         Ok(self)
     }
 
