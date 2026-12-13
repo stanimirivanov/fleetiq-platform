@@ -4,9 +4,10 @@ use fleetiq_domain::{PropertyValue, UnitId};
 
 /// A value decoded from a device message before semantic attribution.
 ///
-/// Values mirror the property kinds understood by the semantic model. Protocol
-/// packages must retain the raw accepted message separately when a payload
-/// cannot be represented by one of these typed values.
+/// This type intentionally shares [`fleetiq_domain::PropertyValue`] variants
+/// with the semantic model so both stages agree on the available value kinds.
+/// Protocol packages must retain the raw accepted message separately when a
+/// payload cannot be represented by one of these typed values.
 pub type DecodedValue = PropertyValue;
 
 /// Source-reported confidence in a decoded value.
@@ -24,7 +25,10 @@ pub enum ObservationQuality {
 }
 
 /// A decoded value with the source metadata needed before semantic binding.
-#[derive(Clone, Debug, Eq, PartialEq)]
+///
+/// Its [`Debug`] representation reports the value kind and source quality.
+/// Use the accessors to retrieve the reading and source unit.
+#[derive(Clone, Eq, PartialEq)]
 pub struct DecodedMeasurement {
     value: DecodedValue,
     source_unit: Option<UnitId>,
@@ -33,6 +37,44 @@ pub struct DecodedMeasurement {
 
 impl DecodedMeasurement {
     /// Constructs decoded measurement data after validating its unit.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use fleetiq_domain::UnitId;
+    /// use fleetiq_telemetry::{DecodedMeasurement, DecodedValue, ObservationQuality};
+    ///
+    /// let unit = UnitId::new("volt")?;
+    /// let measurement = DecodedMeasurement::new(
+    ///     DecodedValue::Integer(48),
+    ///     Some(unit),
+    ///     ObservationQuality::Good,
+    /// )?;
+    ///
+    /// assert_eq!(measurement.value(), &DecodedValue::Integer(48));
+    /// assert_eq!(measurement.source_unit().map(UnitId::as_str), Some("volt"));
+    /// assert_eq!(measurement.quality(), ObservationQuality::Good);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// A source unit requires a numeric value.
+    ///
+    /// ```
+    /// use fleetiq_domain::UnitId;
+    /// use fleetiq_telemetry::{
+    ///     DecodedMeasurement, DecodedMeasurementError, DecodedValue, ObservationQuality,
+    /// };
+    ///
+    /// let unit = UnitId::new("volt")?;
+    /// let result = DecodedMeasurement::new(
+    ///     DecodedValue::Text("online".to_owned()),
+    ///     Some(unit),
+    ///     ObservationQuality::Good,
+    /// );
+    ///
+    /// assert_eq!(result, Err(DecodedMeasurementError::UnitRequiresNumericValue));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     ///
     /// # Errors
     ///
@@ -67,6 +109,16 @@ impl DecodedMeasurement {
     /// Returns the source-reported quality.
     pub const fn quality(&self) -> ObservationQuality {
         self.quality
+    }
+}
+
+impl fmt::Debug for DecodedMeasurement {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("DecodedMeasurement")
+            .field("kind", &self.value.kind())
+            .field("quality", &self.quality)
+            .finish_non_exhaustive()
     }
 }
 
