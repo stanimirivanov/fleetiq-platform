@@ -137,6 +137,7 @@ fn accepts_canonical_inline_indoc_sql_and_rejects_bad_spacing() {
         r#"if ($ARGV[0] eq "--version") {
             print "pg_format version 5.11\n";
         } else {
+            while (<STDIN>) {}
             print "SET LOCAL statement_timeout = '2s';\n";
         }"#,
     );
@@ -209,6 +210,7 @@ fn rejects_compressed_sql_in_a_tracked_dynamic_fragment() {
         r#"if ($ARGV[0] eq "--version") {
             print "pg_format version 5.11\n";
         } else {
+            while (<STDIN>) {}
             print 'WHERE job_id = $1', "\n";
         }"#,
     );
