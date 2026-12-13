@@ -1,7 +1,17 @@
 //! Exercises the published process commands, not an alternate test migration path.
 use fleetiq_server::{MigrationConfig, migrate_database, migration_inventory};
 use sqlx::{ConnectOptions, PgPool};
-use std::{error::Error, process::Command};
+use std::{
+    error::Error,
+    process::{Command, Stdio},
+    time::Duration,
+};
+use tokio::{net::TcpListener, process::Command as AsyncCommand, time::timeout};
+
+#[path = "migration_commands/release_upgrade.rs"]
+mod release_upgrade;
+
+const PROCESS_DEADLINE: Duration = Duration::from_secs(10);
 
 #[test]
 fn inventory_is_deterministic_ordered_and_needs_no_configuration() -> Result<(), Box<dyn Error>> {
@@ -61,8 +71,7 @@ async fn explicit_process_migrates_without_http_or_identity_and_repeats_safely(
             "migration must not emit diagnostics"
         );
     }
-    fleetiq_postgres::check_schema(&pool).await?;
-    Ok(())
+    assert_checked_server_ready(&pool).await
 }
 
 #[sqlx::test(migrations = false)]
@@ -162,5 +171,51 @@ async fn migration_session_ignores_a_shadow_ledger_and_pins_public_history(
         .fetch_one(&pool)
         .await?;
     assert_eq!(shadow, 999_999);
+    Ok(())
+}
+
+fn database_process(pool: &PgPool) -> AsyncCommand {
+    let mut command = AsyncCommand::new(env!("CARGO_BIN_EXE_fleetiq-server"));
+    command
+        .env_clear()
+        .env(
+            "DATABASE_URL",
+            pool.connect_options().to_url_lossy().as_str(),
+        )
+        .kill_on_drop(true);
+    command
+}
+
+async fn assert_checked_server_ready(pool: &PgPool) -> Result<(), Box<dyn Error>> {
+    let reservation = TcpListener::bind("127.0.0.1:0").await?;
+    let address = reservation.local_addr()?;
+    drop(reservation);
+
+    let mut child = database_process(pool)
+        .args(["serve", "--check-schema"])
+        .env("FLEETIQ_BIND_ADDRESS", address.to_string())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let client = reqwest::Client::builder().no_proxy().build()?;
+    let url = format!("http://{address}/health/ready");
+    let response = timeout(PROCESS_DEADLINE, async {
+        loop {
+            assert!(
+                child.try_wait()?.is_none(),
+                "checked server exited before readiness"
+            );
+            match client.get(&url).send().await {
+                Ok(response) => return Ok::<_, Box<dyn Error>>(response),
+                Err(error) if error.is_connect() => {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+                Err(error) => return Err(error.into()),
+            }
+        }
+    })
+    .await??;
+    assert_eq!(response.status(), reqwest::StatusCode::NO_CONTENT);
+    child.kill().await?;
     Ok(())
 }
