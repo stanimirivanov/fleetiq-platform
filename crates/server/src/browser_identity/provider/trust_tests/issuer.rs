@@ -10,7 +10,7 @@ use rcgen::{KeyPair, PKCS_ED25519};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, BufReader};
 
-use super::CLIENT_SECRET;
+use super::{CLIENT_ID, CLIENT_SECRET};
 
 pub(super) struct Issuer {
     signing_key: CoreEdDsaPrivateSigningKey,
@@ -63,9 +63,17 @@ impl Issuer {
         )?;
         self.pending_token = Some((
             code.to_owned(),
-            json!({"access_token": access.secret(), "token_type": "Bearer", "id_token": token.to_string()}),
+            json!({
+                "access_token": access.secret(),
+                "token_type": "Bearer",
+                "id_token": token.to_string(),
+            }),
         ));
         Ok(())
+    }
+
+    pub(super) fn has_pending_token(&self) -> bool {
+        self.pending_token.is_some()
     }
 
     pub(super) fn token_requests(&self) -> usize {
@@ -93,7 +101,7 @@ impl Issuer {
                 self.token_requests += 1;
                 let form: HashMap<_, _> = url::form_urlencoded::parse(&request.body).collect();
                 let field = |name| form.get(name).map(AsRef::as_ref);
-                if field("client_id") == Some("client")
+                if field("client_id") == Some(CLIENT_ID)
                     && field("client_secret") == Some(self.client_secret.as_str())
                     && self
                         .pending_token

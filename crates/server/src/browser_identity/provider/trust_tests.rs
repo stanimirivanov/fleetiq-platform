@@ -6,17 +6,24 @@ use issuer::{Issuer, read_request};
 use rcgen::{BasicConstraints, CertificateParams, CertifiedIssuer, IsCa, KeyPair, KeyUsagePurpose};
 use std::{
     error::Error,
-    fs,
+    fs, io,
     path::PathBuf,
     sync::{Arc, Mutex},
     time::Duration,
 };
-use tokio::{io::AsyncWriteExt, net::TcpListener, sync::oneshot, task::JoinSet};
+use tokio::{
+    io::AsyncWriteExt,
+    net::{TcpListener, TcpStream},
+    sync::oneshot,
+    task::JoinSet,
+};
 use tokio_rustls::{
     TlsAcceptor,
     rustls::{self, pki_types::PrivatePkcs8KeyDer},
 };
 
+pub(in crate::browser_identity) const AUTHORITY: &str = "workforce";
+pub(in crate::browser_identity) const CLIENT_ID: &str = "client";
 pub(in crate::browser_identity) const CLIENT_SECRET: &str = "private-client-value";
 
 pub(in crate::browser_identity) struct Fixture {
@@ -24,7 +31,7 @@ pub(in crate::browser_identity) struct Fixture {
     pub(in crate::browser_identity) pem: String,
     state: Arc<Mutex<Issuer>>,
     stop: Option<oneshot::Sender<()>>,
-    task: tokio::task::JoinHandle<std::io::Result<()>>,
+    task: tokio::task::JoinHandle<io::Result<()>>,
     directory: PathBuf,
 }
 impl Fixture {
@@ -63,26 +70,24 @@ impl Fixture {
                         let issuer = served_issuer.clone();
                         let state = served_state.clone();
                         connections.spawn(async move {
-                            let Ok(Ok(mut stream)) = tokio::time::timeout(Duration::from_secs(5), acceptor.accept(stream)).await else { return Ok(()); };
-                            let Ok(request) = tokio::time::timeout(Duration::from_secs(5), read_request(&mut stream)).await else { return Ok(()); };
-                            let Some(request) = request? else { return Ok(()); };
-                            let (status, extra, body) = state.lock().unwrap().respond(&issuer, &request);
-                            let response = format!("HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n{extra}Connection: close\r\n\r\n{body}", body.len());
-                            let written = stream.write_all(response.as_bytes()).await;
-                            drop(stream.shutdown().await);
-                            written
+                            // Transport failures and deadlines apply only to this peer.
+                            let _ = tokio::time::timeout(
+                                Duration::from_secs(5),
+                                serve_peer(acceptor, stream, &issuer, &state),
+                            )
+                            .await;
                         });
                     }
                     result = connections.join_next(), if !connections.is_empty() => {
                         if let Some(result) = result {
-                            result.expect("TLS fixture connection task failed")?;
+                            result.expect("TLS fixture connection task failed");
                         }
                     }
                 }
             }
             // A client can finish reading before its response task has finished.
             while let Some(result) = connections.join_next().await {
-                result.expect("TLS fixture connection task failed")?;
+                result.expect("TLS fixture connection task failed");
             }
             Ok(())
         });
@@ -106,9 +111,9 @@ impl Fixture {
         BrowserIdentityConfig::from_values(
             "https://fleet.example",
             &self.issuer,
-            "client",
+            CLIENT_ID,
             CLIENT_SECRET,
-            "workforce",
+            AUTHORITY,
         )
         .unwrap()
     }
@@ -138,6 +143,10 @@ impl Fixture {
             .stage_token(code, issuer, audience, nonce)
     }
 
+    pub(in crate::browser_identity) fn has_pending_token(&self) -> bool {
+        self.state.lock().unwrap().has_pending_token()
+    }
+
     pub(in crate::browser_identity) fn token_requests(&self) -> usize {
         self.state.lock().unwrap().token_requests()
     }
@@ -148,6 +157,26 @@ impl Fixture {
         Ok(())
     }
 }
+async fn serve_peer(
+    acceptor: TlsAcceptor,
+    stream: TcpStream,
+    issuer: &str,
+    state: &Mutex<Issuer>,
+) -> io::Result<()> {
+    let mut stream = acceptor.accept(stream).await?;
+    let Some(request) = read_request(&mut stream).await? else {
+        return Ok(());
+    };
+    let (status, extra, body) = state.lock().unwrap().respond(issuer, &request);
+    let response = format!(
+        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\
+         {extra}Connection: close\r\n\r\n{body}",
+        body.len()
+    );
+    stream.write_all(response.as_bytes()).await?;
+    stream.shutdown().await
+}
+
 impl Drop for Fixture {
     fn drop(&mut self) {
         self.task.abort();

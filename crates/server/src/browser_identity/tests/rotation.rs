@@ -1,19 +1,16 @@
-//! Browser identity rotation through the configured listener and real session storage.
+//! Browser identity rotation through the application router and real session storage.
 
 use axum::{Router, response::Response};
 use cookie::{Cookie, SameSite};
-use serde_json::Value;
+use serde_json::{Value, json};
 use url::Url;
 
 use super::{
-    super::provider::trust_tests::{CLIENT_SECRET, Fixture},
+    super::provider::trust_tests::{AUTHORITY, CLIENT_ID, CLIENT_SECRET, Fixture},
     *,
 };
 
-const CLIENT_ID: &str = "client";
-const AUTHORITY: &str = "workforce";
-
-async fn configured_listener(
+async fn configured_application_router(
     pool: &PgPool,
     browser_config: BrowserIdentityConfig,
 ) -> Result<Router, Box<dyn Error>> {
@@ -152,12 +149,21 @@ async fn assert_unauthorized(response: Response, reason: &str) -> Result<(), Box
         !response.headers().contains_key(header::SET_COOKIE),
         "{reason}"
     );
-    let payload: Value = serde_json::from_slice(&to_bytes(response.into_body(), 4_096).await?)?;
     assert_eq!(
-        payload["type"], "urn:fleetiq:problem:unauthorized",
+        response.headers()[header::CONTENT_TYPE],
+        "application/problem+json",
         "{reason}"
     );
-    assert_eq!(payload["title"], "Authentication required", "{reason}");
+    let payload: Value = serde_json::from_slice(&to_bytes(response.into_body(), 4_096).await?)?;
+    assert_eq!(
+        payload,
+        json!({
+            "type": "urn:fleetiq:problem:unauthorized",
+            "title": "Authentication required",
+            "status": 401,
+        }),
+        "{reason}"
+    );
     Ok(())
 }
 
@@ -170,7 +176,7 @@ async fn callbacks_follow_signing_key_rotation_and_check_issuer_and_audience(
     let config = issuer
         .config()
         .with_additional_ca_bundle(issuer.bundle(&issuer.pem))?;
-    let app = configured_listener(&pool, config).await?;
+    let app = configured_application_router(&pool, config).await?;
 
     let initial = PendingLogin::start(&app).await?;
     let initial_cookie = initial.finish(&app, &issuer, "initial-key-code").await?;
@@ -192,7 +198,12 @@ async fn callbacks_follow_signing_key_rotation_and_check_issuer_and_audience(
     ] {
         let pending = PendingLogin::start(&app).await?;
         issuer.stage_token(code, issuer_claim, audience, &pending.nonce)?;
-        assert_unauthorized(pending.callback(&app, code).await?, code).await?;
+        let response = pending.callback(&app, code).await?;
+        assert!(
+            !issuer.has_pending_token(),
+            "{code} must exchange its staged token"
+        );
+        assert_unauthorized(response, code).await?;
     }
     assert_eq!(issuer.token_requests(), 4);
     issuer.close().await?;
@@ -207,7 +218,7 @@ async fn client_secret_rotation_preserves_sessions_and_uses_the_new_secret(
     let issuer = Fixture::start().await?;
     let bundle = issuer.bundle(&issuer.pem);
     let config = issuer.config().with_additional_ca_bundle(bundle.clone())?;
-    let app = configured_listener(&pool, config).await?;
+    let app = configured_application_router(&pool, config).await?;
     let login = PendingLogin::start(&app).await?;
     let original_cookie = login.finish(&app, &issuer, "before-restart-code").await?;
     let original_session = operator_session(&app, &original_cookie).await?;
@@ -224,7 +235,7 @@ async fn client_secret_rotation_preserves_sessions_and_uses_the_new_secret(
         AUTHORITY,
     )?
     .with_additional_ca_bundle(bundle)?;
-    let restarted = configured_listener(&pool, rotated).await?;
+    let restarted = configured_application_router(&pool, rotated).await?;
     assert_eq!(
         operator_session(&restarted, &original_cookie).await?,
         original_session
@@ -264,7 +275,7 @@ async fn changing_issuer_client_or_authority_rejects_bound_sessions_and_pending_
             "other-authority",
         ),
     ] {
-        let app = configured_listener(&pool, original.clone()).await?;
+        let app = configured_application_router(&pool, original.clone()).await?;
         let login = PendingLogin::start(&app).await?;
         let cookie = login.finish(&app, &issuer, "original-session-code").await?;
         operator_session(&app, &cookie).await?;
@@ -279,7 +290,7 @@ async fn changing_issuer_client_or_authority_rejects_bound_sessions_and_pending_
             authority,
         )?
         .with_additional_ca_bundle(bundle.clone())?;
-        let restarted = configured_listener(&pool, changed_config).await?;
+        let restarted = configured_application_router(&pool, changed_config).await?;
         let requests_before = issuer.token_requests();
         assert_unauthorized(session(&restarted, &cookie).await?, changed).await?;
         assert_unauthorized(pending.callback(&restarted, "pending-code").await?, changed).await?;
