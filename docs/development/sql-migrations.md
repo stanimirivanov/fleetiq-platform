@@ -71,9 +71,12 @@ without access to the release registry. It seeds synthetic tenant-owned
 data before applying the candidate binary's embedded chain, including
 `0059_runtime_row_lock_privileges.sql`. It checks that tenant ownership,
 immutable semantic history, and first durable receipts survive the
-transition. Checked serve must reject the older ledger before migration and
-report readiness after migration. The supported rollout drains writers
-before migrating because checked binaries require an exact ledger. See the
+transition. Checked serve must reject the older ledger and reach HTTP
+listener binding after migration. The test owns the loopback port throughout
+each invocation, so the bind failure identifies the startup stage reached by
+the candidate. The HTTP health tests separately verify readiness against a
+compatible schema. The supported rollout drains writers before migrating
+because checked binaries require an exact ledger. See the
 [runtime compatibility contract](../operations/runtime-and-migrations.md#exact-compatibility-and-errors).
 
 With a disposable PostgreSQL 18.6 instance and a fully migrated compilation
@@ -81,7 +84,7 @@ database, use the commands below. The focused tests create independent empty
 databases. Record the candidate checkout SHA when reporting the results.
 
 ```bash
-cargo nextest run --locked -p fleetiq-server --test migration_commands --profile ci
+cargo nextest run --locked -p fleetiq-server --test migration_commands --test health --profile ci
 cargo xtask migrations --base origin/main
 cargo sqlx prepare --check --workspace -- --all-targets --all-features
 ```

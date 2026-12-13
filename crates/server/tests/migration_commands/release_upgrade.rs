@@ -1,4 +1,4 @@
-use std::error::Error;
+use std::{error::Error, fmt::Write};
 
 use fleetiq_domain::{AssetId, TenantId, UnixTimeMillis};
 use fleetiq_ingestion::{AcceptedMessageAppendOutcome, AcceptedMessageLog, PendingAcceptedMessage};
@@ -7,10 +7,14 @@ use fleetiq_telemetry::{
     AcceptedMessageId, AcceptedPayload, ProtocolPackageId, ProtocolPackageRef,
     ProtocolPackageVersion,
 };
-use sqlx::PgPool;
+use sha2::{Digest, Sha256};
+use sqlx::{PgPool, types::BigDecimal};
 use tokio::time::timeout;
 
-use super::{PROCESS_DEADLINE, assert_checked_server_ready, database_process};
+use super::{
+    PROCESS_DEADLINE, assert_checked_startup_accepts_schema, checked_startup_failure,
+    database_process,
+};
 
 const RELEASED_MIGRATION: i64 = 58;
 const RELEASED_MIGRATION_COUNT: usize = 58;
@@ -26,12 +30,14 @@ async fn checked_startup_and_retained_data_survive_the_released_schema_upgrade(
     let released = read_ledger(&pool).await?;
     assert_eq!(released.len(), RELEASED_MIGRATION_COUNT);
     assert!(released.iter().all(|(_, _, success)| *success));
-    let fingerprint: String = sqlx::query_scalar(indoc::indoc! { r"
-        SELECT encode(sha256 (convert_to(string_agg(version::text || ':' || encode(checksum, 'hex') || chr(10), '' ORDER BY version), 'UTF8')), 'hex')
-        FROM public._sqlx_migrations
-        " })
-    .fetch_one(&pool)
-    .await?;
+    let mut digest = Sha256::new();
+    for (version, checksum, _) in &released {
+        digest.update(format!("{version}:{checksum}\n"));
+    }
+    let mut fingerprint = String::new();
+    for byte in digest.finalize() {
+        write!(fingerprint, "{byte:02x}")?;
+    }
     assert_eq!(
         fingerprint, RELEASED_LEDGER_SHA256,
         "baseline SQL and ledger must match the published migration inventory"
@@ -41,19 +47,10 @@ async fn checked_startup_and_retained_data_survive_the_released_schema_upgrade(
         .execute(&pool)
         .await?;
 
-    let rejected = timeout(
-        PROCESS_DEADLINE,
-        database_process(&pool)
-            .args(["serve", "--check-schema"])
-            .env("FLEETIQ_BIND_ADDRESS", "127.0.0.1:0")
-            .output(),
-    )
-    .await??;
-    assert_eq!(rejected.status.code(), Some(1));
+    let diagnostic = checked_startup_failure(&pool).await?;
     assert!(
-        String::from_utf8_lossy(&rejected.stderr)
-            .contains("database schema is not ready: required migration 59 is missing"),
-        "checked startup must fail on the released ledger"
+        diagnostic == "database schema is not ready: required migration 59 is missing",
+        "checked startup must reject the released ledger before attempting to bind"
     );
     assert_eq!(read_ledger(&pool).await?, released);
 
@@ -78,7 +75,7 @@ async fn checked_startup_and_retained_data_survive_the_released_schema_upgrade(
 
     assert_retained_history(&pool).await?;
     assert_retained_receipts(&pool).await?;
-    assert_checked_server_ready(&pool).await
+    assert_checked_startup_accepts_schema(&pool).await
 }
 
 async fn read_ledger(pool: &PgPool) -> sqlx::Result<Vec<(i64, String, bool)>> {
@@ -89,11 +86,26 @@ async fn read_ledger(pool: &PgPool) -> sqlx::Result<Vec<(i64, String, bool)>> {
     .await
 }
 
+#[derive(Debug, PartialEq, sqlx::FromRow)]
+struct RetainedHistory {
+    tenant_id: String,
+    binding_id: String,
+    binding_revision: BigDecimal,
+    event_time_basis: String,
+    event_at_ms: i64,
+    resolution_effective_at_ms: i64,
+    resolution_known_at_ms: i64,
+    value_integer: i64,
+}
+
 async fn assert_retained_history(pool: &PgPool) -> Result<(), Box<dyn Error>> {
-    let history: Vec<(String, String, i64, i64, i64)> = sqlx::query_as(indoc::indoc! { r"
+    let history: Vec<RetainedHistory> = sqlx::query_as(indoc::indoc! { r"
         SELECT change.tenant_id,
             change.binding_id,
+            change.binding_revision,
+            change.event_time_basis,
             change.event_at_ms,
+            change.resolution_effective_at_ms,
             change.resolution_known_at_ms,
             observation.value_integer
         FROM history.asset_property_changes AS change
@@ -103,18 +115,34 @@ async fn assert_retained_history(pool: &PgPool) -> Result<(), Box<dyn Error>> {
     .await?;
     assert_eq!(
         history,
-        [("tenant-a".to_owned(), "voltage".to_owned(), 2_000, 150, 42)]
+        [RetainedHistory {
+            tenant_id: "tenant-a".to_owned(),
+            binding_id: "voltage".to_owned(),
+            binding_revision: BigDecimal::from(1),
+            event_time_basis: "received_at".to_owned(),
+            event_at_ms: 2_000,
+            resolution_effective_at_ms: 1_000,
+            resolution_known_at_ms: 150,
+            value_integer: 42,
+        }]
     );
 
-    let mutation = sqlx::query(
-        "UPDATE history.asset_property_changes SET event_at_ms = 9_000 WHERE tenant_id = 'tenant-a'",
-    )
-    .execute(pool)
-    .await;
-    assert!(
-        matches!(mutation, Err(sqlx::Error::Database(error)) if error.code().as_deref() == Some("55000")),
-        "ordinary updates must leave retained semantic history immutable"
-    );
+    for (operation, statement) in [
+        (
+            "UPDATE",
+            "UPDATE history.asset_property_changes SET event_at_ms = 9_000 WHERE tenant_id = 'tenant-a'",
+        ),
+        (
+            "DELETE",
+            "DELETE FROM history.asset_property_changes WHERE tenant_id = 'tenant-a'",
+        ),
+    ] {
+        let mutation = sqlx::query(statement).execute(pool).await;
+        assert!(
+            matches!(mutation, Err(sqlx::Error::Database(error)) if error.code().as_deref() == Some("55000")),
+            "{operation} must leave retained semantic history immutable"
+        );
+    }
     Ok(())
 }
 

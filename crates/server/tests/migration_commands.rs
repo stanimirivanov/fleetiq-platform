@@ -1,11 +1,7 @@
 //! Exercises the published process commands, not an alternate test migration path.
 use fleetiq_server::{MigrationConfig, migrate_database, migration_inventory};
 use sqlx::{ConnectOptions, PgPool};
-use std::{
-    error::Error,
-    process::{Command, Stdio},
-    time::Duration,
-};
+use std::{error::Error, process::Command, time::Duration};
 use tokio::{net::TcpListener, process::Command as AsyncCommand, time::timeout};
 
 #[path = "migration_commands/release_upgrade.rs"]
@@ -71,7 +67,7 @@ async fn explicit_process_migrates_without_http_or_identity_and_repeats_safely(
             "migration must not emit diagnostics"
         );
     }
-    assert_checked_server_ready(&pool).await
+    assert_checked_startup_accepts_schema(&pool).await
 }
 
 #[sqlx::test(migrations = false)]
@@ -186,36 +182,27 @@ fn database_process(pool: &PgPool) -> AsyncCommand {
     command
 }
 
-async fn assert_checked_server_ready(pool: &PgPool) -> Result<(), Box<dyn Error>> {
-    let reservation = TcpListener::bind("127.0.0.1:0").await?;
-    let address = reservation.local_addr()?;
-    drop(reservation);
-
-    let mut child = database_process(pool)
-        .args(["serve", "--check-schema"])
-        .env("FLEETIQ_BIND_ADDRESS", address.to_string())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()?;
-    let client = reqwest::Client::builder().no_proxy().build()?;
-    let url = format!("http://{address}/health/ready");
-    let response = timeout(PROCESS_DEADLINE, async {
-        loop {
-            assert!(
-                child.try_wait()?.is_none(),
-                "checked server exited before readiness"
-            );
-            match client.get(&url).send().await {
-                Ok(response) => return Ok::<_, Box<dyn Error>>(response),
-                Err(error) if error.is_connect() => {
-                    tokio::time::sleep(Duration::from_millis(20)).await;
-                }
-                Err(error) => return Err(error.into()),
-            }
-        }
-    })
-    .await??;
-    assert_eq!(response.status(), reqwest::StatusCode::NO_CONTENT);
-    child.kill().await?;
+async fn assert_checked_startup_accepts_schema(pool: &PgPool) -> Result<(), Box<dyn Error>> {
+    let diagnostic = checked_startup_failure(pool).await?;
+    assert!(
+        diagnostic.starts_with("failed to bind HTTP listener:"),
+        "checked startup must accept the schema and reach listener binding"
+    );
     Ok(())
+}
+
+async fn checked_startup_failure(pool: &PgPool) -> Result<String, Box<dyn Error>> {
+    // Keep exclusive ownership of the port while the process checks its schema.
+    // A compatible schema lets startup proceed to the occupied HTTP listener.
+    let occupied = TcpListener::bind("127.0.0.1:0").await?;
+    let output = timeout(
+        PROCESS_DEADLINE,
+        database_process(pool)
+            .args(["serve", "--check-schema"])
+            .env("FLEETIQ_BIND_ADDRESS", occupied.local_addr()?.to_string())
+            .output(),
+    )
+    .await??;
+    assert_eq!(output.status.code(), Some(1));
+    Ok(String::from_utf8_lossy(&output.stderr).trim().to_owned())
 }
