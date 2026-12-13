@@ -1,20 +1,27 @@
 //! Explicit calculator scheduling and alert lifecycle consumption; no automatic DDL or delivery.
 use fleetiq_analytics::{CalculatorPreparation, calculate_prepared};
 use fleetiq_postgres::{
-    PostgresAlertLifecycle, PostgresCalculatorPreparation, PostgresCalculatorWork,
+    AlertProcessingError, PostgresAlertLifecycle, PostgresCalculatorPreparation,
+    PostgresCalculatorWork, SchemaCompatibilityError, check_schema,
 };
-use std::{error::Error, time::Duration};
+use std::{error::Error, fmt, future::Future, time::Duration};
+use tokio::time::{sleep, timeout};
+
+const TURN_DEADLINE: Duration = Duration::from_secs(15);
+const RETRY_DELAY: Duration = Duration::from_millis(250);
 
 /// Runs bounded durable work against a checked schema until process shutdown.
 /// `DATABASE_URL` is required. Only explicitly activated configuration revisions
 /// run; the transitional schedule-file option is rejected.
 /// # Errors
-/// Returns bounded startup errors; failed turns retain their lease for retry.
-pub async fn run_analytics_worker() -> Result<(), Box<dyn Error>> {
+/// Returns redacted startup errors. Individual turn failures retry through
+/// durable work. Shutdown cancels both consumers before closing the shared pool.
+pub async fn run_analytics_worker() -> Result<(), AnalyticsWorkerError> {
     if std::env::var_os("FLEETIQ_CALCULATOR_SCHEDULE_FILE").is_some() {
-        return Err("schedule files retired; use calculator configuration API".into());
+        return Err(AnalyticsWorkerError::ScheduleFileRetired);
     }
-    let url = std::env::var("DATABASE_URL").map_err(|_| "database configuration required")?;
+    let url =
+        std::env::var("DATABASE_URL").map_err(|_| AnalyticsWorkerError::DatabaseConfiguration)?;
     let pool = sqlx::postgres::PgPoolOptions::new()
         .max_connections(4)
         .acquire_timeout(Duration::from_secs(3))
@@ -28,46 +35,203 @@ pub async fn run_analytics_worker() -> Result<(), Box<dyn Error>> {
         })
         .connect(&url)
         .await
-        .map_err(|_| "calculator database unavailable")?;
+        .map_err(AnalyticsWorkerError::DatabaseUnavailable)?;
     let result = async {
-        crate::SchemaMode::Check.prepare(&pool).await.map_err(|_| "calculator schema incompatible")?;
+        check_schema(&pool)
+            .await
+            .map_err(AnalyticsWorkerError::SchemaIncompatible)?;
         let work = PostgresCalculatorWork::new(pool.clone());
         let preparation = PostgresCalculatorPreparation::new(pool.clone());
         let alerts = PostgresAlertLifecycle::new(pool.clone());
-        let shutdown = crate::runtime::shutdown_signal();
-        tokio::pin!(shutdown);
-        loop {
-            let calculator_turn = async {
-                work.seed().await?;
-                if let Some(lease) = work.claim().await? {
-                    let prepared = preparation.prepare(&lease.request).await.map_err(|_| "calculator preparation failed")?;
-                    let record = calculate_prepared(prepared).map_err(|_| "calculator calculation failed")?;
-                    work.complete(&lease, &record).await?;
-                }
-                Ok::<(), Box<dyn Error>>(())
-            };
-            // Independent bounded turns: a failed calculator must not starve
-            // already retained alert evidence; shutdown cancels both transactions.
-            let turn = async {
-                tokio::join!(
-                    tokio::time::timeout(Duration::from_secs(15), calculator_turn),
-                    tokio::time::timeout(Duration::from_secs(15), alerts.advance_one()),
-                )
-            };
-            tokio::select! {
-                () = &mut shutdown => break,
-                (calculator, alert) = turn => {
-                    if !matches!(calculator, Ok(Ok(()))) { eprintln!("calculator turn failed; durable retry retained"); }
-                    if !matches!(alert, Ok(Ok(_))) { eprintln!("alert lifecycle turn failed; durable retry retained"); }
-                }
-            }
-            tokio::select! {
-                () = &mut shutdown => break,
-                () = tokio::time::sleep(Duration::from_millis(250)) => {}
-            }
-        }
-        Ok::<(), Box<dyn Error>>(())
-    }.await;
+        run_consumers(
+            crate::runtime::shutdown_signal(),
+            || run_calculator_turn(&work, &preparation),
+            || alerts.advance_one(),
+        )
+        .await;
+        Ok(())
+    }
+    .await;
     pool.close().await;
     result
+}
+
+#[derive(Debug)]
+enum CalculatorTurnError {
+    Queue,
+    Preparation,
+    Calculation,
+}
+
+async fn run_calculator_turn(
+    work: &PostgresCalculatorWork,
+    preparation: &PostgresCalculatorPreparation,
+) -> Result<(), CalculatorTurnError> {
+    work.seed().await.map_err(|_| CalculatorTurnError::Queue)?;
+    if let Some(lease) = work.claim().await.map_err(|_| CalculatorTurnError::Queue)? {
+        let prepared = preparation
+            .prepare(&lease.request)
+            .await
+            .map_err(|_| CalculatorTurnError::Preparation)?;
+        let record = calculate_prepared(prepared).map_err(|_| CalculatorTurnError::Calculation)?;
+        work.complete(&lease, &record)
+            .await
+            .map_err(|_| CalculatorTurnError::Queue)?;
+    }
+    Ok(())
+}
+
+async fn run_consumers<CalculatorTurn, AlertTurn>(
+    shutdown: impl Future<Output = ()>,
+    calculator_turn: impl FnMut() -> CalculatorTurn,
+    alert_turn: impl FnMut() -> AlertTurn,
+) where
+    CalculatorTurn: Future<Output = Result<(), CalculatorTurnError>>,
+    AlertTurn: Future<Output = Result<bool, AlertProcessingError>>,
+{
+    // One owner drops both consumer futures before the shared pool closes.
+    tokio::select! {
+        biased;
+        () = shutdown => {}
+        () = run_consumer(calculator_turn, "calculator turn failed; durable retry retained") => {}
+        () = run_consumer(alert_turn, "alert lifecycle turn failed; durable retry retained") => {}
+    }
+}
+
+async fn run_consumer<T, E, Turn>(mut turn: impl FnMut() -> Turn, failure_message: &str)
+where
+    Turn: Future<Output = Result<T, E>>,
+{
+    loop {
+        if !matches!(timeout(TURN_DEADLINE, turn()).await, Ok(Ok(_))) {
+            eprintln!("{failure_message}");
+        }
+        sleep(RETRY_DELAY).await;
+    }
+}
+
+/// Redacted analytics worker startup failure with causes available to trusted callers.
+pub enum AnalyticsWorkerError {
+    /// The retired schedule-file environment option is present.
+    ScheduleFileRetired,
+    /// The database URL is missing or cannot be read as Unicode.
+    DatabaseConfiguration,
+    /// The pool could not connect or configure the database session.
+    DatabaseUnavailable(sqlx::Error),
+    /// The database does not match the binary's embedded migrations.
+    SchemaIncompatible(SchemaCompatibilityError),
+}
+
+impl fmt::Display for AnalyticsWorkerError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::ScheduleFileRetired => "schedule files retired; use calculator configuration API",
+            Self::DatabaseConfiguration => "database configuration required",
+            Self::DatabaseUnavailable(_) => "calculator database unavailable",
+            Self::SchemaIncompatible(_) => "calculator schema incompatible",
+        })
+    }
+}
+
+impl fmt::Debug for AnalyticsWorkerError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(self, f)
+    }
+}
+
+impl Error for AnalyticsWorkerError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::ScheduleFileRetired | Self::DatabaseConfiguration => None,
+            Self::DatabaseUnavailable(cause) => Some(cause),
+            Self::SchemaIncompatible(cause) => Some(cause),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{
+        cell::{Cell, RefCell},
+        future::pending,
+    };
+    use tokio::time::Instant;
+
+    #[test]
+    fn public_worker_future_and_error_can_cross_threads() {
+        fn assert_spawnable<E: Error + Send + Sync>(_: impl Future<Output = Result<(), E>> + Send) {
+        }
+
+        assert_spawnable(crate::run_analytics_worker());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn alert_consumer_advances_during_a_pending_calculator_turn() {
+        let calculator_starts = Cell::new(0);
+        let alert_completions = Cell::new(0);
+        run_consumers(
+            tokio::time::sleep(Duration::from_secs(1)),
+            || async {
+                calculator_starts.set(calculator_starts.get() + 1);
+                pending().await
+            },
+            || async {
+                alert_completions.set(alert_completions.get() + 1);
+                Ok(true)
+            },
+        )
+        .await;
+        assert_eq!(calculator_starts.get(), 1);
+        assert!(
+            alert_completions.get() >= 3,
+            "only {} alert turns completed within a second",
+            alert_completions.get()
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn consumers_retry_after_their_deadlines_and_cancel_in_flight_on_shutdown() {
+        let start = Instant::now();
+        let calculator = PendingConsumer::default();
+        let alerts = PendingConsumer::default();
+
+        run_consumers(
+            sleep(Duration::from_millis(15_500)),
+            || calculator.turn(start),
+            || alerts.turn(start),
+        )
+        .await;
+
+        for consumer in [calculator, alerts] {
+            assert_eq!(
+                consumer.starts.into_inner(),
+                [Duration::ZERO, Duration::from_millis(15_250)]
+            );
+            assert!(!consumer.in_flight.get());
+        }
+    }
+
+    #[derive(Default)]
+    struct PendingConsumer {
+        starts: RefCell<Vec<Duration>>,
+        in_flight: Cell<bool>,
+    }
+
+    impl PendingConsumer {
+        async fn turn<T>(&self, start: Instant) -> T {
+            assert!(!self.in_flight.replace(true));
+            let _guard = InFlight(&self.in_flight);
+            self.starts.borrow_mut().push(start.elapsed());
+            pending().await
+        }
+    }
+
+    struct InFlight<'a>(&'a Cell<bool>);
+
+    impl Drop for InFlight<'_> {
+        fn drop(&mut self) {
+            self.0.set(false);
+        }
+    }
 }
