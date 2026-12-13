@@ -7,10 +7,8 @@ use tokio::{sync::oneshot, time::timeout};
 
 use super::*;
 
-const EXACT: &str =
-    include_str!("../../../../harness/model-based-testing/first-receipt/exact.itf.json");
-const CONFLICT: &str =
-    include_str!("../../../../harness/model-based-testing/first-receipt/conflict.itf.json");
+const EXACT: &str = include_str!("fixtures/exact.itf.json");
+const CONFLICT: &str = include_str!("fixtures/conflict.itf.json");
 const LOCK_TIMEOUT: Duration = Duration::from_secs(5);
 const TRACE_TIMEOUT: Duration = Duration::from_secs(20);
 

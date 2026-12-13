@@ -43,19 +43,22 @@ control reported `model mismatch at step 3`, with `retry_result` changing from
 
 Use [Quint v0.35.0](https://github.com/quint-co/quint/releases/tag/v0.35.0) and `jq`.
 From this directory, regenerate the traces in temporary storage and compare them
-to the fixtures. The projection removes Quint's timestamp and human-readable
-clock description from the ITF metadata.
+to the fixtures under `crates/postgres/tests/accepted_message_log/fixtures`.
+The PostgreSQL tests own the frozen traces so the application-only build can
+compile and replay them. The projection removes Quint's timestamp and
+human-readable clock description from the ITF metadata.
 
 ```bash
 quint typecheck first_receipt.qnt
 scratch=$(mktemp -d)
+fixtures=../../../crates/postgres/tests/accepted_message_log/fixtures
 for retry in exact conflict; do
   case "$retry" in exact) init=initExact ;; conflict) init=initConflict ;; esac
   quint run first_receipt.qnt --backend=typescript --init="$init" \
     --max-steps=3 --max-samples=1 --seed=623 --verbosity=0 \
     --out-itf="$scratch/$retry.itf.json" || exit 1
   jq 'del(."#meta".description, ."#meta".timestamp)' "$scratch/$retry.itf.json" \
-    | cmp "$retry.itf.json" - || exit 1
+    | cmp "$fixtures/$retry.itf.json" - || exit 1
 done
 rm -r "$scratch"
 ```
