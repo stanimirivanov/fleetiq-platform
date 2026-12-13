@@ -109,7 +109,7 @@ impl PreparedFrameAcceptance {
             device_asset_id,
             protocol_package,
             received_at,
-            AcceptedPayload::new(frame.into_bytes().into_vec()),
+            AcceptedPayload::from(frame.into_bytes()),
         );
 
         Self {

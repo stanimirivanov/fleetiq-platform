@@ -163,6 +163,29 @@ async fn worker_dispatches_only_nonempty_bounded_frames() {
     }
 }
 #[test]
+fn leased_batch_reuses_accepted_frame_bytes() {
+    for frame_len in [128, REPLAY_FRAME_LIMIT] {
+        let lease = ReplayLease {
+            work: work(frame_len),
+            generation: 1,
+        };
+        let (batch, _) = ReplayEffects {
+            outputs: vec![],
+            state: vec![1],
+        }
+        .batch(&lease.work)
+        .unwrap();
+        let accepted_bytes = lease.work.message().payload().as_bytes();
+        let batch_bytes = batch.message().payload().as_bytes();
+        assert_eq!(batch_bytes, accepted_bytes, "frame length {frame_len}");
+        assert!(
+            std::ptr::eq(batch_bytes, accepted_bytes),
+            "expected the accepted buffer to be reused for frame length {frame_len}"
+        );
+    }
+}
+
+#[test]
 fn replay_input_bounds_and_debug_do_not_expose_frame_or_state() {
     let mut w = work(1);
     assert!(w.validate().is_ok());

@@ -40,6 +40,31 @@ fn observation_from_measurement(
 }
 
 #[test]
+fn accepted_payload_preserves_opaque_bytes_across_ownership_transfers() {
+    let wire = b"private-wire-data";
+    let boxed = Box::<[u8]>::from(wire.as_slice());
+    let address = boxed.as_ptr();
+    let payload: AcceptedPayload = boxed.into();
+    assert_eq!(payload.as_bytes().as_ptr(), address);
+    assert_eq!(payload, AcceptedPayload::new(wire.as_slice()));
+    assert_eq!(payload, AcceptedPayload::new(wire.to_vec()));
+    assert_ne!(
+        payload,
+        AcceptedPayload::new(b"PRIVATE-WIRE-DATA".as_slice())
+    );
+    assert_eq!(format!("{payload:?}"), "AcceptedPayload { len: 17, .. }");
+
+    let shared = payload.clone().into_bytes();
+    assert_eq!(shared.as_ref(), wire);
+    assert_ne!(shared.as_ptr(), address);
+    assert_eq!(payload.as_bytes().as_ptr(), address);
+
+    let unique = payload.into_bytes();
+    assert_eq!(unique.as_ref(), wire);
+    assert_eq!(unique.as_ptr(), address);
+}
+
+#[test]
 fn debug_omits_readings_and_source_units_while_accessors_preserve_them()
 -> Result<(), Box<dyn Error>> {
     let message = accepted_message(UnixTimeMillis::new(1_200))?;
