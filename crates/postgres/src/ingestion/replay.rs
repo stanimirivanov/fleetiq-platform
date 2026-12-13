@@ -4,7 +4,9 @@ mod completion;
 mod enqueue;
 mod row;
 use crate::{PostgresDecodedObservationLogError, PostgresRepositoryError};
-use fleetiq_ingestion::{DecodedObservationBatch, ReplayLease, ReplayRepository, ReplayWork};
+use fleetiq_ingestion::{
+    DecodedObservationBatch, PendingReplayWork, ReplayLease, ReplayRepository, ReplayWork,
+};
 use sqlx::PgPool;
 /// PostgreSQL-backed durable protocol replay and atomic checkpoint completion.
 #[derive(Clone, Debug)]
@@ -19,7 +21,7 @@ impl PostgresReplayRepository {
 }
 impl ReplayRepository for PostgresReplayRepository {
     type Error = PostgresReplayError;
-    async fn enqueue(&self, work: &ReplayWork) -> Result<bool, Self::Error> {
+    async fn enqueue(&self, work: &PendingReplayWork) -> Result<Option<ReplayWork>, Self::Error> {
         self.enqueue_work(work).await
     }
     async fn claim(&self) -> Result<Option<ReplayLease>, Self::Error> {
@@ -45,8 +47,8 @@ impl ReplayRepository for PostgresReplayRepository {
                 AND status = 'pending'
                 AND lease_until_ms > floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint
             ",
-            lease.work.message.tenant_id().as_str(),
-            lease.work.message.id().as_str(),
+            lease.work.message().tenant_id().as_str(),
+            lease.work.message().id().as_str(),
             lease.generation
         )
         .execute(&self.pool)

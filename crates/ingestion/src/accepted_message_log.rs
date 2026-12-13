@@ -8,8 +8,8 @@ use fleetiq_telemetry::{AcceptedMessage, AcceptedMessageId, AcceptedPayload, Pro
 /// The host assigns identity, admission context, package provenance, receipt
 /// time, and exact wire bytes before append. This value is not yet an
 /// [`AcceptedMessage`]: application code must not assemble observations or
-/// release durability-gated replies until [`AcceptedMessageLog::append`]
-/// succeeds.
+/// release durability-gated replies until the acceptance operation confirms
+/// that the exact frame is durable.
 #[derive(Clone, Eq, PartialEq)]
 pub struct PendingAcceptedMessage {
     id: AcceptedMessageId,
@@ -21,7 +21,7 @@ pub struct PendingAcceptedMessage {
 }
 
 impl PendingAcceptedMessage {
-    /// Creates a complete append candidate from trusted session context.
+    /// Creates a complete acceptance candidate from trusted session context.
     pub const fn new(
         id: AcceptedMessageId,
         tenant_id: TenantId,
@@ -40,7 +40,7 @@ impl PendingAcceptedMessage {
         }
     }
 
-    /// Returns the stable identity used for append retries and deduplication.
+    /// Returns the stable identity used for acceptance retries and deduplication.
     pub const fn id(&self) -> &AcceptedMessageId {
         &self.id
     }

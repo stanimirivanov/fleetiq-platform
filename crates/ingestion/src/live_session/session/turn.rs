@@ -3,10 +3,11 @@ use super::{
     LIVE_STATE_LIMIT, LiveExecutor, LiveReplayRepository, LiveReplySink, LiveRoutingRepository,
     LiveSession, LiveSessionError, LiveStep, PinnedProtocolSession, UnixTimeMillis,
 };
-use crate::reply_settlement::PendingReplies;
 use crate::{
-    DecodedObservationBatch, LivePrepared, REPLAY_OUTPUT_LIMIT, ReplayEffects, ReplayWork,
+    DecodedObservationBatch, LivePrepared, PendingAcceptedMessage, PendingReplayWork,
+    REPLAY_OUTPUT_LIMIT, ReplayContext, ReplayWork,
 };
+use crate::{replay::ValidatedReplayOutputs, reply_settlement::PendingReplies};
 use fleetiq_protocol_host::{
     FrameProcessingGate, FrameProcessingLimits, OutboundReply, SessionState, StagedReply,
 };
@@ -34,12 +35,28 @@ impl<'a> ConfirmedEnqueue<'a> {
 }
 
 struct ValidatedTurn {
-    work: ReplayWork,
-    batch: DecodedObservationBatch,
+    batch: StagedReplayBatch,
     successor: SessionState,
     leading_replies: Vec<OutboundReply>,
     held_replies: PendingReplies<StagedReply>,
     new_pin: Option<PinnedProtocolSession>,
+}
+
+struct StagedReplayBatch {
+    work: PendingReplayWork,
+    outputs: ValidatedReplayOutputs,
+}
+
+impl StagedReplayBatch {
+    fn finish_batch(
+        self,
+        accepted: &ReplayWork,
+    ) -> Result<DecodedObservationBatch, LiveSessionError> {
+        if !self.work.matches(accepted) {
+            return Err(LiveSessionError::Rejected);
+        }
+        Ok(self.outputs.bind(accepted.message()))
+    }
 }
 
 impl<R: LiveRoutingRepository, Q: LiveReplayRepository, E: LiveExecutor> LiveSession<R, Q, E> {
@@ -49,8 +66,7 @@ impl<R: LiveRoutingRepository, Q: LiveReplayRepository, E: LiveExecutor> LiveSes
         sink: &mut impl LiveReplySink,
     ) -> Result<LiveStep, LiveSessionError> {
         let Some(ValidatedTurn {
-            work,
-            batch,
+            batch: staged,
             successor,
             leading_replies,
             held_replies,
@@ -65,10 +81,14 @@ impl<R: LiveRoutingRepository, Q: LiveReplayRepository, E: LiveExecutor> LiveSes
                 .await
                 .map_err(LiveSessionError::Transport)?;
         }
-        if !self.repository.enqueue(&work).await.map_err(storage)? {
-            return Err(LiveSessionError::Rejected);
-        }
-        let receipt = ConfirmedEnqueue(&work.message);
+        let work = self
+            .repository
+            .enqueue(&staged.work)
+            .await
+            .map_err(storage)?
+            .ok_or(LiveSessionError::Rejected)?;
+        let batch = staged.finish_batch(&work)?;
+        let receipt = ConfirmedEnqueue(work.message());
         for reply in held_replies
             .release_held(receipt)
             .map_err(|_| LiveSessionError::Rejected)?
@@ -80,7 +100,7 @@ impl<R: LiveRoutingRepository, Q: LiveReplayRepository, E: LiveExecutor> LiveSes
 
         let lease = self
             .repository
-            .claim_exact(&work.message)
+            .claim_exact(work.message())
             .await
             .map_err(storage)?
             .ok_or(LiveSessionError::LostLease)?;
@@ -95,11 +115,11 @@ impl<R: LiveRoutingRepository, Q: LiveReplayRepository, E: LiveExecutor> LiveSes
         }
 
         self.state = successor;
-        self.sequence = work.sequence;
+        self.sequence = work.context().sequence;
         if let Some(pin) = new_pin {
             self.pinned = Some(pin);
         }
-        self.input.drain(..work.message.payload().as_bytes().len());
+        self.input.drain(..work.message().payload().len());
         Ok(LiveStep::Committed)
     }
 
@@ -164,7 +184,7 @@ impl<R: LiveRoutingRepository, Q: LiveReplayRepository, E: LiveExecutor> LiveSes
             return Err(LiveSessionError::Ineligible);
         }
         let work = self.work(pinned, &release, consumed, received_at)?;
-        ValidatedTurn::new(work, new_pin, state, outputs, replies).map(Some)
+        ValidatedTurn::stage(work, new_pin, state, outputs, replies).map(Some)
     }
 
     fn work(
@@ -173,9 +193,9 @@ impl<R: LiveRoutingRepository, Q: LiveReplayRepository, E: LiveExecutor> LiveSes
         release: &crate::ProtocolPackageRelease,
         consumed: usize,
         received_at: UnixTimeMillis,
-    ) -> Result<ReplayWork, LiveSessionError> {
-        Ok(ReplayWork {
-            message: AcceptedMessage::new(
+    ) -> Result<PendingReplayWork, LiveSessionError> {
+        Ok(PendingReplayWork {
+            message: PendingAcceptedMessage::new(
                 AcceptedMessageId::new(format!("tcp.{}.{}", self.session, self.sequence + 1))
                     .map_err(|_| LiveSessionError::Rejected)?,
                 self.channel.tenant_id.clone(),
@@ -189,12 +209,14 @@ impl<R: LiveRoutingRepository, Q: LiveReplayRepository, E: LiveExecutor> LiveSes
                         .to_vec(),
                 ),
             ),
-            session: self.session.clone(),
-            sequence: self.sequence + 1,
-            digest: release.artifact_digest(),
-            world: self.channel.selection.world,
-            execution: fleetiq_protocol_sdk::replay_wire::replay_fingerprint(),
-            pre_state: self.state.as_bytes().to_vec(),
+            context: ReplayContext {
+                session: self.session.clone(),
+                sequence: self.sequence + 1,
+                digest: release.artifact_digest(),
+                world: self.channel.selection.world,
+                execution: fleetiq_protocol_sdk::replay_wire::replay_fingerprint(),
+                pre_state: self.state.as_bytes().to_vec(),
+            },
         })
     }
 }
@@ -203,8 +225,8 @@ fn storage(error: impl std::error::Error + Send + Sync + 'static) -> LiveSession
 }
 
 impl ValidatedTurn {
-    fn new(
-        work: ReplayWork,
+    fn stage(
+        work: PendingReplayWork,
         new_pin: Option<PinnedProtocolSession>,
         state: Vec<u8>,
         outputs: Vec<DecodedOutput>,
@@ -227,7 +249,8 @@ impl ValidatedTurn {
         )
         .map_err(|_| LiveSessionError::Rejected)?;
         let (outputs, replies) = validated.into_parts();
-        let batch = ReplayEffects::validate_batch(&work, outputs, successor.as_bytes())
+        work.validate().map_err(|_| LiveSessionError::Rejected)?;
+        let outputs = ValidatedReplayOutputs::new(outputs, successor.as_bytes())
             .map_err(|_| LiveSessionError::Rejected)?;
 
         // A ready reply after a durability-gated reply must wait in package order.
@@ -242,8 +265,7 @@ impl ValidatedTurn {
         let held_replies =
             PendingReplies::bind(work.message.tenant_id(), work.message.id(), held_replies);
         Ok(Self {
-            work,
-            batch,
+            batch: StagedReplayBatch { work, outputs },
             successor,
             leading_replies,
             held_replies,

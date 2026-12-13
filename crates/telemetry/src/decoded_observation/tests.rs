@@ -7,30 +7,33 @@ use fleetiq_domain::{
 };
 
 use super::*;
-use crate::{AcceptedMessageId, ProtocolPackageId, ProtocolPackageVersion};
+use crate::{
+    AcceptedMessage, AcceptedMessageId, AcceptedPayload, ProtocolPackageId, ProtocolPackageVersion,
+};
 
 fn observation(
     value: DecodedValue,
     source_unit: Option<UnitId>,
 ) -> Result<DecodedObservation, DecodedMeasurementError> {
     let measurement = DecodedMeasurement::new(value, source_unit, ObservationQuality::Uncertain)?;
-    Ok(DecodedObservation::new(
-        DecodedObservationId::new(
-            AcceptedMessageId::new("message-100").expect("valid message ID"),
-            ProtocolPackageRef::new(
-                ProtocolPackageId::new("example.binary").expect("valid package ID"),
-                ProtocolPackageVersion::new("2.1.0").expect("valid package version"),
-            ),
-            3,
-        ),
+    let message = AcceptedMessage::new(
+        AcceptedMessageId::new("message-100").expect("valid message ID"),
         TenantId::new("tenant-a").expect("valid tenant ID"),
-        SignalSource::new(
-            AssetId::new("gateway-1").expect("valid asset ID"),
-            DeviceEndpointId::new("can-primary").expect("valid endpoint ID"),
-            SourceSignalId::new("bus.voltage").expect("valid signal ID"),
+        AssetId::new("gateway-1").expect("valid asset ID"),
+        ProtocolPackageRef::new(
+            ProtocolPackageId::new("example.binary").expect("valid package ID"),
+            ProtocolPackageVersion::new("2.1.0").expect("valid package version"),
         ),
+        UnixTimeMillis::new(1_200),
+        AcceptedPayload::new([1, 2, 3]),
+    );
+    Ok(DecodedObservation::from_accepted_message(
+        &message,
+        3,
+        DeviceEndpointId::new("can-primary").expect("valid endpoint ID"),
+        SourceSignalId::new("bus.voltage").expect("valid signal ID"),
         measurement,
-        ObservationTimes::new(Some(UnixTimeMillis::new(1_000)), UnixTimeMillis::new(1_200)),
+        Some(UnixTimeMillis::new(1_000)),
     ))
 }
 

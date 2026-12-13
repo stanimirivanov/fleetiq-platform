@@ -1,7 +1,7 @@
 //! Raw acceptance and replay input share a commit; no ACK escapes this adapter.
 use super::{PostgresReplayError, PostgresReplayRepository, row::WorkRow};
 use crate::error::classify_database_error;
-use fleetiq_ingestion::ReplayWork;
+use fleetiq_ingestion::{PendingReplayWork, ReplayWork};
 impl PostgresReplayRepository {
     #[expect(
         clippy::too_many_lines,
@@ -9,14 +9,15 @@ impl PostgresReplayRepository {
     )]
     pub(super) async fn enqueue_work(
         &self,
-        work: &ReplayWork,
-    ) -> Result<bool, PostgresReplayError> {
+        work: &PendingReplayWork,
+    ) -> Result<Option<ReplayWork>, PostgresReplayError> {
         work.validate().map_err(|_| PostgresReplayError::Invalid)?;
         let m = &work.message;
         let t = m.tenant_id().as_str();
         let id = m.id().as_str();
         let p = m.protocol_package();
-        let seq = i64::from(work.sequence);
+        let context = &work.context;
+        let seq = i64::from(context.sequence);
         let mut tx = self.pool.begin().await.map_err(classify_database_error)?;
         if sqlx::query_scalar!(
             "SELECT is_active FROM metadata.tenants WHERE tenant_id = $1 FOR SHARE",
@@ -27,7 +28,7 @@ impl PostgresReplayRepository {
         .map_err(classify_database_error)?
             != Some(true)
         {
-            return Ok(false);
+            return Ok(None);
         }
         sqlx::query!(
             r"
@@ -57,13 +58,13 @@ impl PostgresReplayRepository {
                 DO NOTHING
             ",
             t,
-            &work.session,
+            &context.session,
             m.device_asset_id().as_str(),
             p.id().as_str(),
             p.version().as_str(),
-            work.digest.as_bytes().as_slice(),
-            work.world.as_str(),
-            work.execution.as_slice()
+            context.digest.as_bytes().as_slice(),
+            context.world.as_str(),
+            context.execution.as_slice()
         )
         .execute(&mut *tx)
         .await
@@ -86,25 +87,26 @@ impl PostgresReplayRepository {
             FOR UPDATE
             "#,
             t,
-            &work.session,
+            &context.session,
             m.device_asset_id().as_str(),
             p.id().as_str(),
             p.version().as_str(),
-            work.digest.as_bytes().as_slice(),
-            work.world.as_str(),
-            work.execution.as_slice()
+            context.digest.as_bytes().as_slice(),
+            context.world.as_str(),
+            context.execution.as_slice()
         )
         .fetch_one(&mut *tx)
         .await
         .map_err(classify_database_error)?;
         if !s.matches {
-            return Ok(false);
+            return Ok(None);
         }
         if let Some(existing) = WorkRow::find(&mut tx, t, id).await? {
-            return Ok(existing.into_work()? == *work);
+            let accepted = existing.into_work()?;
+            return Ok(work.matches(&accepted).then_some(accepted));
         }
-        if s.current_sequence + 1 != seq || s.state != work.pre_state {
-            return Ok(false);
+        if s.current_sequence + 1 != seq || s.state != context.pre_state {
+            return Ok(None);
         }
         sqlx::query!(
             r"
@@ -163,7 +165,7 @@ impl PostgresReplayRepository {
         .await
         .map_err(classify_database_error)?;
         if !exact {
-            return Ok(false);
+            return Ok(None);
         }
         let inserted = sqlx::query!(
             r"
@@ -183,9 +185,9 @@ impl PostgresReplayRepository {
             ",
             t,
             id,
-            &work.session,
+            &context.session,
             seq,
-            &work.pre_state
+            &context.pre_state
         )
         .execute(&mut *tx)
         .await
@@ -193,9 +195,11 @@ impl PostgresReplayRepository {
         .rows_affected()
             == 1;
         if !inserted {
-            return Ok(false);
+            return Ok(None);
         }
         tx.commit().await.map_err(classify_database_error)?;
-        Ok(true)
+        let accepted = ReplayWork::from_durable(m.clone().into_accepted_message(), context.clone())
+            .map_err(|_| PostgresReplayError::Invalid)?;
+        Ok(Some(accepted))
     }
 }

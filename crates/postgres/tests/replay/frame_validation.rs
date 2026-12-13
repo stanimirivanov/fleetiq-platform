@@ -1,6 +1,7 @@
 use super::{
-    AcceptedMessage, AcceptedPayload, PgPool, PostgresReplayRepository, ReplayRepository,
-    ReplayWork, completion_effects, expire, next, pending_snapshot, replay_snapshot, seed,
+    AcceptedPayload, PendingAcceptedMessage, PendingReplayWork, PgPool, PostgresReplayRepository,
+    ReplayRepository, ReplayWork, completion_effects, expire, next, pending_snapshot,
+    replay_snapshot, seed,
 };
 use fleetiq_ingestion::{
     REPLAY_FRAME_LIMIT, ReplayEffects, ReplayExecutor, ReplayFailure, ReplayTick, ReplayWorker,
@@ -43,16 +44,16 @@ async fn invalid_frames_are_rejected_before_durable_acceptance(pool: PgPool) {
 async fn legacy_empty_frame_is_quarantined_only_by_the_current_lease(pool: PgPool) {
     let work = seed(&pool).await;
     let repo = PostgresReplayRepository::new(pool.clone());
-    assert!(repo.enqueue(&work).await.unwrap());
+    let accepted = repo.enqueue(&work).await.unwrap().unwrap();
     let lease = repo.claim().await.unwrap().unwrap();
-    let (batch, state) = completion_effects().batch(&work).unwrap();
+    let (batch, state) = completion_effects().batch(&accepted).unwrap();
     assert!(repo.complete(&lease, &batch, &state).await.unwrap());
-    let committed = replay_snapshot(&pool, &work).await.unwrap();
+    let committed = replay_snapshot(&pool, &accepted).await.unwrap();
 
     let legacy = with_frame_len(next(&work, state), 0);
     insert_legacy_input(&pool, &legacy).await;
     let stale = repo.claim().await.unwrap().unwrap();
-    assert_eq!(stale.work, legacy);
+    assert!(legacy.matches(&stale.work));
 
     let mut expected = pending_snapshot(stale.generation);
     expected.checkpoint_sequence = committed.checkpoint_sequence;
@@ -64,22 +65,22 @@ async fn legacy_empty_frame_is_quarantined_only_by_the_current_lease(pool: PgPoo
         !repo.poison(&stale).await.unwrap(),
         "an expired lease cannot quarantine work even before another claim"
     );
-    assert_eq!(replay_snapshot(&pool, &legacy).await.unwrap(), expected);
+    assert_eq!(replay_snapshot(&pool, &stale.work).await.unwrap(), expected);
 
     let current = repo.claim().await.unwrap().unwrap();
-    assert_eq!(current.work, legacy);
+    assert_eq!(current.work, stale.work);
     assert!(current.generation > stale.generation);
     expected.completion_generation = current.generation;
     assert!(!repo.poison(&stale).await.unwrap());
-    assert_eq!(replay_snapshot(&pool, &legacy).await.unwrap(), expected);
+    assert_eq!(replay_snapshot(&pool, &stale.work).await.unwrap(), expected);
 
     expire(&pool, &current).await;
     let worker = ReplayWorker::new(&repo, &UnexpectedExecutor);
     assert_eq!(worker.run_once().await.unwrap(), ReplayTick::Poisoned);
     expected.completion_status = "poisoned".to_owned();
     expected.completion_generation = current.generation + 1;
-    assert_eq!(replay_snapshot(&pool, &legacy).await.unwrap(), expected);
-    assert_eq!(replay_snapshot(&pool, &work).await.unwrap(), committed);
+    assert_eq!(replay_snapshot(&pool, &stale.work).await.unwrap(), expected);
+    assert_eq!(replay_snapshot(&pool, &accepted).await.unwrap(), committed);
     assert_eq!(worker.run_once().await.unwrap(), ReplayTick::Idle);
 }
 
@@ -91,10 +92,10 @@ impl ReplayExecutor for UnexpectedExecutor {
     }
 }
 
-fn with_frame_len(work: ReplayWork, frame_len: usize) -> ReplayWork {
+fn with_frame_len(work: PendingReplayWork, frame_len: usize) -> PendingReplayWork {
     let message = &work.message;
-    ReplayWork {
-        message: AcceptedMessage::new(
+    PendingReplayWork {
+        message: PendingAcceptedMessage::new(
             message.id().clone(),
             message.tenant_id().clone(),
             message.device_asset_id().clone(),
@@ -106,7 +107,7 @@ fn with_frame_len(work: ReplayWork, frame_len: usize) -> ReplayWork {
     }
 }
 
-async fn insert_legacy_input(pool: &PgPool, work: &ReplayWork) {
+async fn insert_legacy_input(pool: &PgPool, work: &PendingReplayWork) {
     let message = &work.message;
     let tenant = message.tenant_id().as_str();
     let id = message.id().as_str();
@@ -158,9 +159,9 @@ async fn insert_legacy_input(pool: &PgPool, work: &ReplayWork) {
         ",
         tenant,
         id,
-        &work.session,
-        i64::from(work.sequence),
-        &work.pre_state
+        &work.context.session,
+        i64::from(work.context.sequence),
+        &work.context.pre_state
     )
     .execute(&mut *tx)
     .await

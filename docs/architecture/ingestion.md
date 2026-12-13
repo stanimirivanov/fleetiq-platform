@@ -105,12 +105,17 @@ after an ambiguous storage failure so the caller can retry without
 reconstruction. Ingestion binds withheld replies to the trusted tenant and
 message identity before storage. On append, the owning operation checks the
 returned immutable content against the candidate and issues a receipt after
-confirming durability. Settlement consumes the bound batch and checks the
-receipt's tenant and message identity before returning replies in emission order.
-The append operation and live turn each own issuance of their operation-specific
-receipt. Released durability-gated replies retain the accepted-message ID. Raw-message
-acceptance suffices for these replies independently of decoded-result
-persistence.
+confirming durability. The live turn stages output and reply validation with
+`PendingReplayWork` before sending eligible leading replies. Its enqueue port
+returns `ReplayWork` after the exact frame and session context are durable,
+including on an exact retry. The turn checks both against the pending work,
+binds accepted provenance to the staged outputs, and issues its receipt.
+
+Settlement consumes the bound replies and checks the receipt's tenant and
+message identity before returning replies in emission order. Released
+durability-gated replies retain the accepted-message ID. Fenced completion
+persists the decoded result and successor checkpoint before the live session
+advances. Recovery reconstructs accepted work from persisted evidence.
 
 ## Resource and failure boundaries
 

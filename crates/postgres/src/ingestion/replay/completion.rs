@@ -11,14 +11,14 @@ impl PostgresReplayRepository {
         batch: &DecodedObservationBatch,
         state: &[u8],
     ) -> Result<bool, PostgresReplayError> {
-        if batch.message() != &lease.work.message
+        if batch.message() != lease.work.message()
             || state.len() > REPLAY_STATE_LIMIT
             || batch.len() > REPLAY_OUTPUT_LIMIT
         {
             return Err(PostgresReplayError::Invalid);
         }
-        let t = lease.work.message.tenant_id().as_str();
-        let id = lease.work.message.id().as_str();
+        let t = lease.work.message().tenant_id().as_str();
+        let id = lease.work.message().id().as_str();
         let mut tx = self.pool.begin().await.map_err(classify_database_error)?;
         sqlx::query!(
             r"
@@ -29,7 +29,7 @@ impl PostgresReplayRepository {
             FOR UPDATE
             ",
             t,
-            &lease.work.session
+            &lease.work.context().session
         )
         .fetch_one(&mut *tx)
         .await
@@ -98,8 +98,8 @@ impl PostgresReplayRepository {
                     AND session_id = $2
                 ",
                 t,
-                &lease.work.session,
-                i64::from(lease.work.sequence),
+                &lease.work.context().session,
+                i64::from(lease.work.context().sequence),
                 state
             )
             .execute(&mut *tx)

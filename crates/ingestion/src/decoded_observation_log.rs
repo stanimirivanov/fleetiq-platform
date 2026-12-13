@@ -77,9 +77,9 @@ impl DecodedObservationBatch {
         Ok(())
     }
 
-    // Only application transitions that have just validated these borrowed
-    // parts may use this constructor. Moving ownership must not repeat copying
-    // the wire payload or the complete observation collection.
+    // Callers must establish complete, ordered provenance before moving the
+    // parts here, either through validate or by deriving every observation
+    // from this message and its output position.
     pub(crate) fn from_validated_parts(
         message: AcceptedMessage,
         observations: Vec<DecodedObservation>,

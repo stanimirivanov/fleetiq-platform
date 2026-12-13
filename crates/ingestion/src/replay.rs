@@ -2,8 +2,8 @@
 
 mod worker;
 
-use crate::{DecodedObservationBatch, ProtocolAdmissionWorld};
-use fleetiq_protocol_sdk::{DecodedOutput, assemble_observations};
+use crate::{DecodedObservationBatch, PendingAcceptedMessage, ProtocolAdmissionWorld};
+use fleetiq_protocol_sdk::{DecodedOutput, assemble_observation};
 use fleetiq_telemetry::{AcceptedMessage, ProtocolArtifactDigest};
 use std::{error::Error, fmt, future::Future};
 pub use worker::{ReplayExecutor, ReplayFailure, ReplayTick, ReplayWorker};
@@ -14,15 +14,13 @@ pub const REPLAY_FRAME_LIMIT: usize = 65_536;
 pub const REPLAY_STATE_LIMIT: usize = 16_384;
 /// Maximum decoded outputs for replay policy version 1.
 pub const REPLAY_OUTPUT_LIMIT: usize = 1200;
+const _: () = assert!(REPLAY_OUTPUT_LIMIT <= u32::MAX as usize);
 /// Durable execution policy: fixed limits and deterministic wire interpretation.
 pub const REPLAY_POLICY: i32 = 1;
 
-/// One immutable replay input. Trusted transport supplies identity and sequencing.
-/// Raw bytes and state are deliberately absent from Debug output.
+/// Host-owned execution and session context of a replay input.
 #[derive(Clone, Eq, PartialEq)]
-pub struct ReplayWork {
-    /// Complete accepted frame and host-owned provenance.
-    pub message: AcceptedMessage,
+pub struct ReplayContext {
     /// Opaque host-generated session key; never a device identifier or credential.
     pub session: String,
     /// One-based turn number; no successor may enqueue before completion.
@@ -37,26 +35,15 @@ pub struct ReplayWork {
     pub pre_state: Vec<u8>,
 }
 
-impl ReplayWork {
-    /// Validates replay input for enqueue and execution, including a nonempty frame.
-    /// # Errors
-    /// Rejects invalid execution identity, session, sequence, state or frame size.
-    pub fn validate(&self) -> Result<(), InvalidReplay> {
-        if !self.has_executable_frame_length() {
+impl ReplayContext {
+    fn validate(&self, frame_len: usize) -> Result<(), InvalidReplay> {
+        if frame_len == 0 {
             return Err(InvalidReplay);
         }
-        self.validate_persisted()
+        self.validate_persisted(frame_len)
     }
 
-    fn has_executable_frame_length(&self) -> bool {
-        (1..=REPLAY_FRAME_LIMIT).contains(&self.message.payload().as_bytes().len())
-    }
-
-    /// Validates reconstructed replay work, including historical empty frames
-    /// that must remain claimable for fenced quarantine.
-    /// # Errors
-    /// Rejects invalid execution identity, session, sequence, state or an oversized frame.
-    pub fn validate_persisted(&self) -> Result<(), InvalidReplay> {
+    fn validate_persisted(&self, frame_len: usize) -> Result<(), InvalidReplay> {
         if self.execution != fleetiq_protocol_sdk::replay_wire::replay_fingerprint()
             || self.session.is_empty()
             || self.session.len() > 128
@@ -65,7 +52,7 @@ impl ReplayWork {
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
             || self.sequence == 0
-            || self.message.payload().as_bytes().len() > REPLAY_FRAME_LIMIT
+            || frame_len > REPLAY_FRAME_LIMIT
             || self.pre_state.len() > REPLAY_STATE_LIMIT
             || (self.sequence == 1 && !self.pre_state.is_empty())
         {
@@ -75,11 +62,93 @@ impl ReplayWork {
     }
 }
 
+impl fmt::Debug for ReplayContext {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ReplayContext")
+            .field("sequence", &self.sequence)
+            .finish_non_exhaustive()
+    }
+}
+
+/// One complete frame and execution context awaiting atomic replay enqueue.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PendingReplayWork {
+    /// Complete framed candidate from trusted host context.
+    pub message: PendingAcceptedMessage,
+    /// Context to persist together with the frame.
+    pub context: ReplayContext,
+}
+
+impl PendingReplayWork {
+    /// Validates bounded replay input for enqueue, including a nonempty frame.
+    ///
+    /// # Errors
+    ///
+    /// Rejects invalid execution identity, session, sequence, state or frame size.
+    pub fn validate(&self) -> Result<(), InvalidReplay> {
+        self.context.validate(self.message.payload().len())
+    }
+
+    /// Checks the exact frame contents and immutable execution context.
+    pub fn matches(&self, accepted: &ReplayWork) -> bool {
+        self.context == accepted.context && self.message.has_same_content_as(&accepted.message)
+    }
+}
+
+/// One durably accepted replay input, including its immutable execution context.
+#[derive(Clone, Eq, PartialEq)]
+pub struct ReplayWork {
+    message: AcceptedMessage,
+    context: ReplayContext,
+}
+
+impl ReplayWork {
+    /// Creates replay work after an exact durable enqueue or from persisted evidence.
+    ///
+    /// The repository must establish that both parts describe the same durable
+    /// replay record before calling this constructor. Historical empty frames
+    /// remain reconstructible for fenced quarantine.
+    ///
+    /// # Errors
+    ///
+    /// Rejects invalid execution identity, session, sequence, state or an oversized frame.
+    pub fn from_durable(
+        message: AcceptedMessage,
+        context: ReplayContext,
+    ) -> Result<Self, InvalidReplay> {
+        context.validate_persisted(message.payload().len())?;
+        Ok(Self { message, context })
+    }
+
+    /// Returns the exact accepted frame and its host-owned provenance.
+    pub const fn message(&self) -> &AcceptedMessage {
+        &self.message
+    }
+
+    /// Returns the immutable execution and session context recorded with the frame.
+    pub const fn context(&self) -> &ReplayContext {
+        &self.context
+    }
+
+    /// Validates executable replay input, including a nonempty frame.
+    ///
+    /// # Errors
+    ///
+    /// Rejects invalid execution identity, session, sequence, state or frame size.
+    pub fn validate(&self) -> Result<(), InvalidReplay> {
+        self.context.validate(self.message.payload().len())
+    }
+
+    fn has_executable_frame_length(&self) -> bool {
+        (1..=REPLAY_FRAME_LIMIT).contains(&self.message.payload().len())
+    }
+}
+
 impl fmt::Debug for ReplayWork {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ReplayWork")
             .field("message", &self.message.id())
-            .field("sequence", &self.sequence)
+            .field("sequence", &self.context.sequence)
             .finish_non_exhaustive()
     }
 }
@@ -113,28 +182,47 @@ impl fmt::Debug for ReplayEffects {
 
 impl ReplayEffects {
     /// Assembles trusted provenance and enforces execution-policy bounds.
+    ///
     /// # Errors
-    /// Rejects invalid input, excess effects or invalid observation identities.
+    ///
+    /// Rejects invalid input or excess effects.
+    ///
+    /// A pending enqueue candidate cannot supply accepted provenance.
+    ///
+    /// ```compile_fail
+    /// use fleetiq_ingestion::{PendingReplayWork, ReplayEffects};
+    ///
+    /// fn assemble_pending(effects: ReplayEffects, pending: &PendingReplayWork) {
+    ///     effects.batch(pending).unwrap();
+    /// }
+    /// ```
     pub fn batch(
         self,
         work: &ReplayWork,
     ) -> Result<(DecodedObservationBatch, Vec<u8>), InvalidReplay> {
-        let batch = Self::validate_batch(work, self.outputs, &self.state)?;
-        Ok((batch, self.state))
-    }
-
-    pub(crate) fn validate_batch(
-        work: &ReplayWork,
-        outputs: Vec<DecodedOutput>,
-        state: &[u8],
-    ) -> Result<DecodedObservationBatch, InvalidReplay> {
         work.validate()?;
+        let outputs = ValidatedReplayOutputs::new(self.outputs, &self.state)?;
+        Ok((outputs.bind(work.message()), self.state))
+    }
+}
+
+// The output bound guarantees each position fits the replay identity's u32.
+pub(crate) struct ValidatedReplayOutputs(Vec<DecodedOutput>);
+
+impl ValidatedReplayOutputs {
+    pub(crate) fn new(outputs: Vec<DecodedOutput>, state: &[u8]) -> Result<Self, InvalidReplay> {
         if outputs.len() > REPLAY_OUTPUT_LIMIT || state.len() > REPLAY_STATE_LIMIT {
             return Err(InvalidReplay);
         }
-        let observations =
-            assemble_observations(&work.message, outputs).map_err(|_| InvalidReplay)?;
-        DecodedObservationBatch::new(work.message.clone(), observations).map_err(|_| InvalidReplay)
+        Ok(Self(outputs))
+    }
+
+    pub(crate) fn bind(self, message: &AcceptedMessage) -> DecodedObservationBatch {
+        let observations = (0..)
+            .zip(self.0)
+            .map(|(index, output)| assemble_observation(message, index, output))
+            .collect();
+        DecodedObservationBatch::from_validated_parts(message.clone(), observations)
     }
 }
 
@@ -152,12 +240,17 @@ impl Error for InvalidReplay {}
 
 /// Consumer-owned durable queue and atomic completion boundary.
 pub trait ReplayRepository: Send + Sync {
-    /// Storage failure; expected conflicts are returned as false.
+    /// Storage or invariant failure.
     type Error: Error + Send + Sync + 'static;
     /// Atomically accepts a frame and its replay context; exact retries succeed.
     /// # Errors
-    /// Returns storage or invariant failure; false means a conflicting session/input.
-    fn enqueue(&self, work: &ReplayWork) -> impl Future<Output = Result<bool, Self::Error>> + Send;
+    /// Returns storage or invariant failure; absence means a conflicting or
+    /// unavailable session/input. Successful evidence must describe the exact
+    /// immutable candidate and may be returned only after durable acceptance.
+    fn enqueue(
+        &self,
+        work: &PendingReplayWork,
+    ) -> impl Future<Output = Result<Option<ReplayWork>, Self::Error>> + Send;
     /// Claims one eligible turn for 30 seconds, at most three attempts.
     /// # Errors
     /// Returns storage/reconstruction failure. Expired exhausted work is quarantined.

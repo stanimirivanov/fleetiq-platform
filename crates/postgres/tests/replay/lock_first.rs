@@ -130,16 +130,15 @@ async fn claim_fixture(pool: &PgPool, repo: &PostgresReplayRepository) -> Replay
     let work = timeout(PHASE_TIMEOUT, seed_replay(pool, &["tenant-a"]))
         .await
         .expect("seeding the replay fixture timed out");
-    assert!(
-        phase("enqueuing the turn", PHASE_TIMEOUT, repo.enqueue(&work))
-            .await
-            .unwrap()
-    );
+    let accepted = phase("enqueuing the turn", PHASE_TIMEOUT, repo.enqueue(&work))
+        .await
+        .unwrap()
+        .unwrap();
     let lease = phase("worker A's initial claim", PHASE_TIMEOUT, repo.claim())
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(lease.work, work);
+    assert_eq!(lease.work, accepted);
     lease
 }
 
@@ -246,8 +245,8 @@ async fn wait_for_unlocked_generation(
             FOR UPDATE
                 SKIP LOCKED
             ",
-            lease.work.message.tenant_id().as_str(),
-            lease.work.message.id().as_str()
+            lease.work.message().tenant_id().as_str(),
+            lease.work.message().id().as_str()
         )
         .fetch_optional(&mut *observer)
         .await?
@@ -363,10 +362,10 @@ async fn lease_expired(observer: &mut PgConnection, lease: &ReplayLease) -> sqlx
                 AND status = 'pending'
                 AND lease_until_ms IS NOT NULL
         "#,
-        lease.work.message.tenant_id().as_str(),
-        lease.work.message.id().as_str(),
-        &lease.work.session,
-        i64::from(lease.work.sequence),
+        lease.work.message().tenant_id().as_str(),
+        lease.work.message().id().as_str(),
+        &lease.work.context().session,
+        i64::from(lease.work.context().sequence),
         lease.generation
     )
     .fetch_one(observer)

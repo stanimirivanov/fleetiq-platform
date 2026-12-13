@@ -5,9 +5,10 @@ use fleetiq_domain::{
     ActorId, AssetId, DeviceEndpointId, SourceSignalId, TenantId, UnixTimeMillis,
 };
 use fleetiq_ingestion::{
-    PROTOCOL_ADMISSION_POLICY, ProtocolAdmission, ProtocolAdmissionWorld, ProtocolArtifact,
-    ProtocolArtifactStore, ProtocolPackageCatalog, ProtocolPackageRelease, ReplayEffects,
-    ReplayLease, ReplayRepository, ReplayWork,
+    PROTOCOL_ADMISSION_POLICY, PendingAcceptedMessage, PendingReplayWork, ProtocolAdmission,
+    ProtocolAdmissionWorld, ProtocolArtifact, ProtocolArtifactStore, ProtocolPackageCatalog,
+    ProtocolPackageRelease, ReplayContext, ReplayEffects, ReplayLease, ReplayRepository,
+    ReplayWork,
 };
 use fleetiq_postgres::{
     PostgresProtocolArtifactStore, PostgresProtocolPackageCatalog, PostgresReplayRepository,
@@ -20,11 +21,11 @@ use fleetiq_telemetry::{
 use serde_json::{Value, json};
 use sqlx::{PgExecutor, PgPool};
 
-async fn seed(pool: &PgPool) -> ReplayWork {
+async fn seed(pool: &PgPool) -> PendingReplayWork {
     seed_replay(pool, &["tenant-a", "tenant-b"]).await
 }
 
-async fn seed_replay(pool: &PgPool, tenants: &[&str]) -> ReplayWork {
+async fn seed_replay(pool: &PgPool, tenants: &[&str]) -> PendingReplayWork {
     for statement in [
         indoc::indoc! { r"
             INSERT INTO metadata.tenants (
@@ -90,10 +91,8 @@ async fn seed_replay(pool: &PgPool, tenants: &[&str]) -> ReplayWork {
         artifact.digest(),
         artifact.size_bytes(),
     );
-    PostgresProtocolPackageCatalog::new(pool.clone())
-        .register(&release)
-        .await
-        .unwrap();
+    let catalog = PostgresProtocolPackageCatalog::new(pool.clone());
+    catalog.register(&release).await.unwrap();
     let store = PostgresProtocolArtifactStore::new(pool.clone());
     store.put(&release, &artifact).await.unwrap();
     store
@@ -106,8 +105,8 @@ async fn seed_replay(pool: &PgPool, tenants: &[&str]) -> ReplayWork {
         })
         .await
         .unwrap();
-    ReplayWork {
-        message: AcceptedMessage::new(
+    PendingReplayWork {
+        message: PendingAcceptedMessage::new(
             AcceptedMessageId::new("message-1").unwrap(),
             TenantId::new("tenant-a").unwrap(),
             AssetId::new("device-a").unwrap(),
@@ -115,32 +114,36 @@ async fn seed_replay(pool: &PgPool, tenants: &[&str]) -> ReplayWork {
             UnixTimeMillis::new(100),
             AcceptedPayload::new(b"handshake".as_slice()),
         ),
-        session: "session-1".into(),
-        sequence: 1,
-        digest: artifact.digest(),
-        world: ProtocolAdmissionWorld::Identity,
-        execution: fleetiq_protocol_sdk::replay_wire::replay_fingerprint(),
-        pre_state: vec![],
+        context: ReplayContext {
+            session: "session-1".into(),
+            sequence: 1,
+            digest: artifact.digest(),
+            world: ProtocolAdmissionWorld::Identity,
+            execution: fleetiq_protocol_sdk::replay_wire::replay_fingerprint(),
+            pre_state: vec![],
+        },
     }
 }
-fn next(work: &ReplayWork, state: Vec<u8>) -> ReplayWork {
+fn next(work: &PendingReplayWork, state: Vec<u8>) -> PendingReplayWork {
     let m = &work.message;
-    ReplayWork {
-        message: AcceptedMessage::new(
-            AcceptedMessageId::new(format!("message-{}", work.sequence + 1)).unwrap(),
+    PendingReplayWork {
+        message: PendingAcceptedMessage::new(
+            AcceptedMessageId::new(format!("message-{}", work.context.sequence + 1)).unwrap(),
             m.tenant_id().clone(),
             m.device_asset_id().clone(),
             m.protocol_package().clone(),
             m.received_at(),
             AcceptedPayload::new(b"sample".as_slice()),
         ),
-        sequence: work.sequence + 1,
-        pre_state: state,
-        ..work.clone()
+        context: ReplayContext {
+            sequence: work.context.sequence + 1,
+            pre_state: state,
+            ..work.context.clone()
+        },
     }
 }
 async fn expire(pool: &PgPool, lease: &ReplayLease) {
-    sqlx::query!("UPDATE ingestion.replay_work SET lease_until_ms = 0 WHERE tenant_id = $1 AND message_id = $2", lease.work.message.tenant_id().as_str(), lease.work.message.id().as_str())
+    sqlx::query!("UPDATE ingestion.replay_work SET lease_until_ms = 0 WHERE tenant_id = $1 AND message_id = $2", lease.work.message().tenant_id().as_str(), lease.work.message().id().as_str())
     .execute(pool)
     .await
     .unwrap();
@@ -149,21 +152,22 @@ async fn expire(pool: &PgPool, lease: &ReplayLease) {
 async fn durable_input_retry_and_restart_preserve_exact_context(pool: PgPool) {
     let work = seed(&pool).await;
     let repo = PostgresReplayRepository::new(pool.clone());
-    assert!(repo.enqueue(&work).await.unwrap());
-    assert!(repo.enqueue(&work).await.unwrap());
+    let accepted = repo.enqueue(&work).await.unwrap().unwrap();
+    assert!(work.matches(&accepted));
+    assert_eq!(repo.enqueue(&work).await.unwrap(), Some(accepted.clone()));
     let mut collision = work.clone();
-    collision.pre_state = vec![9];
+    collision.context.pre_state = vec![9];
     assert!(repo.enqueue(&collision).await.is_err());
     collision = work.clone();
-    collision.session = "another-session".into();
-    assert!(!repo.enqueue(&collision).await.unwrap());
-    assert!(!repo.enqueue(&next(&work, vec![1])).await.unwrap());
+    collision.context.session = "another-session".into();
+    assert!(repo.enqueue(&collision).await.unwrap().is_none());
+    assert!(repo.enqueue(&next(&work, vec![1])).await.unwrap().is_none());
     let lease = PostgresReplayRepository::new(pool.clone())
         .claim()
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(lease.work, work);
+    assert_eq!(lease.work, accepted);
     assert!(repo.claim().await.unwrap().is_none());
     expire(&pool, &lease).await;
     let recovered = repo.claim().await.unwrap().unwrap();
@@ -173,7 +177,7 @@ async fn durable_input_retry_and_restart_preserve_exact_context(pool: PgPool) {
         outputs: vec![],
         state: vec![1],
     }
-    .batch(&work)
+    .batch(&accepted)
     .unwrap();
     assert!(!repo.complete(&lease, &batch, &state).await.unwrap());
     assert!(repo.complete(&recovered, &batch, &state).await.unwrap());
@@ -181,19 +185,20 @@ async fn durable_input_retry_and_restart_preserve_exact_context(pool: PgPool) {
     // after the lease deadline and after a later turn commits.
     assert!(repo.complete(&recovered, &batch, &state).await.unwrap());
     let second = next(&work, state);
-    assert!(repo.enqueue(&second).await.unwrap());
+    let second_accepted = repo.enqueue(&second).await.unwrap().unwrap();
     let second_lease = repo.claim().await.unwrap().unwrap();
     let (batch2, state2) = ReplayEffects {
         outputs: vec![],
         state: vec![2],
     }
-    .batch(&second)
+    .batch(&second_accepted)
     .unwrap();
     assert!(
         repo.complete(&second_lease, &batch2, &state2)
             .await
             .unwrap()
     );
+    assert_eq!(repo.enqueue(&work).await.unwrap(), Some(accepted));
     assert!(repo.complete(&recovered, &batch, &[1]).await.unwrap());
     assert!(!repo.complete(&recovered, &batch, &[3]).await.unwrap());
 }
@@ -204,30 +209,30 @@ async fn stale_replay_completion_preserves_durable_result_before_reclaimed_worke
 ) {
     let work = seed(&pool).await;
     let repo = PostgresReplayRepository::new(pool.clone());
-    assert!(repo.enqueue(&work).await.unwrap());
+    let accepted = repo.enqueue(&work).await.unwrap().unwrap();
     let worker_a = repo.claim().await.unwrap().unwrap();
-    assert_eq!(worker_a.work, work);
+    assert_eq!(worker_a.work, accepted);
     expire(&pool, &worker_a).await;
     let worker_b = repo.claim().await.unwrap().unwrap();
-    assert_eq!(worker_b.work, work);
+    assert_eq!(worker_b.work, accepted);
     assert!(worker_b.generation > worker_a.generation);
 
-    let before = replay_snapshot(&pool, &work).await.unwrap();
+    let before = replay_snapshot(&pool, &accepted).await.unwrap();
     assert_eq!(before, pending_snapshot(worker_b.generation));
 
-    let (batch, state) = completion_effects().batch(&work).unwrap();
+    let (batch, state) = completion_effects().batch(&accepted).unwrap();
     let stale_result = repo.complete(&worker_a, &batch, &state).await;
     assert!(!stale_result.unwrap());
     assert_eq!(
-        replay_snapshot(&pool, &work).await.unwrap(),
+        replay_snapshot(&pool, &accepted).await.unwrap(),
         before,
         "stale completion changed the durable replay snapshot"
     );
 
     assert!(repo.complete(&worker_b, &batch, &state).await.unwrap());
     assert_eq!(
-        replay_snapshot(&pool, &work).await.unwrap(),
-        committed_snapshot(&work, worker_b.generation)
+        replay_snapshot(&pool, &accepted).await.unwrap(),
+        committed_snapshot(&accepted, worker_b.generation)
     );
 }
 
@@ -277,7 +282,7 @@ fn pending_snapshot(generation: i64) -> ReplaySnapshot {
 }
 
 fn committed_snapshot(work: &ReplayWork, generation: i64) -> ReplaySnapshot {
-    let message = &work.message;
+    let message = work.message();
     let package = message.protocol_package();
     let expected_observation = |index: i64, value: i64| {
         json!({
@@ -343,9 +348,9 @@ async fn replay_snapshot<'e>(
             AND w.message_id = $2
             AND w.session_id = $3
         " })
-    .bind(work.message.tenant_id().as_str())
-    .bind(work.message.id().as_str())
-    .bind(&work.session)
+    .bind(work.message().tenant_id().as_str())
+    .bind(work.message().id().as_str())
+    .bind(&work.context().session)
     .fetch_one(db)
     .await
 }
@@ -359,7 +364,7 @@ mod lock_first;
 async fn competing_claims_have_one_winner_and_poison_blocks_successors(pool: PgPool) {
     let work = seed(&pool).await;
     let repo = PostgresReplayRepository::new(pool.clone());
-    repo.enqueue(&work).await.unwrap();
+    assert!(repo.enqueue(&work).await.unwrap().is_some());
     let other = repo.clone();
     let (a, b) = tokio::join!(repo.claim(), other.claim());
     let claims = [a.unwrap(), b.unwrap()];
@@ -367,13 +372,13 @@ async fn competing_claims_have_one_winner_and_poison_blocks_successors(pool: PgP
     let lease = claims.into_iter().flatten().next().unwrap();
     assert!(repo.poison(&lease).await.unwrap());
     assert!(repo.claim().await.unwrap().is_none());
-    assert!(!repo.enqueue(&next(&work, vec![])).await.unwrap());
+    assert!(repo.enqueue(&next(&work, vec![])).await.unwrap().is_none());
 }
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
 async fn abandoned_attempts_are_bounded_and_preserve_poison_evidence(pool: PgPool) {
     let work = seed(&pool).await;
     let repo = PostgresReplayRepository::new(pool.clone());
-    repo.enqueue(&work).await.unwrap();
+    assert!(repo.enqueue(&work).await.unwrap().is_some());
     for generation in 1..=3 {
         let lease = repo.claim().await.unwrap().unwrap();
         assert_eq!(lease.generation, generation);
@@ -390,7 +395,7 @@ async fn abandoned_attempts_are_bounded_and_preserve_poison_evidence(pool: PgPoo
 async fn checkpoint_failure_rolls_back_all_outputs_and_allows_exact_recovery(pool: PgPool) {
     let work = seed(&pool).await;
     let repo = PostgresReplayRepository::new(pool.clone());
-    repo.enqueue(&work).await.unwrap();
+    assert!(repo.enqueue(&work).await.unwrap().is_some());
     let lease = repo.claim().await.unwrap().unwrap();
     // Fault after inserting a nonempty result, before checkpoint commit: neither
     // the observation nor its completion marker may survive the failed commit.
@@ -427,7 +432,7 @@ async fn checkpoint_failure_rolls_back_all_outputs_and_allows_exact_recovery(poo
         outputs: vec![output],
         state: vec![1],
     }
-    .batch(&work)
+    .batch(&lease.work)
     .unwrap();
     assert!(repo.complete(&lease, &batch, &state).await.is_err());
     let observations: i64 =
@@ -454,7 +459,7 @@ async fn checkpoint_failure_rolls_back_all_outputs_and_allows_exact_recovery(poo
 async fn tenant_and_immutable_context_cannot_be_rebound(pool: PgPool) {
     let work = seed(&pool).await;
     let repo = PostgresReplayRepository::new(pool.clone());
-    repo.enqueue(&work).await.unwrap();
+    assert!(repo.enqueue(&work).await.unwrap().is_some());
     assert!(
         sqlx::query!(
             "UPDATE ingestion.replay_work SET pre_state = $1",
@@ -483,7 +488,7 @@ async fn tenant_and_immutable_context_cannot_be_rebound(pool: PgPool) {
     );
     let m = &work.message;
     let mut foreign = work.clone();
-    foreign.message = AcceptedMessage::new(
+    foreign.message = PendingAcceptedMessage::new(
         m.id().clone(),
         TenantId::new("tenant-b").unwrap(),
         m.device_asset_id().clone(),
@@ -499,7 +504,7 @@ async fn incompatible_execution_is_neither_claimed_nor_quarantined(pool: PgPool)
     let work = seed(&pool).await;
     let repo = PostgresReplayRepository::new(pool.clone());
     let mut incompatible = work.clone();
-    incompatible.execution = [0; 32];
+    incompatible.context.execution = [0; 32];
     assert!(repo.enqueue(&incompatible).await.is_err());
     // Model a session written by a prior immutable runtime, through normal INSERT
     // constraints. A new worker must leave both pending and exhausted work alone.
@@ -528,7 +533,7 @@ async fn incompatible_execution_is_neither_claimed_nor_quarantined(pool: PgPool)
             1,
             $2)
         ",
-        work.digest.as_bytes().as_slice(),
+        work.context.digest.as_bytes().as_slice(),
         [0_u8; 32].as_slice()
     )
     .execute(&pool)
@@ -589,7 +594,7 @@ async fn incompatible_execution_is_neither_claimed_nor_quarantined(pool: PgPool)
         .await
         .unwrap();
     assert_eq!(status, "pending");
-    assert!(!repo.enqueue(&work).await.unwrap());
+    assert!(repo.enqueue(&work).await.unwrap().is_none());
 }
 
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
@@ -597,7 +602,7 @@ async fn live_claim_is_message_scoped_and_competes_with_global_recovery(pool: Pg
     use fleetiq_ingestion::LiveReplayRepository;
     let work = seed(&pool).await;
     let repo = PostgresReplayRepository::new(pool.clone());
-    repo.enqueue(&work).await.unwrap();
+    let accepted = repo.enqueue(&work).await.unwrap().unwrap();
     let missing = AcceptedMessage::new(
         AcceptedMessageId::new("missing").unwrap(),
         work.message.tenant_id().clone(),
@@ -617,11 +622,16 @@ async fn live_claim_is_message_scoped_and_competes_with_global_recovery(pool: Pg
     );
     assert!(repo.claim_exact(&foreign).await.unwrap().is_none());
     let other = repo.clone();
-    let (live, recovery) = tokio::join!(repo.claim_exact(&work.message), other.claim());
+    let (live, recovery) = tokio::join!(repo.claim_exact(accepted.message()), other.claim());
     let claims = [live.unwrap(), recovery.unwrap()];
     assert_eq!(claims.iter().flatten().count(), 1);
-    assert_eq!(claims.into_iter().flatten().next().unwrap().work, work);
-    assert!(repo.claim_exact(&work.message).await.unwrap().is_none());
+    assert_eq!(claims.into_iter().flatten().next().unwrap().work, accepted);
+    assert!(
+        repo.claim_exact(accepted.message())
+            .await
+            .unwrap()
+            .is_none()
+    );
 }
 
 #[path = "replay/diagnostics.rs"]
@@ -650,7 +660,7 @@ async fn replay_work_is_visible_to_retention_protection(pool: PgPool) {
     assert!(!discovered.semantic);
 
     let repo = PostgresReplayRepository::new(pool.clone());
-    assert!(repo.enqueue(&work).await.unwrap());
+    assert!(repo.enqueue(&work).await.unwrap().is_some());
     let pending = sqlx::query_file!("src/history/retention/context.sql", "tenant-a")
         .fetch_one(&pool)
         .await
@@ -661,7 +671,7 @@ async fn replay_work_is_visible_to_retention_protection(pool: PgPool) {
         outputs: vec![],
         state: vec![1],
     }
-    .batch(&work)
+    .batch(&lease.work)
     .unwrap();
     assert!(repo.complete(&lease, &batch, &state).await.unwrap());
     let terminal = sqlx::query_file!("src/history/retention/context.sql", "tenant-a")

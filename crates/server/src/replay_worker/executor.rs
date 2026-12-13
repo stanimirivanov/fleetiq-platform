@@ -41,17 +41,19 @@ impl IsolatedReplay {
 impl ReplayExecutor for IsolatedReplay {
     async fn execute(&self, work: &ReplayWork) -> Result<ReplayEffects, ReplayFailure> {
         work.validate().map_err(|_| ReplayFailure::Rejected)?;
+        let message = work.message();
+        let context = work.context();
         let permit = self
             .slots
             .clone()
             .try_acquire_owned()
             .map_err(|_| ReplayFailure::Unavailable)?;
         let release = PostgresProtocolPackageCatalog::new(self.pool.clone())
-            .find(work.message.tenant_id(), work.message.protocol_package())
+            .find(message.tenant_id(), message.protocol_package())
             .await
             .map_err(|_| ReplayFailure::Unavailable)?
             .ok_or(ReplayFailure::Rejected)?;
-        if release.artifact_digest() != work.digest {
+        if release.artifact_digest() != context.digest {
             return Err(ReplayFailure::Rejected);
         }
         let artifact = PostgresProtocolArtifactStore::new(self.pool.clone())
@@ -61,13 +63,13 @@ impl ReplayExecutor for IsolatedReplay {
             .ok_or(ReplayFailure::Unavailable)?;
         let request = ReplayRequest {
             policy: 1,
-            execution: work.execution,
-            package_id: work.message.protocol_package().id().as_str().into(),
-            package_version: work.message.protocol_package().version().as_str().into(),
-            world: work.world.as_str().into(),
+            execution: context.execution,
+            package_id: message.protocol_package().id().as_str().into(),
+            package_version: message.protocol_package().version().as_str().into(),
+            world: context.world.as_str().into(),
             artifact: artifact.bytes().to_vec(),
-            frame: work.message.payload().as_bytes().to_vec(),
-            state: work.pre_state.clone(),
+            frame: message.payload().as_bytes().to_vec(),
+            state: context.pre_state.clone(),
         };
         let bytes = serde_json::to_vec(&request).map_err(|_| ReplayFailure::Rejected)?;
         if bytes.len() as u64 > REPLAY_REQUEST_LIMIT {
@@ -84,7 +86,7 @@ impl ReplayExecutor for IsolatedReplay {
             drop(send.send(result));
         });
         let response: ReplayResponse = receive.await.unwrap_or(Err(ReplayFailure::Unavailable))?;
-        if response.execution != work.execution {
+        if response.execution != context.execution {
             return Err(ReplayFailure::Unavailable);
         }
         if response.policy != 1 || response.state.len() > 16384 || response.outputs.len() > 1200 {
