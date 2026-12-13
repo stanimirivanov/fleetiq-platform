@@ -130,24 +130,31 @@ async fn logout_requires_exact_origin_and_custom_csrf_header_then_revokes(
         unsupported.headers()[header::REFERRER_POLICY],
         "no-referrer"
     );
-    for (origin, csrf) in [
-        (None, None),
-        (Some("https://attacker.example"), Some("1")),
-        (Some(ORIGIN), None),
-        (Some(ORIGIN), Some("wrong")),
-    ] {
+    let guard_cases: [(&str, &[&str], &[&str]); 6] = [
+        ("missing Origin", &[], &["1"]),
+        ("non-exact Origin", &["https://fleet.example/"], &["1"]),
+        ("duplicate Origin", &[ORIGIN, ORIGIN], &["1"]),
+        ("missing CSRF marker", &[ORIGIN], &[]),
+        ("invalid CSRF marker", &[ORIGIN], &["0"]),
+        ("duplicate CSRF marker", &[ORIGIN], &["1", "1"]),
+    ];
+    for (case, origins, csrf_values) in guard_cases {
         let mut request = Request::post("/api/v1/auth/logout").header(
             header::COOKIE,
             secret_cookie(SESSION_COOKIE, SESSION_SECRET),
         );
-        if let Some(origin) = origin {
-            request = request.header(header::ORIGIN, origin);
+        for origin in origins {
+            request = request.header(header::ORIGIN, *origin);
         }
-        if let Some(csrf) = csrf {
-            request = request.header("x-fleetiq-csrf", csrf);
+        for csrf in csrf_values {
+            request = request.header("x-fleetiq-csrf", *csrf);
         }
         let response = app.clone().oneshot(request.body(Body::empty())?).await?;
-        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        assert_eq!(response.status(), StatusCode::FORBIDDEN, "{case}");
+        assert!(
+            !response.headers().contains_key(header::SET_COOKIE),
+            "{case}"
+        );
     }
     assert!(
         PostgresBrowserIdentityRepository::new(pool.clone())
