@@ -1,48 +1,15 @@
-use std::{env, error::Error, fmt, net::SocketAddr, path::PathBuf};
+use std::{env, error::Error, fmt, net::SocketAddr};
 
-use fleetiq_domain::{ExternalIdentity, ExternalIdentitySubject, IdentityAuthorityId};
-
-use crate::SchemaMode;
+use crate::{
+    SchemaMode,
+    browser_identity::{BrowserIdentityConfig, BrowserIdentityConfigError},
+};
 mod archive;
+mod authentication;
 pub(crate) mod token_review;
-use crate::browser_identity::{BrowserIdentityConfig, BrowserIdentityConfigError};
-use token_review::TokenReviewConfig;
+pub(crate) use authentication::{AuthenticationMode, BearerIdentityConfig};
 
 const DEFAULT_BIND_ADDRESS: &str = "127.0.0.1:8080";
-const BEARER_TOKEN: &str = "FLEETIQ_HTTP_BEARER_TOKEN";
-const BEARER_AUTHORITY: &str = "FLEETIQ_HTTP_IDENTITY_AUTHORITY";
-const BEARER_SUBJECT: &str = "FLEETIQ_HTTP_IDENTITY_SUBJECT";
-
-/// One configured bearer credential and the identity it establishes.
-///
-/// The credential is a 256-bit random value encoded as 64 hexadecimal ASCII
-/// characters. This deliberately narrow adapter supports one configured
-/// principal; the exact external identity must be provisioned separately.
-#[derive(Clone)]
-pub(crate) struct BearerIdentityConfig {
-    token: [u8; 64],
-    external_identity: ExternalIdentity,
-}
-
-impl BearerIdentityConfig {
-    pub(crate) const fn token(&self) -> &[u8; 64] {
-        &self.token
-    }
-
-    pub(crate) fn external_identity(&self) -> &ExternalIdentity {
-        &self.external_identity
-    }
-}
-
-impl fmt::Debug for BearerIdentityConfig {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("BearerIdentityConfig")
-            .field("token", &"[REDACTED]")
-            .field("external_identity", &"[REDACTED]")
-            .finish()
-    }
-}
 
 /// Validated process configuration for the `FleetIQ` backend.
 ///
@@ -53,9 +20,7 @@ pub struct ServerConfig {
     database_url: String,
     schema_mode: SchemaMode,
     bind_address: SocketAddr,
-    bearer_identity: Option<BearerIdentityConfig>,
-    browser_identity: Option<BrowserIdentityConfig>,
-    token_review: Option<Box<TokenReviewConfig>>,
+    authentication: AuthenticationMode,
     archive: Option<fleetiq_archive::objects::S3ArchiveConfig>,
 }
 
@@ -100,80 +65,7 @@ impl ServerConfig {
                     _ => Err(error),
                 })?,
         )?;
-        let token = optional_environment(BEARER_TOKEN)?;
-        let authority = optional_environment(BEARER_AUTHORITY)?;
-        let subject = optional_environment(BEARER_SUBJECT)?;
-        match (token, authority, subject) {
-            (None, None, None) => {}
-            (Some(token), Some(authority), Some(subject)) => {
-                config = config.with_bearer_identity(token, authority, subject)?;
-            }
-            _ => return Err(ServerConfigError::IncompleteBearerIdentity),
-        }
-        let browser_values = [
-            optional_environment("FLEETIQ_BROWSER_ORIGIN")?,
-            optional_environment("FLEETIQ_OIDC_ISSUER")?,
-            optional_environment("FLEETIQ_OIDC_CLIENT_ID")?,
-            optional_environment("FLEETIQ_OIDC_CLIENT_SECRET")?,
-            optional_environment("FLEETIQ_OIDC_IDENTITY_AUTHORITY")?,
-        ];
-        match browser_values {
-            [None, None, None, None, None] => {}
-            [
-                Some(origin),
-                Some(issuer),
-                Some(client_id),
-                Some(secret),
-                Some(authority),
-            ] => {
-                let browser = BrowserIdentityConfig::from_values(
-                    &origin, &issuer, &client_id, &secret, &authority,
-                )
-                .map_err(ServerConfigError::BrowserIdentity)?;
-                config = config.with_browser_identity(browser)?;
-            }
-            _ => return Err(ServerConfigError::IncompleteBrowserIdentity),
-        }
-        if let Some(path) = optional_environment("FLEETIQ_OIDC_ADDITIONAL_CA_BUNDLE")? {
-            let browser = config
-                .browser_identity
-                .take()
-                .ok_or(ServerConfigError::IncompleteBrowserIdentity)?;
-            config.browser_identity = Some(
-                browser
-                    .with_additional_ca_bundle(path)
-                    .map_err(ServerConfigError::BrowserIdentity)?,
-            );
-        }
-        let token_review_values = [
-            optional_environment("FLEETIQ_KUBERNETES_TOKEN_REVIEW_API_ORIGIN")?,
-            optional_environment("FLEETIQ_KUBERNETES_TOKEN_REVIEW_CA_BUNDLE")?,
-            optional_environment("FLEETIQ_KUBERNETES_TOKEN_REVIEW_REVIEWER_TOKEN_FILE")?,
-            optional_environment("FLEETIQ_KUBERNETES_TOKEN_REVIEW_IDENTITY_AUTHORITY")?,
-            optional_environment("FLEETIQ_KUBERNETES_TOKEN_REVIEW_SERVICE_ACCOUNT_UID")?,
-            optional_environment("FLEETIQ_KUBERNETES_TOKEN_REVIEW_AUDIENCE")?,
-        ];
-        match token_review_values {
-            [None, None, None, None, None, None] => {}
-            [
-                Some(origin),
-                Some(ca),
-                Some(reviewer),
-                Some(authority),
-                Some(uid),
-                Some(audience),
-            ] => {
-                config = config.with_kubernetes_token_review(
-                    &origin,
-                    ca.into(),
-                    reviewer.into(),
-                    &authority,
-                    &uid,
-                    &audience,
-                )?;
-            }
-            _ => return Err(ServerConfigError::IncompleteTokenReviewIdentity),
-        }
+        config.authentication = AuthenticationMode::from_env()?;
         config.archive = archive_from_env()?;
         Ok(config)
     }
@@ -208,109 +100,102 @@ impl ServerConfig {
             database_url,
             schema_mode: SchemaMode::Migrate,
             bind_address,
-            bearer_identity: None,
-            browser_identity: None,
-            token_review: None,
+            authentication: AuthenticationMode::Unconfigured,
             archive: None,
         })
     }
 
     /// Enables protected metadata reads with one validated opaque credential.
     ///
+    /// Replaces an existing bearer identity on this listener.
+    ///
     /// # Errors
     ///
-    /// Returns [`ServerConfigError`] when the credential is not exactly 64
-    /// hexadecimal characters or either identity component is invalid.
+    /// Returns [`ServerConfigError::AmbiguousHttpIdentity`] if browser or
+    /// Kubernetes `TokenReview` authentication is configured. Otherwise,
+    /// the credential must be exactly 64 hexadecimal characters and both
+    /// identity components must be valid.
     pub fn with_bearer_identity(
         mut self,
         token: impl AsRef<str>,
         authority: impl Into<String>,
         subject: impl Into<String>,
     ) -> Result<Self, ServerConfigError> {
-        if self.browser_identity.is_some() || self.token_review.is_some() {
-            return Err(ServerConfigError::AmbiguousHttpIdentity);
-        }
-        let token = token.as_ref().as_bytes();
-        let token: [u8; 64] = token
-            .try_into()
-            .map_err(|_| ServerConfigError::InvalidBearerToken)?;
-        if !token.iter().all(u8::is_ascii_hexdigit) {
-            return Err(ServerConfigError::InvalidBearerToken);
-        }
-        let authority = IdentityAuthorityId::new(authority)
-            .map_err(|_| ServerConfigError::InvalidBearerIdentity)?;
-        let subject = ExternalIdentitySubject::new(subject)
-            .map_err(|_| ServerConfigError::InvalidBearerIdentity)?;
-        self.bearer_identity = Some(BearerIdentityConfig {
-            token,
-            external_identity: ExternalIdentity::new(authority, subject),
-        });
+        self.authentication = self.authentication.with_bearer(token, authority, subject)?;
         Ok(self)
     }
 
     /// Enables provider-neutral browser login and same-origin operator sessions.
     ///
-    /// Browser and workload modes are mutually exclusive on a listener. This
-    /// prevents browser requests from falling back to a configured principal.
+    /// Replaces an existing browser identity on this listener.
     ///
     /// # Errors
     ///
-    /// Returns [`ServerConfigError::AmbiguousHttpIdentity`] if a workload
-    /// bearer identity was already configured.
+    /// Returns [`ServerConfigError::AmbiguousHttpIdentity`] if a configured
+    /// bearer credential or Kubernetes `TokenReview` is already enabled.
     pub fn with_browser_identity(
         mut self,
         browser: BrowserIdentityConfig,
     ) -> Result<Self, ServerConfigError> {
-        if self.bearer_identity.is_some() || self.token_review.is_some() {
-            return Err(ServerConfigError::AmbiguousHttpIdentity);
-        }
-        self.browser_identity = Some(browser);
+        self.authentication = self.authentication.with_browser(browser)?;
         Ok(self)
     }
 
+    #[cfg(test)]
     pub(crate) fn with_kubernetes_token_review(
         mut self,
         origin: &str,
-        ca_bundle: PathBuf,
-        reviewer_token_file: PathBuf,
+        ca_bundle: std::path::PathBuf,
+        reviewer_token_file: std::path::PathBuf,
         authority: &str,
         service_account_uid: &str,
         audience: &str,
     ) -> Result<Self, ServerConfigError> {
-        if self.browser_identity.is_some() || self.bearer_identity.is_some() {
-            return Err(ServerConfigError::AmbiguousHttpIdentity);
-        }
-        self.token_review = Some(Box::new(TokenReviewConfig::from_values(
+        self.authentication = self.authentication.with_token_review(
             origin,
             ca_bundle,
             reviewer_token_file,
             authority,
             service_account_uid,
             audience,
-        )?));
+        )?;
         Ok(self)
     }
 
-    pub(crate) fn token_review(&self) -> Option<&TokenReviewConfig> {
-        self.token_review.as_deref()
-    }
-
-    pub(crate) fn browser_identity(&self) -> Option<&BrowserIdentityConfig> {
-        self.browser_identity.as_ref()
+    pub(crate) const fn authentication(&self) -> &AuthenticationMode {
+        &self.authentication
     }
 
     pub(crate) fn database_url(&self) -> &str {
         &self.database_url
     }
 
-    pub(crate) fn bearer_identity(&self) -> Option<&BearerIdentityConfig> {
-        self.bearer_identity.as_ref()
+    #[cfg(test)]
+    pub(crate) const fn bearer_identity(&self) -> Option<&BearerIdentityConfig> {
+        match &self.authentication {
+            AuthenticationMode::Bearer(bearer) => Some(bearer),
+            _ => None,
+        }
     }
 
     /// Selects development migration or production read-only validation.
     ///
     /// Check mode requires explicit migration first and a runtime role without
     /// DDL privileges. It does not relax authentication or readiness.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use fleetiq_server::{SchemaMode, ServerConfig};
+    ///
+    /// let config = ServerConfig::from_values(
+    ///     "postgres://localhost/fleetiq",
+    ///     "127.0.0.1:8080",
+    /// )?
+    /// .with_schema_mode(SchemaMode::Check);
+    /// assert_eq!(config.bind_address().port(), 8080);
+    /// # Ok::<(), fleetiq_server::ServerConfigError>(())
+    /// ```
     #[must_use]
     pub const fn with_schema_mode(mut self, mode: SchemaMode) -> Self {
         self.schema_mode = mode;
@@ -329,14 +214,20 @@ impl ServerConfig {
 
 impl fmt::Debug for ServerConfig {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let (bearer, browser, token_review_enabled) = match &self.authentication {
+            AuthenticationMode::Unconfigured => (None, None, false),
+            AuthenticationMode::Bearer(bearer) => (Some(bearer), None, false),
+            AuthenticationMode::Browser(browser) => (None, Some(browser), false),
+            AuthenticationMode::TokenReview(_) => (None, None, true),
+        };
         formatter
             .debug_struct("ServerConfig")
             .field("database_url", &"[REDACTED]")
             .field("schema_mode", &self.schema_mode)
             .field("bind_address", &self.bind_address)
-            .field("bearer_identity", &self.bearer_identity)
-            .field("browser_identity", &self.browser_identity)
-            .field("token_review_enabled", &self.token_review.is_some())
+            .field("bearer_identity", &bearer)
+            .field("browser_identity", &browser)
+            .field("token_review_enabled", &token_review_enabled)
             .field("archive", &self.archive)
             .finish()
     }
@@ -524,7 +415,41 @@ mod tests {
         assert!(matches!(
             base.with_browser_identity(browser)
                 .unwrap()
-                .with_bearer_identity("a".repeat(64), "workload", "reader"),
+                .with_bearer_identity("invalid", "workload", "reader"),
+            Err(ServerConfigError::AmbiguousHttpIdentity)
+        ));
+    }
+
+    #[test]
+    fn public_builders_reject_replacing_token_review() {
+        let config = ServerConfig::from_values("postgres://unused/test", "127.0.0.1:0")
+            .unwrap()
+            .with_kubernetes_token_review(
+                "https://cluster.example",
+                "/unused/cluster-ca.pem".into(),
+                "/unused/reviewer".into(),
+                "workload",
+                "observer-uid",
+                "fleetiq-observer",
+            )
+            .unwrap();
+        let browser = BrowserIdentityConfig::from_values(
+            "https://fleet.example",
+            "https://identity.example",
+            "client",
+            "secret",
+            "workforce",
+        )
+        .unwrap();
+
+        assert!(matches!(
+            config
+                .clone()
+                .with_bearer_identity("invalid", "workload", "reader"),
+            Err(ServerConfigError::AmbiguousHttpIdentity)
+        ));
+        assert!(matches!(
+            config.with_browser_identity(browser),
             Err(ServerConfigError::AmbiguousHttpIdentity)
         ));
     }

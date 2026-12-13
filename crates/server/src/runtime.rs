@@ -1,6 +1,7 @@
 //! Process resources and cancellation, separate from HTTP route composition.
 use crate::{
-    SchemaMode, SchemaPreparationError, ServerConfig, application_router, protected_request,
+    SchemaMode, SchemaPreparationError, ServerConfig, application_router,
+    config::AuthenticationMode, protected_request,
 };
 use sqlx::postgres::PgPoolOptions;
 use std::{error::Error, fmt, future::Future, io, time::Duration};
@@ -81,7 +82,7 @@ pub(crate) async fn run_until(
                 listener,
                 application,
                 pool,
-                config.browser_identity().is_some(),
+                matches!(config.authentication(), AuthenticationMode::Browser(_)),
                 shutdown,
             )
             .await
