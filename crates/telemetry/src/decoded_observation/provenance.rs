@@ -5,6 +5,8 @@ use crate::{AcceptedMessageId, ProtocolPackageId, ProtocolPackageVersion};
 /// A protocol package can emit several observations from one wire message. The
 /// zero-based output index makes each identity stable when the same accepted
 /// message is replayed through the same immutable package release.
+/// The ID is scoped to the tenant. Pair it with the tenant ID for replay
+/// lookups and deduplication.
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct DecodedObservationId {
     message_id: AcceptedMessageId,
