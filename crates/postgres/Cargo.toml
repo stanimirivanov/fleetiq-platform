@@ -26,7 +26,7 @@ sqlx.workspace = true
 
 [dev-dependencies]
 fleetiq-protocol-host = { path = "../protocol-host" }
-tokio.workspace = true
+tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
 
 [lints]
 workspace = true

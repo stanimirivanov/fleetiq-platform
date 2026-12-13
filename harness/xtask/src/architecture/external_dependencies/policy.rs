@@ -47,7 +47,7 @@ pub(super) const PACKAGE_POLICIES: &[ExternalPackagePolicy] = &[
             "url",
             "tokio",
         ],
-        development: NONE,
+        development: &["tokio"],
         build: NONE,
     },
     ExternalPackagePolicy {

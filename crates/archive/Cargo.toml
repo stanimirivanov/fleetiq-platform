@@ -20,7 +20,10 @@ reqwest.workspace = true
 async-trait.workspace = true
 http-body-util.workspace = true
 url.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["time"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt"] }
 
 [lints]
 workspace = true

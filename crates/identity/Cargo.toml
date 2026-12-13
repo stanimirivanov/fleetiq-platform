@@ -12,7 +12,7 @@ fleetiq-access = { path = "../access" }
 fleetiq-domain = { path = "../domain" }
 
 [dev-dependencies]
-tokio.workspace = true
+tokio = { workspace = true, features = ["macros", "rt"] }
 
 [lints]
 workspace = true
