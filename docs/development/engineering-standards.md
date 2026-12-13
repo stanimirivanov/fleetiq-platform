@@ -247,6 +247,9 @@ boundaries.
 
 ## Testing
 
+Use the [platform testing standard](testing-standard.md) to choose a test
+boundary and find the owning suite and verification entry point.
+
 - Test behavior at the lowest boundary that proves it: domain unit tests,
   application tests with fakes, adapter integration tests against real
   protocols, contract tests, and a small number of end-to-end scenarios.

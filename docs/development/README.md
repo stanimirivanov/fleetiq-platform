@@ -155,6 +155,7 @@ policy, and advisory-data requirements.
 ## Guides
 
 - [Engineering standards](engineering-standards.md)
+- [Platform testing standard](testing-standard.md)
 - [Coding harness and feedback tiers](harness.md)
 - [Reproducible verification and safe evidence](verification.md)
 - [Published history and secret protection](harness-protection.md)

@@ -1,0 +1,115 @@
+# FleetIQ platform testing standard
+
+## TL;DR
+
+- Prove observable behavior at the smallest boundary with enough fidelity.
+- Use real PostgreSQL, Wasmtime, and protocol fixtures where their behavior
+  determines the result. Keep a small set of checks for real process wiring.
+- Use the coverage map to select focused checks, then follow the applicable
+  [verification gate](../../CONTRIBUTING.md#verification).
+
+## Choose the boundary
+
+Follow the [crate ownership and dependency rules](../architecture/dependency-rules.md).
+Use domain and policy tests for value invariants, decision tables, and projection
+rules. For application use cases, run the real capability and policy with
+controlled inputs and outbound fakes. Assert results, durable effects, and
+required ordering. Assert a particular interaction when it is itself a
+requirement, such as authorizing before reading protected data.
+
+Give a fake and its real adapter shared behavioral examples when a
+consumer-owned port has semantics that could diverge. For example, a consumer
+of the accepted-message port needs to distinguish an exact retry from conflicting
+content and retain the original receipt time. Apply the same cases to both
+implementations through their public behavior. Prove uniqueness, locking, and
+transaction semantics separately in PostgreSQL. Keep infrastructure fixtures
+with their owning adapters and process-composition suites.
+
+Use real PostgreSQL for SQL constraints, mappings, isolation, snapshots, and
+rollbacks. Use the real Wasmtime adapter for component admission, lifted values,
+and execution budgets. At the server boundary, use the router for HTTP behavior
+and the real process for TCP, startup, shutdown, or worker wiring. Substitute
+controlled peers at OIDC, object storage, TokenReview, and notification boundaries
+where the scenario permits. Keep fixtures synthetic, bounded, and reproducible.
+
+Anchor HTTP compatibility in the [published contract](../../contracts/http/README.md).
+Check operation behavior, statuses, headers, and payloads against the committed
+bundle. For consumer-sensitive changes, check the relevant shape against the
+[UI's pinned contract](https://github.com/stanimirivanov/fleetiq-ui/blob/main/docs/design-docs/0003-pinned-asset-catalogue-contract.md).
+For WIT evolution, identify supported released worlds and exercise admission and
+invocation with a representative previously built guest. Schema and WIT checks
+cover interface shape. Runtime tests cover what the interface does.
+
+## Coverage map
+
+The suite names below point to existing coverage and the place to extend it
+when a new case is needed. A focused target uses
+`cargo nextest run --locked -p <package> --test <target>`.
+For a library module, use
+`cargo nextest run --locked -p <package> --lib -E 'test(<module>::)'`.
+Omit `--test` for a whole-package run. Follow the
+[prerequisite guide](verification.md#prepare-prerequisites) before running a
+suite that builds checked SQL or uses services.
+
+| Invariant | Observable result | Focused entry point |
+| :-- | :-- | :-- |
+| Valid domain values, typed authority, capability outcomes | Invalid values and wrong action evidence are rejected. The capability applies the permitted operation and limits its durable effects to the authorized scope. | `fleetiq-domain` library, `fleetiq-access` target `authentication_and_authorization`, and the owning application suite, such as `fleetiq-ingestion` target `protocol_package_service`. Check compile-fail authorization examples through the separate doctest gate. |
+| First receipt and exact retries | One same-key concurrent append wins. Exact retries return the original receipt and conflicting content is rejected. | `fleetiq-postgres`, `accepted_message_log`. |
+| Login attempt consumption and recovery administrator protection | A browser-bound attempt is consumed once. Concurrent grant changes preserve an active recovery administrator and consistent audit state. | `fleetiq-postgres`, `browser_identity_repository` and `platform_access_administration`. |
+| Temporal attribution and append lineage | Changing the effective or recorded cutoff selects the appropriate recorded revision. Cross-tenant or forged evidence cannot create history. | `fleetiq-postgres`, `semantic_graph` and `asset_property_change_log`. |
+| Bounded diagnostics and privacy | Frame, observation, and source truncation reflect their respective bounds. A permitted response omits private wire and decoded values. | `fleetiq-postgres`, `replay` diagnostics module, and `fleetiq-server` library module `ingestion_diagnostics`. |
+| Replay fencing and rollback | Failed completion leaves pending state intact. Recovery can reclaim expired work after lock release, and stale work cannot commit effects. | `fleetiq-postgres`, `replay`; FizzBee durable replay lease fencing. |
+| Migration ledger and checked startup | A fresh install or supported upgrade preserves schema and data invariants. Checked startup accepts the expected ledger and rejects incompatible state. | `fleetiq-server` target `migration_commands` and library module `runtime`, plus the [migration criteria](sql-migrations.md) for a representative upgrade. |
+| Framing, guest admission, and reply release | Host policy and guest output remain bounded. Invalid output cannot become a host effect. A TCP reply follows its declared processing or durable-acceptance condition. | `fleetiq-protocol-host` library, `fleetiq-protocol-wasm` targets `component_turn`, `custom_protocol`, and `teltonika`; `fleetiq-server` library module `tcp_ingestion`. Release builds use the `wasm-release-workers` verification group. |
+| Browser identity, workload access, and guarded mutations | Browser writes enforce the configured Origin and CSRF header. A denied operation leaves durable state intact. Workload authorization follows the supported listener and route. OIDC callbacks enforce token trust, while existing sessions follow the configured trust binding. | `fleetiq-server` library module `browser_identity` and protected-route targets such as `platform_access_administration_contract`. See the [browser identity contract](../operations/browser-identity.md). |
+| Published HTTP behavior | Status, headers, and payloads match the relevant operation, including bounded error behavior. | `fleetiq-server`, `openapi_contract` and the owning route contract target; `cargo xtask verify --group openapi`. |
+| Live projection and SSE recovery | Snapshot and replacement preserve generation and revision rules. Reconnect obeys the cursor contract and revocation stops delivery. | `fleetiq-live`, `guarded_application`; `fleetiq-postgres`, `current_state`; `fleetiq-server` library module `live_updates`. |
+| Archive publication and scoped restore | Verified objects retain their expected contents. Restore accepts only eligible evidence and hides an expired copy. | `fleetiq-archive`, `codec` and `objects`; `fleetiq-server`, `archive_publication` and `archive_restore`. |
+| Alert acknowledgement and notification delivery | Acknowledgement binds to an exact alert version. Worker turns persist submission evidence and recover or reconcile delivery according to retained state. | `fleetiq-server`, `alert_acknowledgement_contract` and `notification_worker`; FizzBee exact-version alert acknowledgement. |
+| Fenced observer TokenReview | A permitted reviewed identity can read scoped state. Denied, malformed, or unavailable review fails closed. | `fleetiq-server`, `token_review_startup` and library module `current_state`. |
+
+For a race, synchronize at the contested operation with an explicit checkpoint
+or observable lock state. A start barrier alone establishes that both callers
+are ready. Bound waits and assert the resulting durable state, including what
+rolled back. Use injected clocks or explicit timestamps for temporal cases.
+Exercise crash recovery with durability settings appropriate to the claimed
+guarantee.
+
+## Required gates and qualification
+
+The [verification inventory](verification.md#select-an-explicit-group) and
+[contributor agreement](../../CONTRIBUTING.md#verification) define the required
+commands. The workspace runtime gate uses the pinned Nextest configuration with
+retries disabled, reviewed resource groups, and isolated SQLx databases on the
+supported PostgreSQL 18.6 service. Nextest runs each test in its own process.
+Keep doctests in their separate Cargo gate. Report checks and prerequisites using
+the [verification result rules](verification.md#execution-and-result-semantics).
+
+The [FizzBee group](../../harness/model-based-testing/README.md) checks bounded
+safety and requires reachable witnesses for both checked-in models.
+`cargo xtask verify --group fizzbee` checks the models. Pair relevant witnesses
+with Rust or PostgreSQL tests that exercise production entry points and compare
+observable results. Record the model bounds when describing its evidence.
+
+The deployment repository owns the
+[installed-product qualification](https://github.com/stanimirivanov/fleetiq-deploy/blob/main/docs/operations/installed-product-qualification.md).
+Run its `pnpm qualify:product` for applicable installed-product changes. It
+proves browser sign-in and cookies through the TLS edge, synthetic device traffic
+through the installed ingest path, and downstream delivery to a private fixture.
+Platform suites separately prove route behavior, durable reply ordering, and
+notification worker submission. Alertmanager HTTP acceptance alone gives
+submission evidence.
+
+## Adopting additional tools
+
+Pilot one concrete capability at a time. Candidate work includes schema-guided
+administrative workflows and replayable model traces against PostgreSQL. Start
+with the existing router, fixtures, model checks, and acceptance gates. A pilot
+earns a merge gate when it exercises a previously uncovered behavior, detects a
+known bad result, produces sanitized evidence that another contributor can
+reproduce, and has measured bounded runtime and a named owner. Use a disposable
+environment and preserve the canonical test inventory during any runner change.
+
+The approach draws on [Spotify's testing honeycomb](https://engineering.atspotify.com/2018/1/testing-of-microservices),
+[Rainsberger's analysis of integrated tests](https://blog.thecodewhisperer.com/permalink/integrated-tests-are-a-scam),
+and [Dodds's emphasis on behavior](https://kentcdodds.com/blog/write-tests).
