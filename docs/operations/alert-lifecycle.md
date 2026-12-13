@@ -12,14 +12,15 @@ Protected [alert reads](alert-reads.md) now expose observed state and bounded hi
 Apply migrations through the existing migration entrypoint, then use the existing
 `cargo run -p fleetiq-server --locked -- analytics-worker` with `DATABASE_URL` set.
 HTTP startup does not launch this worker. Only explicitly selected rule revisions
-in active tenants are eligible. Stop with SIGINT/SIGTERM; cancellation rolls back
-an incomplete turn. Multiple workers serialize each rule head and skip busy heads.
+in active tenants are eligible. SIGINT/SIGTERM cancels both consumers before
+closing the shared pool. Uncommitted lifecycle transactions roll back. Multiple
+workers serialize each rule head and skip busy heads.
 
-Each turn independently runs calculator scheduling and one alert evidence item.
-A calculator failure does not starve retained alert evidence. Statements retain
-five-second deadlines, each side has a fifteen-second timeout and turns pause
-250 ms. Four pool connections remain sufficient. Last-processed ordering prevents
-one eligible rule from monopolizing the consumer.
+Calculator scheduling and alert lifecycle processing run on separate cadences.
+Each consumer runs one turn at a time with a fifteen-second timeout and waits
+250 ms before its next turn. Both use the same four-connection pool with
+five-second statement deadlines. Last-processed ordering prevents one eligible
+rule from monopolizing the alert consumer.
 
 ## Evidence and timing
 

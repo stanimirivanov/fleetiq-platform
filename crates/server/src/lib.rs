@@ -346,7 +346,7 @@ mod calculator_once;
 pub use calculator_once::calculate_once;
 
 mod analytics_worker;
-pub use analytics_worker::run_analytics_worker;
+pub use analytics_worker::{AnalyticsWorkerError, run_analytics_worker};
 
 mod calculator_configuration;
 

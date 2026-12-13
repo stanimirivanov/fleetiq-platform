@@ -53,21 +53,33 @@ the old revision again resumes its original cursor and saved requests.
 
 ## Alert lifecycle
 
-Each turn also independently consumes one selected alert-rule evidence item.
+Each alert lifecycle turn consumes one selected alert-rule evidence item.
+The alert consumer has its own fifteen-second deadline and pauses 250 ms after
+each turn. It can start a new turn while a calculator turn is still in flight.
 Checkpoint, evidence receipt, optional transition and notification intent commit
-atomically; failure in calculator execution does not block this consumer. Only
-completed scheduled work at/after the rule's activation boundary can affect live
-state; one-shot/historical evidence cannot silently notify. No network delivery
-runs. See [alert lifecycle operation](alert-lifecycle.md) for timing, missing-data,
-replay, deactivation and migration rules.
+atomically. Only completed scheduled work at or after the rule's activation
+boundary can affect live state. One-shot or historical evidence cannot silently
+notify. No network delivery runs. See [alert lifecycle operation](alert-lifecycle.md)
+for timing, missing-data, replay, deactivation and migration rules.
+
+## Rust callers
+
+In `fleetiq-server` 0.2.0, `run_analytics_worker` returns
+`Result<(), AnalyticsWorkerError>`. Update explicit result types and match
+the error categories if the caller handles startup failures individually.
+Callers returning `Box<dyn std::error::Error>` can propagate the typed error
+with `?`. To roll back the Rust API, pin the previous repository revision
+and restore the caller's 0.1.0 result type. The Rust API change requires
+no schema rollback.
 
 ## Rollout and rollback
 
 Stop old workers, apply 0043 and deploy updated checked-schema binaries. Read imported
 legacy schedules using their schedule ID as configuration ID and revision 1; null
 author means unknown trusted installation attribution. Explicitly grant and activate.
-SIGINT/SIGTERM cancels a turn; its lease recovers after expiry. Stop the worker to
-roll back execution, retaining schema, revisions, preparations and output evidence.
+SIGINT/SIGTERM cancels both in-flight turns before closing the shared pool.
+An outstanding calculator lease recovers after expiry. Stop the worker to roll
+back execution, retaining schema, revisions, preparations and output evidence.
 No production service or editor UI is packaged here. See [ADR 0128](../adr/0128-activate-calculator-configurations.md).
 
 Use [audited recovery](work-recovery.md) for failed work or tenant queue controls.
