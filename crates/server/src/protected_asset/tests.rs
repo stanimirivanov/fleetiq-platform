@@ -1,3 +1,5 @@
+mod ui_consumer;
+
 use std::{
     convert::Infallible,
     error::Error,
