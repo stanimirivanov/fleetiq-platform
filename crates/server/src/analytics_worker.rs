@@ -1,14 +1,14 @@
 //! Explicit calculator scheduling and alert lifecycle consumption; no automatic DDL or delivery.
-use fleetiq_analytics::{CalculatorPreparation, calculate_prepared};
+use fleetiq_analytics::{CalculatorPreparation, CalculatorRunError, calculate_prepared};
 use fleetiq_postgres::{
-    AlertProcessingError, PostgresAlertLifecycle, PostgresCalculatorPreparation,
-    PostgresCalculatorWork, SchemaCompatibilityError, check_schema,
+    AlertProcessingError, CalculatorWorkError, PostgresAlertLifecycle,
+    PostgresCalculatorPreparation, PostgresCalculatorWork, PreparationError, check_schema,
 };
 use std::{error::Error, fmt, future::Future, time::Duration};
 use tokio::time::{sleep, timeout};
 
 const TURN_DEADLINE: Duration = Duration::from_secs(15);
-const RETRY_DELAY: Duration = Duration::from_millis(250);
+const TURN_PAUSE: Duration = Duration::from_millis(250);
 
 /// Runs bounded durable work against a checked schema until process shutdown.
 /// `DATABASE_URL` is required. Only explicitly activated configuration revisions
@@ -35,11 +35,11 @@ pub async fn run_analytics_worker() -> Result<(), AnalyticsWorkerError> {
         })
         .connect(&url)
         .await
-        .map_err(AnalyticsWorkerError::DatabaseUnavailable)?;
+        .map_err(|_| AnalyticsWorkerError::DatabaseUnavailable)?;
     let result = async {
         check_schema(&pool)
             .await
-            .map_err(AnalyticsWorkerError::SchemaIncompatible)?;
+            .map_err(|_| AnalyticsWorkerError::SchemaIncompatible)?;
         let work = PostgresCalculatorWork::new(pool.clone());
         let preparation = PostgresCalculatorPreparation::new(pool.clone());
         let alerts = PostgresAlertLifecycle::new(pool.clone());
@@ -58,25 +58,45 @@ pub async fn run_analytics_worker() -> Result<(), AnalyticsWorkerError> {
 
 #[derive(Debug)]
 enum CalculatorTurnError {
-    Queue,
-    Preparation,
-    Calculation,
+    Queue(CalculatorWorkError),
+    Preparation(PreparationError),
+    Calculation(CalculatorRunError),
+}
+
+impl fmt::Display for CalculatorTurnError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Queue(_) => "calculator queue turn failed",
+            Self::Preparation(_) => "calculator preparation failed",
+            Self::Calculation(_) => "calculator calculation failed",
+        })
+    }
+}
+
+impl Error for CalculatorTurnError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Queue(cause) => Some(cause),
+            Self::Preparation(cause) => Some(cause),
+            Self::Calculation(cause) => Some(cause),
+        }
+    }
 }
 
 async fn run_calculator_turn(
     work: &PostgresCalculatorWork,
     preparation: &PostgresCalculatorPreparation,
 ) -> Result<(), CalculatorTurnError> {
-    work.seed().await.map_err(|_| CalculatorTurnError::Queue)?;
-    if let Some(lease) = work.claim().await.map_err(|_| CalculatorTurnError::Queue)? {
+    work.seed().await.map_err(CalculatorTurnError::Queue)?;
+    if let Some(lease) = work.claim().await.map_err(CalculatorTurnError::Queue)? {
         let prepared = preparation
             .prepare(&lease.request)
             .await
-            .map_err(|_| CalculatorTurnError::Preparation)?;
-        let record = calculate_prepared(prepared).map_err(|_| CalculatorTurnError::Calculation)?;
+            .map_err(CalculatorTurnError::Preparation)?;
+        let record = calculate_prepared(prepared).map_err(CalculatorTurnError::Calculation)?;
         work.complete(&lease, &record)
             .await
-            .map_err(|_| CalculatorTurnError::Queue)?;
+            .map_err(CalculatorTurnError::Queue)?;
     }
     Ok(())
 }
@@ -89,7 +109,8 @@ async fn run_consumers<CalculatorTurn, AlertTurn>(
     CalculatorTurn: Future<Output = Result<(), CalculatorTurnError>>,
     AlertTurn: Future<Output = Result<bool, AlertProcessingError>>,
 {
-    // One owner drops both consumer futures before the shared pool closes.
+    // Poll shutdown first so a ready signal wins over ready consumer work.
+    // Leaving the select drops both consumer futures before the pool closes.
     tokio::select! {
         biased;
         () = shutdown => {}
@@ -106,20 +127,20 @@ where
         if !matches!(timeout(TURN_DEADLINE, turn()).await, Ok(Ok(_))) {
             eprintln!("{failure_message}");
         }
-        sleep(RETRY_DELAY).await;
+        sleep(TURN_PAUSE).await;
     }
 }
 
-/// Redacted analytics worker startup failure with causes available to trusted callers.
+/// Redacted analytics worker startup failure.
 pub enum AnalyticsWorkerError {
     /// The retired schedule-file environment option is present.
     ScheduleFileRetired,
     /// The database URL is missing or cannot be read as Unicode.
     DatabaseConfiguration,
     /// The pool could not connect or configure the database session.
-    DatabaseUnavailable(sqlx::Error),
+    DatabaseUnavailable,
     /// The database does not match the binary's embedded migrations.
-    SchemaIncompatible(SchemaCompatibilityError),
+    SchemaIncompatible,
 }
 
 impl fmt::Display for AnalyticsWorkerError {
@@ -127,8 +148,8 @@ impl fmt::Display for AnalyticsWorkerError {
         f.write_str(match self {
             Self::ScheduleFileRetired => "schedule files retired; use calculator configuration API",
             Self::DatabaseConfiguration => "database configuration required",
-            Self::DatabaseUnavailable(_) => "calculator database unavailable",
-            Self::SchemaIncompatible(_) => "calculator schema incompatible",
+            Self::DatabaseUnavailable => "calculator database unavailable",
+            Self::SchemaIncompatible => "calculator schema incompatible",
         })
     }
 }
@@ -139,15 +160,7 @@ impl fmt::Debug for AnalyticsWorkerError {
     }
 }
 
-impl Error for AnalyticsWorkerError {
-    fn source(&self) -> Option<&(dyn Error + 'static)> {
-        match self {
-            Self::ScheduleFileRetired | Self::DatabaseConfiguration => None,
-            Self::DatabaseUnavailable(cause) => Some(cause),
-            Self::SchemaIncompatible(cause) => Some(cause),
-        }
-    }
-}
+impl Error for AnalyticsWorkerError {}
 
 #[cfg(test)]
 mod tests {
@@ -157,6 +170,32 @@ mod tests {
         future::pending,
     };
     use tokio::time::Instant;
+
+    #[test]
+    fn public_worker_startup_errors_expose_only_bounded_messages() {
+        for (error, message) in [
+            (
+                AnalyticsWorkerError::ScheduleFileRetired,
+                "schedule files retired; use calculator configuration API",
+            ),
+            (
+                AnalyticsWorkerError::DatabaseConfiguration,
+                "database configuration required",
+            ),
+            (
+                AnalyticsWorkerError::DatabaseUnavailable,
+                "calculator database unavailable",
+            ),
+            (
+                AnalyticsWorkerError::SchemaIncompatible,
+                "calculator schema incompatible",
+            ),
+        ] {
+            assert_eq!(error.to_string(), message);
+            assert_eq!(format!("{error:?}"), message);
+            assert!(error.source().is_none(), "{message}");
+        }
+    }
 
     #[test]
     fn public_worker_future_and_error_can_cross_threads() {

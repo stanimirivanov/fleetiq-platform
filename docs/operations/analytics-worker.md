@@ -57,11 +57,20 @@ Each alert lifecycle turn consumes one selected alert-rule evidence item.
 The alert consumer has its own fifteen-second deadline and pauses 250 ms after
 each turn. It can start a new turn while a calculator turn is still in flight.
 Checkpoint, evidence receipt, optional transition and notification intent commit
-atomically. Only
-completed scheduled work at/after the rule's activation boundary can affect live
-state; one-shot/historical evidence cannot silently notify. No network delivery
-runs. See [alert lifecycle operation](alert-lifecycle.md) for timing, missing-data,
-replay, deactivation and migration rules.
+atomically. Only completed scheduled work at or after the rule's activation
+boundary can affect live state. One-shot or historical evidence cannot silently
+notify. No network delivery runs. See [alert lifecycle operation](alert-lifecycle.md)
+for timing, missing-data, replay, deactivation and migration rules.
+
+## Rust callers
+
+In `fleetiq-server` 0.2.0, `run_analytics_worker` returns
+`Result<(), AnalyticsWorkerError>`. Update explicit result types and match
+the error categories if the caller handles startup failures individually.
+Callers returning `Box<dyn std::error::Error>` can propagate the typed error
+with `?`. To roll back the Rust API, pin the previous repository revision
+and restore the caller's 0.1.0 result type. The Rust API change requires
+no schema rollback.
 
 ## Rollout and rollback
 
