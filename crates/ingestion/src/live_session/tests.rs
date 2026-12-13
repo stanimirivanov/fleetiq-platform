@@ -85,6 +85,8 @@ struct Stored {
     work: Vec<ReplayWork>,
     completed: usize,
     completed_batch: Option<DecodedObservationBatch>,
+    claimed_live_frame_address: Option<usize>,
+    live_batch_copied_frame_bytes: Option<usize>,
     fail_enqueue: bool,
     mismatch_enqueue: Option<AcceptanceMismatch>,
     fail_complete: bool,
@@ -165,6 +167,11 @@ impl ReplayRepository for Repository {
         let result = {
             let mut s = self.0.lock().unwrap();
             s.events.push("complete");
+            let bytes = batch.message().payload().as_bytes();
+            s.live_batch_copied_frame_bytes = s
+                .claimed_live_frame_address
+                .take()
+                .map(|address| usize::from(bytes.as_ptr().addr() != address) * bytes.len());
             if s.fail_complete {
                 Ok(false)
             } else {
@@ -191,6 +198,9 @@ impl LiveReplayRepository for Repository {
         let result = {
             let mut s = self.0.lock().unwrap();
             s.events.push("claim");
+            // This is the live session's accepted enqueue result. The lease
+            // returned below can own an independently reconstructed payload.
+            s.claimed_live_frame_address = Some(message.payload().as_bytes().as_ptr().addr());
             Ok((!s.lost_claim).then(|| ReplayLease {
                 work: s
                     .work
@@ -211,6 +221,7 @@ enum Behavior {
     Invalid,
     Mixed,
     Stall,
+    FixedFrameSize(usize),
 }
 #[derive(Clone)]
 struct Executor {
@@ -228,7 +239,11 @@ impl LiveExecutor for Executor {
         if self.behavior == Behavior::Stall {
             std::future::pending::<()>().await;
         }
-        if unread.len() < 2 {
+        let consumed = match self.behavior {
+            Behavior::FixedFrameSize(size) => size,
+            _ => 2,
+        };
+        if unread.len() < consumed {
             return Ok(None);
         }
         if self.behavior == Behavior::Revoke {
@@ -245,7 +260,7 @@ impl LiveExecutor for Executor {
             s
         };
         Ok(Some(LivePrepared {
-            consumed: 2,
+            consumed,
             identity: identify
                 .then(|| DeviceIdentityClaim::new("serial".into(), "registered".into()).unwrap()),
             state,
@@ -412,6 +427,30 @@ async fn fragments_and_coalesced_frames_preserve_gates_prestate_and_sequence() {
     assert_eq!(s.work[1].context().sequence, 2);
     assert_eq!(s.work[0].message().payload().as_bytes(), b"H\0");
 }
+#[tokio::test]
+async fn live_batch_reuses_accepted_frame_bytes() {
+    let mut copied_bytes = [0; 2];
+    for (measured, frame_len) in copied_bytes.iter_mut().zip([128, REPLAY_FRAME_LIMIT]) {
+        let (mut session, mut repo, _, _) =
+            setup_with_behavior(Behavior::FixedFrameSize(frame_len));
+        let frame = vec![0xA5; frame_len];
+        session.push(&frame).unwrap();
+        assert_eq!(
+            session
+                .step(UnixTimeMillis::new(1), &mut repo)
+                .await
+                .unwrap(),
+            LiveStep::Committed
+        );
+        let stored = repo.0.lock().unwrap();
+        let batch = stored.completed_batch.as_ref().unwrap();
+        assert_eq!(batch.message().payload().as_bytes(), frame);
+        *measured = stored.live_batch_copied_frame_bytes.unwrap();
+    }
+
+    assert_eq!(copied_bytes, [0, 0]);
+}
+
 #[tokio::test]
 async fn ambiguous_acceptance_never_releases_durable_reply_or_reconstructs_retry() {
     let (mut session, mut repo, _, _) = setup();

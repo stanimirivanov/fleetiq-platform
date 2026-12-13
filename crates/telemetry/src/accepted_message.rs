@@ -1,4 +1,4 @@
-use std::fmt;
+use std::{fmt, sync::Arc};
 
 use fleetiq_domain::{AssetId, TenantId, UnixTimeMillis};
 
@@ -10,13 +10,17 @@ use crate::{AcceptedMessageId, DecodedObservationId, ProtocolPackageRef};
 /// interpretation, including whether an empty frame is meaningful. Its custom
 /// [`Debug`] representation reports only the byte count so routine diagnostics
 /// do not print device payloads.
+///
+/// The byte buffer is held in a box. A separate reference-count
+/// allocation lets replay work and its observation batch own the same bytes,
+/// so cloning a payload needs neither a byte copy nor a new allocation.
 #[derive(Clone, Eq, PartialEq)]
-pub struct AcceptedPayload(Box<[u8]>);
+pub struct AcceptedPayload(Arc<Box<[u8]>>);
 
 impl AcceptedPayload {
     /// Copies or moves bytes into an immutable accepted payload.
     pub fn new(bytes: impl Into<Vec<u8>>) -> Self {
-        Self(bytes.into().into_boxed_slice())
+        Self::from(bytes.into().into_boxed_slice())
     }
 
     /// Returns the uninterpreted wire bytes.
@@ -35,8 +39,18 @@ impl AcceptedPayload {
     }
 
     /// Consumes the payload and returns its immutable bytes.
+    ///
+    /// Reuses the original box when this is the last owner. If another owner
+    /// still holds the payload, copies the shared bytes into an owned box.
     pub fn into_bytes(self) -> Box<[u8]> {
-        self.0
+        Arc::unwrap_or_clone(self.0)
+    }
+}
+
+impl From<Box<[u8]>> for AcceptedPayload {
+    /// Takes ownership of boxed wire bytes without reallocating their buffer.
+    fn from(bytes: Box<[u8]>) -> Self {
+        Self(Arc::new(bytes))
     }
 }
 
