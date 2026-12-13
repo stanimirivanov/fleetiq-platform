@@ -46,9 +46,9 @@ pub use protocol_routing::{
 
 mod replay;
 pub use replay::{
-    InvalidReplay, REPLAY_FRAME_LIMIT, REPLAY_OUTPUT_LIMIT, REPLAY_POLICY, REPLAY_STATE_LIMIT,
-    ReplayEffects, ReplayExecutor, ReplayFailure, ReplayLease, ReplayRepository, ReplayTick,
-    ReplayWork, ReplayWorker,
+    InvalidReplay, PendingReplayWork, REPLAY_FRAME_LIMIT, REPLAY_OUTPUT_LIMIT, REPLAY_POLICY,
+    REPLAY_STATE_LIMIT, ReplayContext, ReplayEffects, ReplayExecutor, ReplayFailure, ReplayLease,
+    ReplayRepository, ReplayTick, ReplayWork, ReplayWorker,
 };
 
 mod live_session;

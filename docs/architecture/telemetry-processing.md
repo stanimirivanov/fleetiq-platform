@@ -15,6 +15,10 @@ A decoded observation has deterministic replay identity; tenant, device,
 endpoint, and source-signal provenance; device and host receipt times; a typed
 value; optional unit; quality; and the exact protocol package release. Values
 remain protocol-neutral and do not claim an asset property before binding.
+Fresh assembly derives the message identity, decoder release, tenant, device,
+and receipt time from one durably accepted frame. Reconstruction takes those
+facts from validated historical evidence, which may record an interpretation
+under a different decoder release.
 
 One accepted message owns one atomic ordered decoded result, including a valid
 zero-output result. This is the handoff from device-specific interpretation to

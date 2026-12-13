@@ -1,8 +1,13 @@
 use super::*;
 use crate::*;
-use fleetiq_domain::{ActorId, AssetId, TenantId, UnixTimeMillis};
+use fleetiq_domain::{
+    ActorId, AssetId, DeviceEndpointId, SourceSignalId, TenantId, UnixTimeMillis,
+};
 use fleetiq_protocol_sdk::{DeviceIdentityClaim, ProposedReply, ReplyRelease};
-use fleetiq_telemetry::{ProtocolPackageId, ProtocolPackageRef, ProtocolPackageVersion};
+use fleetiq_telemetry::{
+    AcceptedPayload, DecodedMeasurement, DecodedValue, ObservationQuality, ProtocolPackageId,
+    ProtocolPackageRef, ProtocolPackageVersion,
+};
 use std::{
     io,
     num::NonZeroU32,
@@ -69,12 +74,19 @@ enum ClaimScope {
     ExactOnly,
     Recovery,
 }
+#[derive(Clone, Copy)]
+enum AcceptanceMismatch {
+    Context,
+    Payload,
+}
 #[derive(Default)]
 struct Stored {
     events: Vec<&'static str>,
     work: Vec<ReplayWork>,
     completed: usize,
+    completed_batch: Option<DecodedObservationBatch>,
     fail_enqueue: bool,
+    mismatch_enqueue: Option<AcceptanceMismatch>,
     fail_complete: bool,
     lost_claim: bool,
     replies: Vec<Vec<u8>>,
@@ -86,16 +98,44 @@ impl ReplayRepository for Repository {
     type Error = io::Error;
     fn enqueue(
         &self,
-        work: &ReplayWork,
-    ) -> impl std::future::Future<Output = io::Result<bool>> + Send {
+        work: &PendingReplayWork,
+    ) -> impl std::future::Future<Output = io::Result<Option<ReplayWork>>> + Send {
         let result = {
             let mut s = self.0.lock().unwrap();
             s.events.push("accept");
-            s.work.push(work.clone());
+            let accepted = ReplayWork::from_durable(
+                work.message.clone().into_accepted_message(),
+                work.context.clone(),
+            )
+            .unwrap();
+            s.work.push(accepted.clone());
             if s.fail_enqueue {
                 Err(io::Error::other("private database diagnostic"))
             } else {
-                Ok(true)
+                let returned = match s.mismatch_enqueue {
+                    None => accepted,
+                    Some(AcceptanceMismatch::Context) => {
+                        let mut other_context = work.context.clone();
+                        other_context.session = "another-session".into();
+                        ReplayWork::from_durable(accepted.message().clone(), other_context).unwrap()
+                    }
+                    Some(AcceptanceMismatch::Payload) => {
+                        let message = accepted.message();
+                        ReplayWork::from_durable(
+                            AcceptedMessage::new(
+                                message.id().clone(),
+                                message.tenant_id().clone(),
+                                message.device_asset_id().clone(),
+                                message.protocol_package().clone(),
+                                message.received_at(),
+                                AcceptedPayload::new(*b"H1"),
+                            ),
+                            work.context.clone(),
+                        )
+                        .unwrap()
+                    }
+                };
+                Ok(Some(returned))
             }
         };
         std::future::ready(result)
@@ -119,7 +159,7 @@ impl ReplayRepository for Repository {
     fn complete(
         &self,
         _: &ReplayLease,
-        _: &DecodedObservationBatch,
+        batch: &DecodedObservationBatch,
         _: &[u8],
     ) -> impl std::future::Future<Output = io::Result<bool>> + Send {
         let result = {
@@ -129,6 +169,7 @@ impl ReplayRepository for Repository {
                 Ok(false)
             } else {
                 s.completed += 1;
+                s.completed_batch = Some(batch.clone());
                 Ok(true)
             }
         };
@@ -154,7 +195,7 @@ impl LiveReplayRepository for Repository {
                 work: s
                     .work
                     .iter()
-                    .find(|w| &w.message == message)
+                    .find(|w| w.message() == message)
                     .unwrap()
                     .clone(),
                 generation: 1,
@@ -208,7 +249,21 @@ impl LiveExecutor for Executor {
             identity: identify
                 .then(|| DeviceIdentityClaim::new("serial".into(), "registered".into()).unwrap()),
             state,
-            outputs: vec![],
+            outputs: if self.behavior == Behavior::Mixed {
+                vec![DecodedOutput::new(
+                    DeviceEndpointId::new("engine").unwrap(),
+                    SourceSignalId::new("speed").unwrap(),
+                    DecodedMeasurement::new(
+                        DecodedValue::Integer(42),
+                        None,
+                        ObservationQuality::Good,
+                    )
+                    .unwrap(),
+                    Some(UnixTimeMillis::new(8)),
+                )]
+            } else {
+                vec![]
+            },
             replies: if self.behavior == Behavior::Mixed {
                 vec![
                     ProposedReply::new(b"A".as_slice(), ReplyRelease::AfterDurableAcceptance)
@@ -352,10 +407,10 @@ async fn fragments_and_coalesced_frames_preserve_gates_prestate_and_sequence() {
         ]
     );
     assert_eq!(s.completed, 2);
-    assert_eq!(s.work[0].pre_state.len(), 0);
-    assert_eq!(s.work[1].pre_state, [1]);
-    assert_eq!(s.work[1].sequence, 2);
-    assert_eq!(s.work[0].message.payload().as_bytes(), b"H\0");
+    assert_eq!(s.work[0].context().pre_state.len(), 0);
+    assert_eq!(s.work[1].context().pre_state, [1]);
+    assert_eq!(s.work[1].context().sequence, 2);
+    assert_eq!(s.work[0].message().payload().as_bytes(), b"H\0");
 }
 #[tokio::test]
 async fn ambiguous_acceptance_never_releases_durable_reply_or_reconstructs_retry() {
@@ -378,6 +433,26 @@ async fn ambiguous_acceptance_never_releases_durable_reply_or_reconstructs_retry
     ));
     assert_eq!(repo.0.lock().unwrap().work.len(), 2);
 }
+#[tokio::test]
+async fn mismatched_acceptance_evidence_cannot_release_held_replies() {
+    for mismatch in [AcceptanceMismatch::Context, AcceptanceMismatch::Payload] {
+        let (mut session, mut repo, _, _) = setup_with_behavior(Behavior::Mixed);
+        repo.0.lock().unwrap().mismatch_enqueue = Some(mismatch);
+        session.push(b"H0").unwrap();
+
+        assert!(matches!(
+            session.step(UnixTimeMillis::new(10), &mut repo).await,
+            Err(LiveSessionError::Rejected)
+        ));
+
+        assert!(session.has_input());
+        let stored = repo.0.lock().unwrap();
+        assert_eq!(stored.events, ["accept"]);
+        assert_eq!(stored.replies, [] as [Vec<u8>; 0]);
+        assert_eq!(stored.completed, 0);
+    }
+}
+
 #[tokio::test]
 async fn completion_loss_closes_live_owner_without_rewinding_or_skipping_work() {
     let (mut session, mut repo, _, _) = setup();
@@ -422,7 +497,7 @@ fn oversized_buffer_latches_terminal_failure_without_allocating_it() {
 }
 
 #[tokio::test]
-async fn a_ready_reply_never_overtakes_an_earlier_deferred_reply() {
+async fn exact_acceptance_binds_outputs_and_releases_held_replies_in_order() {
     let (mut session, mut repo, _, _) = setup();
     session.executor.behavior = Behavior::Mixed;
     session.push(b"H0").unwrap();
@@ -442,6 +517,22 @@ async fn a_ready_reply_never_overtakes_an_earlier_deferred_reply() {
         ]
     );
     assert_eq!(stored.replies, [b"A".to_vec(), b"P".to_vec()]);
+    let batch = stored.completed_batch.as_ref().unwrap();
+    assert_eq!(batch.message(), stored.work[0].message());
+    let [observation] = batch.observations() else {
+        panic!("one staged output should be completed");
+    };
+    assert_eq!(observation.id(), &batch.message().decoded_observation_id(0));
+    assert_eq!(observation.tenant_id().as_str(), "tenant-a");
+    assert_eq!(observation.source().device_asset_id().as_str(), "device-a");
+    assert_eq!(observation.source().endpoint_id().as_str(), "engine");
+    assert_eq!(observation.source().signal_id().as_str(), "speed");
+    assert_eq!(observation.value(), &DecodedValue::Integer(42));
+    assert_eq!(
+        observation.device_recorded_at(),
+        Some(UnixTimeMillis::new(8))
+    );
+    assert_eq!(observation.received_at(), UnixTimeMillis::new(1));
 }
 #[tokio::test]
 async fn dropping_an_inflight_turn_permanently_invalidates_its_connection_owner() {
@@ -524,11 +615,11 @@ async fn dropping_a_turn_during_a_durable_reply_leaves_exact_work_for_recovery()
         stored.claim_scope = ClaimScope::Recovery;
     }
     let accepted = repo.claim().await.unwrap().unwrap().work;
-    assert_eq!(accepted.sequence, 2);
-    assert_eq!(accepted.pre_state, [1]);
-    assert_eq!(accepted.message.payload().as_bytes(), b"D1");
+    assert_eq!(accepted.context().sequence, 2);
+    assert_eq!(accepted.context().pre_state, [1]);
+    assert_eq!(accepted.message().payload().as_bytes(), b"D1");
     assert_eq!(
-        accepted.message.id().as_str(),
+        accepted.message().id().as_str(),
         "tcp.01010101010101010101010101010101.2"
     );
 }

@@ -1,9 +1,9 @@
 use super::*;
 use fleetiq_domain::{ActorId, DeviceEndpointId, SourceSignalId, TenantId, UnixTimeMillis};
 use fleetiq_ingestion::{
-    DecodedObservationBatch, LiveExecutionFailure, ProtocolAdmission, ProtocolAdmissionWorld,
-    ProtocolArtifact, ProtocolArtifactStore, ProtocolChannelId, ProtocolPackageCatalog,
-    ProtocolPackageRelease, ProtocolRouteCommand, ProtocolRouteSelection,
+    DecodedObservationBatch, LiveExecutionFailure, PendingReplayWork, ProtocolAdmission,
+    ProtocolAdmissionWorld, ProtocolArtifact, ProtocolArtifactStore, ProtocolChannelId,
+    ProtocolPackageCatalog, ProtocolPackageRelease, ProtocolRouteCommand, ProtocolRouteSelection,
     ProtocolRoutingRepository, ReplayEffects, ReplayExecutor, ReplayFailure, ReplayLease,
     ReplayRepository, ReplayWork,
 };
@@ -206,7 +206,7 @@ impl ReplayExecutor for Execution {
     ) -> impl std::future::Future<Output = Result<ReplayEffects, ReplayFailure>> + Send {
         let result = {
             Ok(ReplayEffects {
-                outputs: outputs(work.message.payload().as_bytes()[1]),
+                outputs: outputs(work.message().payload().as_bytes()[1]),
                 state: vec![1],
             })
         };
@@ -220,7 +220,7 @@ pub(super) struct Observed {
 }
 impl ReplayRepository for Observed {
     type Error = PostgresReplayError;
-    async fn enqueue(&self, w: &ReplayWork) -> Result<bool, Self::Error> {
+    async fn enqueue(&self, w: &PendingReplayWork) -> Result<Option<ReplayWork>, Self::Error> {
         self.inner.enqueue(w).await
     }
     async fn claim(&self) -> Result<Option<ReplayLease>, Self::Error> {
@@ -234,7 +234,10 @@ impl ReplayRepository for Observed {
     ) -> Result<bool, Self::Error> {
         let result = self.inner.complete(l, b, s).await?;
         if result {
-            self.completed.send(l.work.sequence).await.unwrap();
+            self.completed
+                .send(l.work.context().sequence)
+                .await
+                .unwrap();
         }
         Ok(result)
     }

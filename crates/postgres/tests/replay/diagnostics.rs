@@ -19,8 +19,8 @@ async fn diagnostics_distinguish_pending_leased_expired_poisoned_and_empty_decod
     .enumerate()
     {
         let mut work = base.clone();
-        work.session = format!("session-{index}");
-        work.message = AcceptedMessage::new(
+        work.context.session = format!("session-{index}");
+        work.message = PendingAcceptedMessage::new(
             AcceptedMessageId::new(format!("message-{index}")).unwrap(),
             base.message.tenant_id().clone(),
             base.message.device_asset_id().clone(),
@@ -28,9 +28,9 @@ async fn diagnostics_distinguish_pending_leased_expired_poisoned_and_empty_decod
             UnixTimeMillis::new(i64::try_from(index).unwrap()),
             base.message.payload().clone(),
         );
-        assert!(repo.enqueue(&work).await.unwrap());
+        let accepted = repo.enqueue(&work).await.unwrap().unwrap();
         if evidence != ProcessingEvidence::Queued {
-            let lease = repo.claim_exact(&work.message).await.unwrap().unwrap();
+            let lease = repo.claim_exact(accepted.message()).await.unwrap().unwrap();
             match evidence {
                 ProcessingEvidence::Expired => expire(&pool, &lease).await,
                 ProcessingEvidence::Poisoned => assert!(repo.poison(&lease).await.unwrap()),
@@ -39,7 +39,7 @@ async fn diagnostics_distinguish_pending_leased_expired_poisoned_and_empty_decod
                         outputs: vec![],
                         state: vec![1],
                     }
-                    .batch(&work)
+                    .batch(&accepted)
                     .unwrap();
                     assert!(repo.complete(&lease, &batch, &state).await.unwrap());
                 }
@@ -351,7 +351,7 @@ async fn diagnostics_do_not_hide_pending_or_poisoned_replay_behind_a_legacy_deco
 ) {
     let work = seed(&pool).await;
     let replay = PostgresReplayRepository::new(pool.clone());
-    assert!(replay.enqueue(&work).await.unwrap());
+    let accepted = replay.enqueue(&work).await.unwrap().unwrap();
     // The older decoded-log port can have persisted output before stateful
     // replay/checkpoint processing. This is valid durable evidence, not proof
     // that the newly queued worker turn has completed.
@@ -382,7 +382,11 @@ async fn diagnostics_do_not_hide_pending_or_poisoned_replay_behind_a_legacy_deco
         .unwrap();
     assert_eq!(queued.frames[0].processing, ProcessingEvidence::Queued);
     assert_eq!(queued.frames[0].observation_count, Some(0));
-    let lease = replay.claim_exact(&work.message).await.unwrap().unwrap();
+    let lease = replay
+        .claim_exact(accepted.message())
+        .await
+        .unwrap()
+        .unwrap();
     assert!(replay.poison(&lease).await.unwrap());
     let poisoned = read
         .snapshot(work.message.tenant_id(), work.message.device_asset_id())

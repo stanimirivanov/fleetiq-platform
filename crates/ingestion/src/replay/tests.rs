@@ -24,12 +24,14 @@ fn work(frame_len: usize) -> ReplayWork {
             UnixTimeMillis::new(1),
             AcceptedPayload::new(vec![1; frame_len]),
         ),
-        session: "session".into(),
-        sequence: 1,
-        digest: ProtocolArtifactDigest::from_sha256([0; 32]),
-        world: ProtocolAdmissionWorld::Identity,
-        execution: fleetiq_protocol_sdk::replay_wire::replay_fingerprint(),
-        pre_state: vec![],
+        context: ReplayContext {
+            session: "session".into(),
+            sequence: 1,
+            digest: ProtocolArtifactDigest::from_sha256([0; 32]),
+            world: ProtocolAdmissionWorld::Identity,
+            execution: fleetiq_protocol_sdk::replay_wire::replay_fingerprint(),
+            pre_state: vec![],
+        },
     }
 }
 struct Repository {
@@ -42,9 +44,9 @@ impl ReplayRepository for Repository {
     type Error = io::Error;
     fn enqueue(
         &self,
-        _: &ReplayWork,
-    ) -> impl std::future::Future<Output = Result<bool, Self::Error>> + Send {
-        std::future::ready(Ok(true))
+        _: &PendingReplayWork,
+    ) -> impl std::future::Future<Output = Result<Option<ReplayWork>, Self::Error>> + Send {
+        std::future::ready(Err(io::Error::other("recovery never enqueues work")))
     }
     fn claim(
         &self,
@@ -165,9 +167,9 @@ fn replay_input_bounds_and_debug_do_not_expose_frame_or_state() {
     let mut w = work(1);
     assert!(w.validate().is_ok());
     assert!(!format!("{w:?}").contains("pre_state"));
-    w.sequence = 0;
+    w.context.sequence = 0;
     assert!(w.validate().is_err());
-    w.sequence = 1;
-    w.pre_state = vec![9];
+    w.context.sequence = 1;
+    w.context.pre_state = vec![9];
     assert!(w.validate().is_err());
 }

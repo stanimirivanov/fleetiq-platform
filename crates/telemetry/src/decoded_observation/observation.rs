@@ -1,4 +1,8 @@
-use fleetiq_domain::{SignalSource, TenantId, UnitId, UnixTimeMillis};
+use fleetiq_domain::{
+    DeviceEndpointId, SignalSource, SourceSignalId, TenantId, UnitId, UnixTimeMillis,
+};
+
+use crate::AcceptedMessage;
 
 use super::{
     DecodedMeasurement, DecodedObservationId, DecodedValue, ObservationQuality, ProtocolPackageRef,
@@ -50,7 +54,33 @@ pub struct DecodedObservation {
 }
 
 impl DecodedObservation {
-    /// Constructs one complete decoder output from validated components.
+    /// Constructs fresh decoder output using provenance from one accepted frame.
+    ///
+    /// The output index must be the stable position for this frame and release.
+    pub fn from_accepted_message(
+        message: &AcceptedMessage,
+        output_index: u32,
+        endpoint_id: DeviceEndpointId,
+        signal_id: SourceSignalId,
+        measurement: DecodedMeasurement,
+        device_recorded_at: Option<UnixTimeMillis>,
+    ) -> Self {
+        Self::new(
+            message.decoded_observation_id(output_index),
+            message.tenant_id().clone(),
+            SignalSource::new(message.device_asset_id().clone(), endpoint_id, signal_id),
+            measurement,
+            ObservationTimes::new(device_recorded_at, message.received_at()),
+        )
+    }
+
+    /// Reconstructs an observation from its validated historical evidence.
+    ///
+    /// Callers must verify that the message identity in `id`, tenant, source
+    /// device, and host receipt time describe the same accepted frame. The
+    /// decoder release in `id` may differ from the frame's original package
+    /// for a persisted reinterpretation. Use [`Self::from_accepted_message`]
+    /// when assembling fresh output for the frame's pinned release.
     pub const fn new(
         id: DecodedObservationId,
         tenant_id: TenantId,

@@ -2,7 +2,7 @@
 use super::PostgresReplayError;
 use crate::error::{classify_database_error, corrupt};
 use fleetiq_domain::{AssetId, TenantId, UnixTimeMillis};
-use fleetiq_ingestion::{ProtocolAdmissionWorld, ReplayWork};
+use fleetiq_ingestion::{ProtocolAdmissionWorld, ReplayContext, ReplayWork};
 use fleetiq_telemetry::{
     AcceptedMessage, AcceptedMessageId, AcceptedPayload, ProtocolArtifactDigest, ProtocolPackageId,
     ProtocolPackageRef, ProtocolPackageVersion,
@@ -86,8 +86,7 @@ impl WorkRow {
             "identity-v1" => ProtocolAdmissionWorld::Identity,
             _ => return Err(PostgresReplayError::Invalid),
         };
-        let work = ReplayWork {
-            message,
+        let context = ReplayContext {
             session: self.session_id,
             sequence: u32::try_from(self.sequence).map_err(|_| PostgresReplayError::Invalid)?,
             digest,
@@ -98,8 +97,6 @@ impl WorkRow {
                 .map_err(|_| PostgresReplayError::Invalid)?,
             pre_state: self.pre_state,
         };
-        work.validate_persisted()
-            .map_err(|_| PostgresReplayError::Invalid)?;
-        Ok(work)
+        ReplayWork::from_durable(message, context).map_err(|_| PostgresReplayError::Invalid)
     }
 }

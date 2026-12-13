@@ -1,5 +1,7 @@
 use std::{error::Error, fmt, future::Future};
 
+use crate::replay::ValidatedReplayOutputs;
+use fleetiq_protocol_sdk::assemble_observation;
 use fleetiq_telemetry::{AcceptedMessage, DecodedObservation};
 
 /// One complete, ordered decoding result awaiting durable persistence.
@@ -86,6 +88,20 @@ impl DecodedObservationBatch {
     ) -> Self {
         Self {
             message,
+            observations,
+        }
+    }
+
+    pub(crate) fn from_replay_outputs(
+        message: &AcceptedMessage,
+        outputs: ValidatedReplayOutputs,
+    ) -> Self {
+        let observations = outputs
+            .into_indexed()
+            .map(|(index, output)| assemble_observation(message, index, output))
+            .collect();
+        Self {
+            message: message.clone(),
             observations,
         }
     }

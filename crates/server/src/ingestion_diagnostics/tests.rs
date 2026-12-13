@@ -297,7 +297,7 @@ async fn operational_replay_sample_distinguishes_lease_expiry_and_poison(pool: P
     .unwrap();
     let work = replay_work();
     let repo = fleetiq_postgres::PostgresReplayRepository::new(pool.clone());
-    repo.enqueue(&work).await.unwrap();
+    assert!(repo.enqueue(&work).await.unwrap().is_some());
     for (state, sql) in [
         ("eligible", None),
         (
@@ -346,12 +346,12 @@ async fn operational_replay_sample_distinguishes_lease_expiry_and_poison(pool: P
     }
 }
 
-fn replay_work() -> fleetiq_ingestion::ReplayWork {
-    use fleetiq_ingestion::ReplayWork;
-    use fleetiq_telemetry::{AcceptedMessage, AcceptedMessageId, AcceptedPayload};
+fn replay_work() -> fleetiq_ingestion::PendingReplayWork {
+    use fleetiq_ingestion::{PendingAcceptedMessage, PendingReplayWork, ReplayContext};
+    use fleetiq_telemetry::{AcceptedMessageId, AcceptedPayload};
     let artifact = ProtocolArtifact::new(b"fixture".to_vec()).unwrap();
-    ReplayWork {
-        message: AcceptedMessage::new(
+    PendingReplayWork {
+        message: PendingAcceptedMessage::new(
             AcceptedMessageId::new("m").unwrap(),
             TenantId::new("tenant-a").unwrap(),
             fleetiq_domain::AssetId::new("device-a").unwrap(),
@@ -362,12 +362,14 @@ fn replay_work() -> fleetiq_ingestion::ReplayWork {
             UnixTimeMillis::new(100),
             AcceptedPayload::new(b"private-fixture-payload".as_slice()),
         ),
-        session: "s".into(),
-        sequence: 1,
-        digest: artifact.digest(),
-        world: ProtocolAdmissionWorld::Identity,
-        execution: fleetiq_protocol_sdk::replay_wire::replay_fingerprint(),
-        pre_state: vec![],
+        context: ReplayContext {
+            session: "s".into(),
+            sequence: 1,
+            digest: artifact.digest(),
+            world: ProtocolAdmissionWorld::Identity,
+            execution: fleetiq_protocol_sdk::replay_wire::replay_fingerprint(),
+            pre_state: vec![],
+        },
     }
 }
 
@@ -379,7 +381,7 @@ async fn audited_replay_recovery_preserves_pre_state_and_fences_old_effects(pool
     grant(&pool).await;
     let work = replay_work();
     let repo = fleetiq_postgres::PostgresReplayRepository::new(pool.clone());
-    repo.enqueue(&work).await.unwrap();
+    assert!(repo.enqueue(&work).await.unwrap().is_some());
     let old = repo.claim().await.unwrap().unwrap();
     assert_eq!(
         send(
@@ -441,7 +443,7 @@ async fn audited_replay_recovery_preserves_pre_state_and_fences_old_effects(pool
         outputs: vec![],
         state: vec![1],
     }
-    .batch(&work)
+    .batch(&current.work)
     .unwrap();
     assert!(!repo.complete(&old, &batch, &state).await.unwrap());
     assert!(!repo.poison(&old).await.unwrap());
@@ -471,7 +473,7 @@ async fn recovery_upgrade_retains_old_terminal_work_and_attempt_budget(pool: PgP
     let _app = setup(&pool).await;
     let work = replay_work();
     let repo = fleetiq_postgres::PostgresReplayRepository::new(pool.clone());
-    repo.enqueue(&work).await.unwrap();
+    assert!(repo.enqueue(&work).await.unwrap().is_some());
     sqlx::query!(
         "UPDATE ingestion.replay_work SET generation = 2, lease_until_ms = 0, status = 'poisoned'"
     )

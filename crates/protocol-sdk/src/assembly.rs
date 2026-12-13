@@ -1,7 +1,6 @@
 use std::{error::Error, fmt};
 
-use fleetiq_domain::SignalSource;
-use fleetiq_telemetry::{AcceptedMessage, DecodedObservation, ObservationTimes};
+use fleetiq_telemetry::{AcceptedMessage, DecodedObservation};
 
 use crate::DecodedOutput;
 
@@ -16,12 +15,13 @@ pub fn assemble_observation(
 ) -> DecodedObservation {
     let (endpoint_id, signal_id, measurement, device_recorded_at) = output.into_parts();
 
-    DecodedObservation::new(
-        message.decoded_observation_id(output_index),
-        message.tenant_id().clone(),
-        SignalSource::new(message.device_asset_id().clone(), endpoint_id, signal_id),
+    DecodedObservation::from_accepted_message(
+        message,
+        output_index,
+        endpoint_id,
+        signal_id,
         measurement,
-        ObservationTimes::new(device_recorded_at, message.received_at()),
+        device_recorded_at,
     )
 }
 
