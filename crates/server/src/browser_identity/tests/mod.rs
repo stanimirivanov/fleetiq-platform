@@ -46,6 +46,8 @@ const NONCE: &str = "private-nonce-for-browser-tests-000001";
 const ORIGIN: &str = "https://fleet.example";
 const LOGIN_SECRET: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const SESSION_SECRET: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+// January 1, 2100 keeps authorization fixtures independent of runner timing.
+const ACTIVE_SESSION_EXPIRES_AT: UnixTimeMillis = UnixTimeMillis::new(4_102_444_800_000);
 
 #[derive(Clone)]
 struct TestProvider {
@@ -123,9 +125,17 @@ async fn seed_identity(pool: &PgPool) -> sqlx::Result<()> {
 }
 
 async fn seed_session(pool: &PgPool, expires_at: UnixTimeMillis) -> Result<(), Box<dyn Error>> {
+    seed_session_with_config(pool, &config(), expires_at).await
+}
+
+async fn seed_session_with_config(
+    pool: &PgPool,
+    config: &BrowserIdentityConfig,
+    expires_at: UnixTimeMillis,
+) -> Result<(), Box<dyn Error>> {
     let session = BrowserSession::try_new(BrowserSessionInput {
         credential_digest: digest(SESSION_SECRET),
-        provider_digest: provider_digest(&config()),
+        provider_digest: provider_digest(config),
         identity: identity(),
         actor_id: ActorId::new("actor-a")?,
         expires_at,

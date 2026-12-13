@@ -113,12 +113,29 @@ async fn logout_requires_exact_origin_and_custom_csrf_header_then_revokes(
     pool: PgPool,
 ) -> Result<(), Box<dyn Error>> {
     seed_identity(&pool).await?;
-    seed_session(
-        &pool,
-        UnixTimeMillis::new(now().expect("test clock").get() + 60_000),
-    )
-    .await?;
-    let app = router(pool.clone(), Arc::new(AtomicUsize::new(0)));
+    seed_session(&pool, ACTIVE_SESSION_EXPIRES_AT).await?;
+    let repository = PostgresBrowserIdentityRepository::new(pool.clone());
+    let session_digest = digest(SESSION_SECRET);
+    let original_session = repository
+        .find_session(&session_digest, now().expect("test clock"))
+        .await?
+        .expect("seeded browser session");
+    let exchanges = Arc::new(AtomicUsize::new(0));
+    let app = router(pool, exchanges.clone());
+    let login = app
+        .clone()
+        .oneshot(request("/api/v1/auth/login", None))
+        .await?;
+    assert_eq!(login.status(), StatusCode::SEE_OTHER);
+    let login_cookie = login.headers()[header::SET_COOKIE]
+        .to_str()?
+        .split(';')
+        .next()
+        .unwrap();
+    let session_cookie = secret_cookie(SESSION_COOKIE, SESSION_SECRET);
+    let cookies = format!("{login_cookie}; {session_cookie}");
+    let logout = || Request::post("/api/v1/auth/logout").header(header::COOKIE, &cookies);
+
     let unsupported = app
         .clone()
         .oneshot(request("/api/v1/auth/logout", None))
@@ -130,45 +147,78 @@ async fn logout_requires_exact_origin_and_custom_csrf_header_then_revokes(
         unsupported.headers()[header::REFERRER_POLICY],
         "no-referrer"
     );
-    for (origin, csrf) in [
-        (None, None),
-        (Some("https://attacker.example"), Some("1")),
-        (Some(ORIGIN), None),
-        (Some(ORIGIN), Some("wrong")),
-    ] {
-        let mut request = Request::post("/api/v1/auth/logout").header(
-            header::COOKIE,
-            secret_cookie(SESSION_COOKIE, SESSION_SECRET),
-        );
-        if let Some(origin) = origin {
-            request = request.header(header::ORIGIN, origin);
+    let guard_cases: [(&str, &[&str], &[&str]); 6] = [
+        ("missing Origin", &[], &["1"]),
+        ("non-exact Origin", &["https://fleet.example/"], &["1"]),
+        ("duplicate Origin", &[ORIGIN, ORIGIN], &["1"]),
+        ("missing CSRF marker", &[ORIGIN], &[]),
+        ("invalid CSRF marker", &[ORIGIN], &["0"]),
+        ("duplicate CSRF marker", &[ORIGIN], &["1", "1"]),
+    ];
+    for (case, origins, csrf_values) in guard_cases {
+        let mut request = logout();
+        for origin in origins {
+            request = request.header(header::ORIGIN, *origin);
         }
-        if let Some(csrf) = csrf {
-            request = request.header("x-fleetiq-csrf", csrf);
+        for csrf in csrf_values {
+            request = request.header("x-fleetiq-csrf", *csrf);
         }
         let response = app.clone().oneshot(request.body(Body::empty())?).await?;
-        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        assert_eq!(response.status(), StatusCode::FORBIDDEN, "{case}");
+        assert!(
+            !response.headers().contains_key(header::SET_COOKIE),
+            "{case}"
+        );
     }
-    assert!(
-        PostgresBrowserIdentityRepository::new(pool.clone())
-            .find_session(&digest(SESSION_SECRET), now().expect("test clock"))
-            .await?
-            .is_some()
+    let mixed = app
+        .clone()
+        .oneshot(
+            logout()
+                .header(header::ORIGIN, ORIGIN)
+                .header("x-fleetiq-csrf", "1")
+                .header(header::AUTHORIZATION, "Bearer workload")
+                .body(Body::empty())?,
+        )
+        .await?;
+    assert_eq!(mixed.status(), StatusCode::UNAUTHORIZED);
+    assert!(!mixed.headers().contains_key(header::WWW_AUTHENTICATE));
+    assert!(!mixed.headers().contains_key(header::SET_COOKIE));
+    assert_eq!(
+        repository
+            .find_session(&session_digest, now().expect("test clock"))
+            .await?,
+        Some(original_session)
     );
+
+    let callback = app
+        .clone()
+        .oneshot(request(
+            "/api/v1/auth/callback?code=valid-code&state=test-state",
+            Some(login_cookie),
+        ))
+        .await?;
+    assert_eq!(callback.status(), StatusCode::SEE_OTHER);
+    assert_eq!(exchanges.load(Ordering::SeqCst), 1);
+
     let response = app
         .clone()
         .oneshot(
             Request::post("/api/v1/auth/logout")
                 .header(header::ORIGIN, ORIGIN)
                 .header("x-fleetiq-csrf", "1")
-                .header(
-                    header::COOKIE,
-                    secret_cookie(SESSION_COOKIE, SESSION_SECRET),
-                )
+                .header(header::COOKIE, &session_cookie)
                 .body(Body::empty())?,
         )
         .await?;
     assert_eq!(response.status(), StatusCode::NO_CONTENT);
+    assert_eq!(
+        response
+            .headers()
+            .get_all(header::SET_COOKIE)
+            .iter()
+            .count(),
+        2
+    );
     assert!(
         response
             .headers()
