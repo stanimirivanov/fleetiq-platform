@@ -12,7 +12,7 @@ use axum::{
     http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
 };
-use fleetiq_history::{exports::ExportStatus, lifecycle::BudgetAdmission};
+use fleetiq_history::exports::ExportStatus;
 use fleetiq_postgres::PostgresHistoryBudgets;
 use std::{sync::Arc, time::Duration};
 use tokio::time::Instant;
@@ -76,22 +76,22 @@ async fn prepare<A: RequestAuthenticator>(
         ));
     };
     let budget = PostgresHistoryBudgets::new(ctx.pool.clone());
-    let BudgetAdmission::Reserved(reservation) = budget
+    let admission = budget
         .reserve(&tenant, 2_097_152)
         .await
-        .map_err(|_| ProtectedRequestError::Internal)?
-    else {
+        .map_err(|_| ProtectedRequestError::Internal)?;
+    let Some(reservation) = body::Reservation::from_admission(budget, tenant, admission) else {
         return Ok(problem(
             StatusCode::TOO_MANY_REQUESTS,
             "Export transfer budget unavailable",
         ));
     };
-    let artifact = ctx.store.artifact(&tenant, ticket).await;
+    let artifact = ctx.store.artifact(reservation.tenant(), ticket).await;
     let artifact = match artifact {
         Ok(Some(a)) => a,
         other => {
-            budget
-                .release(&tenant, reservation)
+            reservation
+                .release()
                 .await
                 .map_err(|_| ProtectedRequestError::Internal)?;
             return match other {
@@ -106,14 +106,7 @@ async fn prepare<A: RequestAuthenticator>(
     let expires = Instant::now() + Duration::from_millis(u64::try_from(remaining).unwrap_or(0));
     let bytes = Bytes::from(artifact.into_bytes());
     let length = bytes.len();
-    let body = body::stream(
-        bytes,
-        permit,
-        budget,
-        tenant,
-        reservation,
-        deadline.min(expires),
-    );
+    let body = body::stream(bytes, permit, reservation, deadline.min(expires));
     attachment(body, ticket.id(), length)
 }
 fn attachment(body: Body, id: i64, length: usize) -> Result<Response, ProtectedRequestError> {

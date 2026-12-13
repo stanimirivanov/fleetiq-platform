@@ -1,6 +1,15 @@
 //! Owns admitted export bytes, local capacity and final-frame settlement.
+//!
+//! The route hands over the source bytes and both admission resources after
+//! loading the artifact. The watchdog and body drop end delivery even while
+//! the transport is idle. Deadline and termination checks take precedence
+//! over a release acknowledgment when deciding whether to offer the final frame.
+//! Dropped or expired transfers leave any outstanding reservation to expire.
+//! Cancelling a release cannot undo a deletion already committed by PostgreSQL.
+
 use axum::body::{Body, Bytes};
 use fleetiq_domain::TenantId;
+use fleetiq_history::lifecycle::BudgetAdmission;
 use fleetiq_postgres::PostgresHistoryBudgets;
 use futures_util::stream::unfold;
 use std::{
@@ -15,10 +24,35 @@ use tokio::{
 
 const FRAME_BYTES: usize = 65_536;
 
-struct Reservation {
+/// Tenant-scoped durable admission held by the route and then the body.
+pub(super) struct Reservation {
     budget: PostgresHistoryBudgets,
     tenant: TenantId,
     id: i64,
+}
+
+impl Reservation {
+    /// Wraps successful admission so the body requires a reservation.
+    pub(super) fn from_admission(
+        budget: PostgresHistoryBudgets,
+        tenant: TenantId,
+        admission: BudgetAdmission,
+    ) -> Option<Self> {
+        let BudgetAdmission::Reserved(id) = admission else {
+            return None;
+        };
+        Some(Self { budget, tenant, id })
+    }
+
+    /// The tenant whose admitted artifact the route can load.
+    pub(super) const fn tenant(&self) -> &TenantId {
+        &self.tenant
+    }
+
+    /// Settles this reservation. On failure, durable expiry remains available.
+    pub(super) async fn release(self) -> Result<(), sqlx::Error> {
+        self.budget.release(&self.tenant, self.id).await
+    }
 }
 
 enum State {
@@ -107,13 +141,7 @@ impl Shared {
         // Settlement must be polled even if the transport stops polling. Keep
         // the local permit reachable until cancellation or watchdog expiry.
         let release = tokio::spawn(async move {
-            let result = tokio::time::timeout_at(
-                deadline,
-                reservation
-                    .budget
-                    .release(&reservation.tenant, reservation.id),
-            )
-            .await;
+            let result = tokio::time::timeout_at(deadline, reservation.release()).await;
             drop(retained);
             finished.send(matches!(result, Ok(Ok(())))).ok();
         });
@@ -153,6 +181,8 @@ struct BodyOwner(Arc<Shared>);
 
 impl Drop for BodyOwner {
     fn drop(&mut self) {
+        // Finalization retains shared state until the release task stops. An
+        // active body has no release task, so its owner frees local resources.
         if let State::Finalizing { release, .. } = &*self.0.lock_state() {
             release.abort();
         }
@@ -163,23 +193,17 @@ fn deadline_error() -> io::Error {
     io::Error::new(io::ErrorKind::TimedOut, "export transfer deadline")
 }
 
-/// Starts the watchdog and streams independent frames for an admitted download.
+/// Takes ownership of admission and starts the watchdog before the first poll.
 pub(super) fn stream(
     bytes: Bytes,
     permit: OwnedSemaphorePermit,
-    budget: PostgresHistoryBudgets,
-    tenant: TenantId,
-    reservation: i64,
+    reservation: Reservation,
     deadline: Instant,
 ) -> Body {
     let shared = Arc::new(Shared {
         state: Mutex::new(State::Active {
             bytes,
-            reservation: Reservation {
-                budget,
-                tenant,
-                id: reservation,
-            },
+            reservation,
             permit,
         }),
         deadline,
