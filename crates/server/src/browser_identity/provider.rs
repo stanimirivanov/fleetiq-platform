@@ -291,4 +291,4 @@ mod trust;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
-mod trust_tests;
+pub(super) mod trust_tests;

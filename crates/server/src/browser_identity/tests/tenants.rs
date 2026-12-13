@@ -1,6 +1,6 @@
 //! Listener authorization for tenant administration and browser session routes.
+use super::super::provider::trust_tests::configured_browser_router;
 use super::*;
-use crate::mutation_guard::MutationGuard;
 use axum::Router;
 use serde_json::{Value, json};
 fn mutation(path: &str, payload: &Value) -> Request<Body> {
@@ -55,6 +55,21 @@ async fn assert_browser_mutation_rejected_without_exact_headers(
     Ok(())
 }
 
+async fn provisioning_counts(pool: &PgPool) -> sqlx::Result<(i64, i64, i64)> {
+    let tenants = sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM metadata.tenants")
+        .fetch_one(pool)
+        .await?;
+    let grants =
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM identity.tenant_action_grants")
+            .fetch_one(pool)
+            .await?;
+    let audit =
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM identity.tenant_provisionings")
+            .fetch_one(pool)
+            .await?;
+    Ok((tenants, grants, audit))
+}
+
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
 async fn tenant_commands_require_browser_guard_and_fresh_operation_authority(
     pool: PgPool,
@@ -68,25 +83,14 @@ async fn tenant_commands_require_browser_guard_and_fresh_operation_authority(
         UnixTimeMillis::new(100),
     ))
     .await?;
-    seed_session(&pool, UnixTimeMillis::new(now().unwrap().get() + 60_000)).await?;
-    let app = crate::protected_application_router(
-        pool.clone(),
-        BrowserRequestAuthenticator::new(pool.clone(), &config()),
-        MutationGuard::Browser {
-            public_origin: ORIGIN.into(),
-        },
-    );
+    let (app, browser_config) = configured_browser_router(pool.clone()).await?;
+    seed_session_with_config(&pool, &browser_config, ACTIVE_SESSION_EXPIRES_AT).await?;
     let tenants = "/api/v1/admin/tenants";
     let lifecycle = "/api/v1/admin/tenants/tenant-a/lifecycle";
     let provision = json!({"provisioning_id":"browser-a","tenant_id":"tenant-a","initial_administrator_actor_id":"actor-a"});
     let suspend = json!({"change_id":"suspend-a","state":"suspended"});
     assert_browser_mutation_rejected_without_exact_headers(&app, tenants, &provision).await?;
-    assert_eq!(
-        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM identity.tenant_provisionings")
-            .fetch_one(&pool)
-            .await?,
-        0
-    );
+    assert_eq!(provisioning_counts(&pool).await?, (0, 0, 0));
     assert_eq!(
         app.clone()
             .oneshot(mutation(tenants, &provision))
@@ -94,6 +98,7 @@ async fn tenant_commands_require_browser_guard_and_fresh_operation_authority(
             .status(),
         StatusCode::CREATED
     );
+    assert_eq!(provisioning_counts(&pool).await?, (1, 3, 1));
     let cookie = secret_cookie(SESSION_COOKIE, SESSION_SECRET);
     let assets = "/api/v1/tenants/tenant-a/assets";
     let audit = "/api/v1/admin/tenant-lifecycle-changes";
@@ -149,13 +154,17 @@ async fn tenant_commands_require_browser_guard_and_fresh_operation_authority(
     )
     .execute(&pool)
     .await?;
-    assert_eq!(
-        app.clone()
-            .oneshot(mutation(tenants, &provision))
-            .await?
-            .status(),
-        StatusCode::FORBIDDEN
-    );
+    let provision_other = json!({"provisioning_id":"browser-b","tenant_id":"tenant-b","initial_administrator_actor_id":"actor-a"});
+    for payload in [&provision, &provision_other] {
+        assert_eq!(
+            app.clone()
+                .oneshot(mutation(tenants, payload))
+                .await?
+                .status(),
+            StatusCode::FORBIDDEN
+        );
+    }
+    assert_eq!(provisioning_counts(&pool).await?, (1, 3, 1));
     assert_eq!(
         app.clone()
             .oneshot(mutation(lifecycle, &activate))
@@ -179,8 +188,10 @@ async fn tenant_commands_require_browser_guard_and_fresh_operation_authority(
     )
     .execute(&pool)
     .await?;
+    let suspend_again = json!({"change_id":"suspend-b","state":"suspended"});
     for req in [
         mutation(lifecycle, &activate),
+        mutation(lifecycle, &suspend_again),
         request(tenants, Some(&cookie)),
         request(audit, Some(&cookie)),
     ] {
@@ -189,6 +200,17 @@ async fn tenant_commands_require_browser_guard_and_fresh_operation_authority(
         assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
         assert!(!response.headers().contains_key(header::WWW_AUTHENTICATE));
     }
+    assert!(
+        sqlx::query_scalar!("SELECT is_active FROM metadata.tenants WHERE tenant_id = 'tenant-a'")
+            .fetch_one(&pool)
+            .await?
+    );
+    assert_eq!(
+        sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM identity.tenant_lifecycle_changes")
+            .fetch_one(&pool)
+            .await?,
+        2
+    );
     Ok(())
 }
 
@@ -197,7 +219,7 @@ async fn workload_listener_requires_bearer_and_leaves_browser_sessions_alone(
     pool: PgPool,
 ) -> Result<(), Box<dyn Error>> {
     seed_identity(&pool).await?;
-    seed_session(&pool, UnixTimeMillis::new(now().unwrap().get() + 60_000)).await?;
+    seed_session(&pool, ACTIVE_SESSION_EXPIRES_AT).await?;
     fleetiq_identity::PlatformBootstrapService::new(
         fleetiq_postgres::PostgresPlatformBootstrap::new(pool.clone()),
     )
@@ -245,13 +267,7 @@ async fn workload_listener_requires_bearer_and_leaves_browser_sessions_alone(
         );
         assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
     }
-    let provisioners = || {
-        sqlx::query_scalar::<_, String>(
-            "SELECT provisioner_actor_id FROM identity.tenant_provisionings",
-        )
-        .fetch_all(&pool)
-    };
-    assert!(provisioners().await?.is_empty());
+    assert_eq!(provisioning_counts(&pool).await?, (0, 0, 0));
 
     let response = app
         .clone()
@@ -262,7 +278,13 @@ async fn workload_listener_requires_bearer_and_leaves_browser_sessions_alone(
         )
         .await?;
     assert_eq!(response.status(), StatusCode::CREATED);
-    assert_eq!(provisioners().await?, ["workload-operator"]);
+    assert_eq!(provisioning_counts(&pool).await?, (1, 3, 1));
+    assert_eq!(
+        sqlx::query_scalar!("SELECT provisioner_actor_id FROM identity.tenant_provisionings")
+            .fetch_one(&pool)
+            .await?,
+        "workload-operator"
+    );
 
     for request in [
         Request::get(tenants).header(header::AUTHORIZATION, &bearer),
