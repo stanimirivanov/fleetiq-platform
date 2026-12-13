@@ -10,6 +10,7 @@ mod metadata;
 mod platform_access;
 mod registration;
 mod revision_commands;
+mod rotation;
 mod session;
 mod tenant_access;
 mod tenants;
