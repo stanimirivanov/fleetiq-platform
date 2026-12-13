@@ -25,7 +25,7 @@ fn accepted_message(received_at: UnixTimeMillis) -> Result<AcceptedMessage, Box<
     ))
 }
 
-fn decode(
+fn observation_from_measurement(
     message: &AcceptedMessage,
     measurement: DecodedMeasurement,
 ) -> Result<DecodedObservation, IdentifierError> {
@@ -57,7 +57,7 @@ fn debug_omits_readings_and_source_units_while_accessors_preserve_them()
 
     for (value, unit, kind) in cases {
         let measurement = DecodedMeasurement::new(value.clone(), unit.clone(), quality)?;
-        let observation = decode(&message, measurement.clone())?;
+        let observation = observation_from_measurement(&message, measurement.clone())?;
 
         for formatted in [
             format!("{measurement:?}"),
@@ -127,7 +127,7 @@ fn observation_preserves_host_receipt_time_when_device_time_is_unknown()
     let measurement =
         DecodedMeasurement::new(DecodedValue::Boolean(true), None, ObservationQuality::Good)?;
 
-    let observation = decode(&message, measurement)?;
+    let observation = observation_from_measurement(&message, measurement)?;
 
     assert_eq!(observation.device_recorded_at(), None);
     assert_eq!(observation.received_at(), received_at);

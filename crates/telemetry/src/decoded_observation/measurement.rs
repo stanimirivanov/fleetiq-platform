@@ -6,8 +6,8 @@ use fleetiq_domain::{PropertyValue, UnitId};
 ///
 /// This type intentionally shares [`fleetiq_domain::PropertyValue`] variants
 /// with the semantic model so both stages agree on the available value kinds.
-/// Protocol packages must retain the raw accepted message separately when a
-/// payload cannot be represented by one of these typed values.
+/// The host retains the immutable wire bytes in the [`crate::AcceptedMessage`]
+/// independently of the typed outputs emitted by the protocol package.
 pub type DecodedValue = PropertyValue;
 
 /// Source-reported confidence in a decoded value.
