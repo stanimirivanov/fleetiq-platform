@@ -86,7 +86,7 @@ struct Stored {
     completed: usize,
     completed_batch: Option<DecodedObservationBatch>,
     claimed_live_frame_address: Option<usize>,
-    live_batch_copied_frame_bytes: Option<usize>,
+    live_batch_reused_frame_buffer: Option<bool>,
     fail_enqueue: bool,
     mismatch_enqueue: Option<AcceptanceMismatch>,
     fail_complete: bool,
@@ -168,10 +168,10 @@ impl ReplayRepository for Repository {
             let mut s = self.0.lock().unwrap();
             s.events.push("complete");
             let bytes = batch.message().payload().as_bytes();
-            s.live_batch_copied_frame_bytes = s
+            s.live_batch_reused_frame_buffer = s
                 .claimed_live_frame_address
                 .take()
-                .map(|address| usize::from(bytes.as_ptr().addr() != address) * bytes.len());
+                .map(|address| bytes.as_ptr().addr() == address);
             if s.fail_complete {
                 Ok(false)
             } else {
@@ -429,8 +429,7 @@ async fn fragments_and_coalesced_frames_preserve_gates_prestate_and_sequence() {
 }
 #[tokio::test]
 async fn live_batch_reuses_accepted_frame_bytes() {
-    let mut copied_bytes = [0; 2];
-    for (measured, frame_len) in copied_bytes.iter_mut().zip([128, REPLAY_FRAME_LIMIT]) {
+    for frame_len in [128, REPLAY_FRAME_LIMIT] {
         let (mut session, mut repo, _, _) =
             setup_with_behavior(Behavior::FixedFrameSize(frame_len));
         let frame = vec![0xA5; frame_len];
@@ -444,11 +443,17 @@ async fn live_batch_reuses_accepted_frame_bytes() {
         );
         let stored = repo.0.lock().unwrap();
         let batch = stored.completed_batch.as_ref().unwrap();
-        assert_eq!(batch.message().payload().as_bytes(), frame);
-        *measured = stored.live_batch_copied_frame_bytes.unwrap();
+        assert_eq!(
+            batch.message().payload().as_bytes(),
+            frame,
+            "frame length {frame_len}"
+        );
+        assert_eq!(
+            stored.live_batch_reused_frame_buffer,
+            Some(true),
+            "expected the accepted buffer to be reused for frame length {frame_len}"
+        );
     }
-
-    assert_eq!(copied_bytes, [0, 0]);
 }
 
 #[tokio::test]
