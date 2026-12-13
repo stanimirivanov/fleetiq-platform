@@ -1,5 +1,7 @@
 //! Browser identity rotation through the application router and real session storage.
 
+#[cfg(unix)]
+mod pilot;
 use axum::{Router, response::Response};
 use cookie::{Cookie, SameSite};
 use serde_json::{Value, json};

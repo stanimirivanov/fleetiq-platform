@@ -1,3 +1,5 @@
+mod ui_consumer;
+
 use std::{
     convert::Infallible,
     error::Error,
@@ -85,7 +87,7 @@ impl TenantAccessPolicy for TestPolicy {
 }
 
 struct TestAssets {
-    asset: Option<Asset>,
+    assets: Vec<Asset>,
     calls: Calls,
 }
 
@@ -107,7 +109,11 @@ impl AssetRepository for TestAssets {
         assert_eq!(tenant_id.as_str(), "tenant-a");
         assert_eq!(asset_id.as_str(), "asset-1");
         self.calls.asset.fetch_add(1, Ordering::SeqCst);
-        ready(Ok(self.asset.clone()))
+        ready(Ok(self
+            .assets
+            .iter()
+            .find(|asset| asset.id() == asset_id)
+            .cloned()))
     }
 
     fn list_entries<'a>(
@@ -119,9 +125,10 @@ impl AssetRepository for TestAssets {
         assert_eq!(tenant_id.as_str(), "tenant-a");
         self.calls.asset.fetch_add(1, Ordering::SeqCst);
         let assets = self
-            .asset
+            .assets
             .iter()
             .filter(|asset| query.after().is_none_or(|after| asset.id() > after))
+            .take(usize::from(query.limit()) + 1)
             .map(|asset| {
                 AssetCatalogueEntry::new(
                     asset.tenant_id().clone(),
@@ -136,9 +143,13 @@ impl AssetRepository for TestAssets {
 }
 
 fn sample_asset() -> Asset {
+    sample_asset_with_id("asset-1")
+}
+
+fn sample_asset_with_id(id: &str) -> Asset {
     let mut asset = Asset::new(
         TenantId::new("tenant-a").unwrap(),
-        AssetId::new("asset-1").unwrap(),
+        AssetId::new(id).unwrap(),
         AssetTypeRef::new(
             AssetTypeId::new("generic.machine").unwrap(),
             DefinitionVersion::new(1).unwrap(),
@@ -161,6 +172,15 @@ fn router(
     asset: Option<Asset>,
     calls: Calls,
 ) -> Router {
+    router_with_assets(actor, decision, asset.into_iter().collect(), calls)
+}
+
+fn router_with_assets(
+    actor: Option<ActorId>,
+    decision: Result<AccessDecision, TestFailure>,
+    assets: Vec<Asset>,
+    calls: Calls,
+) -> Router {
     let bearer = crate::ServerConfig::from_values("postgres://localhost/test", "127.0.0.1:0")
         .unwrap()
         .with_bearer_identity(TOKEN, "workload", "reader")
@@ -180,7 +200,7 @@ fn router(
             decision,
             calls: calls.clone(),
         }),
-        AssetApplicationService::new(TestAssets { asset, calls }),
+        AssetApplicationService::new(TestAssets { assets, calls }),
     )
 }
 
