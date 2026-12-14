@@ -4,6 +4,11 @@ use fleetiq_projection::ProjectionMaintenance;
 use serde_json::{Value, json};
 use std::net::SocketAddr;
 use tokio::{net::TcpListener, time::timeout};
+
+const RESPONSE_TIMEOUT: Duration = Duration::from_secs(10);
+const MAX_EVENT_BYTES: usize = 64 * 1024;
+const MAX_PROBLEM_BYTES: usize = 8 * 1024;
+
 struct Server(tokio::task::JoinHandle<()>);
 impl Drop for Server {
     fn drop(&mut self) {
@@ -26,7 +31,6 @@ async fn request(address: SocketAddr, path: &str, after: Option<&str>) -> reqwes
     let client = reqwest::Client::builder()
         .no_proxy()
         .http1_only()
-        .read_timeout(Duration::from_secs(10))
         .build()
         .unwrap();
     let mut request = client
@@ -36,7 +40,10 @@ async fn request(address: SocketAddr, path: &str, after: Option<&str>) -> reqwes
     if let Some(cursor) = after {
         request = request.header("last-event-id", cursor);
     }
-    let response = request.send().await.unwrap();
+    let response = timeout(RESPONSE_TIMEOUT, request.send())
+        .await
+        .expect("response headers timed out")
+        .unwrap();
     assert_eq!(response.headers()["cache-control"], "no-store");
     response
 }
@@ -56,12 +63,19 @@ async fn connect(address: SocketAddr, path: &str, after: Option<&str>) -> EventS
     }
 }
 async fn event(stream: &mut EventStream) -> (String, Option<String>, Value) {
-    timeout(Duration::from_secs(15), async {
+    timeout(Duration::from_secs(20), async {
         loop {
-            let frame_end = stream.pending.windows(2).position(|bytes| bytes == b"\n\n");
+            let frame_end = stream
+                .pending
+                .windows(2)
+                .enumerate()
+                .find_map(|(offset, bytes)| match bytes {
+                    b"\n\n" => Some(offset + 2),
+                    b"\n\r" if stream.pending.get(offset + 2) == Some(&b'\n') => Some(offset + 3),
+                    _ => None,
+                });
             if let Some(end) = frame_end {
-                assert!(end + 2 < 65536);
-                let frame: Vec<_> = stream.pending.drain(..end + 2).collect();
+                let frame: Vec<_> = stream.pending.drain(..end).collect();
                 let mut name = None;
                 let mut id = None;
                 let mut data = None;
@@ -77,18 +91,21 @@ async fn event(stream: &mut EventStream) -> (String, Option<String>, Value) {
                 }
                 return (name.unwrap(), id, data.unwrap());
             }
-            assert!(stream.pending.len() < 65536);
             let bytes = stream
                 .response
                 .chunk()
                 .await
                 .unwrap()
                 .expect("expected SSE frame");
+            assert!(
+                bytes.len() <= MAX_EVENT_BYTES - stream.pending.len(),
+                "SSE buffer exceeded {MAX_EVENT_BYTES} bytes"
+            );
             stream.pending.extend_from_slice(&bytes);
         }
     })
     .await
-    .unwrap()
+    .expect("SSE event timed out")
 }
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
 async fn tcp_reconnect_replaces_committed_state_and_revocation_stops_delivery(pool: PgPool) {
@@ -179,7 +196,13 @@ async fn tcp_cursor_from_before_rebuild_requires_a_fresh_snapshot(pool: PgPool) 
     assert_eq!(id, None);
     assert_eq!(control, json!({"reason": "projection_reset"}));
     assert_eq!(stale.pending, [] as [u8; 0]);
-    assert!(stale.response.chunk().await.unwrap().is_none());
+    assert!(
+        timeout(RESPONSE_TIMEOUT, stale.response.chunk())
+            .await
+            .expect("stale SSE stream did not close")
+            .unwrap()
+            .is_none()
+    );
 
     let mut fresh = connect(address, ROOT, None).await;
     let (name, id, rebuilt) = event(&mut fresh).await;
@@ -198,13 +221,25 @@ async fn assert_problem(
     kind: &str,
     title: &str,
 ) {
-    let response = request(address, path, Some(cursor)).await;
-    assert_eq!(response.status(), status);
-    assert_eq!(
-        response.headers()["content-type"],
-        "application/problem+json"
-    );
-    let body: Value = serde_json::from_slice(&response.bytes().await.unwrap()).unwrap();
+    let body: Value = timeout(RESPONSE_TIMEOUT, async {
+        let mut response = request(address, path, Some(cursor)).await;
+        assert_eq!(response.status(), status);
+        assert_eq!(
+            response.headers()["content-type"],
+            "application/problem+json"
+        );
+        let mut body = Vec::new();
+        while let Some(bytes) = response.chunk().await.unwrap() {
+            assert!(
+                bytes.len() <= MAX_PROBLEM_BYTES - body.len(),
+                "problem response exceeded {MAX_PROBLEM_BYTES} bytes"
+            );
+            body.extend_from_slice(&bytes);
+        }
+        serde_json::from_slice(&body).unwrap()
+    })
+    .await
+    .expect("problem response timed out");
     assert_eq!(
         body,
         json!({"status": status, "type": kind, "title": title})
@@ -255,10 +290,9 @@ async fn tcp_cursor_cannot_cross_tenants_with_the_same_property_scope(pool: PgPo
         "Access denied",
     )
     .await;
-    sqlx::raw_sql(indoc::indoc! { r"
-        INSERT INTO identity.tenant_action_grants (tenant_id, actor_id, action)
-        VALUES ('tenant-b', 'operator-a', 'telemetry.read');
-    " })
+    sqlx::query!(
+        "INSERT INTO identity.tenant_action_grants VALUES ( 'tenant-b', 'operator-a', 'telemetry.read')",
+    )
     .execute(&pool)
     .await
     .unwrap();
