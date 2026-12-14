@@ -352,13 +352,14 @@ async fn expire_restore(
     tenant: &TenantId,
     ticket: RestoreTicket,
 ) -> Result<(), sqlx::Error> {
-    let expired = sqlx::query(indoc::indoc! {r"
-        UPDATE history.restore_jobs
+    let expired = sqlx::query(indoc::indoc! { r"
+        UPDATE
+            history.restore_jobs
         SET expires_at = clock_timestamp()
         WHERE tenant_id = $1
             AND manifest_id = $2
             AND request_generation = $3
-        "})
+        " })
     .bind(tenant.as_str())
     .bind(ticket.manifest())
     .bind(ticket.generation())
