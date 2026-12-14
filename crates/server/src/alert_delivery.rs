@@ -138,18 +138,32 @@ pub async fn run_notification_worker() -> Result<(), Box<dyn Error>> {
         .connect(&database)
         .await
         .map_err(|_| "notification database unavailable")?;
-    let result=async {
-        crate::SchemaMode::Check.prepare(&pool).await.map_err(|_|"notification schema incompatible")?;
-        let work=PostgresAlertDelivery::new(pool.clone());
-        let shutdown=crate::runtime::shutdown_signal();tokio::pin!(shutdown);
+    let result = async {
+        crate::SchemaMode::Check
+            .prepare(&pool)
+            .await
+            .map_err(|_| "notification schema incompatible")?;
+        let work = PostgresAlertDelivery::new(pool.clone());
+        let shutdown = crate::runtime::shutdown_signal();
+        tokio::pin!(shutdown);
         loop {
-            tokio::select!{()=&mut shutdown=>break,result=tokio::time::timeout(Duration::from_secs(15),run_turn(&work,&client))=>{
-                if !matches!(result,Ok(Ok(()))){eprintln!("notification turn failed; durable retry retained");}
-            }}
-            tokio::select!{()=&mut shutdown=>break,()=tokio::time::sleep(Duration::from_millis(250))=>{}}
+            let turn = tokio::time::timeout(Duration::from_secs(15), run_turn(&work, &client));
+            tokio::select! {
+                () = &mut shutdown => break,
+                result = turn => {
+                    if !matches!(result, Ok(Ok(()))) {
+                        eprintln!("notification turn failed; durable retry retained");
+                    }
+                }
+            }
+            tokio::select! {
+                () = &mut shutdown => break,
+                () = tokio::time::sleep(Duration::from_millis(250)) => {}
+            }
         }
-        Ok::<(),Box<dyn Error>>(())
-    }.await;
+        Ok::<(), Box<dyn Error>>(())
+    }
+    .await;
     pool.close().await;
     result
 }

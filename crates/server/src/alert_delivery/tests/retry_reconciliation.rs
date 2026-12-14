@@ -10,7 +10,7 @@ use tokio::{
     time::timeout,
 };
 
-#[derive(Debug, PartialEq, Eq, sqlx::FromRow)]
+#[derive(Debug, PartialEq, Eq)]
 struct DeliveryState {
     generation: i64,
     firing_version: i64,
@@ -24,18 +24,21 @@ struct DeliveryState {
 }
 
 async fn state(pool: &PgPool) -> DeliveryState {
-    let rows = sqlx::query_as::<_, DeliveryState>(indoc::indoc! { r"
+    let rows = sqlx::query_as!(
+        DeliveryState,
+        r#"
         SELECT generation,
             firing_version,
             target_version,
             accepted_version,
             attempts,
-            (extract(epoch FROM lease_until) * 1000)::bigint AS lease_until,
-            (extract(epoch FROM next_attempt_at) * 1000)::bigint AS next_attempt_at,
-            (extract(epoch FROM resolved_until) * 1000)::bigint AS resolved_until,
+            (extract(epoch FROM lease_until) * 1000)::bigint AS "lease_until?",
+            (extract(epoch FROM next_attempt_at) * 1000)::bigint AS "next_attempt_at!",
+            (extract(epoch FROM resolved_until) * 1000)::bigint AS "resolved_until?",
             last_failure
         FROM analytics.alert_notification_delivery
-        " })
+        "#
+    )
     .fetch_all(pool)
     .await
     .unwrap();
@@ -46,16 +49,18 @@ async fn state(pool: &PgPool) -> DeliveryState {
 }
 
 async fn db_now(pool: &PgPool) -> i64 {
-    sqlx::query_scalar("SELECT (extract(epoch FROM clock_timestamp()) * 1000)::bigint")
-        .fetch_one(pool)
-        .await
-        .unwrap()
+    sqlx::query_scalar!(
+        r#"SELECT (extract(epoch FROM clock_timestamp()) * 1000)::bigint AS "now!""#
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap()
 }
 
 async fn publish_firing(pool: &PgPool) -> i64 {
     let _app = setup(pool).await;
     rule(pool, "high", "50", 0).await;
-    let start = sqlx::query_scalar(
+    let start = sqlx::query_scalar!(
         "SELECT recorded_at_ms FROM analytics.alert_rule_activation_changes WHERE generation = 1",
     )
     .fetch_one(pool)
@@ -119,27 +124,21 @@ impl AlertmanagerFixture {
     }
 
     async fn begin_submission(&mut self, pool: &PgPool) -> (Submission, JoinHandle<()>) {
-        let client = self.client.clone();
-        let work = PostgresAlertDelivery::new(pool.clone());
-        let turn = tokio::spawn(async move {
-            timeout(Duration::from_secs(8), run_turn(&work, &client))
-                .await
-                .unwrap()
-                .unwrap();
-        });
-        let submission = timeout(Duration::from_secs(8), self.requests.recv())
-            .await
-            .expect("worker did not submit to the fixture")
-            .unwrap();
+        let mut turn = tokio::spawn(run_fixture_turn(pool.clone(), self.client.clone()));
+        let submission = tokio::select! {
+            result = &mut turn => {
+                result.unwrap();
+                panic!("worker finished without submitting to the fixture");
+            }
+            submission = self.requests.recv() => {
+                submission.expect("Alertmanager fixture stopped accepting submissions")
+            }
+        };
         (submission, turn)
     }
 
     async fn assert_idle_turn(&mut self, pool: &PgPool) {
-        let work = PostgresAlertDelivery::new(pool.clone());
-        timeout(Duration::from_secs(8), run_turn(&work, &self.client))
-            .await
-            .unwrap()
-            .unwrap();
+        run_fixture_turn(pool.clone(), self.client.clone()).await;
         assert!(matches!(
             self.requests.try_recv(),
             Err(mpsc::error::TryRecvError::Empty)
@@ -153,12 +152,22 @@ impl Drop for AlertmanagerFixture {
     }
 }
 
+async fn run_fixture_turn(pool: PgPool, client: Arc<AlertmanagerClient>) {
+    let work = PostgresAlertDelivery::new(pool);
+    timeout(Duration::from_secs(8), run_turn(&work, &client))
+        .await
+        .expect("notification worker turn timed out")
+        .expect("notification worker turn failed");
+}
+
 async fn make_retry_due(pool: &PgPool) {
-    sqlx::query(indoc::indoc! { r"
+    sqlx::query!(
+        r"
         UPDATE
             analytics.alert_notification_delivery
         SET next_attempt_at = clock_timestamp() - interval '1 second'
-        " })
+        "
+    )
     .execute(pool)
     .await
     .unwrap();
@@ -188,7 +197,9 @@ fn assert_firing_identity(payload: &Value, start: i64) {
 }
 
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
-async fn ambiguous_notification_submission_retains_backoff_and_retries_same_identity(pool: PgPool) {
+async fn interrupted_notification_submission_retains_backoff_and_retries_same_identity(
+    pool: PgPool,
+) {
     let start = publish_firing(&pool).await;
     let mut alertmanager = AlertmanagerFixture::start().await;
     let (first, turn) = alertmanager.begin_submission(&pool).await;
@@ -203,15 +214,13 @@ async fn ambiguous_notification_submission_retains_backoff_and_retries_same_iden
     assert_eq!(in_flight.resolved_until, None);
     assert_firing_identity(&first.payload[0], start);
 
-    // The fixture received the POST. Interrupt its success response so the
-    // worker cannot know whether Alertmanager accepted the submission.
+    // The fixture received the POST. Fail its response so the worker cannot
+    // determine whether Alertmanager accepted the submission.
     let before_failure = db_now(&pool).await;
+    let interrupted = Err::<Bytes, _>(std::io::Error::other("synthetic interrupted response"));
     first
         .respond
-        .send(Body::from_stream(futures_util::stream::iter([
-            Ok::<Bytes, std::io::Error>(Bytes::from_static(b"accepted")),
-            Err(std::io::Error::other("synthetic truncated response")),
-        ])))
+        .send(Body::from_stream(futures_util::stream::iter([interrupted])))
         .unwrap();
     turn.await.unwrap();
     let deferred = state(&pool).await;
@@ -292,12 +301,14 @@ async fn resolved_notification_reconciliation_fences_stale_generation_and_keeps_
 
     // Expire the first lease while its HTTP reply is held. A replacement must
     // own the same target before the first success can reach the worker.
-    sqlx::query(indoc::indoc! { r"
+    sqlx::query!(
+        r"
         UPDATE
             analytics.alert_notification_delivery
         SET lease_until = clock_timestamp() - interval '1 second',
             next_attempt_at = clock_timestamp() - interval '1 second'
-        " })
+        "
+    )
     .execute(&pool)
     .await
     .unwrap();
@@ -328,8 +339,10 @@ async fn resolved_notification_reconciliation_fences_stale_generation_and_keeps_
     replacement.respond.send(Body::empty()).unwrap();
     replacement_turn.await.unwrap();
     let resolved = state(&pool).await;
+    let after_acceptance = db_now(&pool).await;
     let horizon = resolved.resolved_until.unwrap();
-    assert!((before_acceptance + 180_000..=db_now(&pool).await + 180_000).contains(&horizon));
+    assert!((before_acceptance + 180_000..=after_acceptance + 180_000).contains(&horizon));
+    assert_reconciliation_scheduled(&resolved, before_acceptance, after_acceptance);
     assert_eq!(
         resolved,
         DeliveryState {
@@ -345,12 +358,41 @@ async fn resolved_notification_reconciliation_fences_stale_generation_and_keeps_
     reconcile_within_fixed_window(&pool, &mut alertmanager, &stale.payload, resolved).await;
 }
 
+fn assert_reconciliation_scheduled(state: &DeliveryState, before: i64, after: i64) {
+    assert!(
+        (before + 30_000..=after + 30_000).contains(&state.next_attempt_at),
+        "resolution acceptance must schedule reconciliation in 30 seconds: {state:?}"
+    );
+    assert!(state.next_attempt_at < state.resolved_until.unwrap());
+}
+
 async fn reconcile_within_fixed_window(
     pool: &PgPool,
     alertmanager: &mut AlertmanagerFixture,
     payload: &Value,
     resolved: DeliveryState,
 ) {
+    // Shorten the verified deadline so resetting it would differ even if the
+    // next acceptance lands in the same clock tick. Keep reconciliation pending.
+    sqlx::query!(
+        r"
+        UPDATE
+            analytics.alert_notification_delivery
+        SET resolved_until = resolved_until - interval '1 minute',
+            next_attempt_at = resolved_until - interval '2 minutes'
+        "
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+    let pending = state(pool).await;
+    let horizon = pending.resolved_until.unwrap();
+    assert_eq!(horizon, resolved.resolved_until.unwrap() - 60_000);
+    assert!(db_now(pool).await < pending.next_attempt_at);
+    assert!(pending.next_attempt_at < horizon);
+    alertmanager.assert_idle_turn(pool).await;
+    assert_eq!(state(pool).await, pending);
+
     make_retry_due(pool).await;
     let (reconciliation, reconciliation_turn) = alertmanager.begin_submission(pool).await;
     let healing = state(pool).await;
@@ -361,14 +403,21 @@ async fn reconcile_within_fixed_window(
             attempts: 1,
             lease_until: healing.lease_until,
             next_attempt_at: healing.next_attempt_at,
-            ..resolved
+            ..pending
         }
     );
     assert!(healing.lease_until.is_some());
     assert_eq!(&reconciliation.payload, payload);
+    let before_acceptance = db_now(pool).await;
     reconciliation.respond.send(Body::empty()).unwrap();
     reconciliation_turn.await.unwrap();
     let reconciled = state(pool).await;
+    assert_eq!(
+        reconciled.resolved_until,
+        Some(horizon),
+        "reconciliation changed the persisted resolution deadline"
+    );
+    assert_reconciliation_scheduled(&reconciled, before_acceptance, db_now(pool).await);
     assert_eq!(
         reconciled,
         DeliveryState {
@@ -379,12 +428,14 @@ async fn reconcile_within_fixed_window(
         }
     );
 
-    sqlx::query(indoc::indoc! { r"
+    sqlx::query!(
+        r"
         UPDATE
             analytics.alert_notification_delivery
         SET resolved_until = clock_timestamp() - interval '1 second',
             next_attempt_at = clock_timestamp() - interval '1 second'
-        " })
+        "
+    )
     .execute(pool)
     .await
     .unwrap();

@@ -71,11 +71,11 @@ credentials. Failed refresh does not prove health or receiver receipt.
 
 The platform notification-worker tests use an isolated PostgreSQL database and a
 controlled Alertmanager endpoint. They observe committed lease, retry and
-acceptance state alongside the submitted payloads. An interrupted HTTP response
-leaves a transport failure and a scheduled retry. The tests verify stable
-incident identity across the retry and resolution, reject a late success from an
-older lease generation, and verify that reconciliation ends at its original
-deadline.
+acceptance state alongside the submitted payloads. When the fixture receives
+the POST and interrupts its response, the worker records a transport failure
+and schedules a retry. The tests verify stable incident identity across the
+retry and resolution, reject a late success from an older lease generation, and
+verify that reconciliation ends at its original deadline.
 
 Receiver delivery is qualified separately by `pnpm qualify:product` in
 [fleetiq-deploy's installed-product qualification](https://github.com/stanimirivanov/fleetiq-deploy/blob/main/docs/operations/installed-product-qualification.md).

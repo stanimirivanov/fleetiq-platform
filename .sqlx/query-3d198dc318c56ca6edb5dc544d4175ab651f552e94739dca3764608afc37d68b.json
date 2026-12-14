@@ -1,0 +1,107 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT generation,\n            firing_version,\n            target_version,\n            accepted_version,\n            attempts,\n            (extract(epoch FROM lease_until) * 1000)::bigint AS \"lease_until?\",\n            (extract(epoch FROM next_attempt_at) * 1000)::bigint AS \"next_attempt_at!\",\n            (extract(epoch FROM resolved_until) * 1000)::bigint AS \"resolved_until?\",\n            last_failure\n        FROM analytics.alert_notification_delivery\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "generation",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "analytics.alert_notification_delivery",
+            "name": "generation"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "firing_version",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "analytics.alert_notification_delivery",
+            "name": "firing_version"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "target_version",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "analytics.alert_notification_delivery",
+            "name": "target_version"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "accepted_version",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "analytics.alert_notification_delivery",
+            "name": "accepted_version"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "attempts",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "analytics.alert_notification_delivery",
+            "name": "attempts"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "lease_until?",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "next_attempt_at!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "resolved_until?",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "last_failure",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "analytics.alert_notification_delivery",
+            "name": "last_failure"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      null,
+      null,
+      null,
+      true
+    ]
+  },
+  "hash": "3d198dc318c56ca6edb5dc544d4175ab651f552e94739dca3764608afc37d68b"
+}
