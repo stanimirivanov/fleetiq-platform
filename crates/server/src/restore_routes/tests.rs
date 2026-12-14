@@ -8,9 +8,13 @@ use axum::{
     http::{Method, Request, StatusCode},
 };
 use fleetiq_access::CallerAuthenticationService;
-use fleetiq_archive::objects::{ImmutableArchiveObjects, S3ArchiveConfig};
-use fleetiq_domain::TenantId;
+use fleetiq_archive::{
+    decode, encode,
+    objects::{ArchiveObjectError, ArchiveObjectRef, ImmutableArchiveObjects, S3ArchiveConfig},
+};
+use fleetiq_domain::{AssetId, SignalTarget, TenantId};
 use fleetiq_history::{
+    StoredPropertyChange,
     archive_work::{ArchiveClaim, ArchiveSegmentStore, ArchiveWorkRepository},
     restore::RestoreTicket,
 };
@@ -242,13 +246,16 @@ async fn published_archive_evidence_is_exact_scoped_and_expires_on_the_read_path
             "{HISTORY}/interpretations/{interpretation}?manifest_id={job_id}&restore_generation={generation}"
         )
     };
-    // Same-length corruption must fail verification and stay unavailable to readers.
-    let mut corrupt = bytes.clone();
-    corrupt[0] ^= 0xff;
+    let corrupt = different_archive_bytes(&tenant, &bytes)?;
     fixture
         .raw(reqwest::Method::PUT, object.key(), corrupt)
         .await?
         .error_for_status()?;
+    let objects = ImmutableArchiveObjects::connect(fixture.config())?;
+    assert_eq!(
+        objects.get(&tenant, &object).await,
+        Err(ArchiveObjectError::Integrity)
+    );
     assert!(
         crate::restore_once(pool.clone(), fixture.config(), &tenant, &ticket)
             .await
@@ -306,14 +313,34 @@ async fn published_archive_evidence_is_exact_scoped_and_expires_on_the_read_path
     Ok(())
 }
 
+fn different_archive_bytes(
+    tenant: &TenantId,
+    bytes: &[u8],
+) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    // A valid encode with the same length can only be rejected by the object digest.
+    let mut changed_rows = decode(tenant, bytes)?;
+    let row = &changed_rows[0];
+    assert_eq!(row.target().asset_id().as_str(), "asset-a");
+    changed_rows[0] = StoredPropertyChange::new(
+        row.id().clone(),
+        row.observation().clone(),
+        SignalTarget::new(AssetId::new("asset-b")?, row.target().property().clone()),
+        row.event_at(),
+        row.first_resolution(),
+    )?;
+    let corrupt = encode(tenant, &changed_rows)?;
+    assert_eq!(decode(tenant, &corrupt)?, changed_rows);
+    assert_eq!(corrupt.len(), bytes.len());
+    assert_ne!(corrupt, bytes);
+    Ok(corrupt)
+}
+
 async fn publish_and_read_back(
     pool: &PgPool,
     fixture: &provider::Provider,
     tenant: &TenantId,
     other_tenant: &TenantId,
-) -> Result<(i64, fleetiq_archive::objects::ArchiveObjectRef, Vec<u8>), Box<dyn std::error::Error>>
-{
-    use fleetiq_archive::objects::ArchiveObjectRef;
+) -> Result<(i64, ArchiveObjectRef, Vec<u8>), Box<dyn std::error::Error>> {
     use fleetiq_history::archive_work::ArchiveTick;
     use sha2::{Digest, Sha256};
 
@@ -321,11 +348,12 @@ async fn publish_and_read_back(
         crate::archive_once(pool.clone(), fixture.config(), tenant).await?,
         ArchiveTick::Published
     );
-    let job_id: i64 =
-        sqlx::query_scalar("SELECT job_id FROM history.archive_jobs WHERE tenant_id = $1")
-            .bind(tenant.as_str())
-            .fetch_one(pool)
-            .await?;
+    let job_id = sqlx::query_scalar!(
+        "SELECT job_id FROM history.archive_jobs WHERE tenant_id = $1",
+        tenant.as_str(),
+    )
+    .fetch_one(pool)
+    .await?;
     let archive = PostgresArchiveWork::new(pool.clone());
     let manifest = archive.manifest(tenant, job_id).await?.unwrap();
     assert_eq!(manifest.job_id, job_id);
@@ -352,17 +380,19 @@ async fn expire_restore(
     tenant: &TenantId,
     ticket: RestoreTicket,
 ) -> Result<(), sqlx::Error> {
-    let expired = sqlx::query(indoc::indoc! { r"
+    let expired = sqlx::query!(
+        r"
         UPDATE
             history.restore_jobs
         SET expires_at = clock_timestamp()
         WHERE tenant_id = $1
             AND manifest_id = $2
             AND request_generation = $3
-        " })
-    .bind(tenant.as_str())
-    .bind(ticket.manifest())
-    .bind(ticket.generation())
+        ",
+        tenant.as_str(),
+        ticket.manifest(),
+        ticket.generation(),
+    )
     .execute(pool)
     .await?;
     assert_eq!(expired.rows_affected(), 1);
