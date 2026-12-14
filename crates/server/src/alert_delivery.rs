@@ -3,7 +3,7 @@ mod payload;
 #[cfg(test)]
 mod tests;
 use fleetiq_analytics::{AlertDeliveryFailure, AlertNotificationLease};
-use fleetiq_postgres::PostgresAlertDelivery;
+use fleetiq_postgres::{AlertDeliveryError, PostgresAlertDelivery};
 use sha2::{Digest, Sha256};
 use std::{error::Error, time::Duration};
 use url::Url;
@@ -100,6 +100,20 @@ impl AlertmanagerClient {
         Ok(())
     }
 }
+async fn run_turn(
+    work: &PostgresAlertDelivery,
+    client: &AlertmanagerClient,
+) -> Result<(), AlertDeliveryError> {
+    work.seed(&client.config.destination).await?;
+    if let Some(lease) = work.claim(&client.config.destination).await? {
+        let outcome = client.send(&lease).await;
+        if !work.finish(&lease, outcome).await? {
+            eprintln!("notification lease expired or superseded");
+        }
+    }
+    Ok(())
+}
+
 /// Runs delivery only in the explicit notification-worker process. Requires
 /// `DATABASE_URL` and `FLEETIQ_ALERTMANAGER_URL`; never performs DDL or starts HTTP.
 /// # Errors
@@ -129,15 +143,7 @@ pub async fn run_notification_worker() -> Result<(), Box<dyn Error>> {
         let work=PostgresAlertDelivery::new(pool.clone());
         let shutdown=crate::runtime::shutdown_signal();tokio::pin!(shutdown);
         loop {
-            let turn=async {
-                work.seed(&client.config.destination).await?;
-                if let Some(lease)=work.claim(&client.config.destination).await? {
-                    let outcome=client.send(&lease).await;
-                    if !work.finish(&lease,outcome).await? {eprintln!("notification lease expired or superseded");}
-                }
-                Ok::<(),Box<dyn Error>>(())
-            };
-            tokio::select!{()=&mut shutdown=>break,result=tokio::time::timeout(Duration::from_secs(15),turn)=>{
+            tokio::select!{()=&mut shutdown=>break,result=tokio::time::timeout(Duration::from_secs(15),run_turn(&work,&client))=>{
                 if !matches!(result,Ok(Ok(()))){eprintln!("notification turn failed; durable retry retained");}
             }}
             tokio::select!{()=&mut shutdown=>break,()=tokio::time::sleep(Duration::from_millis(250))=>{}}
