@@ -649,10 +649,13 @@ FLEETIQ_COMPAT_WORKERS="$PWD/target/release" \
 ```
 
 If using a custom Cargo target directory, point `FLEETIQ_COMPAT_WORKERS` to its
-absolute `release` directory. The TCP scenario checks the real admission and
-live workers, the processing reply for the handshake, and the durable ACK for
-a synthetic two-record packet. A rejected database write exercises both reply
-conditions without a timing race.
+absolute `release` directory. The TCP scenario runs the platform's TCP
+listener and PostgreSQL adapters in the test process and launches the
+release-profile admission and live workers as child processes. It checks the
+handshake processing reply and the durable ACK for a synthetic two-record
+packet. The test observes the database rejection for both reply conditions
+and verifies the persisted frame and processing evidence. The installed server
+CLI and deployment packaging are covered separately by deployment qualification.
 
 ### WASM session-turn mutation pilot
 

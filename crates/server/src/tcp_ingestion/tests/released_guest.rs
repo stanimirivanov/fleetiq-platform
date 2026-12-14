@@ -53,6 +53,7 @@ async fn released_guest_replies_over_tcp_at_the_declared_boundaries(pool: PgPool
     let address = listener.local_addr().unwrap();
     let (stop, shutdown) = oneshot::channel();
     let (completed_tx, mut done) = mpsc::channel(8);
+    let (rejected_tx, mut rejected) = mpsc::channel(2);
     let worker = executor::IsolatedLive::new(pool.clone(), workers.join("fleetiq-protocol-live"));
     let task = tokio::spawn(transport::listen(
         listener,
@@ -61,6 +62,7 @@ async fn released_guest_replies_over_tcp_at_the_declared_boundaries(pool: PgPool
         Observed {
             inner: PostgresReplayRepository::new(pool.clone()),
             completed: completed_tx,
+            rejected: Some(rejected_tx),
         },
         worker.clone(),
         async { shutdown.await.unwrap() },
@@ -87,8 +89,10 @@ async fn released_guest_replies_over_tcp_at_the_declared_boundaries(pool: PgPool
         .unwrap();
     assert_eq!(ack, [0, 0, 0, 2]);
     completed(&mut done, 2).await;
-    let snapshot = PostgresIngestionDiagnostics::new(pool.clone())
-        .snapshot(&channel.tenant_id, &AssetId::new("device-a").unwrap())
+    let diagnostics = PostgresIngestionDiagnostics::new(pool.clone());
+    let device = AssetId::new("device-a").unwrap();
+    let snapshot = diagnostics
+        .snapshot(&channel.tenant_id, &device)
         .await
         .unwrap()
         .unwrap();
@@ -102,15 +106,23 @@ async fn released_guest_replies_over_tcp_at_the_declared_boundaries(pool: PgPool
 
     reject_accepted_frames(&pool).await;
     client.write_all(&packet).await.unwrap();
+    completed(&mut rejected, 3).await;
     closed(&mut client).await;
 
     // Processing replies are still sent if the subsequent durable write fails.
     let mut fresh = TcpStream::connect(address).await.unwrap();
     fresh.write_all(HANDSHAKE).await.unwrap();
     reply(&mut fresh, 1).await;
+    completed(&mut rejected, 1).await;
     closed(&mut fresh).await;
 
     stop.send(()).unwrap();
     timeout(WAIT, task).await.unwrap().unwrap().unwrap();
     timeout(WAIT, worker.drain()).await.unwrap();
+    let after_rejection = diagnostics
+        .snapshot(&channel.tenant_id, &device)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(after_rejection.frames, snapshot.frames);
 }

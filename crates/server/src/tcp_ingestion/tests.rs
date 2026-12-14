@@ -27,6 +27,7 @@ async fn start(pool: &PgPool, channel: RegisteredIdentityChannel) -> Running {
     let repo = Observed {
         inner: PostgresReplayRepository::new(pool.clone()),
         completed: done,
+        rejected: None,
     };
     let task = tokio::spawn(transport::listen(
         listener,

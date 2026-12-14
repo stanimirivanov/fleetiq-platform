@@ -15,8 +15,10 @@ use fleetiq_protocol_wasm::{
 };
 use serde_json::json;
 use std::{
-    io::Write as _,
+    io::{Read, Write as _},
     process::{Command, Output, Stdio},
+    thread,
+    time::{Duration, Instant},
 };
 use wit_component::{ComponentEncoder, StringEncoding, embed_component_metadata};
 use wit_parser::Resolve;
@@ -349,16 +351,68 @@ fn admission_child_checks_the_artifact_limit_even_for_valid_components() {
     }
 }
 
+fn run_released_worker(command: &mut Command, request: Vec<u8>) -> Output {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let mut child = command
+        .env_clear()
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+
+    // Drain both streams while feeding stdin so pipe capacity cannot block the test.
+    let mut input = child.stdin.take().unwrap();
+    let stdin = thread::spawn(move || input.write_all(&request));
+    let stdout = capture(child.stdout.take().unwrap(), REPLAY_RESPONSE_LIMIT);
+    let stderr = capture(child.stderr.take().unwrap(), 4096);
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap()
+            && stdin.is_finished()
+            && stdout.is_finished()
+            && stderr.is_finished()
+        {
+            break Some(status);
+        }
+        if Instant::now() >= deadline {
+            drop(child.kill());
+            child.wait().unwrap();
+            break None;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    .expect("released protocol worker exceeded its wall deadline");
+
+    stdin.join().unwrap().unwrap();
+    Output {
+        status,
+        stdout: stdout.join().unwrap(),
+        stderr: stderr.join().unwrap(),
+    }
+}
+
+fn capture(pipe: impl Read + Send + 'static, limit: u64) -> thread::JoinHandle<Vec<u8>> {
+    thread::spawn(move || {
+        let mut bytes = Vec::new();
+        pipe.take(limit + 1).read_to_end(&mut bytes).unwrap();
+        assert!(
+            bytes.len() as u64 <= limit,
+            "worker output exceeded {limit} bytes"
+        );
+        bytes
+    })
+}
+
 #[test]
 fn released_guest_admits_and_returns_a_complete_bounded_live_turn() {
     let artifact = include_bytes!("fixtures/released-teltonika/qualification-1.wasm");
-    let admitted = run_command(
+    let admitted = run_released_worker(
         Command::new(ADMISSION_BINARY).arg("identity-v1"),
-        artifact,
-        Stdio::piped(),
+        artifact.to_vec(),
     );
     assert_eq!(admitted.status.code(), Some(0));
     assert_eq!(admitted.stdout.as_slice(), b"");
+    assert_eq!(admitted.stderr.as_slice(), b"");
 
     let handshake = b"\x00\x0f123456789012345";
     let mut request = live_request(artifact, handshake);
@@ -367,8 +421,12 @@ fn released_guest_admits_and_returns_a_complete_bounded_live_turn() {
     request.state.clear();
     request.identify = true;
 
-    let output = run(LIVE_BINARY, &serde_json::to_vec(&request).unwrap());
+    let output = run_released_worker(
+        &mut Command::new(LIVE_BINARY),
+        serde_json::to_vec(&request).unwrap(),
+    );
     assert_eq!(output.status.code(), Some(0));
+    assert_eq!(output.stderr.as_slice(), b"");
     let live: LiveResponse = serde_json::from_slice(&output.stdout).unwrap();
     let turn = live.turn.unwrap();
     assert_eq!(turn.consumed, handshake.len());
@@ -385,7 +443,10 @@ fn released_guest_admits_and_returns_a_complete_bounded_live_turn() {
 
     // A complete handshake with invalid wire data is a finite rejection with no response effects.
     request.unread = b"\x00\x0f12345678901234x".to_vec();
-    let output = run(LIVE_BINARY, &serde_json::to_vec(&request).unwrap());
+    let output = run_released_worker(
+        &mut Command::new(LIVE_BINARY),
+        serde_json::to_vec(&request).unwrap(),
+    );
     assert_eq!(output.status.code(), Some(2));
     assert_eq!(output.stdout.as_slice(), b"");
     assert_eq!(output.stderr.as_slice(), b"");

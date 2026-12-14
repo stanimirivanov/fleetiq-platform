@@ -9,6 +9,7 @@ use fleetiq_ingestion::{
 };
 use fleetiq_postgres::{
     PostgresProtocolArtifactStore, PostgresProtocolPackageCatalog, PostgresReplayError,
+    PostgresRepositoryError,
 };
 use fleetiq_protocol_sdk::{
     DecodedMeasurement, DecodedOutput, DecodedValue, ObservationQuality,
@@ -240,11 +241,22 @@ impl ReplayExecutor for Execution {
 pub(super) struct Observed {
     pub inner: PostgresReplayRepository,
     pub completed: mpsc::Sender<u32>,
+    pub rejected: Option<mpsc::Sender<u32>>,
 }
 impl ReplayRepository for Observed {
     type Error = PostgresReplayError;
     async fn enqueue(&self, w: &PendingReplayWork) -> Result<Option<ReplayWork>, Self::Error> {
-        self.inner.enqueue(w).await
+        let result = self.inner.enqueue(w).await;
+        if let Some(rejected) = &self.rejected
+            && let Err(PostgresReplayError::Repository(PostgresRepositoryError::Database(error))) =
+                &result
+            && error
+                .as_database_error()
+                .is_some_and(|error| error.message() == "synthetic accepted frame failure")
+        {
+            rejected.send(w.context.sequence).await.unwrap();
+        }
+        result
     }
     async fn claim(&self) -> Result<Option<ReplayLease>, Self::Error> {
         self.inner.claim().await
