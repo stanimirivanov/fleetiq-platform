@@ -7,6 +7,9 @@ models and all 12 reachability witnesses. Start with the worked traces to see
 why a pending alert receipt stays in history and why an expired replay lease
 cannot be used to commit after another worker reclaims the turn.
 
+The [PostgreSQL first-receipt pilot](first-receipt/README.md) replays two Quint
+traces for contested exact and conflicting retries.
+
 ## Read a FizzBee model
 
 A model describes a small system as a set of states and actions. A **state** is
