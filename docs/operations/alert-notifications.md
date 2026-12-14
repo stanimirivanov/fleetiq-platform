@@ -67,6 +67,22 @@ resolves or suppresses delivery. Logs/last_failure contain bounded categories
 (transport, rejected, response_limit, invalid_payload), never URLs, bodies or
 credentials. Failed refresh does not prove health or receiver receipt.
 
+## Verification
+
+The platform notification-worker tests use an isolated PostgreSQL database and a
+controlled Alertmanager endpoint. They observe committed lease, retry and
+acceptance state alongside the submitted payloads. When the fixture receives
+the POST and interrupts its response, the worker records a transport failure
+and schedules a retry. The tests verify stable incident identity across the
+retry and resolution, reject a late success from an older lease generation, and
+verify that reconciliation ends at its original deadline.
+
+Receiver delivery is qualified separately by `pnpm qualify:product` in
+[fleetiq-deploy's installed-product qualification](https://github.com/stanimirivanov/fleetiq-deploy/blob/main/docs/operations/installed-product-qualification.md).
+That procedure observes both firing and resolution at a private synthetic
+receiver. The platform worker's accepted version records Alertmanager HTTP
+acceptance.
+
 ## Migration and rollback
 
 0049 creates empty destination/incident work state and its due index. It scans no

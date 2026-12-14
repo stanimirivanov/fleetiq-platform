@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE\n            analytics.alert_notification_delivery\n        SET resolved_until = clock_timestamp() - interval '1 second',\n            next_attempt_at = clock_timestamp() - interval '1 second'\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "c15f070327d1c984ceb1a31f1010976d068efd2af493ab8a2e05ab2132b94e8f"
+}
