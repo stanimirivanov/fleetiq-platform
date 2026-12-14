@@ -631,6 +631,32 @@ contents and whole-response rejection when a worker encounters an invalid or
 over-limit response. The job starts independently of PostgreSQL and publishes
 its verification receipt as `harness-wasm-release-workers`.
 
+### Released protocol guest compatibility
+
+The [Teltonika fixture](../../crates/protocol-wasm/tests/fixtures/released-teltonika/README.md)
+records the prior guest digest and world. Run the WIT conformance and adapter
+tests, then run the Linux release workers group. The opt-in TCP test uses the
+candidate release-profile workers, local sockets, and the supported PostgreSQL
+fixture database described under [prerequisites](#prepare-prerequisites).
+
+```bash
+git rev-parse HEAD
+cargo nextest run --locked -p fleetiq-protocol-wasm --test released_guest --test teltonika
+cargo xtask verify --group wasm-release-workers
+cargo build --locked --release -p fleetiq-protocol-wasm --bins
+FLEETIQ_COMPAT_WORKERS="$PWD/target/release" \
+  cargo test --locked -p fleetiq-server --lib released_guest_replies_over_tcp -- --ignored
+```
+
+If using a custom Cargo target directory, point `FLEETIQ_COMPAT_WORKERS` to its
+absolute `release` directory. The TCP scenario runs the platform's TCP
+listener and PostgreSQL adapters in the test process and launches the
+release-profile admission and live workers as child processes. It checks the
+handshake processing reply and the durable ACK for a synthetic two-record
+packet. The test observes the database rejection for both reply conditions
+and verifies the persisted frame and processing evidence. The installed server
+CLI and deployment packaging are covered separately by deployment qualification.
+
 ### WASM session-turn mutation pilot
 
 Dispatch **CI** with `pilot=mutation-wasm-session-turn` for the branch or tag

@@ -15,26 +15,26 @@ use tokio::sync::{Semaphore, oneshot};
 pub(super) struct IsolatedLive {
     pool: sqlx::PgPool,
     slots: Arc<Semaphore>,
+    worker: PathBuf,
 }
-fn path() -> std::io::Result<PathBuf> {
-    Ok(std::env::current_exe()?.with_file_name(format!(
+pub(super) fn installed_worker() -> std::io::Result<PathBuf> {
+    let worker = std::env::current_exe()?.with_file_name(format!(
         "fleetiq-protocol-live{}",
         std::env::consts::EXE_SUFFIX
-    )))
-}
-pub(super) fn check_installed() -> std::io::Result<()> {
-    if !std::fs::symlink_metadata(path()?)?.is_file() {
+    ));
+    if !std::fs::symlink_metadata(&worker)?.is_file() {
         return Err(std::io::Error::other(
             "live executor must be a regular file",
         ));
     }
-    Ok(())
+    Ok(worker)
 }
 impl IsolatedLive {
-    pub(super) fn new(pool: sqlx::PgPool) -> Self {
+    pub(super) fn new(pool: sqlx::PgPool, worker: PathBuf) -> Self {
         Self {
             pool,
             slots: Arc::new(Semaphore::new(1)),
+            worker,
         }
     }
     pub(super) async fn drain(&self) {
@@ -80,7 +80,7 @@ impl LiveExecutor for IsolatedLive {
         if bytes.len() as u64 > REPLAY_REQUEST_LIMIT {
             return Err(Rejected);
         }
-        let path = path().map_err(|_| Unavailable)?;
+        let path = self.worker.clone();
         let (cancel, cancelled) = oneshot::channel();
         let (sender, receiver) = oneshot::channel();
         let _guard = Cancellation(Some(cancel));

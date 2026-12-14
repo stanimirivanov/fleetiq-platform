@@ -20,7 +20,7 @@ pub async fn run_tcp_ingestion(config: TcpIngestionConfig) -> Result<(), TcpInge
             "TCP ingestion requires Linux isolation",
         ));
     }
-    executor::check_installed()
+    let worker = executor::installed_worker()
         .map_err(|e| TcpIngestionError::with_source("installed live executor unavailable", e))?;
     let pool = PgPoolOptions::new()
         .max_connections(8)
@@ -28,7 +28,7 @@ pub async fn run_tcp_ingestion(config: TcpIngestionConfig) -> Result<(), TcpInge
         .connect(&config.database_url)
         .await
         .map_err(|e| TcpIngestionError::with_source("TCP database connection failed", e))?;
-    let execution = executor::IsolatedLive::new(pool.clone());
+    let execution = executor::IsolatedLive::new(pool.clone(), worker);
     let result = async {
         crate::SchemaMode::Check
             .prepare(&pool)
