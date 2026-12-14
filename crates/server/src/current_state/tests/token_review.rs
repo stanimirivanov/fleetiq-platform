@@ -231,8 +231,8 @@ async fn process_router(pool: &PgPool, peer: &ReviewPeer) -> Router {
         .unwrap()
 }
 
-async fn get(app: &Router, authorization: &[&str]) -> (StatusCode, Value) {
-    let mut request = Request::get(ROOT);
+async fn get(app: &Router, path: &str, authorization: &[&str]) -> (StatusCode, Value) {
+    let mut request = Request::get(path);
     for &authorization in authorization {
         request = request.header("authorization", authorization);
     }
@@ -249,23 +249,103 @@ async fn get(app: &Router, authorization: &[&str]) -> (StatusCode, Value) {
         Some("no-store")
     );
     let status = response.status();
-    let body = to_bytes(response.into_body(), 262_144).await.unwrap();
+    let (content_type, body_limit) = if status == StatusCode::OK {
+        ("application/json", 262_144)
+    } else {
+        ("application/problem+json", 256)
+    };
+    assert_eq!(response.headers()["content-type"], content_type);
+    if status == StatusCode::UNAUTHORIZED {
+        assert_eq!(
+            response.headers()["www-authenticate"],
+            "Bearer realm=\"FleetIQ\""
+        );
+    } else {
+        assert!(response.headers().get("www-authenticate").is_none());
+    }
+    let body = to_bytes(response.into_body(), body_limit).await.unwrap();
     (status, serde_json::from_slice(&body).unwrap())
 }
 
 async fn observer_get(app: &Router) -> (StatusCode, Value) {
-    get(app, &[&format!("Bearer {OBSERVER}")]).await
+    get(app, ROOT, &[&format!("Bearer {OBSERVER}")]).await
+}
+
+fn assert_scoped_snapshot((status, body): (StatusCode, Value)) {
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["pending"], false);
+    assert_eq!(body["revision"], "1");
+    assert_eq!(body["items"].as_array().unwrap().len(), 1);
+    let change = &body["items"][0]["change"];
+    assert_eq!(change["tenant_id"], "tenant-a");
+    assert_eq!(change["asset_id"], "asset-a");
+    assert_eq!(change["property_id"], "electrical.voltage");
+    assert_eq!(change["property_version"], 1);
+    assert_eq!(
+        change["value"],
+        json!({"kind": "integer", "value": "9223372036854775807"})
+    );
+}
+
+fn assert_review_unauthorized((status, body): (StatusCode, Value)) {
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        body,
+        json!({
+            "type": "urn:fleetiq:problem:unauthorized",
+            "title": "Authentication required",
+            "status": 401
+        })
+    );
 }
 
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
-async fn protected_get_uses_the_reviewed_tls_peer_and_exact_identity(pool: PgPool) {
+async fn fenced_observer_returns_scoped_state_only_after_an_accepted_review(pool: PgPool) {
     let mut peer = ReviewPeer::start().await;
     let app = process_router(&pool, &peer).await;
+    PostgresCurrentStateRepository::new(pool.clone())
+        .tick()
+        .await
+        .unwrap();
 
+    assert_scoped_snapshot(observer_get(&app).await);
+    peer.assert_reviewed(REVIEWER);
+
+    let mut rejected = accepted();
+    rejected["status"]["authenticated"] = json!(false);
+    peer.send_json(&rejected);
+    assert_review_unauthorized(observer_get(&app).await);
+    peer.assert_reviewed(REVIEWER);
+
+    let mut mismatched = accepted();
+    mismatched["status"]["audiences"] = json!(["different-audience"]);
+    peer.send_json(&mismatched);
+    assert_review_unauthorized(observer_get(&app).await);
+    peer.assert_reviewed(REVIEWER);
+
+    peer.reply.send_replace(Some((
+        StatusCode::SERVICE_UNAVAILABLE,
+        accepted().to_string(),
+    )));
     let (status, body) = observer_get(&app).await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(body["pending"], true);
-    assert_eq!(body["items"], json!([]));
+    assert_safe_review_error(status, &body);
+    peer.assert_reviewed(REVIEWER);
+
+    peer.send_json(&accepted());
+    assert_scoped_snapshot(observer_get(&app).await);
+    peer.assert_reviewed(REVIEWER);
+
+    let other_version = ROOT.replace("versions/1", "versions/2");
+    let (status, body) = get(&app, &other_version, &[&format!("Bearer {OBSERVER}")]).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(
+        body,
+        json!({
+            "type": "urn:fleetiq:problem:not-found",
+            "title": "Resource not found",
+            "status": 404
+        })
+    );
     peer.assert_reviewed(REVIEWER);
 
     let unrelated = app
@@ -293,7 +373,7 @@ async fn invalid_observer_authorization_is_rejected_before_review(pool: PgPool) 
         &[oversized.as_str()],
         &["Bearer first", "Bearer second"],
     ] {
-        let (status, body) = get(&app, headers).await;
+        let (status, body) = get(&app, ROOT, headers).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
         assert_eq!(body["type"], "urn:fleetiq:problem:unauthorized");
     }
