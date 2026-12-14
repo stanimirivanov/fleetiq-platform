@@ -92,7 +92,6 @@ pub(super) async fn seed_guest(
         VALUES (
             'tenant-a',
             'device-a');
-
         " })
     .execute(pool)
     .await
@@ -116,6 +115,14 @@ pub(super) async fn seed_guest(
     .execute(pool)
     .await
     .unwrap();
+    register_guest(pool, channel, artifact).await;
+}
+
+async fn register_guest(
+    pool: &sqlx::PgPool,
+    channel: &RegisteredIdentityChannel,
+    artifact: &ProtocolArtifact,
+) {
     let release = ProtocolPackageRelease::new(
         channel.tenant_id.clone(),
         channel.selection.package.clone(),

@@ -358,7 +358,7 @@ fn released_guest_admits_and_returns_a_complete_bounded_live_turn() {
         Stdio::piped(),
     );
     assert_eq!(admitted.status.code(), Some(0));
-    assert!(admitted.stdout.is_empty());
+    assert_eq!(admitted.stdout.as_slice(), b"");
 
     let handshake = b"\x00\x0f123456789012345";
     let mut request = live_request(artifact, handshake);
@@ -387,6 +387,6 @@ fn released_guest_admits_and_returns_a_complete_bounded_live_turn() {
     request.unread = b"\x00\x0f12345678901234x".to_vec();
     let output = run(LIVE_BINARY, &serde_json::to_vec(&request).unwrap());
     assert_eq!(output.status.code(), Some(2));
-    assert!(output.stdout.is_empty());
-    assert!(output.stderr.is_empty());
+    assert_eq!(output.stdout.as_slice(), b"");
+    assert_eq!(output.stderr.as_slice(), b"");
 }
