@@ -178,7 +178,7 @@ async fn tcp_cursor_from_before_rebuild_requires_a_fresh_snapshot(pool: PgPool) 
     assert_eq!(name, "resnapshot-required");
     assert_eq!(id, None);
     assert_eq!(control, json!({"reason": "projection_reset"}));
-    assert!(stale.pending.is_empty());
+    assert_eq!(stale.pending, [] as [u8; 0]);
     assert!(stale.response.chunk().await.unwrap().is_none());
 
     let mut fresh = connect(address, ROOT, None).await;
