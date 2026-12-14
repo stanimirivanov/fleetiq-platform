@@ -99,8 +99,17 @@ pub(super) async fn seed_guest(
     .unwrap();
     sqlx::query(indoc::indoc! { r"
         INSERT INTO metadata.asset_external_identifiers (
-            tenant_id, asset_id, identifier_kind, authority, identifier_value)
-        VALUES ('tenant-a', 'device-a', $1, NULL, $2)
+            tenant_id,
+            asset_id,
+            identifier_kind,
+            authority,
+            identifier_value)
+        VALUES (
+            'tenant-a',
+            'device-a',
+            $1,
+            NULL,
+            $2)
         " })
     .bind(identity_kind)
     .bind(identity_value)
