@@ -348,3 +348,45 @@ fn admission_child_checks_the_artifact_limit_even_for_valid_components() {
         assert_eq!(response.stderr.as_slice(), b"");
     }
 }
+
+#[test]
+fn released_guest_admits_and_returns_a_complete_bounded_live_turn() {
+    let artifact = include_bytes!("fixtures/released-teltonika/qualification-1.wasm");
+    let admitted = run_command(
+        Command::new(ADMISSION_BINARY).arg("identity-v1"),
+        artifact,
+        Stdio::piped(),
+    );
+    assert_eq!(admitted.status.code(), Some(0));
+    assert!(admitted.stdout.is_empty());
+
+    let handshake = b"\x00\x0f123456789012345";
+    let mut request = live_request(artifact, handshake);
+    request.package_id = "vendor.teltonika".into();
+    request.package_version = "qualification-1".into();
+    request.state.clear();
+    request.identify = true;
+
+    let output = run(LIVE_BINARY, &serde_json::to_vec(&request).unwrap());
+    assert_eq!(output.status.code(), Some(0));
+    let live: LiveResponse = serde_json::from_slice(&output.stdout).unwrap();
+    let turn = live.turn.unwrap();
+    assert_eq!(turn.consumed, handshake.len());
+    assert_eq!(
+        turn.identity,
+        Some(("imei".into(), "123456789012345".into()))
+    );
+    assert_eq!(turn.state, [1]);
+    assert!(turn.outputs.is_empty());
+    assert_eq!(
+        serde_json::to_value(turn.replies).unwrap(),
+        json!([{"bytes": [1], "durable": false}])
+    );
+
+    // A complete handshake with invalid wire data is a finite rejection with no response effects.
+    request.unread = b"\x00\x0f12345678901234x".to_vec();
+    let output = run(LIVE_BINARY, &serde_json::to_vec(&request).unwrap());
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty());
+    assert!(output.stderr.is_empty());
+}

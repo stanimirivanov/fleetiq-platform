@@ -34,6 +34,18 @@ pub(super) fn channel() -> RegisteredIdentityChannel {
     }
 }
 pub(super) async fn seed(pool: &sqlx::PgPool) -> RegisteredIdentityChannel {
+    let channel = channel();
+    let artifact = ProtocolArtifact::new(b"synthetic-live-fixture".to_vec()).unwrap();
+    seed_guest(pool, &channel, &artifact, "serial", "registered").await;
+    channel
+}
+pub(super) async fn seed_guest(
+    pool: &sqlx::PgPool,
+    channel: &RegisteredIdentityChannel,
+    artifact: &ProtocolArtifact,
+    identity_kind: &str,
+    identity_value: &str,
+) {
     sqlx::raw_sql(indoc::indoc! { r"
         INSERT INTO metadata.tenants (
             tenant_id)
@@ -81,24 +93,20 @@ pub(super) async fn seed(pool: &sqlx::PgPool) -> RegisteredIdentityChannel {
             'tenant-a',
             'device-a');
 
-        INSERT INTO metadata.asset_external_identifiers (
-            tenant_id,
-            asset_id,
-            identifier_kind,
-            authority,
-            identifier_value)
-        VALUES (
-            'tenant-a',
-            'device-a',
-            'serial',
-            NULL,
-            'registered');
         " })
     .execute(pool)
     .await
     .unwrap();
-    let channel = channel();
-    let artifact = ProtocolArtifact::new(b"synthetic-live-fixture".to_vec()).unwrap();
+    sqlx::query(indoc::indoc! { r"
+        INSERT INTO metadata.asset_external_identifiers (
+            tenant_id, asset_id, identifier_kind, authority, identifier_value)
+        VALUES ('tenant-a', 'device-a', $1, NULL, $2)
+        " })
+    .bind(identity_kind)
+    .bind(identity_value)
+    .execute(pool)
+    .await
+    .unwrap();
     let release = ProtocolPackageRelease::new(
         channel.tenant_id.clone(),
         channel.selection.package.clone(),
@@ -110,11 +118,11 @@ pub(super) async fn seed(pool: &sqlx::PgPool) -> RegisteredIdentityChannel {
         .await
         .unwrap();
     let store = PostgresProtocolArtifactStore::new(pool.clone());
-    store.put(&release, &artifact).await.unwrap();
+    store.put(&release, artifact).await.unwrap();
     store
         .record(&ProtocolAdmission {
             release,
-            world: ProtocolAdmissionWorld::Identity,
+            world: channel.selection.world,
             policy_version: 1,
             actor_id: ActorId::new("operator-a").unwrap(),
             admitted_at: UnixTimeMillis::new(1),
@@ -133,7 +141,6 @@ pub(super) async fn seed(pool: &sqlx::PgPool) -> RegisteredIdentityChannel {
         })
         .await
         .unwrap();
-    channel
 }
 #[derive(Clone)]
 pub(super) struct Execution {
@@ -275,4 +282,25 @@ pub(super) async fn completed(receiver: &mut mpsc::Receiver<u32>, sequence: u32)
             .unwrap(),
         sequence
     );
+}
+
+pub(super) async fn reject_accepted_frames(pool: &sqlx::PgPool) {
+    sqlx::raw_sql(indoc::indoc! { r"
+        CREATE FUNCTION ingestion.reject_test_accepted_frame ()
+            RETURNS TRIGGER
+            LANGUAGE plpgsql
+            AS $$
+        BEGIN
+            RAISE EXCEPTION 'synthetic accepted frame failure';
+        END
+        $$;
+
+        CREATE TRIGGER reject_test_accepted_frame
+            BEFORE INSERT ON ingestion.accepted_messages
+            FOR EACH ROW
+            EXECUTE FUNCTION ingestion.reject_test_accepted_frame ();
+        " })
+    .execute(pool)
+    .await
+    .unwrap();
 }

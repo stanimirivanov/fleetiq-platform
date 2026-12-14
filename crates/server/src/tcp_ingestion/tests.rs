@@ -1,4 +1,4 @@
-//! Real socket/SQL tests compose production policy and adapters with a deterministic executor.
+//! Real socket/SQL tests compose production policy and adapters.
 mod fixtures;
 use super::*;
 use fixtures::*;
@@ -127,24 +127,7 @@ async fn ipc_reply_flags_control_delivery_when_enqueue_fails(pool: PgPool) {
     reply(&mut admitted, b'P').await;
     completed(&mut done, 1).await;
 
-    sqlx::raw_sql(indoc::indoc! { r"
-        CREATE FUNCTION ingestion.reject_test_accepted_frame ()
-            RETURNS TRIGGER
-            LANGUAGE plpgsql
-            AS $$
-        BEGIN
-            RAISE EXCEPTION 'synthetic accepted frame failure';
-        END
-        $$;
-
-        CREATE TRIGGER reject_test_accepted_frame
-            BEFORE INSERT ON ingestion.accepted_messages
-            FOR EACH ROW
-            EXECUTE FUNCTION ingestion.reject_test_accepted_frame ();
-        " })
-    .execute(&pool)
-    .await
-    .unwrap();
+    reject_accepted_frames(&pool).await;
 
     // The true IPC flag withholds the acknowledgement when raw persistence fails.
     admitted.write_all(b"D7").await.unwrap();
@@ -343,7 +326,7 @@ async fn silent_peer_hits_read_deadline_without_contacting_storage() {
         channel(),
         PostgresProtocolRoutingRepository::new(pool.clone()),
         PostgresReplayRepository::new(pool.clone()),
-        executor::IsolatedLive::new(pool.clone()),
+        executor::IsolatedLive::new(pool.clone(), "unused-live-worker".into()),
     );
     let (server, mut peer) = tokio::io::duplex(8);
     let before = tokio::time::Instant::now();
@@ -392,3 +375,6 @@ async fn global_limit_cannot_be_bypassed_with_multiple_peer_addresses(pool: PgPo
 }
 
 mod measured;
+
+#[cfg(target_os = "linux")]
+mod released_guest;
