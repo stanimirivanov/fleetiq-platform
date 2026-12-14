@@ -262,20 +262,61 @@ async fn tcp_cursor_cannot_cross_tenants_with_the_same_property_scope(pool: PgPo
     drop(first);
 
     sqlx::raw_sql(indoc::indoc! { r"
-        INSERT INTO metadata.property_definitions
-            (tenant_id, property_id, version, display_name, value_kind, canonical_unit)
-        VALUES ('tenant-b', 'electrical.voltage', 1, 'Voltage', 'integer', 'volt');
+        INSERT INTO metadata.property_definitions (
+            tenant_id,
+            property_id,
+            version,
+            display_name,
+            value_kind,
+            canonical_unit)
+        VALUES (
+            'tenant-b',
+            'electrical.voltage',
+            1,
+            'Voltage',
+            'integer',
+            'volt');
 
-        INSERT INTO metadata.asset_type_definitions
-            (tenant_id, type_id, version, display_name, property_count)
-        VALUES ('tenant-b', 'equipment', 1, 'Equipment', 1);
+        INSERT INTO metadata.asset_type_definitions (
+            tenant_id,
+            type_id,
+            version,
+            display_name,
+            property_count)
+        VALUES (
+            'tenant-b',
+            'equipment',
+            1,
+            'Equipment',
+            1);
 
-        INSERT INTO metadata.asset_type_properties
-            (tenant_id, type_id, type_version, property_id, property_version, property_ordinal)
-        VALUES ('tenant-b', 'equipment', 1, 'electrical.voltage', 1, 1);
+        INSERT INTO metadata.asset_type_properties (
+            tenant_id,
+            type_id,
+            type_version,
+            property_id,
+            property_version,
+            property_ordinal)
+        VALUES (
+            'tenant-b',
+            'equipment',
+            1,
+            'electrical.voltage',
+            1,
+            1);
 
-        INSERT INTO metadata.assets (tenant_id, asset_id, type_id, type_version, display_name)
-        VALUES ('tenant-b', 'asset-a', 'equipment', 1, 'Asset A');
+        INSERT INTO metadata.assets (
+            tenant_id,
+            asset_id,
+            type_id,
+            type_version,
+            display_name)
+        VALUES (
+            'tenant-b',
+            'asset-a',
+            'equipment',
+            1,
+            'Asset A');
     " })
     .execute(&pool)
     .await
