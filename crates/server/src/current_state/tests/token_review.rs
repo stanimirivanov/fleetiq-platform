@@ -231,8 +231,8 @@ async fn process_router(pool: &PgPool, peer: &ReviewPeer) -> Router {
         .unwrap()
 }
 
-async fn get(app: &Router, authorization: &[&str]) -> (StatusCode, Value) {
-    let mut request = Request::get(ROOT);
+async fn get(app: &Router, path: &str, authorization: &[&str]) -> (StatusCode, Value) {
+    let mut request = Request::get(path);
     for &authorization in authorization {
         request = request.header("authorization", authorization);
     }
@@ -268,7 +268,7 @@ async fn get(app: &Router, authorization: &[&str]) -> (StatusCode, Value) {
 }
 
 async fn observer_get(app: &Router) -> (StatusCode, Value) {
-    get(app, &[&format!("Bearer {OBSERVER}")]).await
+    get(app, ROOT, &[&format!("Bearer {OBSERVER}")]).await
 }
 
 fn assert_scoped_snapshot((status, body): (StatusCode, Value)) {
@@ -312,10 +312,7 @@ async fn fenced_observer_returns_scoped_state_only_after_an_accepted_review(pool
     peer.assert_reviewed(REVIEWER);
 
     let mut rejected = accepted();
-    rejected["status"] = json!({
-        "authenticated": false,
-        "error": format!("Synthetic credential rejection for {OBSERVER}")
-    });
+    rejected["status"]["authenticated"] = json!(false);
     peer.send_json(&rejected);
     assert_review_unauthorized(observer_get(&app).await);
     peer.assert_reviewed(REVIEWER);
@@ -326,17 +323,9 @@ async fn fenced_observer_returns_scoped_state_only_after_an_accepted_review(pool
     assert_review_unauthorized(observer_get(&app).await);
     peer.assert_reviewed(REVIEWER);
 
-    let unavailable = json!({
-        "kind": "Status",
-        "apiVersion": "v1",
-        "status": "Failure",
-        "message": format!("Synthetic TokenReview outage for {REVIEWER}"),
-        "reason": "ServiceUnavailable",
-        "code": 503
-    });
     peer.reply.send_replace(Some((
         StatusCode::SERVICE_UNAVAILABLE,
-        unavailable.to_string(),
+        accepted().to_string(),
     )));
     let (status, body) = observer_get(&app).await;
     assert_safe_review_error(status, &body);
@@ -344,6 +333,19 @@ async fn fenced_observer_returns_scoped_state_only_after_an_accepted_review(pool
 
     peer.send_json(&accepted());
     assert_scoped_snapshot(observer_get(&app).await);
+    peer.assert_reviewed(REVIEWER);
+
+    let other_version = ROOT.replace("versions/1", "versions/2");
+    let (status, body) = get(&app, &other_version, &[&format!("Bearer {OBSERVER}")]).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(
+        body,
+        json!({
+            "type": "urn:fleetiq:problem:not-found",
+            "title": "Resource not found",
+            "status": 404
+        })
+    );
     peer.assert_reviewed(REVIEWER);
 
     let unrelated = app
@@ -371,7 +373,7 @@ async fn invalid_observer_authorization_is_rejected_before_review(pool: PgPool) 
         &[oversized.as_str()],
         &["Bearer first", "Bearer second"],
     ] {
-        let (status, body) = get(&app, headers).await;
+        let (status, body) = get(&app, ROOT, headers).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
         assert_eq!(body["type"], "urn:fleetiq:problem:unauthorized");
     }
