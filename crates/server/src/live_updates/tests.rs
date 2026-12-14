@@ -10,17 +10,23 @@ const TOKEN: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 async fn setup(pool: &PgPool) -> Router {
     setup_with_capacity(pool, CONNECTION_LIMIT).await
 }
-async fn setup_with_capacity(pool: &PgPool, limit: usize) -> Router {
+async fn seed(pool: &PgPool) {
     sqlx::raw_sql(include_str!(
         "../../../postgres/tests/property_history/topology.sql"
     ))
     .execute(pool)
     .await
     .unwrap();
-    let config = crate::ServerConfig::from_values("postgres://localhost/test", "127.0.0.1:0")
+}
+fn config() -> crate::ServerConfig {
+    crate::ServerConfig::from_values("postgres://localhost/test", "127.0.0.1:0")
         .unwrap()
         .with_bearer_identity(TOKEN, "workload", "operator")
-        .unwrap();
+        .unwrap()
+}
+async fn setup_with_capacity(pool: &PgPool, limit: usize) -> Router {
+    seed(pool).await;
+    let config = config();
     routes(Arc::new(Context {
         authentication: CallerAuthenticationService::new(
             crate::bearer_authentication::ConfiguredBearerAuthenticator::new(
