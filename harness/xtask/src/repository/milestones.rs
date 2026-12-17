@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::{MILESTONE_POLICY, Repository, Violation};
 
 const ROADMAP: &str = "docs/roadmap/milestones.md";
-const LATEST_PUBLISHED_MILESTONE: usize = 9;
+const LATEST_PUBLISHED_MILESTONE: usize = 10;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct Milestone {

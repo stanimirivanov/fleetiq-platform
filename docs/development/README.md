@@ -156,6 +156,8 @@ policy, and advisory-data requirements.
 
 - [Engineering standards](engineering-standards.md)
 - [Platform testing standard](testing-standard.md)
+- [Model-based testing research and implementation results](model-based-testing-research.md)
+- [Durable replay lease fencing design](plans/durable-replay-lease-fencing-model.md)
 - [Coding harness and feedback tiers](harness.md)
 - [Reproducible verification and safe evidence](verification.md)
 - [Published history and secret protection](harness-protection.md)
