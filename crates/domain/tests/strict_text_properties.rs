@@ -255,6 +255,13 @@ fn blank_text_is_empty_even_when_overlong_or_made_of_controls(tc: TestCase) {
 /// This detects trimming, rejecting all spaces and checking length too soon.
 #[hegel::test(settings())]
 fn whitespace_placement_determines_error_precedence(tc: TestCase) {
+    #[derive(Clone, Copy, Debug)]
+    enum Edges {
+        Left,
+        Right,
+        Both,
+    }
+
     let (space, is_control) = whitespace(&tc);
     let length = tc.draw(gs::sampled_from(vec![2, 127, 128, 199, 200, 201]));
     let mut body = "a".repeat(length);
@@ -263,15 +270,30 @@ fn whitespace_placement_determines_error_precedence(tc: TestCase) {
         body.push(non_whitespace_control(&tc));
         tc.event("body contains a control");
     }
-    let edges = tc.draw(gs::sampled_from(vec!["left", "right", "both"]));
-    tc.event(edges);
+    let edges = tc.draw(gs::sampled_from(vec![
+        Edges::Left,
+        Edges::Right,
+        Edges::Both,
+    ]));
     let mut padded = body.clone();
-    if edges != "right" {
-        padded.insert(0, space);
-    }
-    if edges != "left" {
-        padded.push(space);
-    }
+    let padding = match edges {
+        Edges::Left => {
+            tc.event("left");
+            padded.insert(0, space);
+            1
+        }
+        Edges::Right => {
+            tc.event("right");
+            padded.push(space);
+            1
+        }
+        Edges::Both => {
+            tc.event("both");
+            padded.insert(0, space);
+            padded.push(space);
+            2
+        }
+    };
     identifiers(&padded, &Err(IdentifierError::SurroundingWhitespace));
     names(
         &padded,
@@ -280,7 +302,6 @@ fn whitespace_placement_determines_error_precedence(tc: TestCase) {
         &Err(DefinitionNameError::SurroundingWhitespace),
     );
 
-    let padding = if edges == "both" { 2 } else { 1 };
     body.insert_str(1, &space.to_string().repeat(padding));
     if is_control || extra_control {
         control_error(&body);
