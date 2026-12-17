@@ -512,7 +512,7 @@ mod tests {
             .env("CARGO_MANIFEST_DIR", "launcher")
             .env("CARGO_BIN_NAME", "fleetiq-xtask")
             .env("DATABASE_URL", "fixture-connection")
-            .env("RUSTUP_TOOLCHAIN", "1.100.0");
+            .env("RUSTUP_TOOLCHAIN", "1.100.1");
         isolate_cargo_context(&mut command);
         let overrides: BTreeMap<_, _> = command.get_envs().collect();
         assert_eq!(overrides[std::ffi::OsStr::new("CARGO_PKG_NAME")], None);
@@ -524,7 +524,7 @@ mod tests {
         );
         assert_eq!(
             overrides[std::ffi::OsStr::new("RUSTUP_TOOLCHAIN")],
-            Some(std::ffi::OsStr::new("1.100.0"))
+            Some(std::ffi::OsStr::new("1.100.1"))
         );
     }
     #[test]
