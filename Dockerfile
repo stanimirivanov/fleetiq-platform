@@ -38,7 +38,7 @@ RUN dpkg-deb --extract /tmp/libc6-security.deb /tmp/libc6-security-root && \
 
 # The Rust executable needs glibc and libgcc, not a package manager, shell or curl.
 FROM gcr.io/distroless/cc-debian13:nonroot@sha256:08476c244888bfb425bae1ae4dd7c17f093e972aab8426883d97f3c6f280f7c1 AS runtime-libraries
-FROM gcr.io/distroless/base-nossl-debian13:nonroot@sha256:4006ac92504be607b70de01d1f64f38288c69fcd8faa820f6d3aed266ea32ac5 AS runtime
+FROM gcr.io/distroless/base-nossl-debian13:nonroot@sha256:a6d287ece9070d33e24682f426e24c95f3ee30ca5a5ffc0826d6be87aba0441b AS runtime
 
 COPY --from=builder /tmp/libc6-security-root/ /
 
