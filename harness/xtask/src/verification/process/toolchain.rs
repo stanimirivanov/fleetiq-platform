@@ -96,7 +96,8 @@ mod tests {
 
     #[test]
     fn wrong_version_or_untrusted_version_text_cannot_pass_or_enter_report() {
-        assert!(version_matches(Tool::Rust, "1.100.0"));
+        assert!(version_matches(Tool::Rust, "1.100.1"));
+        assert!(!version_matches(Tool::Rust, "1.100.0"));
         assert!(version_matches(Tool::Nextest, "0.9.145"));
         assert!(!version_matches(Tool::Nextest, "0.9.144"));
         assert!(!version_matches(Tool::Rust, "1.99.1"));
@@ -107,15 +108,15 @@ mod tests {
             None
         );
         assert_eq!(
-            parse_version(Tool::Rust, "rustc 1.100.0 (hash date)"),
-            Some("1.100.0")
+            parse_version(Tool::Rust, "rustc 1.100.1 (hash date)"),
+            Some("1.100.1")
         );
         assert_eq!(parse_version(Tool::Node, "v24.18.0"), Some("24.18.0"));
         assert_eq!(
             parse_version(Tool::Git, "git version 2.55.0.windows.3"),
             None
         );
-        assert!(!version_matches(Tool::Rust, "1.100.0.windows.3"));
+        assert!(!version_matches(Tool::Rust, "1.100.1.windows.3"));
     }
 
     #[test]
