@@ -7,7 +7,8 @@
   Matt Pocock skill defines issue decomposition.
 - M01 records contracts; M02 and M03 establish product and ingestion
   foundations; M04 through M06 deliver semantic product value and data
-  lifecycle; M07 through M09 qualify and release the system.
+  lifecycle; M07 through M09 qualify and release the system. M10 provides the
+  local Kubernetes demonstration and owner verification journey.
 - GitHub owns live issue state; this document owns intended sequence and scope.
 
 ## Milestone index
@@ -23,6 +24,7 @@
 | M07 - Hardware Qualification | Prove supported hardware and protocols against repeatable laboratory and field evidence. |
 | M08 - Production Readiness | Secure, observe, deploy, scale, back up, and recover the platform under defined objectives. |
 | M09 - Customer Pilot and Release | Validate the product with a real customer workflow and release a supported first version. |
+| M10 - Local Kubernetes Demo and Owner Verification | Deliver a reproducible local Kubernetes demo, offline verification documentation, and explicit owner verdicts across implemented capabilities. |
 
 ## Milestone boundaries
 
@@ -80,6 +82,26 @@ backup and restore, disaster recovery, privacy, and dependency review.
 Configures one real customer asset model without hard-coding its industry,
 operates an agreed pilot workflow, closes material findings, publishes support
 and upgrade policy, and releases the first supported product version.
+
+### M10 - Local Kubernetes Demo and Owner Verification
+
+Installs the system on a bounded local Kubernetes substrate and exercises its
+implemented capabilities through deterministic simulator scenarios, offline
+documentation, retained-state recovery and measured qualification. Records
+technical outcomes separately from owner verdicts and routes gaps to their
+owning repositories. Planning completion and merged PRs do not establish
+installation, resource fit or product acceptance.
+
+The original M10 planning set comprises 41 demo planning, Kubernetes research,
+delivery tracking and implementation issues in the deployment and
+infrastructure repositories, numbered `M10-PR1` through `M10-PR41` in
+creation order. Further work may use M10 in its owning repository. Earlier
+issues retain their original titles and milestone assignments.
+
+The [approved delivery tracker](https://github.com/stanimirivanov/fleetiq-deploy/issues/94)
+owns the cross-repository implementation sequence and remaining acceptance work.
+M10 does not require prior completion of the physical-device, production or
+customer-pilot milestones; its local synthetic evidence does not replace them.
 
 The [approved M02–M04 PR sequence](../development/plans/m02-m04-delivery.md) records task dependencies and delivery order.
 

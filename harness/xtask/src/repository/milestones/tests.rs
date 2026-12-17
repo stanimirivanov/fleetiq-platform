@@ -184,6 +184,6 @@ fn rejects_deleting_the_published_milestone_tail() {
     assert!(
         violations
             .iter()
-            .any(|violation| violation.message.contains("records M09"))
+            .any(|violation| violation.message.contains("records M10"))
     );
 }
