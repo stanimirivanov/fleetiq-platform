@@ -43,6 +43,19 @@ fn renames_an_asset_with_an_already_validated_name() {
 }
 
 #[test]
+fn rejects_invalid_names_without_normalizing_them() {
+    assert_eq!(AssetName::new(""), Err(AssetError::EmptyName));
+    assert_eq!(
+        AssetName::new(" Machine"),
+        Err(AssetError::NameHasSurroundingWhitespace)
+    );
+    assert_eq!(
+        AssetName::new("Machine\nA"),
+        Err(AssetError::NameContainsControlCharacter)
+    );
+}
+
+#[test]
 fn name_limit_counts_unicode_scalar_values() {
     assert!(AssetName::new("é".repeat(MAX_ASSET_NAME_LENGTH)).is_ok());
     assert_eq!(

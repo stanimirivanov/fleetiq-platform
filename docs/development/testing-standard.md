@@ -40,6 +40,9 @@ For WIT evolution, identify supported released worlds and exercise admission and
 invocation with a representative previously built guest. Schema and WIT checks
 cover interface shape. Runtime tests cover what the interface does.
 
+For generated domain tests, follow the [strict-text property guide](strict-text-properties.md)
+to choose a law, explore additional inputs and replay a failure.
+
 ## Coverage map
 
 The suite names below point to existing coverage and the place to extend it

@@ -308,4 +308,19 @@ mod tests {
             Err(CommunicationDeviceError::DuplicateEndpoint)
         );
     }
+
+    #[test]
+    fn endpoint_name_validation_preserves_operator_input() {
+        let name = DeviceEndpointName::new("Primary CAN interface").expect("valid name");
+
+        assert_eq!(name.as_str(), "Primary CAN interface");
+        assert_eq!(
+            DeviceEndpointName::new(" Primary CAN interface"),
+            Err(DeviceEndpointNameError::SurroundingWhitespace)
+        );
+        assert_eq!(
+            DeviceEndpointName::new("CAN\ninterface"),
+            Err(DeviceEndpointNameError::ControlCharacter)
+        );
+    }
 }

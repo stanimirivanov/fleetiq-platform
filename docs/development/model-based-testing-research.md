@@ -10,7 +10,7 @@
   pilot. External model-based test runners remain optional experiments.
 - Hegel generates bounded Unicode input for the public strict domain text
   constructors and parsers, with fixed examples and reproducible shrinking.
-  See the [pilot evidence](#strict-domain-text-hegel-pilot-652).
+  See the [dependency and replay review](#strict-domain-text-hegel-pilot-652).
 - Retain the canonical runtime suite. Consolidate an example only when its
   replacement preserves the original boundary and assertions.
 
@@ -24,7 +24,7 @@ following implementation decisions supersede its proposed pilot work.
 | Exact-version alert acknowledgement | FizzBee v0.5.4 model, deterministic Axum/PostgreSQL conformance traces, and named witnesses. The pending-to-firing example was consolidated into the trace while retaining real PostgreSQL race tests. [PR #492](https://github.com/stanimirivanov/fleetiq-platform/pull/492), [PR #494](https://github.com/stanimirivanov/fleetiq-platform/pull/494). |
 | Durable replay lease fencing | FizzBee model of stale completion before and after the current worker commits, paired with a PostgreSQL snapshot check. A separate lock-first regression observes expiry while completion holds a database lock. [PR #496](https://github.com/stanimirivanov/fleetiq-platform/pull/496), [PR #498](https://github.com/stanimirivanov/fleetiq-platform/pull/498), [design note](plans/durable-replay-lease-fencing-model.md). |
 | First-receipt idempotency | Quint v0.35.0 frozen traces and native async PostgreSQL replay distinguish an exact retry from an identity collision. A separate Quint Connect 0.1.2 experiment compared captured states and rejected a misclassified duplicate. [PR #634](https://github.com/stanimirivanov/fleetiq-platform/pull/634), [pilot evidence](../../harness/model-based-testing/first-receipt/README.md). |
-| Strict domain text validation | Hegel `hegeltest` 0.54.7 checks seven public constructor/parser entry points using a tagged Unicode oracle. It retains explicit assertions, reports input-class statistics and reproduced a shrunk typed error against a temporary exact-limit mutation. [Pilot evidence](#strict-domain-text-hegel-pilot-652). |
+| Strict domain text validation | Hegel checks exact text preservation, scalar limits, control positions and error precedence alongside the original examples. [Contributor guide](strict-text-properties.md). |
 
 Use the [model guide](../../harness/model-based-testing/README.md) for the
 current FizzBee command, bounds and witnesses. The [testing standard](testing-standard.md)
@@ -227,19 +227,10 @@ above record the subsequent evidence and decisions.
 
 ## Strict domain text Hegel pilot (#652)
 
-[The Hegel property](../../crates/domain/tests/strict_text_properties.rs) uses
-only public constructors, the `AssetId` and `TenantId` borrowed `FromStr`
-parsers, and public text accessors. `AssetName`, `DeviceEndpointName` and
-`DefinitionName` each retain their exact error type. Hegel draws a bounded
-fragment of curated Unicode scalars, a whitespace scalar, a control scalar
-and an additional length in 1–270. Each generated case constructs 22 tagged
-inputs and checks seven constructor/parser entry points. The fixed prefix
-includes a combining sequence, multibyte and supplementary-plane scalars.
-Every case exercises the counts 127/128/129 and 199/200/201, empty and
-all-whitespace values, both whitespace edges, interior whitespace, interior
-controls and competing errors above the limits. The tags and constructed
-scalar counts supply the oracle independently of production predicates and
-constants.
+The [strict-text properties](../../crates/domain/tests/strict_text_properties.rs)
+observe five constructors and the borrowed `AssetId` and `TenantId` parsers.
+The [contributor guide](strict-text-properties.md) covers generation, exploration
+and reproduction. Keep run-specific evidence in the pull request.
 
 ### Dependency and replay review
 
@@ -253,8 +244,11 @@ and frontend declare no build script, and there is no separate engine service
 or runtime download. This keeps the test target within the application-only
 checkout. Hegel's local database is explicitly disabled, so test failures
 remain in Nextest output. Alternatives were keeping the existing fixed cases
-alone or adopting another PBT library. Retiring the pilot would remove its
-single test-only dependency and restore the mapped explicit cases.
+alone or adopting another PBT library. To retire the pilot, retain the original
+examples and promote any unique regressions to ordinary tests. Remove the
+property target, domain development dependency, workspace pin and corresponding
+architecture approval. Update the reviewed edge count, refresh the lockfile
+and apply the replay upgrade procedure below.
 [Published crate](https://crates.io/crates/hegeltest/0.54.7),
 [native engine](https://crates.io/crates/hegeltest-c/0.53.7),
 [upstream source](https://github.com/hegeldev/hegel).
@@ -302,65 +296,3 @@ that image and its matching schema ledger for those sessions. Deploy the host
 and both children from the same immutable new image. The test-only lock change
 requires no replay policy-tag bump. The stored fingerprint and durable replay
 semantics retain their existing contract.
-
-### Assertion mapping before consolidation
-
-`original_examples` is an explicit Hegel case with all the exact literals
-below, executed regardless of seed. It invokes the same property checker as
-generated cases, testing the original public entry point and every original
-assertion. The successful cases compare `as_str`, `AsRef<str>`, `Display` and
-`into_inner` exactly. The rejected cases compare the concrete error enum.
-
-| Original test | Coverage of each original assertion |
-| :-- | :-- |
-| `identifier::tests::identifiers_preserve_valid_external_text` | `AssetId::new("asset:machine/primary")` preserves both `as_str` and `Display` via `original_examples`. |
-| `identifier::tests::rejects_empty_and_whitespace_only_values` | `TenantId::new("")` and `TenantId::new("   ")` both return `IdentifierError::Empty` via `original_examples`. |
-| `identifier::tests::rejects_surrounding_whitespace_without_silently_normalizing` | `AssetId::new(" asset-1")` and `AssetId::new("asset-1 ")` both return `IdentifierError::SurroundingWhitespace` via `original_examples`. |
-| `identifier::tests::rejects_control_characters` | `AssetId::new("asset\n1")` returns `IdentifierError::ControlCharacter` via `original_examples`. |
-| `asset::tests::rejects_invalid_names_without_normalizing_them` | `AssetName::new("")`, `AssetName::new(" Machine")` and `AssetName::new("Machine\nA")` return `EmptyName`, `NameHasSurroundingWhitespace` and `NameContainsControlCharacter`, respectively, via `original_examples`. |
-| `device::tests::endpoint_name_validation_preserves_operator_input` | `DeviceEndpointName::new("Primary CAN interface")` preserves `as_str`; `" Primary CAN interface"` and `"CAN\ninterface"` return `SurroundingWhitespace` and `ControlCharacter`, respectively, via `original_examples`. |
-| `definition::tests::rejects_invalid_definition_names` | `DefinitionName::new("")`, `" Temperature"` and `"Temperature\nreading"` return `Empty`, `SurroundingWhitespace` and `ControlCharacter`, respectively, via `original_examples`. |
-| All nine tests in `strict_text.rs` | Retained unchanged: both exact 128-scalar identifier boundaries, all three 200-scalar name boundaries, three error-precedence checks across constructor/parser/name types, and opaque-subject whitespace. |
-| `asset::tests::name_limit_counts_unicode_scalar_values` | Retained unchanged: exact asset name limit, one above the limit, and typed error with counts. |
-| `identifier::tests::identifier_types_can_hold_the_same_text_without_becoming_interchangeable` and `AssetId` compile-fail doctest | Retained unchanged: equal underlying text, distinct types. |
-| `identity::tests::*` | All four tests retained unchanged, including opaque case/whitespace preservation, typed validation, and both debug-redaction checks. |
-| `relationship::tests::interval_is_inclusive_at_start_and_exclusive_at_end` | Retained unchanged, including the exclusive-end mutation control. |
-
-### Reproducible verification
-
-Run `HEGEL_STATISTICS=1 cargo nextest run --locked -p fleetiq-domain
---profile ci --test strict_text_properties --success-output immediate` for
-input-class evidence. The test compiles in the default seeded backend, seed
-652, 64 generated cases, explicit/generate/target/shrink phases, disabled
-example database and strict nondeterminism detection. The statistics report
-64 passing, zero invalid cases and 100% of cases for each of the six reported
-classes: empty, surrounding whitespace, control character, legal at both
-limits, legal only at the name limit and over both limits. No external service
-or additional framework command is needed. The synthetic failure evidence is a
-shrunk `#[hegel::reproduce_failure("…")]` attribute and the exact typed
-mismatch in Nextest output. For reproduction, temporarily add the printed
-attribute below `#[hegel::test]`, rerun the focused command, then remove it;
-record persistent regressions as reviewed explicit cases.
-
-At baseline `21ed943`, ordinary locked Nextest ran 51/51 tests in 0.044 s
-(the first compile and command took 4.64 s); both domain doctests passed.
-With Hegel added and all original tests still present, Nextest ran 52/52
-in 0.083 s, including the Hegel property in 0.050 s. The statistics run took
-0.055 s. After consolidation, Nextest ran 45/45 in 0.081 s with the property
-in 0.054 s (1.14 s for the command). The final run used Cargo offline; both
-doctests (including compile-fail), strict domain Clippy and the SDK replay
-fingerprint test passed. The runs used the pinned Rust compiler, the CI profile
-and a scoped persistent local Cargo target. Times are local measurements, with
-Nextest execution duration compared separately from cold compilation.
-
-A temporary exact-limit mutation of the production identifier comparison,
-with the property selected alone, produced a typed `TooLong { maximum: 128,
-actual: 128 }` mismatch on an accepted input. Hegel printed the blob
-`AXicY2NgYGBkZOBiZAAxGKAMFIoRAAQ7ADc=`. Adding its `reproduce_failure`
-attribute while the temporary mutation was present reproduced the same
-mismatch. Both temporary edits were restored. The existing domain mutation
-controls remain mandatory: before the change, at `21ed943`,
-`mutation-identifier` selected 6 mutants (3 caught, 3 unviable, exact-limit
-control caught, 0 missed, 0 timed out, 11.209 s); `mutation` selected 40
-(18 caught, 22 unviable, relationship exclusive-end control caught, 0 missed,
-0 timed out, 15.157 s).

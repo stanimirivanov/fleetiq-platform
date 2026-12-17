@@ -156,6 +156,19 @@ fn asset_type_pins_the_property_definition_version() {
 }
 
 #[test]
+fn rejects_invalid_definition_names() {
+    assert_eq!(DefinitionName::new(""), Err(DefinitionNameError::Empty));
+    assert_eq!(
+        DefinitionName::new(" Temperature"),
+        Err(DefinitionNameError::SurroundingWhitespace)
+    );
+    assert_eq!(
+        DefinitionName::new("Temperature\nreading"),
+        Err(DefinitionNameError::ControlCharacter)
+    );
+}
+
+#[test]
 fn relationship_type_definitions_are_versioned() {
     let definition = RelationshipTypeDefinition::new(
         relationship_type_reference(2),

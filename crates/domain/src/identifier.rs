@@ -319,10 +319,44 @@ mod tests {
     use super::*;
 
     #[test]
+    fn identifiers_preserve_valid_external_text() {
+        let asset = AssetId::new("asset:machine/primary").expect("identifier should be valid");
+
+        assert_eq!(asset.as_str(), "asset:machine/primary");
+        assert_eq!(asset.to_string(), "asset:machine/primary");
+    }
+
+    #[test]
     fn identifier_types_can_hold_the_same_text_without_becoming_interchangeable() {
         let tenant = TenantId::new("operator-a").expect("identifier should be valid");
         let asset = AssetId::new("operator-a").expect("identifier should be valid");
 
         assert_eq!(tenant.as_str(), asset.as_str());
+    }
+
+    #[test]
+    fn rejects_empty_and_whitespace_only_values() {
+        assert_eq!(TenantId::new(""), Err(IdentifierError::Empty));
+        assert_eq!(TenantId::new("   "), Err(IdentifierError::Empty));
+    }
+
+    #[test]
+    fn rejects_surrounding_whitespace_without_silently_normalizing() {
+        assert_eq!(
+            AssetId::new(" asset-1"),
+            Err(IdentifierError::SurroundingWhitespace)
+        );
+        assert_eq!(
+            AssetId::new("asset-1 "),
+            Err(IdentifierError::SurroundingWhitespace)
+        );
+    }
+
+    #[test]
+    fn rejects_control_characters() {
+        assert_eq!(
+            AssetId::new("asset\n1"),
+            Err(IdentifierError::ControlCharacter)
+        );
     }
 }
