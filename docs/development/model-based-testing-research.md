@@ -8,6 +8,9 @@
 - Quint generates two frozen first-receipt traces. The async SQLx replay tests
   use those fixtures, with a separate Quint Connect evaluation recorded in the
   pilot. External model-based test runners remain optional experiments.
+- Hegel generates bounded Unicode input for the public strict domain text
+  constructors and parsers, with fixed examples and reproducible shrinking.
+  See the [pilot evidence](#strict-domain-text-hegel-pilot-652).
 - Retain the canonical runtime suite. Consolidate an example only when its
   replacement preserves the original boundary and assertions.
 
@@ -21,6 +24,7 @@ following implementation decisions supersede its proposed pilot work.
 | Exact-version alert acknowledgement | FizzBee v0.5.4 model, deterministic Axum/PostgreSQL conformance traces, and named witnesses. The pending-to-firing example was consolidated into the trace while retaining real PostgreSQL race tests. [PR #492](https://github.com/stanimirivanov/fleetiq-platform/pull/492), [PR #494](https://github.com/stanimirivanov/fleetiq-platform/pull/494). |
 | Durable replay lease fencing | FizzBee model of stale completion before and after the current worker commits, paired with a PostgreSQL snapshot check. A separate lock-first regression observes expiry while completion holds a database lock. [PR #496](https://github.com/stanimirivanov/fleetiq-platform/pull/496), [PR #498](https://github.com/stanimirivanov/fleetiq-platform/pull/498), [design note](plans/durable-replay-lease-fencing-model.md). |
 | First-receipt idempotency | Quint v0.35.0 frozen traces and native async PostgreSQL replay distinguish an exact retry from an identity collision. A separate Quint Connect 0.1.2 experiment compared captured states and rejected a misclassified duplicate. [PR #634](https://github.com/stanimirivanov/fleetiq-platform/pull/634), [pilot evidence](../../harness/model-based-testing/first-receipt/README.md). |
+| Strict domain text validation | Hegel `hegeltest` 0.54.7 checks seven public constructor/parser entry points using a tagged Unicode oracle. It retains explicit assertions, reports input-class statistics and reproduced a shrunk typed error against a temporary exact-limit mutation. [Pilot evidence](#strict-domain-text-hegel-pilot-652). |
 
 Use the [model guide](../../harness/model-based-testing/README.md) for the
 current FizzBee command, bounds and witnesses. The [testing standard](testing-standard.md)
@@ -254,6 +258,14 @@ single test-only dependency and restore the mapped explicit cases.
 [Published crate](https://crates.io/crates/hegeltest/0.54.7),
 [native engine](https://crates.io/crates/hegeltest-c/0.53.7),
 [upstream source](https://github.com/hegeldev/hegel).
+
+The published Rust changelog records four releases between 7 and 15 December
+2026. Each updated the native engine, with 0.54.7 released on 2026-12-15.
+The engine 0.53.7 release notes describe fewer redundant shrink attempts
+and improved integer shrinking across separate failing ranges. This is
+recent maintenance evidence for the pinned frontend and engine.
+[Rust release changelog](https://docs.rs/crate/hegeltest/0.54.7/source/CHANGELOG.md),
+[engine release changelog](https://docs.rs/crate/hegeltest-c/0.53.7/source/CHANGELOG.md).
 
 The full locked, all-target metadata closure has 69 registry packages (14 new,
 55 reused). All have a permitted SPDX choice and all declared MSRVs are at
