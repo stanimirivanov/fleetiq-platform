@@ -10,5 +10,8 @@ rust-version.workspace = true
 [dependencies]
 bigdecimal.workspace = true
 
+[dev-dependencies]
+hegel.workspace = true
+
 [lints]
 workspace = true

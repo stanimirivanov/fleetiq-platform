@@ -220,3 +220,135 @@ This assessment reviewed upstream sources and Platform code and tests on
 selected tests. At the time of this assessment, execution of the FizzBee tools, a prototype
 adapter and the database-backed tests was planned. The implementation results
 above record the subsequent evidence and decisions.
+
+## Strict domain text Hegel pilot (#652)
+
+[The Hegel property](../../crates/domain/tests/strict_text_properties.rs) uses
+only public constructors, the `AssetId` and `TenantId` borrowed `FromStr`
+parsers, and public text accessors. `AssetName`, `DeviceEndpointName` and
+`DefinitionName` each retain their exact error type. Hegel draws a bounded
+fragment of curated Unicode scalars, a whitespace scalar, a control scalar
+and an additional length in 1–270. Each generated case constructs 22 tagged
+inputs and checks seven constructor/parser entry points. The fixed prefix
+includes a combining sequence, multibyte and supplementary-plane scalars.
+Every case exercises the counts 127/128/129 and 199/200/201, empty and
+all-whitespace values, both whitespace edges, interior whitespace, interior
+controls and competing errors above the limits. The tags and constructed
+scalar counts supply the oracle independently of production predicates and
+constants.
+
+### Dependency and replay review
+
+The domain maintainers own exact crates.io `hegeltest` **0.54.7**, imported
+as `hegel` with default and optional features disabled. Hegel is currently
+beta. Its frontend uses the Cargo-built `hegeltest-c` 0.53.7 native engine
+(with `std`) through a Rust binding and `hegeltest-macros` 0.54.7; all three
+published manifests declare MIT and Rust 1.86. The C ABI is linked in-process
+through the registry crate. Its `runtime` feature is disabled, both engine
+and frontend declare no build script, and there is no separate engine service
+or runtime download. This keeps the test target within the application-only
+checkout. Hegel's local database is explicitly disabled, so test failures
+remain in Nextest output. Alternatives were keeping the existing fixed cases
+alone or adopting another PBT library. Retiring the pilot would remove its
+single test-only dependency and restore the mapped explicit cases.
+[Published crate](https://crates.io/crates/hegeltest/0.54.7),
+[native engine](https://crates.io/crates/hegeltest-c/0.53.7),
+[upstream source](https://github.com/hegeldev/hegel).
+
+The full locked, all-target metadata closure has 69 registry packages (14 new,
+55 reused). All have a permitted SPDX choice and all declared MSRVs are at
+most 1.86, within the workspace compiler 1.100.1. The application lock adds the
+following 14 entries; no existing dependency versions or sources change.
+
+| New locked path | License choice | Declared MSRV |
+| :-- | :-- | :-- |
+| `hegeltest` 0.54.7, `hegeltest-c` 0.53.7, `hegeltest-macros` 0.54.7 | MIT | 1.86 |
+| `dashu-int` 0.6.4, `dashu-base` 0.6.2 | MIT or Apache-2.0 | 1.68 |
+| `num-modular` 0.6.5 | Apache-2.0 | 1.65 |
+| `static_assertions` 1.1.0 | MIT or Apache-2.0 | Unspecified |
+| `miniz_oxide` 0.8.9, `adler2` 2.0.1 | MIT (permitted choice for both) | Unspecified |
+| `toml` 1.2.3+spec-1.1.0, `toml_datetime` 1.1.3+spec-1.1.0, `toml_parser` 1.1.7+spec-1.1.0, `serde_spanned` 1.1.3 | MIT or Apache-2.0 | 1.85 |
+| `winnow` 1.0.5 | MIT | 1.65 |
+
+The engine reuses locked RNG, collections, synchronization, system and serde
+packages, including target-specific platform paths. Macro dependencies reuse
+`proc-macro2`, `quote` and `syn`. The new `dashu-int` build script only declares
+a compiler cfg. Both registry and RustSec checks remain applicable to the
+entire graph. No policy exceptions are added. The dependency architecture
+sensor approves only the domain development edge by its canonical package name.
+The complete workspace all-target normal/build dependency tree contains no
+Hegel package.
+
+The replay execution identity intentionally includes the exact application
+lock bytes, including development dependencies. With the existing
+`fleetiq-replay-policy-2` tag, the fingerprint changes from
+`0acae4f7ba5773f29213e83a5d9efb3678877619fa59e4237e1b7a3e034a6e2f`
+to `341643b7bae4db7f62e3e4789a2831a3e2bc318a82475acf5b7ef552666c1432`.
+Under [the existing replay upgrade procedure](../operations/protocol-replay.md#upgrades-and-compatibility),
+drain sessions using their original immutable image before rollout, or retain
+that image and its matching schema ledger for those sessions. Deploy the host
+and both children from the same immutable new image. The test-only lock change
+requires no replay policy-tag bump. The stored fingerprint and durable replay
+semantics retain their existing contract.
+
+### Assertion mapping before consolidation
+
+`original_examples` is an explicit Hegel case with all the exact literals
+below, executed regardless of seed. It invokes the same property checker as
+generated cases, testing the original public entry point and every original
+assertion. The successful cases compare `as_str`, `AsRef<str>`, `Display` and
+`into_inner` exactly. The rejected cases compare the concrete error enum.
+
+| Original test | Coverage of each original assertion |
+| :-- | :-- |
+| `identifier::tests::identifiers_preserve_valid_external_text` | `AssetId::new("asset:machine/primary")` preserves both `as_str` and `Display` via `original_examples`. |
+| `identifier::tests::rejects_empty_and_whitespace_only_values` | `TenantId::new("")` and `TenantId::new("   ")` both return `IdentifierError::Empty` via `original_examples`. |
+| `identifier::tests::rejects_surrounding_whitespace_without_silently_normalizing` | `AssetId::new(" asset-1")` and `AssetId::new("asset-1 ")` both return `IdentifierError::SurroundingWhitespace` via `original_examples`. |
+| `identifier::tests::rejects_control_characters` | `AssetId::new("asset\n1")` returns `IdentifierError::ControlCharacter` via `original_examples`. |
+| `asset::tests::rejects_invalid_names_without_normalizing_them` | `AssetName::new("")`, `AssetName::new(" Machine")` and `AssetName::new("Machine\nA")` return `EmptyName`, `NameHasSurroundingWhitespace` and `NameContainsControlCharacter`, respectively, via `original_examples`. |
+| `device::tests::endpoint_name_validation_preserves_operator_input` | `DeviceEndpointName::new("Primary CAN interface")` preserves `as_str`; `" Primary CAN interface"` and `"CAN\ninterface"` return `SurroundingWhitespace` and `ControlCharacter`, respectively, via `original_examples`. |
+| `definition::tests::rejects_invalid_definition_names` | `DefinitionName::new("")`, `" Temperature"` and `"Temperature\nreading"` return `Empty`, `SurroundingWhitespace` and `ControlCharacter`, respectively, via `original_examples`. |
+| All nine tests in `strict_text.rs` | Retained unchanged: both exact 128-scalar identifier boundaries, all three 200-scalar name boundaries, three error-precedence checks across constructor/parser/name types, and opaque-subject whitespace. |
+| `asset::tests::name_limit_counts_unicode_scalar_values` | Retained unchanged: exact asset name limit, one above the limit, and typed error with counts. |
+| `identifier::tests::identifier_types_can_hold_the_same_text_without_becoming_interchangeable` and `AssetId` compile-fail doctest | Retained unchanged: equal underlying text, distinct types. |
+| `identity::tests::*` | All four tests retained unchanged, including opaque case/whitespace preservation, typed validation, and both debug-redaction checks. |
+| `relationship::tests::interval_is_inclusive_at_start_and_exclusive_at_end` | Retained unchanged, including the exclusive-end mutation control. |
+
+### Reproducible verification
+
+Run `HEGEL_STATISTICS=1 cargo nextest run --locked -p fleetiq-domain
+--profile ci --test strict_text_properties --success-output immediate` for
+input-class evidence. The test compiles in the default seeded backend, seed
+652, 64 generated cases, explicit/generate/target/shrink phases, disabled
+example database and strict nondeterminism detection. The statistics report
+64 passing, zero invalid cases and 100% of cases for each of the six reported
+classes: empty, surrounding whitespace, control character, legal at both
+limits, legal only at the name limit and over both limits. No external service
+or additional framework command is needed. The synthetic failure evidence is a
+shrunk `#[hegel::reproduce_failure("…")]` attribute and the exact typed
+mismatch in Nextest output. For reproduction, temporarily add the printed
+attribute below `#[hegel::test]`, rerun the focused command, then remove it;
+record persistent regressions as reviewed explicit cases.
+
+At baseline `21ed943`, ordinary locked Nextest ran 51/51 tests in 0.044 s
+(the first compile and command took 4.64 s); both domain doctests passed.
+With Hegel added and all original tests still present, Nextest ran 52/52
+in 0.083 s, including the Hegel property in 0.050 s. The statistics run took
+0.055 s. After consolidation, Nextest ran 45/45 in 0.081 s with the property
+in 0.054 s (1.14 s for the command). The final run used Cargo offline; both
+doctests (including compile-fail), strict domain Clippy and the SDK replay
+fingerprint test passed. The runs used the pinned Rust compiler, the CI profile
+and a scoped persistent local Cargo target. Times are local measurements, with
+Nextest execution duration compared separately from cold compilation.
+
+A temporary exact-limit mutation of the production identifier comparison,
+with the property selected alone, produced a typed `TooLong { maximum: 128,
+actual: 128 }` mismatch on an accepted input. Hegel printed the blob
+`AXicY2NgYGBkZOBiZAAxGKAMFIoRAAQ7ADc=`. Adding its `reproduce_failure`
+attribute while the temporary mutation was present reproduced the same
+mismatch. Both temporary edits were restored. The existing domain mutation
+controls remain mandatory: before the change, at `21ed943`,
+`mutation-identifier` selected 6 mutants (3 caught, 3 unviable, exact-limit
+control caught, 0 missed, 0 timed out, 11.209 s); `mutation` selected 40
+(18 caught, 22 unviable, relationship exclusive-end control caught, 0 missed,
+0 timed out, 15.157 s).

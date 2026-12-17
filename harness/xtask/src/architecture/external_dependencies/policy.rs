@@ -77,7 +77,7 @@ pub(super) const PACKAGE_POLICIES: &[ExternalPackagePolicy] = &[
     ExternalPackagePolicy {
         name: "fleetiq-domain",
         normal: &["bigdecimal"],
-        development: NONE,
+        development: &["hegeltest"],
         build: NONE,
     },
     ExternalPackagePolicy {
