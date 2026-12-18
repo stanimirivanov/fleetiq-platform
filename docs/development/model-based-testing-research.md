@@ -8,6 +8,9 @@
 - Quint generates two frozen first-receipt traces. The async SQLx replay tests
   use those fixtures, with a separate Quint Connect evaluation recorded in the
   pilot. External model-based test runners remain optional experiments.
+- Hegel generates bounded Unicode input for the public strict domain text
+  constructors and parsers, with fixed examples and reproducible shrinking.
+  See the [dependency and replay review](#strict-domain-text-hegel-pilot-652).
 - Retain the canonical runtime suite. Consolidate an example only when its
   replacement preserves the original boundary and assertions.
 
@@ -21,6 +24,7 @@ following implementation decisions supersede its proposed pilot work.
 | Exact-version alert acknowledgement | FizzBee v0.5.4 model, deterministic Axum/PostgreSQL conformance traces, and named witnesses. The pending-to-firing example was consolidated into the trace while retaining real PostgreSQL race tests. [PR #492](https://github.com/stanimirivanov/fleetiq-platform/pull/492), [PR #494](https://github.com/stanimirivanov/fleetiq-platform/pull/494). |
 | Durable replay lease fencing | FizzBee model of stale completion before and after the current worker commits, paired with a PostgreSQL snapshot check. A separate lock-first regression observes expiry while completion holds a database lock. [PR #496](https://github.com/stanimirivanov/fleetiq-platform/pull/496), [PR #498](https://github.com/stanimirivanov/fleetiq-platform/pull/498), [design note](plans/durable-replay-lease-fencing-model.md). |
 | First-receipt idempotency | Quint v0.35.0 frozen traces and native async PostgreSQL replay distinguish an exact retry from an identity collision. A separate Quint Connect 0.1.2 experiment compared captured states and rejected a misclassified duplicate. [PR #634](https://github.com/stanimirivanov/fleetiq-platform/pull/634), [pilot evidence](../../harness/model-based-testing/first-receipt/README.md). |
+| Strict domain text validation | Hegel checks exact text preservation, scalar limits, control positions and error precedence alongside the original examples. [Contributor guide](strict-text-properties.md). |
 
 Use the [model guide](../../harness/model-based-testing/README.md) for the
 current FizzBee command, bounds and witnesses. The [testing standard](testing-standard.md)
@@ -220,3 +224,75 @@ This assessment reviewed upstream sources and Platform code and tests on
 selected tests. At the time of this assessment, execution of the FizzBee tools, a prototype
 adapter and the database-backed tests was planned. The implementation results
 above record the subsequent evidence and decisions.
+
+## Strict domain text Hegel pilot (#652)
+
+The [strict-text properties](../../crates/domain/tests/strict_text_properties.rs)
+observe five constructors and the borrowed `AssetId` and `TenantId` parsers.
+The [contributor guide](strict-text-properties.md) covers generation, exploration
+and reproduction. Keep run-specific evidence in the pull request.
+
+### Dependency and replay review
+
+The domain maintainers own exact crates.io `hegeltest` **0.54.7**, imported
+as `hegel` with default and optional features disabled. Hegel is currently
+beta. Its frontend uses the Cargo-built `hegeltest-c` 0.53.7 native engine
+(with `std`) through a Rust binding and `hegeltest-macros` 0.54.7; all three
+published manifests declare MIT and Rust 1.86. The C ABI is linked in-process
+through the registry crate. Its `runtime` feature is disabled, both engine
+and frontend declare no build script, and there is no separate engine service
+or runtime download. This keeps the test target within the application-only
+checkout. Hegel's local database is explicitly disabled, so test failures
+remain in Nextest output. Alternatives were keeping the existing fixed cases
+alone or adopting another PBT library. To retire the pilot, retain the original
+examples and promote any unique regressions to ordinary tests. Remove the
+property target, domain development dependency, workspace pin and corresponding
+architecture approval. Update the reviewed edge count, refresh the lockfile
+and apply the replay upgrade procedure below.
+[Published crate](https://crates.io/crates/hegeltest/0.54.7),
+[native engine](https://crates.io/crates/hegeltest-c/0.53.7),
+[upstream source](https://github.com/hegeldev/hegel).
+
+The published Rust changelog records four releases between 7 and 15 December
+2026. Each updated the native engine, with 0.54.7 released on 2026-12-15.
+The engine 0.53.7 release notes describe fewer redundant shrink attempts
+and improved integer shrinking across separate failing ranges. This is
+recent maintenance evidence for the pinned frontend and engine.
+[Rust release changelog](https://docs.rs/crate/hegeltest/0.54.7/source/CHANGELOG.md),
+[engine release changelog](https://docs.rs/crate/hegeltest-c/0.53.7/source/CHANGELOG.md).
+
+The full locked, all-target metadata closure has 69 registry packages (14 new,
+55 reused). All have a permitted SPDX choice and all declared MSRVs are at
+most 1.86, within the workspace compiler 1.100.1. The application lock adds the
+following 14 entries; no existing dependency versions or sources change.
+
+| New locked path | License choice | Declared MSRV |
+| :-- | :-- | :-- |
+| `hegeltest` 0.54.7, `hegeltest-c` 0.53.7, `hegeltest-macros` 0.54.7 | MIT | 1.86 |
+| `dashu-int` 0.6.4, `dashu-base` 0.6.2 | MIT or Apache-2.0 | 1.68 |
+| `num-modular` 0.6.5 | Apache-2.0 | 1.65 |
+| `static_assertions` 1.1.0 | MIT or Apache-2.0 | Unspecified |
+| `miniz_oxide` 0.8.9, `adler2` 2.0.1 | MIT (permitted choice for both) | Unspecified |
+| `toml` 1.2.3+spec-1.1.0, `toml_datetime` 1.1.3+spec-1.1.0, `toml_parser` 1.1.7+spec-1.1.0, `serde_spanned` 1.1.3 | MIT or Apache-2.0 | 1.85 |
+| `winnow` 1.0.5 | MIT | 1.65 |
+
+The engine reuses locked RNG, collections, synchronization, system and serde
+packages, including target-specific platform paths. Macro dependencies reuse
+`proc-macro2`, `quote` and `syn`. The new `dashu-int` build script only declares
+a compiler cfg. Both registry and RustSec checks remain applicable to the
+entire graph. No policy exceptions are added. The dependency architecture
+sensor approves only the domain development edge by its canonical package name.
+The complete workspace all-target normal/build dependency tree contains no
+Hegel package.
+
+The replay execution identity intentionally includes the exact application
+lock bytes, including development dependencies. With the existing
+`fleetiq-replay-policy-2` tag, the fingerprint changes from
+`0acae4f7ba5773f29213e83a5d9efb3678877619fa59e4237e1b7a3e034a6e2f`
+to `341643b7bae4db7f62e3e4789a2831a3e2bc318a82475acf5b7ef552666c1432`.
+Under [the existing replay upgrade procedure](../operations/protocol-replay.md#upgrades-and-compatibility),
+drain sessions using their original immutable image before rollout, or retain
+that image and its matching schema ledger for those sessions. Deploy the host
+and both children from the same immutable new image. The test-only lock change
+requires no replay policy-tag bump. The stored fingerprint and durable replay
+semantics retain their existing contract.

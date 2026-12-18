@@ -40,6 +40,9 @@ For WIT evolution, identify supported released worlds and exercise admission and
 invocation with a representative previously built guest. Schema and WIT checks
 cover interface shape. Runtime tests cover what the interface does.
 
+For generated domain tests, follow the [strict-text property guide](strict-text-properties.md)
+to choose a law, explore additional inputs and replay a failure.
+
 ## Coverage map
 
 The suite names below point to existing coverage and the place to extend it
@@ -53,7 +56,7 @@ suite that builds checked SQL or uses services.
 
 | Invariant | Observable result | Focused entry point |
 | :-- | :-- | :-- |
-| Valid domain values, typed authority, capability outcomes | Invalid values and wrong action evidence are rejected. The capability applies the permitted operation and limits its durable effects to the authorized scope. | `fleetiq-domain` library, `fleetiq-access` target `authentication_and_authorization`, and the owning application suite, such as `fleetiq-ingestion` target `protocol_package_service`. Check compile-fail authorization examples through the separate doctest gate. |
+| Valid domain values, typed authority, capability outcomes | Invalid values and wrong action evidence are rejected. The capability applies the permitted operation and limits its durable effects to the authorized scope. | `fleetiq-domain` library and integration targets `strict_text` and `strict_text_properties`, `fleetiq-access` target `authentication_and_authorization`, and the owning application suite, such as `fleetiq-ingestion` target `protocol_package_service`. Check compile-fail authorization examples through the separate doctest gate. |
 | First receipt and exact retries | One same-key concurrent append wins. Exact retries return the original receipt and conflicting content is rejected. | `fleetiq-postgres`, `accepted_message_log`. |
 | Login attempt consumption and recovery administrator protection | A browser-bound attempt is consumed once. Concurrent grant changes preserve an active recovery administrator and consistent audit state. | `fleetiq-postgres`, `browser_identity_repository` and `platform_access_administration`. |
 | Temporal attribution and append lineage | Changing the effective or recorded cutoff selects the appropriate recorded revision. Cross-tenant or forged evidence cannot create history. | `fleetiq-postgres`, `semantic_graph` and `asset_property_change_log`. |
