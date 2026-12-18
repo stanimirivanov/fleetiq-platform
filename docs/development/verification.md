@@ -672,6 +672,40 @@ slice with the archived baseline and the whole critical path with ordinary
 `rust-tests`. Include setup, queue and transfer before deciding whether to
 adopt sharding. A local speedup alone cannot justify changing the required gate.
 
+#### Local qualification and decision
+
+Keep sharding opt-in. After transfer, the concurrent workers took 359.77 s
+versus 309.04 s for the unpartitioned archive. The conventional run overlapped
+both slices on one Linux x86-64 host, with disk contention. The archived
+baseline ran later. Hosted queue, transfer and total runner time remain
+unmeasured, so these results cannot establish a CI speedup.
+
+At application revision `abc74b2`, Rust 1.100.1 and Nextest 0.9.145 used three
+separately migrated PostgreSQL 18.6 instances. Cargo and Nextest agreed on 137
+test binaries, 1,288 runnable tests and seven ignored tests. The two slices
+ran without `harness/`, built their guests independently and retained the alert
+selection and TCP ingestion reports respectively. Their passing tests were
+disjoint and matched both full runs exactly. All 35 separate doctests passed.
+
+| Run | Passed | Extract and list (s) | Execution (s) |
+|:--|--:|--:|--:|
+| Conventional | 1,288 | — | 565.44 |
+| Archived baseline | 1,288 | 23.395 | 284.395 |
+| Slice 1 | 644 | 52.76 | 303.97 |
+| Slice 2 | 644 | 52.82 | 255.10 |
+
+A cold archive took 138.36 s including 117 s of Cargo compilation. The pilot
+producer reused build state and took 14.45 s overall for a 1.28 GB archive.
+Local copies took 8.31 s per slice and 3.70 s for the baseline. Slice execution
+skew was 48.87 s. The warm producer, two copies and both slices consumed
+701.77 s in aggregate, excluding setup and controls.
+
+An initial mount blocked access to `/dev/null`. Both workers failed without
+publishing results. After repairing the mount, fresh workers used the same
+archive. The verifier accepted all three receipts and measurement files.
+It rejected a wrong revision, a digest mismatch, failed, cancelled, skipped
+or missing jobs, and missing or duplicate test results.
+
 ### Application coverage pilot
 
 Dispatch **CI** for a branch or tag with the default `coverage` choice, or run
