@@ -2,10 +2,22 @@
 # Action major-version tags live in .github/workflows/ci.yml; structure/tools come from this template/catalogue.
 # Edit structure via the template and cargo xtask verify --write-ci; update action tags in the workflow.
 name: CI
-run-name: FleetIQ PR ${{ github.event.pull_request.number }} from ${{ github.event.pull_request.head.sha }} to ${{ github.event.pull_request.base.ref }} at ${{ github.sha }}
+run-name: >-
+  ${{ github.event_name == 'push' && format('FleetIQ Rust cache warm at {0}', github.sha)
+  || format('FleetIQ PR {0} from {1} to {2} at {3}', github.event.pull_request.number,
+  github.event.pull_request.head.sha, github.event.pull_request.base.ref, github.sha) }}
 
 on:
   pull_request:
+  push:
+    branches: [main]
+    paths:
+      - rust-toolchain.toml
+      - '**/.cargo/config.toml'
+      - '**/Cargo.toml'
+      - '**/Cargo.lock'
+      - .config/nextest.toml
+      - .github/workflows/ci.yml
   workflow_dispatch:
     inputs:
       pilot:
@@ -185,7 +197,7 @@ jobs:
           retention-days: 14
 
   rust-static:
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     name: Rust static checks
     runs-on: ubuntu-26.04
     timeout-minutes: 25
@@ -222,10 +234,12 @@ jobs:
 
       - &rust-cache
         name: Restore reviewed Rust dependency cache
+        id: rust-cache
         uses: Swatinem/rust-cache@@action:rust-cache@
         with:
-          prefix-key: fleetiq-rust-v1
-          key: ${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', '.config/nextest.toml') }}
+          # Keep every compatibility input in the action's fallback prefix.
+          prefix-key: fleetiq-rust-v2
+          key: ${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('rust-toolchain.toml', '**/.cargo/config.toml', '**/Cargo.toml', '**/Cargo.lock', '.config/nextest.toml', '.github/workflows/ci.yml') }}
           env-vars: RUSTFLAGS RUSTDOCFLAGS CARGO_BUILD_TARGET
           cache-targets: false
           cache-directories: |
@@ -264,7 +278,7 @@ jobs:
           retention-days: 14
 
   rust-tests:
-    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.pilot == 'coverage')
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.pilot == 'coverage')
     name: Rust application tests
     runs-on: ubuntu-26.04
     timeout-minutes: 25

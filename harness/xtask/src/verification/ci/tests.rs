@@ -29,7 +29,7 @@ fn advisory_dispatch_choices_are_separate_from_pull_request_verification() {
     let yaml = yaml_rust2::YamlLoader::load_from_str(&expected).unwrap();
     let workflow = &yaml[0];
     let events = &workflow["on"];
-    assert_eq!(events.as_hash().unwrap().len(), 2);
+    assert_eq!(events.as_hash().unwrap().len(), 3);
     assert!(!events["pull_request"].is_badvalue());
     let pilot = &events["workflow_dispatch"]["inputs"]["pilot"];
     assert_eq!(pilot["type"].as_str(), Some("choice"));
@@ -116,13 +116,129 @@ fn advisory_dispatch_choices_are_separate_from_pull_request_verification() {
     assert_eq!(
         jobs["rust-tests"]["if"].as_str(),
         Some(
-            "github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.pilot == 'coverage')"
+            "github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.pilot == 'coverage')"
         )
     );
     assert_eq!(jobs["coverage"]["services"], jobs["rust-tests"]["services"]);
     assert_eq!(jobs["coverage"]["runs-on"], jobs["rust-tests"]["runs-on"]);
     assert!(expected.contains("HARNESS_BASE: ${{ github.event.pull_request.base.sha }}"));
     assert!(!expected.contains("github.event.before"));
+}
+
+#[test]
+fn only_main_pushes_can_warm_the_two_regular_rust_jobs() {
+    let yaml = yaml_rust2::YamlLoader::load_from_str(&generated()).unwrap();
+    let workflow = &yaml[0];
+    let push = &workflow["on"]["push"];
+    assert_eq!(push.as_hash().unwrap().len(), 2);
+    let branches = push["branches"].as_vec().unwrap();
+    assert_eq!(branches.len(), 1);
+    assert_eq!(branches[0].as_str(), Some("main"));
+    let jobs = &workflow["jobs"];
+    assert_eq!(
+        jobs["rust-static"]["if"].as_str(),
+        Some(
+            "github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')"
+        )
+    );
+    for (name, job) in jobs.as_hash().unwrap() {
+        let name = name.as_str().unwrap();
+        let producer = matches!(name, "rust-static" | "rust-tests");
+        assert_eq!(job["if"].as_str().unwrap().contains("'push'"), producer);
+        let steps = job["steps"].as_vec().unwrap();
+        let cache = steps
+            .iter()
+            .find(|step| step["id"].as_str() == Some("rust-cache"));
+        assert_eq!(cache.is_some(), producer || name == "coverage");
+        if let Some(cache) = cache {
+            assert_eq!(
+                cache["with"]["save-if"].as_str(),
+                Some("${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}")
+            );
+            assert_eq!(cache["with"]["cache-on-failure"].as_bool(), Some(false));
+        }
+    }
+}
+
+#[test]
+fn rust_cache_fallback_is_bound_to_all_compatibility_inputs() {
+    let yaml = yaml_rust2::YamlLoader::load_from_str(&generated()).unwrap();
+    let jobs = &yaml[0]["jobs"];
+    for name in ["rust-tests", "rust-static"] {
+        let steps = jobs[name]["steps"].as_vec().unwrap();
+        let cache = steps
+            .iter()
+            .find(|step| step["id"].as_str() == Some("rust-cache"))
+            .unwrap();
+        let inputs = &cache["with"];
+        let key = inputs["key"].as_str().unwrap();
+        for required in [
+            "runner.os",
+            "runner.arch",
+            "github.job",
+            "rust-toolchain.toml",
+            "**/Cargo.toml",
+            "**/Cargo.lock",
+            "**/.cargo/config.toml",
+            ".config/nextest.toml",
+            ".github/workflows/ci.yml",
+        ] {
+            assert!(
+                key.contains(required),
+                "missing {required} in {name} restore prefix"
+            );
+        }
+        assert!(inputs["shared-key"].is_badvalue());
+        assert_eq!(
+            inputs["env-vars"].as_str(),
+            Some("RUSTFLAGS RUSTDOCFLAGS CARGO_BUILD_TARGET")
+        );
+    }
+}
+
+#[test]
+fn rust_warming_tracks_the_key_and_never_skips_verification_on_hits() {
+    let yaml = yaml_rust2::YamlLoader::load_from_str(&generated()).unwrap();
+    let workflow = &yaml[0];
+    let paths = workflow["on"]["push"]["paths"]
+        .as_vec()
+        .expect("bounded main warming paths");
+    let jobs = &workflow["jobs"];
+    for name in ["rust-tests", "rust-static"] {
+        let steps = jobs[name]["steps"].as_vec().unwrap();
+        let cache = steps
+            .iter()
+            .position(|step| step["id"].as_str() == Some("rust-cache"))
+            .unwrap();
+        let key = steps[cache]["with"]["key"].as_str().unwrap();
+        let files = key
+            .split_once("hashFiles(")
+            .unwrap()
+            .1
+            .split_once(')')
+            .unwrap()
+            .0;
+        assert_eq!(
+            paths
+                .iter()
+                .map(|path| path.as_str().unwrap())
+                .collect::<Vec<_>>(),
+            files
+                .split(", ")
+                .map(|file| file.trim_matches('\''))
+                .collect::<Vec<_>>()
+        );
+        for step in &steps[cache + 1..] {
+            if step["with"]["retention-days"].is_badvalue() {
+                assert!(step["if"].is_badvalue(), "{name}: {step:?}");
+            } else {
+                assert_eq!(
+                    step["if"].as_str(),
+                    Some("always() && steps.verify.outcome != 'skipped'")
+                );
+            }
+        }
+    }
 }
 
 #[test]
@@ -178,6 +294,8 @@ fn trigger_and_trusted_base_drift_are_rejected() {
             "on:\n  pull_request:\n  push:\n    branches: [main]\n",
             1,
         ),
+        original.replacen("    branches: [main]", "    branches: ['**']", 1),
+        original.replacen("  push:\n", "  pull_request_target:\n", 1),
         original.replacen("  workflow_dispatch:\n", "", 1),
         original.replacen(
             trigger,
@@ -734,12 +852,15 @@ fn caching_and_nextest_cannot_bypass_checks_or_change_reviewed_setup() {
         original.replace("cargo-nextest@0.9.145","cargo-nextest@0.9.144"),
         original.replace("cache-bin: false","cache-bin: true"),
         original.replace("cache-targets: false","cache-targets: true"),
-        original.replace("prefix-key: fleetiq-rust-v1","shared-key: shared"),
+        original.replace("prefix-key: fleetiq-rust-v2","shared-key: shared"),
         original.replace("target/debug/deps","target/verification"),
         original.replace("cache-workspace-crates: false","cache-workspace-crates: true"),
         original.replace("cache-on-failure: false","cache-on-failure: true"),
         original.replace("github.event_name == 'push' && github.ref == 'refs/heads/main'","true"),
-        original.replace("'Cargo.lock', '.config/nextest.toml'","'Cargo.toml'"),
+        original.replace("'**/Cargo.lock', '.config/nextest.toml'","'Cargo.toml'"),
+        original.replace("'**/Cargo.toml'", "'Cargo.toml'"),
+        original.replace("'**/.cargo/config.toml'", "'unknown'"),
+        original.replace("save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}","save-if: ${{ github.event_name == 'pull_request' }}"),
         original.replace("env-vars: RUSTFLAGS RUSTDOCFLAGS CARGO_BUILD_TARGET","env-vars: IGNORED"),
         original.replace("        id: verify\n        run: cargo xtask verify --group rust-tests","        id: verify\n        if: steps.rust-cache.outputs.cache-hit != 'true'\n        run: cargo xtask verify --group rust-tests"),
     ] {
