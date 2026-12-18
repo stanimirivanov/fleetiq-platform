@@ -449,7 +449,7 @@ Never enable PR writes to recover a missing cache.
 
 ### Rust build profiles
 
-Only the verification steps in `rust-tests` and `rust-isolation` set
+The verification steps in `rust-tests`, `rust-isolation` and the manual shard pilot set
 `CARGO_PROFILE_TEST_DEBUG=line-tables-only`. Isolation also sets
 `CARGO_PROFILE_DEV_DEBUG=line-tables-only` so its initial locked build and
 subsequent tests can share dependencies within the fresh target. These
@@ -616,6 +616,61 @@ Record build versus execution timing and complete failures; never enable automat
 retries, skip slow tests or increase connection limits to manufacture a speedup.
 Hosted cold and warm cache runs remain the authority for CI performance. See
 [ADR 0104](../adr/0104-bound-parallel-rust-tests-and-cache-dependencies.md).
+
+### Application shard pilot
+
+Select **CI → Run workflow → application-shards** on a reviewed ref. The pilot
+does not run on pushes or pull requests. The ordinary `rust-tests` job still
+runs the full suite and separate doctests. Its checks and the four required PR
+Rust jobs remain authoritative. Stop dispatching the pilot to roll back.
+
+`shard-build` builds one locked, all-feature workspace archive. Cargo's test
+executables report their tests and ignored names through libtest. These must
+match Nextest discovery for every binary, including empty suites. Three fresh
+runners check out the same revision at the same path and migrate independent
+PostgreSQL services. They verify the manifest digest from the producing job,
+then the archive bytes and build context before extraction into a fresh target.
+This preserves workspace fixtures, compiled child paths and guest builds.
+`shard-1` and `shard-2` use `slice:1/2` and `slice:2/2`. `shard-baseline` runs
+the same archive without partitioning. All retain the reviewed CI profile,
+including both measurement reservations.
+
+`shard-verify` requires all five predecessors to succeed, validates each
+job's result against its independent digest and checks the measurement files.
+The two disjoint sets of passing tests must cover exactly the runnable inventory
+and match the baseline. Repeat the **whole** workflow after a failure. Artifacts
+and digests belong to one run attempt. The archive expires after one day.
+The manifest, per-job results and synthetic measurements expire after 14 days.
+Run `python3 scripts/tests/test_application_shards.py` for CLI regression checks
+with Python 3.11+, GNU tar, zstd and pinned Rust and Nextest.
+
+After a complete dispatch, set `run` and `attempt` to its numeric IDs. Capture
+runner time including both controls and the verification job. GitHub's job
+creation-to-start interval can include dependency waits. Compare start times
+against predecessor completion to isolate delay after a job becomes eligible.
+
+```bash
+gh api "repos/{owner}/{repo}/actions/runs/$run/attempts/$attempt/jobs?per_page=100" | jq '
+def duration: (.completed_at | fromdateiso8601) - (.started_at | fromdateiso8601);
+if .total_count != (.jobs | length) then error("incomplete page") else . end
+| [.jobs[] | select(.conclusion != "skipped")] as $all
+| if ($all | map(.name) | sort) != ["Rust application tests", "shard-1", "shard-2",
+    "shard-baseline", "shard-build", "shard-verify"]
+    or any($all[]; .conclusion != "success") then error("incomplete pilot") else . end
+| {runner_minutes: ([$all[] | duration] | add / 60),
+   jobs: [$all[] | {name, head_sha, started_at, completed_at, runner_seconds: duration,
+     queue_seconds: ((.started_at | fromdateiso8601) - (.created_at | fromdateiso8601)),
+     steps: [.steps[] | select(.conclusion == "success") | {name, seconds: duration}]}]}'
+```
+
+Record Cargo's test-profile duration from the build log, manifest
+`build_seconds` (includes compression) and `archive_bytes`. Use the **Upload
+test archive** and three **Download test archive** step durations for transfer.
+Compare each result's `extract_list_seconds` and `execution_seconds` separately.
+Skew is the absolute difference in slice execution seconds. Compare the slower
+slice with the archived baseline and the whole critical path with ordinary
+`rust-tests`. Include setup, queue and transfer before deciding whether to
+adopt sharding. A local speedup alone cannot justify changing the required gate.
 
 ### Application coverage pilot
 

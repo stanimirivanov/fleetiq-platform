@@ -44,6 +44,7 @@ fn advisory_dispatch_choices_are_separate_from_pull_request_verification() {
         choices,
         [
             "coverage",
+            "application-shards",
             "mutation",
             "mutation-identifier",
             "mutation-live-cursor",
@@ -116,7 +117,7 @@ fn advisory_dispatch_choices_are_separate_from_pull_request_verification() {
     assert_eq!(
         jobs["rust-tests"]["if"].as_str(),
         Some(
-            "github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.pilot == 'coverage')"
+            "github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && (inputs.pilot == 'coverage' || inputs.pilot == 'application-shards'))"
         )
     );
     assert_eq!(jobs["coverage"]["services"], jobs["rust-tests"]["services"]);
@@ -434,7 +435,8 @@ fn verification_jobs_are_independent_and_migrations_use_the_pinned_cli() {
         ("openapi", "supply-chain"),
         ("supply-chain", "rust-static"),
         ("rust-static", "rust-tests"),
-        ("rust-tests", "rust-isolation"),
+        ("rust-tests", "shard-build"),
+        ("coverage", "rust-isolation"),
         ("rust-isolation", "rust"),
     ];
     for (job, next) in jobs {
@@ -835,7 +837,11 @@ fn shell_literal_action_text_is_opaque_to_dependency_ref_collection() {
 
 #[test]
 fn performance_actions_remain_workflow_owned_major_dependencies() {
-    for repository in ["Swatinem/rust-cache", "taiki-e/install-action"] {
+    for repository in [
+        "Swatinem/rust-cache",
+        "taiki-e/install-action",
+        "actions/download-artifact",
+    ] {
         let fixture = Fixture::new();
         let original = generated();
         let prefix = format!("uses: {repository}@");
@@ -1078,5 +1084,93 @@ fn reduced_debug_info_is_scoped_to_application_verification() {
         }
     }
     // No overrides for assertions, overflow checks, installers or other jobs.
-    assert_eq!(workflow.matches("CARGO_PROFILE_").count(), 3);
+    assert_eq!(workflow.matches("CARGO_PROFILE_").count(), 5);
+    for name in [
+        "shard-build",
+        "shard-1",
+        "shard-2",
+        "shard-baseline",
+        "shard-verify",
+    ] {
+        let steps = jobs[name]["steps"].as_vec().unwrap();
+        let scoped: Vec<_> = steps
+            .iter()
+            .filter(|step| !step["env"]["CARGO_PROFILE_TEST_DEBUG"].is_badvalue())
+            .collect();
+        assert_eq!(scoped.len(), 1);
+        assert!(
+            scoped[0]["run"]
+                .as_str()
+                .unwrap()
+                .contains("python3 scripts/application-shards.py ")
+        );
+        assert_eq!(
+            scoped[0]["env"]["CARGO_PROFILE_TEST_DEBUG"].as_str(),
+            Some("line-tables-only")
+        );
+    }
+}
+
+#[test]
+fn application_shards_only_qualify_against_the_complete_manual_run() {
+    let yaml = yaml_rust2::YamlLoader::load_from_str(&generated()).unwrap();
+    let jobs = &yaml[0]["jobs"];
+    let manual = "github.event_name == 'workflow_dispatch' && inputs.pilot == 'application-shards'";
+    let dependencies = [
+        "rust-tests",
+        "shard-build",
+        "shard-1",
+        "shard-2",
+        "shard-baseline",
+    ];
+    for name in &dependencies[1..] {
+        let job = &jobs[*name];
+        assert_eq!(job["if"].as_str(), Some(manual));
+        assert_eq!(job["services"], jobs["rust-tests"]["services"]);
+        assert_eq!(job["runs-on"], jobs["rust-tests"]["runs-on"]);
+        let steps = job["steps"].as_vec().unwrap();
+        assert!(
+            steps
+                .iter()
+                .any(|step| step["run"].as_str() == Some("sqlx migrate run --source migrations"))
+        );
+        assert!(
+            steps
+                .iter()
+                .all(|step| step["if"].is_badvalue() && step["continue-on-error"].is_badvalue())
+        );
+        if *name == "shard-build" {
+            assert!(job["needs"].is_badvalue());
+        } else {
+            assert_eq!(job["needs"].as_str(), Some("shard-build"));
+            assert_eq!(
+                job["outputs"]["result_sha256"].as_str(),
+                Some("${{ steps.run.outputs.result_sha256 }}")
+            );
+        }
+    }
+    let verify = &jobs["shard-verify"];
+    assert_eq!(
+        verify["if"].as_str(),
+        Some(format!("always() && {manual}").as_str())
+    );
+    assert_eq!(
+        verify["needs"]
+            .as_vec()
+            .unwrap()
+            .iter()
+            .map(|name| name.as_str().unwrap())
+            .collect::<Vec<_>>(),
+        dependencies
+    );
+    let step = verify["steps"].as_vec().unwrap().last().unwrap();
+    assert_eq!(
+        step["env"]["NEEDS_JSON"].as_str(),
+        Some("${{ toJSON(needs) }}")
+    );
+    for id in ["1", "2", "baseline"] {
+        let key = format!("RESULT_{}_SHA256", id.to_uppercase());
+        let output = format!("${{{{ needs.shard-{id}.outputs.result_sha256 }}}}");
+        assert_eq!(step["env"][key.as_str()].as_str(), Some(output.as_str()));
+    }
 }
