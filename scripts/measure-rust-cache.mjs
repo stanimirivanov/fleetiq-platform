@@ -56,6 +56,10 @@ export function measure(attempt, api = read) {
   if (run.conclusion !== 'success' || total_count !== jobs.length) {
     throw new Error('Require a successful attempt with complete job metadata');
   }
+  const testedSha = run.event === 'pull_request'
+    ? run.display_title?.match(/ at ([0-9a-f]{40})$/)?.[1]
+    : run.head_sha;
+  if (!testedSha) throw new Error(`Missing tested SHA for ${attempt}`);
   const active = jobs.filter((job) => job.conclusion !== 'skipped');
   const origin = run.run_attempt === 1 ? run.created_at : run.run_started_at;
   const measured = [testJob, staticJob].map((name) => {
@@ -64,7 +68,7 @@ export function measure(attempt, api = read) {
     return measureJob(job, origin, api(`jobs/${job.id}/logs`));
   });
   return {
-    attempt, event: run.event, sha: run.head_sha,
+    attempt, event: run.event, headSha: run.head_sha, testedSha,
     elapsedSeconds: Math.max(...active.map((j) => seconds(origin, j.completed_at))),
     runnerSeconds: active.reduce((sum, j) => sum + duration(j), 0),
     measured,

@@ -125,6 +125,26 @@ fn advisory_dispatch_choices_are_separate_from_pull_request_verification() {
     assert!(!expected.contains("github.event.before"));
 }
 
+fn rust_cache_index(steps: &[yaml_rust2::Yaml]) -> Option<usize> {
+    let mut index = None;
+    for (position, step) in steps.iter().enumerate() {
+        let uses_cache = step["uses"]
+            .as_str()
+            .and_then(|action| action.split_once('@'))
+            .is_some_and(|(repo, _)| repo.eq_ignore_ascii_case("Swatinem/rust-cache"));
+        assert_eq!(
+            uses_cache,
+            step["id"].as_str() == Some("rust-cache"),
+            "{step:?}"
+        );
+        if uses_cache {
+            assert!(index.is_none(), "duplicate Rust cache action");
+            index = Some(position);
+        }
+    }
+    index
+}
+
 #[test]
 fn only_main_pushes_can_warm_the_two_regular_rust_jobs() {
     let yaml = yaml_rust2::YamlLoader::load_from_str(&generated()).unwrap();
@@ -146,9 +166,7 @@ fn only_main_pushes_can_warm_the_two_regular_rust_jobs() {
         let producer = matches!(name, "rust-static" | "rust-tests");
         assert_eq!(job["if"].as_str().unwrap().contains("'push'"), producer);
         let steps = job["steps"].as_vec().unwrap();
-        let cache = steps
-            .iter()
-            .find(|step| step["id"].as_str() == Some("rust-cache"));
+        let cache = rust_cache_index(steps).map(|index| &steps[index]);
         assert_eq!(cache.is_some(), producer || name == "coverage");
         if let Some(cache) = cache {
             assert_eq!(
@@ -166,10 +184,7 @@ fn rust_cache_fallback_is_bound_to_all_compatibility_inputs() {
     let jobs = &yaml[0]["jobs"];
     for name in ["rust-tests", "rust-static"] {
         let steps = jobs[name]["steps"].as_vec().unwrap();
-        let cache = steps
-            .iter()
-            .find(|step| step["id"].as_str() == Some("rust-cache"))
-            .unwrap();
+        let cache = &steps[rust_cache_index(steps).unwrap()];
         let inputs = &cache["with"];
         let key = inputs["key"].as_str().unwrap();
         for required in [
@@ -206,10 +221,7 @@ fn rust_warming_tracks_the_key_and_never_skips_verification_on_hits() {
     let jobs = &workflow["jobs"];
     for name in ["rust-tests", "rust-static"] {
         let steps = jobs[name]["steps"].as_vec().unwrap();
-        let cache = steps
-            .iter()
-            .position(|step| step["id"].as_str() == Some("rust-cache"))
-            .unwrap();
+        let cache = rust_cache_index(steps).unwrap();
         let key = steps[cache]["with"]["key"].as_str().unwrap();
         let files = key
             .split_once("hashFiles(")

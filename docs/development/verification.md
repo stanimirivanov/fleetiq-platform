@@ -456,6 +456,12 @@ node --test scripts/tests/measure-rust-cache.test.mjs
 node scripts/measure-rust-cache.mjs 50147841543/1 50166548254/1 50230177845/1
 ```
 
+The output separates the API's `headSha` from `testedSha`. For PRs the
+workflow records the tested merge commit at the end of `display_title`
+(`at <40-digit SHA>`). Missing merge evidence stops measurement. For main
+pushes the tested revision is the push head. Match PR attempts by
+`testedSha` because the base can change while the PR head stays fixed.
+
 These three consecutive successful PR runs before #656 had zero exact hits
 or fallback restores in six attempts and no producer cost. Total runner time
 was 149.10 minutes. Times below are seconds except the last column. Pairs
@@ -496,6 +502,24 @@ The historical revisions differ. Use this procedure to measure the effect after 
    skips, evidence, gate conclusions and failure controls. Revert the cache
    changes if isolation, invalidation, write boundaries or failure detection
    regress. Reassess warming if aggregate runner cost outweighs savings.
+
+Before claiming success, record these controls alongside the run IDs and
+tested revisions. Use an authorized test PR and dispatch for the checks.
+
+- Start from a confirmed warm PR. Add a unique comment to
+  `.config/nextest.toml` alone, then compare both jobs' restore logs with
+  the warm attempt. Expect new key prefixes, two misses and complete
+  verification. Neither job may fall back to its previous entry. Restore
+  the original file and confirm the original keys return.
+- Before and after the changed PR and a manual coverage dispatch on the
+  same branch, list cache IDs, refs, keys and creation times with
+  `gh api --paginate 'repos/stanimirivanov/fleetiq-platform/actions/caches?per_page=100' --jq '.actions_caches[] | [.id,.ref,.key,.created_at] | @tsv'`.
+  Inspect the restore and post steps for each active Rust cache action.
+  Record disabled saves and no new Rust entries for the PR merge ref or
+  dispatch branch. Check that the changed keys also remain absent on main.
+  As a positive control, correlate both successful producer saves with new
+  entries on `refs/heads/main` for fresh keys. Missing logs or inconclusive
+  cache listings leave the write boundary unverified.
 
 Hosted warm results and net savings require the trusted producer run.
 

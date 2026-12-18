@@ -16,10 +16,14 @@ const jobs = ['Rust application tests', 'Rust static checks'].map((name, id) => 
 }));
 jobs.push(interval('Other', 5, 30), { conclusion: 'skipped' });
 
-function fixture(cache, event = 'pull_request', skipped = false) {
+const prTitle = `FleetIQ PR 1 from ${'a'.repeat(40)} to main at ${'b'.repeat(40)}`;
+
+function fixture(cache, event = 'pull_request', skipped = false, title = prTitle) {
   return (path) => {
     if (path === 'runs/1/attempts/1') return JSON.stringify({
       conclusion: 'success', created_at: at(0), run_attempt: 1, event,
+      head_sha: 'a'.repeat(40),
+      display_title: title,
     });
     if (path.endsWith('/jobs?per_page=100')) {
       const sample = structuredClone(jobs);
@@ -58,6 +62,22 @@ test('distinguishes exact hits, fallback restores and absent evidence', () => {
 
 test('rejects skipped verification on both PR and producer hits', () => {
   for (const event of ['pull_request', 'push']) {
-    assert.throws(() => measure('1/1', fixture('Found cache key "x" full match: true.', event, true)), /Missing verification/);
+    for (const line of ['Restored from cache key "x" full match: true.', 'Found cache key "x" full match: true.']) {
+      assert.throws(() => measure('1/1', fixture(line, event, true)), /Missing verification/);
+    }
   }
+});
+
+test('reports the tested merge SHA separately from the PR head and uses the push head directly', () => {
+  const pr = measure('1/1', fixture('No cache found.'));
+  assert.equal(pr.headSha, 'a'.repeat(40));
+  assert.equal(pr.testedSha, 'b'.repeat(40));
+  const push = measure('1/1', fixture('No cache found.', 'push'));
+  assert.equal(push.testedSha, push.headSha);
+  assert.equal(push.testedSha, 'a'.repeat(40));
+});
+
+test('rejects PR attempts without a full tested SHA in the run title', () => {
+  const api = fixture('No cache found.', 'pull_request', false, 'FleetIQ PR 1 at abc123');
+  assert.throws(() => measure('1/1', api), /Missing tested SHA/);
 });
