@@ -4,7 +4,7 @@
 name: CI
 run-name: >-
   ${{ github.event_name == 'pull_request' && format('PR #{0} · {1}', github.event.pull_request.number, github.event.pull_request.title)
-  || github.event_name == 'push' && format('Warm main Rust cache · {0}', github.event.head_commit.message)
+  || github.event_name == 'push' && format('Warm main Rust cache · run #{0}', github.run_number)
   || format('Manual pilot · {0}', inputs.pilot) }}
 
 on:
@@ -307,6 +307,8 @@ jobs:
       - name: Run authoritative Rust verification
         id: verify
         run: cargo xtask verify --group rust-tests
+        env:
+          CARGO_PROFILE_TEST_DEBUG: line-tables-only
 
       - name: Publish Rust verification evidence
         if: always() && steps.verify.outcome != 'skipped'
@@ -439,6 +441,10 @@ jobs:
       - name: Run authoritative Rust verification
         id: verify
         run: cargo xtask verify --group rust-isolation
+        env:
+          # Keep the initial locked build and subsequent tests on matching profiles.
+          CARGO_PROFILE_DEV_DEBUG: line-tables-only
+          CARGO_PROFILE_TEST_DEBUG: line-tables-only
 
       - name: Publish Rust verification evidence
         if: always() && steps.verify.outcome != 'skipped'

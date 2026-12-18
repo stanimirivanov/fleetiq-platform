@@ -1029,16 +1029,14 @@ fn readable_run_titles_are_separate_from_tested_checkout_identity() {
     let title = workflow["run-name"].as_str().unwrap();
     for expression in [
         "format('PR #{0} · {1}', github.event.pull_request.number, github.event.pull_request.title)",
-        "format('Warm main Rust cache · {0}', github.event.head_commit.message)",
+        "format('Warm main Rust cache · run #{0}', github.run_number)",
         "format('Manual pilot · {0}', inputs.pilot)",
     ] {
         assert!(title.contains(expression), "{title}");
     }
     assert!(!title.contains("sha"));
-    for field in [
-        "github.event.pull_request.title",
-        "github.event.head_commit.message",
-    ] {
+    assert!(!expected.contains("github.event.head_commit.message"));
+    for field in ["github.event.pull_request.title", "github.run_number"] {
         assert_eq!(expected.matches(field).count(), 1);
     }
     let checkout = &workflow["jobs"]["rust-tests"]["steps"][0];
@@ -1053,4 +1051,32 @@ fn readable_run_titles_are_separate_from_tested_checkout_identity() {
         checkout["name"].as_str().unwrap(),
         "${{ github.event_name == 'pull_request' && format('FleetIQ PR {0} from {1} to {2} at {3}', github.event.pull_request.number, github.event.pull_request.head.sha, github.event.pull_request.base.ref, github.sha) || 'Check out source' }}"
     );
+}
+
+#[test]
+fn reduced_debug_info_is_scoped_to_application_verification() {
+    let workflow = generated();
+    let yaml = yaml_rust2::YamlLoader::load_from_str(&workflow).unwrap();
+    let jobs = &yaml[0]["jobs"];
+    for name in ["rust-tests", "rust-isolation"] {
+        let steps = jobs[name]["steps"].as_vec().unwrap();
+        let verify = steps
+            .iter()
+            .find(|step| step["id"].as_str() == Some("verify"))
+            .unwrap();
+        let env = &verify["env"];
+        assert_eq!(
+            env["CARGO_PROFILE_TEST_DEBUG"].as_str(),
+            Some("line-tables-only"),
+            "{name}"
+        );
+        if name == "rust-isolation" {
+            assert_eq!(
+                env["CARGO_PROFILE_DEV_DEBUG"].as_str(),
+                Some("line-tables-only")
+            );
+        }
+    }
+    // No overrides for assertions, overflow checks, installers or other jobs.
+    assert_eq!(workflow.matches("CARGO_PROFILE_").count(), 3);
 }
