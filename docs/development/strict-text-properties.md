@@ -32,8 +32,10 @@ HEGEL_STATISTICS=1 cargo nextest run --locked -p fleetiq-domain --profile ci \
 
 CI uses seed 652 and 128 trials per property with strict nondeterminism
 checks, shrinking and no example database. Inspect the event percentages to
-see which positions, widths or space runs actually occurred. To explore,
-temporarily change `.seed(Some(652))` in `settings()` to another recorded seed
+see which positions, widths or space runs actually occurred.
+
+The strict-text and aggregate tests share [`settings()`](../../crates/domain/tests/property_support/mod.rs).
+Temporary edits affect both suites. To explore, change `.seed(Some(652))` to another recorded seed
 and set a bounded budget such as `.test_cases(512)`. Rerun and restore both
 settings before committing.
 

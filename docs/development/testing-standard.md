@@ -45,8 +45,9 @@ to choose a law, explore additional inputs and replay a failure.
 The [aggregate collection properties](../../crates/domain/tests/aggregate_properties.rs)
 use the same settings. Substitute `--test aggregate_properties` and omit the
 name filter to inspect all seven laws. Each law checks bulk construction and
-incremental additions against raw declarations, including the complete public
-state after each rejected addition and any subsequent valid additions.
+incremental additions against raw declarations. The duplicate-key laws also
+check the complete public state after each rejected addition and any subsequent
+valid additions.
 
 ## Coverage map
 

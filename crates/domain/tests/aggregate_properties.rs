@@ -2,6 +2,8 @@
 //! the uniqueness keys and the expected read order, independently of domain Eq.
 #![cfg(test)]
 
+mod property_support;
+
 use fleetiq_domain::{
     Asset, AssetError, AssetId, AssetName, AssetTypeDefinition, AssetTypeDefinitionError,
     AssetTypeId, AssetTypeRef, CommunicationDevice, CommunicationDeviceError, DefinitionName,
@@ -9,23 +11,18 @@ use fleetiq_domain::{
     ExternalIdentifier, ExternalIdentifierAuthority, ExternalIdentifierKind,
     ExternalIdentifierValue, PropertyDefinitionId, PropertyDefinitionRef, TenantId,
 };
-use hegel::{Backend, NondeterminismStrictness, Phase, Settings, TestCase, generators as gs};
+use hegel::{TestCase, generators as gs};
+use property_support::settings;
 use std::fmt::Debug;
-
-fn settings() -> Settings {
-    Settings::new()
-        .test_cases(128)
-        .seed(Some(652))
-        .backend(Backend::Default)
-        .database(None)
-        .phases([Phase::Generate, Phase::Target, Phase::Shrink])
-        .nondeterminism_strictness(NondeterminismStrictness::Error)
-        .print_blob(true)
-}
 
 // A rejected declaration never enters the model. Check the entire public state
 // at step zero and after *each* attempt, even if a later append could hide damage.
-fn check<Row: Copy + Debug, Key: Eq, Aggregate: Debug + Eq, Error: Debug + Eq>(
+fn check_collection_contract<
+    Row: Copy + Debug,
+    Key: Eq,
+    Aggregate: Debug + Eq,
+    Error: Debug + Eq,
+>(
     rows: &[Row],
     key: impl Fn(Row) -> Key,
     duplicate: Error,
@@ -116,9 +113,9 @@ impl Identifier {
     }
 }
 
-fn asset(rows: &[Identifier]) -> Asset {
+fn check_asset(rows: &[Identifier]) -> Asset {
     let name = || AssetName::new("Press").unwrap();
-    check(
+    check_collection_contract(
         rows,
         |row| row,
         AssetError::DuplicateExternalIdentifier,
@@ -217,7 +214,7 @@ fn identifiers(tc: &TestCase, minimum: usize) -> Vec<Identifier> {
 #[hegel::test(settings())]
 fn asset_equality_ignores_identifier_order_but_reads_preserve_it(tc: TestCase) {
     let rows = identifiers(&tc, 0);
-    assert_eq!(asset(&rows), asset(&permute(&tc, &rows)));
+    assert_eq!(check_asset(&rows), check_asset(&permute(&tc, &rows)));
 }
 
 /// Replace one field of a generated tuple with a fresh value. Both builders
@@ -226,7 +223,7 @@ fn asset_equality_ignores_identifier_order_but_reads_preserve_it(tc: TestCase) {
 #[hegel::test(settings())]
 fn changing_one_identifier_component_changes_the_asset(tc: TestCase) {
     let mut rows = identifiers(&tc, 1);
-    let original = asset(&rows);
+    let original = check_asset(&rows);
     let at = tc.draw(gs::integers::<usize>().max_value(rows.len() - 1));
     let component = component(&tc);
     tc.event(format!("changed {component:?}"));
@@ -235,9 +232,9 @@ fn changing_one_identifier_component_changes_the_asset(tc: TestCase) {
         Component::Authority => rows[at].authority = Some("C"),
         Component::Value => rows[at].value = "700",
     }
-    let changed = asset(&rows);
+    let changed = check_asset(&rows);
     assert_ne!(original, changed);
-    assert_ne!(original, asset(&permute(&tc, &rows)));
+    assert_ne!(original, check_asset(&permute(&tc, &rows)));
 }
 
 /// Insert an exact repeat in a shuffled list. Bulk and incremental calls must
@@ -248,7 +245,7 @@ fn changing_one_identifier_component_changes_the_asset(tc: TestCase) {
 fn duplicate_identifier_is_rejected_without_changing_the_asset(tc: TestCase) {
     let mut rows = permute(&tc, &identifiers(&tc, 1));
     repeat(&tc, &mut rows, |row| row);
-    asset(&rows);
+    check_asset(&rows);
 }
 
 fn ids(tc: &TestCase, minimum: usize) -> Vec<&'static str> {
@@ -286,8 +283,8 @@ fn endpoints(tc: &TestCase, minimum: usize) -> Vec<Endpoint> {
         .collect()
 }
 
-fn device(rows: &[Endpoint]) -> CommunicationDevice {
-    check(
+fn check_device(rows: &[Endpoint]) -> CommunicationDevice {
+    check_collection_contract(
         rows,
         |row| row.id,
         CommunicationDeviceError::DuplicateEndpoint,
@@ -319,7 +316,7 @@ fn device(rows: &[Endpoint]) -> CommunicationDevice {
 fn device_preserves_endpoint_order_and_fields(tc: TestCase) {
     let rows = endpoints(&tc, 0);
     let other = permute(&tc, &rows);
-    assert_eq!(device(&rows) == device(&other), rows == other);
+    assert_eq!(check_device(&rows) == check_device(&other), rows == other);
 }
 
 /// Repeat an endpoint ID with unchanged or altered attributes. Both APIs must
@@ -341,7 +338,7 @@ fn duplicate_endpoint_id_is_rejected_without_changing_the_device(tc: TestCase) {
         }
         row
     });
-    device(&rows);
+    check_device(&rows);
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -369,9 +366,9 @@ fn properties(tc: &TestCase, minimum: usize) -> Vec<Property> {
         .collect()
 }
 
-fn definition(rows: &[Property]) -> AssetTypeDefinition {
+fn check_asset_type(rows: &[Property]) -> AssetTypeDefinition {
     let name = || DefinitionName::new("Machine").unwrap();
-    check(
+    check_collection_contract(
         rows,
         |row| row.id,
         AssetTypeDefinitionError::DuplicateProperty,
@@ -405,7 +402,10 @@ fn definition(rows: &[Property]) -> AssetTypeDefinition {
 fn asset_type_preserves_property_order_and_exact_versions(tc: TestCase) {
     let rows = properties(&tc, 0);
     let other = permute(&tc, &rows);
-    assert_eq!(definition(&rows) == definition(&other), rows == other);
+    assert_eq!(
+        check_asset_type(&rows) == check_asset_type(&other),
+        rows == other
+    );
 }
 
 /// Repeat a property ID with either the same version or a new one. Both APIs
@@ -423,5 +423,5 @@ fn duplicate_property_id_is_rejected_without_changing_the_asset_type(tc: TestCas
         }
         row
     });
-    definition(&rows);
+    check_asset_type(&rows);
 }
