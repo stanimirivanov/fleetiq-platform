@@ -48,8 +48,9 @@ redacted from failure reports without removing findings or making them pass.
 
 Publication is a separate manual main-only workflow. Verify the initiating and
 rerunning actor's current admin/maintain permission, exact current main commit,
-merged source PR and latest successful PR CI. Bind its exact checkout in the CI
-run name and compare its Git tree with merged main, rejecting untested merge
+merged source PR and latest successful PR CI. Bind its exact checkout in the
+successful CI checkout step name (the run name before #657) and compare its
+Git tree with merged main, rejecting untested merge
 results. Revalidate before registry writes.
 No Enterprise-only environment review feature, new PAT or deployment credential
 is required. This is maintainer authorization, not independent two-person approval;

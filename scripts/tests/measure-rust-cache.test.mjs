@@ -7,8 +7,9 @@ const interval = (name, start, end) => ({
   name, started_at: at(start), completed_at: at(end), conclusion: 'success',
 });
 const jobs = ['Rust application tests', 'Rust static checks'].map((name, id) => ({
-  ...interval(name, 3, 29), id,
+  ...interval(name, 3, 29), id, run_id: 1, run_attempt: 1, status: 'completed',
   steps: [
+    { ...interval('Check out source', 3, 4), status: 'completed' },
     interval('Restore reviewed Rust dependency cache', 4, 6),
     interval('Run authoritative Rust verification', 8, 24),
     interval('Post Restore reviewed Rust dependency cache', 26, 28),
@@ -21,13 +22,13 @@ const prTitle = `FleetIQ PR 1 from ${'a'.repeat(40)} to main at ${'b'.repeat(40)
 function fixture(cache, event = 'pull_request', skipped = false, title = prTitle) {
   return (path) => {
     if (path === 'runs/1/attempts/1') return JSON.stringify({
-      conclusion: 'success', created_at: at(0), run_attempt: 1, event,
+      conclusion: 'success', created_at: at(0), id: 1, run_attempt: 1, event,
       head_sha: 'a'.repeat(40),
       display_title: title,
     });
     if (path.endsWith('/jobs?per_page=100')) {
       const sample = structuredClone(jobs);
-      if (skipped) sample[0].steps[1].conclusion = 'skipped';
+      if (skipped) sample[0].steps[2].conclusion = 'skipped';
       return JSON.stringify({ jobs: sample, total_count: jobs.length });
     }
     return [
@@ -80,4 +81,17 @@ test('reports the tested merge SHA separately from the PR head and uses the push
 test('rejects PR attempts without a full tested SHA in the run title', () => {
   const api = fixture('No cache found.', 'pull_request', false, 'FleetIQ PR 1 at abc123');
   assert.throws(() => measure('1/1', api), /Missing tested SHA/);
+});
+
+test('uses the successful checkout for this PR attempt even when the title ends with a SHA', () => {
+  const title = `PR #1 · sample at ${'c'.repeat(40)}`;
+  const read = fixture('No cache found.', 'pull_request', false, title);
+  const api = (path) => {
+    if (!path.endsWith('/jobs?per_page=100')) return read(path);
+    const page = JSON.parse(read(path));
+    page.jobs[0].steps[0].name = prTitle;
+    return JSON.stringify(page);
+  };
+  assert.equal(measure('1/1', api).testedSha, 'b'.repeat(40));
+  assert.throws(() => measure('1/1', read), /Missing tested SHA/);
 });

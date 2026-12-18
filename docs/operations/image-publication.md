@@ -145,9 +145,13 @@ After this implementation merges and the relevant PR CI passes:
 The manual dispatch is the human publication authorization. Both the original
 actor and a rerun's triggering actor must currently be admin/maintain. Ordinary
 write/read/triage access cannot authorize publication. Main must correspond to a
-merged repository PR whose latest PR CI run succeeded. Its server-recorded CI
-run name binds the PR number, full head revision, main target and exact merge
-checkout even after GitHub removes the run's PR association on merge. The tested
+merged repository PR whose latest PR CI run succeeded. The publisher reads
+that exact attempt's jobs with the existing Actions read permission. It requires
+one successful **Rust application tests** job whose successful checkout step
+binds the PR number, full head revision, main target and exact merge checkout.
+For historical runs with the original `Check out source` step, the complete
+machine-generated run name supplies this record. A partial rerun without the
+job cannot qualify. Rerun all jobs to produce complete evidence. The tested
 checkout's Git tree must exactly equal the final merged source tree; unavailable
 objects or a base-branch change that changes source bytes refuse publication. Advancing main while a
 build runs makes final authorization stale; request its new exact revision.

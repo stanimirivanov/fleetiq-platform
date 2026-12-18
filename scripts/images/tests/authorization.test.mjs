@@ -28,6 +28,7 @@ const pulls = [
 ];
 const passed = {
   id: 10,
+  run_attempt: 1,
   head_sha: head,
   event: "pull_request",
   status: "completed",
@@ -35,6 +36,17 @@ const passed = {
   path: ".github/workflows/ci.yml",
   display_title: "FleetIQ PR 304 from " + head + " to main at " + revision,
 };
+const legacyJob = {
+  name: "Rust application tests",
+  run_id: 10,
+  run_attempt: 1,
+  status: "completed",
+  conclusion: "success",
+  steps: [{ name: "Check out source", status: "completed", conclusion: "success" }],
+};
+function validateLegacyCi(pulls, runs, revision) {
+  return validateMergedCi(pulls, runs, revision, { jobs: [legacyJob], total_count: 1 });
+}
 test("only exact manual current-main publication requests qualify", () => {
   validateRequest(request, { sha: revision });
   for (const changed of [
@@ -78,7 +90,7 @@ test("read/write/triage access and a substituted actor cannot authorize publicat
 });
 test("unmerged sources, stale success, missing CI and other workflows fail closed", () => {
   assert.equal(
-    validateMergedCi(pulls, { workflow_runs: [passed] }, revision).ci_run,
+    validateLegacyCi(pulls, { workflow_runs: [passed] }, revision).ci_run,
     10,
   );
   for (const workflow_runs of [
@@ -96,16 +108,16 @@ test("unmerged sources, stale success, missing CI and other workflows fail close
     ],
     [{ ...passed, head_sha: revision }],
   ])
-    assert.throws(() => validateMergedCi(pulls, { workflow_runs }, revision));
+    assert.throws(() => validateLegacyCi(pulls, { workflow_runs }, revision));
   assert.throws(() =>
-    validateMergedCi(
+    validateLegacyCi(
       [{ ...pulls[0], merged_at: null }],
       { workflow_runs: [passed] },
       revision,
     ),
   );
   assert.throws(() =>
-    validateMergedCi(pulls, { workflow_runs: [passed] }, head),
+    validateLegacyCi(pulls, { workflow_runs: [passed] }, head),
   );
 });
 
@@ -120,7 +132,7 @@ test("passing CI must identify the exact checkout and tree eventually merged", (
   );
   assert.throws(() => validateTestedTree({}, tested, revision));
   assert.throws(() =>
-    validateMergedCi(
+    validateLegacyCi(
       pulls,
       {
         workflow_runs: [
@@ -133,4 +145,42 @@ test("passing CI must identify the exact checkout and tree eventually merged", (
       revision,
     ),
   );
+});
+
+test("publication requires a unique successful checkout for the latest run attempt", () => {
+  const run = { ...passed, run_attempt: 2, display_title: "PR #304 · " + passed.display_title };
+  const step = { name: passed.display_title, status: "completed", conclusion: "success" };
+  const job = {
+    name: "Rust application tests", run_id: 10, run_attempt: 2,
+    status: "completed", conclusion: "success", steps: [step],
+  };
+  const validate = (jobs, total_count = jobs.length) =>
+    validateMergedCi(pulls, { workflow_runs: [run] }, revision, { jobs, total_count });
+  assert.equal(validate([job]).tested_revision, revision);
+  assert.throws(() => validate([job], 2));
+  assert.throws(() => validate([]));
+  assert.throws(() => validate([job, job]));
+  for (const change of [
+    { name: "Rust static checks" }, { run_id: 9 }, { run_attempt: 1 },
+    { status: "in_progress" }, { conclusion: "failure" },
+    { steps: [] }, { steps: [step, step] },
+    { steps: [{ ...step, conclusion: "skipped" }] },
+    { steps: [{ ...step, status: "in_progress" }] },
+    ...["304", head, "main", revision].map((value) => ({
+      steps: [{ ...step, name: step.name.replace(value, value === head ? revision : "999") }],
+    })),
+  ]) assert.throws(() => validate([{ ...job, ...change }]));
+});
+
+test("legacy run names cannot rescue missing or inconsistent checkout evidence", () => {
+  for (const change of [
+    { steps: [] },
+    { run_attempt: 2 },
+    { steps: [{ ...legacyJob.steps[0], name: "FleetIQ PR 304 at abc123" }] },
+    { steps: [{ ...legacyJob.steps[0], conclusion: "failure" }] },
+  ]) {
+    assert.throws(() => validateMergedCi(pulls, { workflow_runs: [passed] }, revision, {
+      jobs: [{ ...legacyJob, ...change }], total_count: 1,
+    }));
+  }
 });

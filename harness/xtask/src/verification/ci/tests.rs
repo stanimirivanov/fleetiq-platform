@@ -1020,3 +1020,37 @@ fn rust_rollup_waits_for_each_shard_and_rejects_non_success() {
         assert!(check_document(&altered, &candidate).is_err());
     }
 }
+
+#[test]
+fn readable_run_titles_are_separate_from_tested_checkout_identity() {
+    let expected = generated();
+    let yaml = yaml_rust2::YamlLoader::load_from_str(&expected).unwrap();
+    let workflow = &yaml[0];
+    let title = workflow["run-name"].as_str().unwrap();
+    for expression in [
+        "format('PR #{0} · {1}', github.event.pull_request.number, github.event.pull_request.title)",
+        "format('Warm main Rust cache · {0}', github.event.head_commit.message)",
+        "format('Manual pilot · {0}', inputs.pilot)",
+    ] {
+        assert!(title.contains(expression), "{title}");
+    }
+    assert!(!title.contains("sha"));
+    for field in [
+        "github.event.pull_request.title",
+        "github.event.head_commit.message",
+    ] {
+        assert_eq!(expected.matches(field).count(), 1);
+    }
+    let checkout = &workflow["jobs"]["rust-tests"]["steps"][0];
+    assert!(
+        checkout["uses"]
+            .as_str()
+            .unwrap()
+            .starts_with("actions/checkout@")
+    );
+    assert!(checkout["with"]["ref"].is_badvalue());
+    assert_eq!(
+        checkout["name"].as_str().unwrap(),
+        "${{ github.event_name == 'pull_request' && format('FleetIQ PR {0} from {1} to {2} at {3}', github.event.pull_request.number, github.event.pull_request.head.sha, github.event.pull_request.base.ref, github.sha) || 'Check out source' }}"
+    );
+}
