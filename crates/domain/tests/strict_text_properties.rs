@@ -1,22 +1,14 @@
 //! Public strict-text laws. The expected text always comes from the generator,
 //! even when two public entry points share a validator.
 
+mod property_support;
+
 use fleetiq_domain::{
     AssetError, AssetId, AssetName, DefinitionName, DefinitionNameError, DeviceEndpointName,
     DeviceEndpointNameError, IdentifierError, TenantId,
 };
-use hegel::{Backend, NondeterminismStrictness, Phase, Settings, TestCase, generators as gs};
-
-fn settings() -> Settings {
-    Settings::new()
-        .test_cases(128)
-        .seed(Some(652))
-        .backend(Backend::Default)
-        .database(None)
-        .phases([Phase::Generate, Phase::Target, Phase::Shrink])
-        .nondeterminism_strictness(NondeterminismStrictness::Error)
-        .print_blob(true)
-}
+use hegel::{TestCase, generators as gs};
+use property_support::settings;
 
 // Check every representation before consuming the value. Rejections compare
 // the full typed error, including both scalar counts where applicable.
