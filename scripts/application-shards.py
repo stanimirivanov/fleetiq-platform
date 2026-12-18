@@ -10,9 +10,12 @@ import subprocess
 import sys
 import tempfile
 import time
+import tomllib
 
 ROOT = Path.cwd()
 TARGET = ROOT / "target"
+POLICY = (ROOT / ".config/nextest.toml").read_bytes()
+NEXTEST_VERSION = tomllib.loads(POLICY.decode())["nextest-version"]
 FLAGS = ["--workspace", "--all-features", "--locked", "--profile", "ci"]
 ENV = os.environ
 NEXT = ["cargo", "nextest"]
@@ -54,8 +57,8 @@ def context(job):
         "attempt": ENV["GITHUB_RUN_ATTEMPT"] if hosted else "local",
         "repository": ENV["GITHUB_REPOSITORY"] if hosted else "local",
         "rustc": output("rustc", "-vV"), "flags": FLAGS,
-        "debug": ENV["CARGO_PROFILE_TEST_DEBUG"], "policy": sha(Path(".config/nextest.toml")),
-        "nextest": "0.9.145",
+        "debug": ENV["CARGO_PROFILE_TEST_DEBUG"], "policy": hashlib.sha256(POLICY).hexdigest(),
+        "nextest": NEXTEST_VERSION,
         "runner": [ENV.get(k) for k in ("RUNNER_OS", "RUNNER_ARCH", "ImageOS")],
         "flags_sha256": hashlib.sha256(json.dumps({
             k: ENV.get(k) for k in ("RUSTFLAGS", "RUSTDOCFLAGS", "CARGO_ENCODED_RUSTFLAGS",
@@ -118,6 +121,7 @@ def build(directory):
         require(ignored <= names, f"unknown ignored test in {key}")
         cargo[key] = {name: name in ignored for name in names}
     require(cargo == inventory(listing), "Cargo and Nextest inventories differ")
+    require_fixtures(cargo)
     publish(directory, "manifest", {"context": binding, "archive_sha256": sha(archive),
                                     "archive_bytes": archive.stat().st_size,
                                     "build_seconds": elapsed, "inventory": cargo})
@@ -131,6 +135,12 @@ MEASUREMENTS = {
 }
 
 
+def require_fixtures(tests):
+    for binary, name in MEASUREMENTS:
+        require(tests.get(binary, {}).get(name) is False,
+                f"missing or ignored measured fixture: {binary}::{name}")
+
+
 def checked(path, expected):
     require(path.is_file() and sha(path) == ENV[expected], f"missing or tampered {path}")
     return json.loads(path.read_text())
@@ -139,6 +149,7 @@ def checked(path, expected):
 def manifest_for(directory, job):
     manifest = checked(directory / "manifest.json", "MANIFEST_SHA256")
     require(manifest["context"] == context(job), "wrong producer, revision, run, workspace or build settings")
+    require_fixtures(manifest["inventory"])
     return manifest
 
 
@@ -200,6 +211,8 @@ def run(directory, part, destination):
             require(name in selected, f"duplicate or unexpected pass: {name}")
             passed.add(selected.pop(name))
     require(not selected, f"missing test results: {list(selected)[:5]}")
+    if part == "baseline":
+        require(MEASUREMENTS.keys() <= passed, "missing baseline measurement")
     publish(destination, "result", {
         "job": job, "manifest_sha256": ENV["MANIFEST_SHA256"], "passed": sorted(passed),
         "measurements": measurements(passed, destination, copy=True),
@@ -243,7 +256,7 @@ if __name__ == "__main__":
             del ENV[key]
     command, directory, *args = sys.argv[1:]
     if command != "verify":
-        require(output(*NEXT, "--version").startswith("cargo-nextest 0.9.145 "), "wrong Nextest version")
+        require(output(*NEXT, "--version").startswith(f"cargo-nextest {NEXTEST_VERSION} "), "wrong Nextest version")
     if command == "build" and not args:
         build(Path(directory))
     elif command == "run" and len(args) == 2:

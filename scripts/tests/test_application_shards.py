@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 
 SCRIPT = Path(__file__).resolve().parents[1] / "application-shards.py"
@@ -27,14 +28,43 @@ class Shards(unittest.TestCase):
         self.env.update(GITHUB_SHA="a" * 40, CARGO_PROFILE_TEST_DEBUG="line-tables-only")
         shutil.copy(SCRIPT.parents[1] / "rust-toolchain.toml", self.root)
         (self.root / ".config").mkdir()
-        (self.root / ".config/nextest.toml").write_text(
-            'nextest-version = "0.9.145"\n[profile.ci]\nretries = 0\n')
+        policy = tomllib.loads((SCRIPT.parents[1] / ".config/nextest.toml").read_text())
+        self.config = self.root / ".config/nextest.toml"
+        self.config.write_text(
+            f'nextest-version = "{policy["nextest-version"]}"\n[profile.ci]\nretries = 0\n')
         (self.root / "Cargo.toml").write_text(
-            '[package]\nname = "fixture"\nversion = "1.0.0"\nedition = "2024"\n')
-        for path in ["src/lib.rs", "tests/other.rs"]:
-            (self.root / path).parent.mkdir()
-            (self.root / path).write_text(
-                "#[test] fn a() {}\n#[test] fn b() {}\n#[test] #[ignore] fn c() { panic!() }\n")
+            '[workspace]\nmembers = ["postgres"]\n'
+            '[package]\nname = "fleetiq-server"\nversion = "1.0.0"\nedition = "2024"\n')
+        (self.root / "postgres/tests").mkdir(parents=True)
+        (self.root / "postgres/Cargo.toml").write_text(
+            '[package]\nname = "fleetiq-postgres"\nversion = "1.0.0"\nedition = "2024"\n')
+        (self.root / "src").mkdir()
+        (self.root / "tests").mkdir()
+        self.server = self.root / "src/lib.rs"
+        self.postgres = self.root / "postgres/tests/alert_lifecycle.rs"
+        self.server.write_text("""
+            #[test] fn a() {}
+            #[test] #[ignore] fn c() { panic!() }
+            mod tcp_ingestion { mod tests { mod measured {
+                #[test] fn measured_bounded_tcp_envelope() {
+                    std::fs::create_dir_all("target/ingestion-measurements").unwrap();
+                    std::fs::write("target/ingestion-measurements/sample.json",
+                        r#"{"schema":"fleetiq.ingestion-measurement.v1"}"#).unwrap();
+                }
+            } } }
+        """)
+        self.postgres.write_text("""
+            mod measured {
+                #[test] fn measured_retained_history_selection() {
+                    std::fs::create_dir_all("../target/alert-selection-measurements").unwrap();
+                    std::fs::write("../target/alert-selection-measurements/sample.json",
+                        r#"{"schema":"fleetiq.alert-selection-measurement.v1"}"#).unwrap();
+                }
+            }
+            #[test] fn z() {}
+        """)
+        (self.root / "tests/other.rs").write_text(
+            "#[test] fn a() {}\n#[test] fn b() {}\n#[test] #[ignore] fn c() { panic!() }\n")
         (self.root / "tests/empty.rs").write_text("")
         subprocess.run(["cargo", "generate-lockfile"], cwd=self.root, env=self.env, check=True)
 
@@ -48,20 +78,45 @@ class Shards(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, proc.stderr)
 
     def test_failed_process_retains_diagnostic_and_emits_no_receipt(self):
-        (self.root / "src/lib.rs").write_text('#[test] fn fail() { panic!("fixture failure") }')
+        self.server.write_text(self.server.read_text() + '#[test] fn fail() { panic!("fixture failure") }')
         self.cli("build", "archive")
         self.env["MANIFEST_SHA256"] = digest(self.root / "archive/manifest.json")
         shutil.rmtree(self.root / "target")
         self.cli("run", "archive", "baseline", "failed", error="fixture failure")
         self.assertFalse((self.root / "failed/result.json").exists())
 
+    def test_ignored_measured_fixture_rejected(self):
+        self.postgres.write_text(self.postgres.read_text().replace("#[test] fn measured", "#[test] #[ignore] fn measured"))
+        self.cli("build", "archive", error="missing or ignored measured fixture")
+
+    def test_missing_measured_fixture_rejected(self):
+        self.server.write_text(self.server.read_text().replace("measured_bounded_tcp_envelope", "renamed"))
+        self.cli("build", "archive", error="missing or ignored measured fixture")
+        self.assertFalse((self.root / "archive/manifest.json").exists())
+
+    def test_version_must_match_policy(self):
+        self.config.write_text('nextest-version = "0.9.1"\n[profile.ci]\nretries = 0\n')
+        self.cli("build", "archive", error="wrong Nextest version")
+
+    def test_baseline_requires_both_measurements(self):
+        with self.config.open("a") as policy:
+            policy.write('default-filter = "not test(measured_retained_history_selection)"\n')
+        self.cli("build", "archive")
+        self.env["MANIFEST_SHA256"] = digest(self.root / "archive/manifest.json")
+        shutil.rmtree(self.root / "target")
+        self.cli("run", "archive", "baseline", "failed", error="missing baseline measurement")
+        self.assertFalse((self.root / "failed/result.json").exists())
+
     def test_inventory(self):
         self.cli("build", "archive")
         manifest = json.loads((self.root / "archive/manifest.json").read_text())
         self.assertEqual(manifest["inventory"], {
-            "fixture": {"a": False, "b": False, "c": True},
-            "fixture::other": {"a": False, "b": False, "c": True},
-            "fixture::empty": {},
+            "fleetiq-server": {"a": False, "c": True,
+                               "tcp_ingestion::tests::measured::measured_bounded_tcp_envelope": False},
+            "fleetiq-postgres::alert_lifecycle": {"measured::measured_retained_history_selection": False,
+                                                  "z": False},
+            "fleetiq-server::other": {"a": False, "b": False, "c": True},
+            "fleetiq-server::empty": {},
         })
 
         self.env["MANIFEST_SHA256"] = digest(self.root / "archive/manifest.json")
@@ -76,13 +131,22 @@ class Shards(unittest.TestCase):
             self.cli("run", "archive", part, part)
             result = self.root / part / "result.json"
             self.env[f"RESULT_{part.upper()}_SHA256"] = digest(result)
-            passed = json.loads(result.read_text())["passed"]
-            self.assertEqual(len(passed), 4 if part == "baseline" else 2)
+            receipt = json.loads(result.read_text())
+            self.assertEqual(len(receipt["measurements"]), 2 if part == "baseline" else 1)
+            passed = receipt["passed"]
+            self.assertEqual(len(passed), 6 if part == "baseline" else 3)
             self.assertTrue(all(name != "c" for _, name in passed))
 
         (self.root / "archive/tests.tar.zst").unlink()
         verify = ("verify", "archive", "1", "2", "baseline")
         self.cli(*verify)
+        evidence = self.root / "baseline/ingestion-measurements/sample.json"
+        sample = evidence.read_text()
+        evidence.unlink()
+        self.cli(*verify, error="expected one ingestion measurement")
+        evidence.write_text(sample + " ")
+        self.cli(*verify, error="tampered evidence")
+        evidence.write_text(sample)
         path = self.root / "1/result.json"
         original = json.loads(path.read_text())
         path.write_text("{}")
@@ -90,9 +154,9 @@ class Shards(unittest.TestCase):
         second = json.loads((self.root / "2/result.json").read_text())
         passed = original["passed"]
         for edits, error in [
-            ({"passed": passed[:-1]}, "coverage"),
+            ({"passed": [case for case in passed if case[1] != "a"]}, "coverage"),
             ({"passed": passed + passed}, "duplicate"),
-            ({"passed": second["passed"]}, "overlap"),
+            ({"passed": passed + [next(case for case in second["passed"] if "::" not in case[1])]}, "overlap"),
             ({"job": "shard-2"}, "wrong receipt"),
             ({"manifest_sha256": "0" * 64}, "wrong receipt"),
             ({}, None),
@@ -114,8 +178,12 @@ class Shards(unittest.TestCase):
         del self.env["NEEDS_JSON"]
         path.unlink()
         self.cli(*verify, error="missing")
-        manifest["context"]["attempt"] = "previous"
         metadata = self.root / "archive/manifest.json"
+        manifest["inventory"]["fleetiq-postgres::alert_lifecycle"].pop("measured::measured_retained_history_selection")
+        metadata.write_text(json.dumps(manifest))
+        self.env["MANIFEST_SHA256"] = digest(metadata)
+        self.cli(*verify, error="missing or ignored measured fixture")
+        manifest["context"]["attempt"] = "previous"
         metadata.write_text(json.dumps(manifest))
         self.env["MANIFEST_SHA256"] = digest(metadata)
         self.cli(*verify, error="wrong producer")
