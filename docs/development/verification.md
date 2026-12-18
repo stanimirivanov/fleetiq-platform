@@ -428,7 +428,9 @@ main. Swatinem/rust-cache v2 includes compiler versions and environment
 key also binds OS, architecture, job and a digest of the toolchain, all Cargo
 manifests, locks, Cargo configuration, Nextest policy and generated workflow.
 This keeps compatibility inputs in the prefix even for fallback restores.
-The workflow digest covers the runner image label and pinned tool setup.
+The workflow digest covers the runner image label, pinned tool setup and
+step-level Cargo profile settings. A change to those settings invalidates
+the dependency cache even though the cache action runs before verification.
 The push paths track the same files. A workflow change also seeds new keys.
 
 Only a successful job on a main push may save its own entry. PRs and dispatches
@@ -445,6 +447,20 @@ trusted main push with matching inputs while GitHub retains it. Otherwise
 wait for a relevant change or bump the reviewed cache prefix and regenerate CI.
 Never enable PR writes to recover a missing cache.
 
+### Rust build profiles
+
+Only the verification steps in `rust-tests` and `rust-isolation` set
+`CARGO_PROFILE_TEST_DEBUG=line-tables-only`. Isolation also sets
+`CARGO_PROFILE_DEV_DEBUG=line-tables-only` so its initial locked build and
+subsequent tests can share dependencies within the fresh target. These
+settings retain source lines for backtraces and leave debug assertions and
+overflow checks enabled. Use local defaults for full debugger type and
+variable information. Tool installs, static checks, coverage instrumentation,
+mutation pilots and release builds retain their existing profiles.
+
+See the [local comparison and rollback criteria](rust-build-costs.md).
+Use hosted measurements below for CI wall time and cache transfer costs.
+
 ### Hosted Rust cache measurements
 
 Use Node and authenticated GitHub CLI with Actions read access while logs are
@@ -457,7 +473,7 @@ node scripts/measure-rust-cache.mjs 50147841543/1 50166548254/1 50230177845/1
 ```
 
 The Actions list shows the PR number and title, the main cache warm with
-the head commit message, or the requested manual pilot. These labels do
+the workflow run number, or the requested manual pilot. These labels do
 not determine what runs or which source gets checked out.
 
 The output separates the API's `headSha` from `testedSha`. For PRs the
