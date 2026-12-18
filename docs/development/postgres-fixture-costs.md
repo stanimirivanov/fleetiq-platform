@@ -93,6 +93,8 @@ sorted (binary ID, test name, ignored) triples from list JSON.
 `cargo nextest show-config test-groups --profile ci` showed A with all
 773 runnable cases under postgres and B with 733 there plus 40 under pure.
 The 52 timed names also matched between policies and environments.
+The coverage comparison used the test inventory, ignored status and selected
+test names. We did not compare code coverage.
 
 Run order was ABBAAB in the clone and BAABBA without harness. Throughput
 is 52 divided by median seconds. The final four columns are maxima across

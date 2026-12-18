@@ -1,6 +1,8 @@
+export const testJob = "Rust application tests";
+
 /** Only the designated job in this exact attempt can attest to the PR checkout. */
 export function prCheckout(run, jobs) {
-  const tests = jobs.filter((job) => job.name === "Rust application tests");
+  const tests = jobs.filter((job) => job.name === testJob);
   if (tests.length !== 1) return;
   const [job] = tests;
   const legacy = "Check out source";

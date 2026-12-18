@@ -1,9 +1,8 @@
-import { prCheckout } from './ci-checkout.mjs';
+import { prCheckout, testJob } from './ci-checkout.mjs';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { stripVTControlCharacters } from 'node:util';
 
-const testJob = 'Rust application tests';
 const staticJob = 'Rust static checks';
 const seconds = (start, end) => (Date.parse(end) - Date.parse(start)) / 1000;
 const duration = (item) => seconds(item.started_at, item.completed_at);
