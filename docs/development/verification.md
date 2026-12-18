@@ -329,11 +329,10 @@ handling and retention remain governed by the workflow and GitHub settings.
 
 ## CI and contributor handoff
 
-The CI workflow runs only on pull requests to conserve this private repository's
-GitHub Actions credits. Merging to main does not start a duplicate run. Direct
-pushes to main are not validated by this workflow; passing PR checks remain the
-merge-validation boundary. Other workflows and repository branch rules are
-configured separately.
+Pull requests run the required merge checks. Pushes to main that change Rust
+cache inputs run only the static and application test jobs to populate trusted
+dependency caches. Other main pushes do not trigger CI. Manual dispatch runs
+the selected advisory pilot. Branch rules are configured separately.
 
 CI invokes the same architecture, supply-chain, Rust, release-worker, OpenAPI
 and FizzBee groups after prerequisite setup. The **FizzBee model checks** PR job owns the
@@ -423,19 +422,106 @@ OpenAPI jobs use `pnpm install --frozen-lockfile` and the local locked CLI.
 Their explicit pnpm cache is keyed by `pnpm-lock.yaml`; implicit npm cache
 detection is disabled. Cache hits must never skip installation or verification.
 Only the package store is cached, not node_modules or acceptance reports.
-The Rust job uses Swatinem/rust-cache for registries and dependency build artifacts.
-Its Rust environment hash includes toolchain, Cargo manifests/lockfile and configuration;
-explicit inputs additionally isolate OS, architecture, execution policy, flags and target.
-Only explicit debug build, deps and fingerprint directories are cached; whole-target
-caching is disabled, excluding tools, Nextest output and verification reports.
-Workspace crates and installed binaries are excluded. PRs restore existing cache
-entries and never save them. The save condition remains restricted to successful
-main pushes, which the PR-only workflow no longer schedules. Consequently, this
-workflow does not refresh trusted-main Rust caches; entries may expire and later
-runs may be cold. Alternate cache warming or PR-scoped writes require a separate
-review. Never cache acceptance reports or treat a cache hit as verification.
-The exact template rejects conditional checks, unreviewed cache inputs and PR cache writes. Docker BuildKit's existing locked
-build cache remains separate from GitHub Actions caches.
+The Rust static and application test jobs use the same job IDs on PRs and
+main. Swatinem/rust-cache v2 includes compiler versions and environment
+(including target, Rust and rustdoc flags) in its restore prefix. The explicit
+key also binds OS, architecture, job and a digest of the toolchain, all Cargo
+manifests, locks, Cargo configuration, Nextest policy and generated workflow.
+This keeps compatibility inputs in the prefix even for fallback restores.
+The workflow digest covers the runner image label and pinned tool setup.
+The push paths track the same files. A workflow change also seeds new keys.
+
+Only a successful job on a main push may save its own entry. PRs and dispatches
+only restore. The action prunes the workspace target against external packages
+before saving Cargo registry and Git caches and the explicit debug build, deps
+and fingerprint directories. Whole targets, harness outputs, workspace crates,
+installed binaries, credentials and evidence stay outside the cache. Isolation
+and release-worker jobs stay cold. Docker BuildKit caches remain separate.
+
+Every hit or miss runs the complete setup, migrations, verification and evidence
+steps. A cancelled producer, eviction or runner environment change can leave
+PRs cold until the next eligible push. To restore an expired entry, rerun a
+trusted main push with matching inputs while GitHub retains it. Otherwise
+wait for a relevant change or bump the reviewed cache prefix and regenerate CI.
+Never enable PR writes to recover a missing cache.
+
+### Hosted Rust cache measurements
+
+Use Node and authenticated GitHub CLI with Actions read access while logs are
+retained. This reads selected successful attempts without running workflows or
+writing their raw logs to disk.
+
+```sh
+node --test scripts/tests/measure-rust-cache.test.mjs
+node scripts/measure-rust-cache.mjs 50147841543/1 50166548254/1 50230177845/1
+```
+
+The output separates the API's `headSha` from `testedSha`. For PRs the
+workflow records the tested merge commit at the end of `display_title`
+(`at <40-digit SHA>`). Missing merge evidence stops measurement. For main
+pushes the tested revision is the push head. Match PR attempts by
+`testedSha` because the base can change while the PR head stays fixed.
+
+These three consecutive successful PR runs before #656 had zero exact hits
+or fallback restores in six attempts and no producer cost. Total runner time
+was 149.10 minutes. Times below are seconds except the last column. Pairs
+show tests/static. All Nextest runs skipped seven tests.
+
+| CI run | Queue | Restore | Post | Verification | First test build | Nextest (passed) | Elapsed | Runner min |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 516 | 5/20 | 1/3 | 1/0 | 558/200 | 237 | 301.292 (1270) | 627 | 45.98 |
+| 517 | 3/20 | 2/5 | 0/0 | 766/198 | 294 | 443.846 (1281) | 844 | 54.42 |
+| 518 | 8/7 | 1/3 | 0/0 | 800/197 | 315 | 458.739 (1288) | 884 | 48.70 |
+
+Queue includes startup until job start. Elapsed ends at the last active job.
+Both use run creation for first attempts and attempt start for reruns, which
+can omit initial scheduling delay. Runner time sums all non-skipped jobs
+before billing rounding. Restore and post step durations include lookup,
+cleanup and transfer overhead. A miss downloads no cache.
+Cargo profile durations include build overhead. The first test profile precedes Nextest,
+whose summary excludes doctests. Static verification includes all checks.
+Inspect missing summaries, empty profiles and unknown cache outcomes in the
+original logs before drawing conclusions.
+
+The historical revisions differ. Use this procedure to measure the effect after rollout.
+
+1. Record a complete cold PR attempt using the new workflow and fresh keys.
+   Confirm misses in both jobs, no save on the PR, and no cache step in
+   isolation. Inspect the cache list by ref and post logs for writes.
+2. After the corresponding successful main push, verify both cache entries
+   on main and record the producer attempt. With maintainer authorization,
+   rerun **all** jobs of the same PR at the same merge SHA after warming.
+   Check runner image, toolchain, flags and keys for equivalence. Classify
+   exact hits and fallback restores separately. A fallback after changing a
+   compatibility input is a failed invalidation check.
+3. Pass the cold, producer and warm `RUN_ID/ATTEMPT` arguments together.
+   Compare the PR attempts and report the producer separately. Charge its
+   full runner time once per warming cycle when comparing warm PRs against
+   equivalent cold PRs. Record all producer retries and failures separately
+   from successful samples using job timestamps. Compare test counts,
+   skips, evidence, gate conclusions and failure controls. Revert the cache
+   changes if isolation, invalidation, write boundaries or failure detection
+   regress. Reassess warming if aggregate runner cost outweighs savings.
+
+Before claiming success, record these controls alongside the run IDs and
+tested revisions. Use an authorized test PR and dispatch for the checks.
+
+- Start from a confirmed warm PR. Add a unique comment to
+  `.config/nextest.toml` alone, then compare both jobs' restore logs with
+  the warm attempt. Expect new key prefixes, two misses and complete
+  verification. Neither job may fall back to its previous entry. Restore
+  the original file and confirm the original keys return.
+- Before and after the changed PR and a manual coverage dispatch on the
+  same branch, list cache IDs, refs, keys and creation times with
+  `gh api --paginate 'repos/stanimirivanov/fleetiq-platform/actions/caches?per_page=100' --jq '.actions_caches[] | [.id,.ref,.key,.created_at] | @tsv'`.
+  Inspect the restore and post steps for each active Rust cache action.
+  Record disabled saves and no new Rust entries for the PR merge ref or
+  dispatch branch. Check that the changed keys also remain absent on main.
+  As a positive control, correlate both successful producer saves with new
+  entries on `refs/heads/main` for fresh keys. Missing logs or inconclusive
+  cache listings leave the write boundary unverified.
+
+Hosted warm results and net savings require the trusted producer run.
 
 ### Diagnose, repair, and qualify
 
