@@ -117,6 +117,11 @@ def fixture(binary, name, test="pilot_fixture"):
         raise RuntimeError(f"test missing: {test}")
 
 
+def migrate(binaries, name):
+    # Both targets embed the same fleetiq_postgres::MIGRATOR, so either can run migrations.
+    fixture(binaries["health"], name, "pilot_migrate")
+
+
 def snapshot(name):
     # Include object definitions, owners, grants, seed rows and sequence state.
     # A job-specific restrict key makes the two local dumps comparable. Never restore them.
@@ -138,7 +143,7 @@ def snapshot(name):
 
 def verify(binaries, source, fail_fixture):
     with database() as fresh:
-        fixture(binaries["health"], fresh, "pilot_migrate")
+        migrate(binaries, fresh)
         expected = snapshot(fresh)
     if snapshot(source) != expected:
         raise RuntimeError("template differs from fresh migration")
@@ -172,7 +177,7 @@ def trial(binaries, source, workers):
         start = monotonic()
         with database(source) as name:
             if source == "template1":
-                fixture(binaries["health"], name, "pilot_migrate")
+                migrate(binaries, name)
             provisioned = monotonic()
             fixture(binary, name)
         return provisioned - start
@@ -189,7 +194,7 @@ def trial(binaries, source, workers):
 def pilot(binaries, fail_fixture):
     start = monotonic()
     with database() as source:
-        fixture(binaries["health"], source, "pilot_migrate")
+        migrate(binaries, source)
         print(f"prepare_s={monotonic() - start:.3f}", flush=True)
         start = monotonic()
         verify(binaries, source, fail_fixture)
