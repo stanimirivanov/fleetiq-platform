@@ -1,3 +1,4 @@
+import { prCheckout } from './ci-checkout.mjs';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { stripVTControlCharacters } from 'node:util';
@@ -57,7 +58,7 @@ export function measure(attempt, api = read) {
     throw new Error('Require a successful attempt with complete job metadata');
   }
   const testedSha = run.event === 'pull_request'
-    ? run.display_title?.match(/ at ([0-9a-f]{40})$/)?.[1]
+    ? prCheckout(run, jobs)?.sha
     : run.head_sha;
   if (!testedSha) throw new Error(`Missing tested SHA for ${attempt}`);
   const active = jobs.filter((job) => job.conclusion !== 'skipped');

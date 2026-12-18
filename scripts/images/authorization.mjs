@@ -1,4 +1,5 @@
 /** Read-only checks bind human maintainer authorization to the exact reviewed source. */
+import { prCheckout } from "../ci-checkout.mjs";
 import { ensure, REPOSITORY, SHA } from "./policy.mjs";
 export function validateRequest(request, main) {
   ensure(
@@ -31,7 +32,12 @@ export function validateMaintainer(permission, actor) {
     permission: permission.permission,
   };
 }
-export function validateMergedCi(pulls, runs, revision) {
+function latestPrRun(runs, head) {
+  return runs.workflow_runs
+    ?.filter((x) => x.head_sha === head && x.event === "pull_request")
+    .sort((a, b) => b.id - a.id || b.run_attempt - a.run_attempt)[0];
+}
+export function validateMergedCi(pulls, runs, revision, page) {
   const pr = pulls.find(
     (x) =>
       x.merged_at &&
@@ -40,26 +46,23 @@ export function validateMergedCi(pulls, runs, revision) {
       x.head?.repo?.full_name === REPOSITORY,
   );
   ensure(pr, "Source must be a merged repository PR targeting main.");
-  const latest = runs.workflow_runs
-    ?.filter((x) => x.head_sha === pr.head.sha && x.event === "pull_request")
-    .sort((a, b) => b.id - a.id || b.run_attempt - a.run_attempt)[0];
-  const prefix =
-    "FleetIQ PR " + pr.number + " from " + pr.head.sha + " to main at ";
-  const testedRevision = latest?.display_title?.startsWith(prefix)
-    ? latest.display_title.slice(prefix.length)
-    : "";
+  const latest = latestPrRun(runs, pr.head.sha);
+  ensure(page.total_count === page.jobs.length, "Incomplete CI jobs.");
+  const checkout = latest && prCheckout(latest, page.jobs);
   ensure(
     latest?.status === "completed" &&
       latest.conclusion === "success" &&
       latest.path === ".github/workflows/ci.yml" &&
-      SHA.test(testedRevision),
+      checkout?.number === pr.number &&
+      checkout.base === "main" &&
+      SHA.test(checkout.sha),
     "The latest PR CI run must have passed.",
   );
   return {
     pull_request: pr.number,
     ci_run: latest.id,
     tested_head: pr.head.sha,
-    tested_revision: testedRevision,
+    tested_revision: checkout.sha,
   };
 }
 /** The PR merge checkout must contain exactly the eventual merged source bytes. */
@@ -138,7 +141,12 @@ export async function authorize() {
       pr.head.sha +
       "&per_page=100",
   );
-  const ci = validateMergedCi(pulls, runs, request.revision);
+  const latest = latestPrRun(runs, pr.head.sha);
+  ensure(latest, "No PR CI run found.");
+  const page = await github(
+    `actions/runs/${latest.id}/attempts/${latest.run_attempt}/jobs?per_page=100`,
+  );
+  const ci = validateMergedCi(pulls, runs, request.revision, page);
   const tested = await github("git/commits/" + ci.tested_revision);
   const testedTree = validateTestedTree(main, tested, ci.tested_revision);
   return {

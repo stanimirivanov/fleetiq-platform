@@ -456,10 +456,17 @@ node --test scripts/tests/measure-rust-cache.test.mjs
 node scripts/measure-rust-cache.mjs 50147841543/1 50166548254/1 50230177845/1
 ```
 
+The Actions list shows the PR number and title, the main cache warm with
+the head commit message, or the requested manual pilot. These labels do
+not determine what runs or which source gets checked out.
+
 The output separates the API's `headSha` from `testedSha`. For PRs the
-workflow records the tested merge commit at the end of `display_title`
-(`at <40-digit SHA>`). Missing merge evidence stops measurement. For main
-pushes the tested revision is the push head. Match PR attempts by
+successful checkout step in **Rust application tests** records the PR number,
+head, base branch and tested merge SHA. Only the exact requested attempt
+qualifies. Historical attempts with the old `Check out source` step require
+the full machine-generated `FleetIQ PR … from … to … at …` run name.
+Missing or ambiguous evidence stops measurement. For main pushes the tested
+revision is the push head. Match PR attempts by
 `testedSha` because the base can change while the PR head stays fixed.
 
 These three consecutive successful PR runs before #656 had zero exact hits

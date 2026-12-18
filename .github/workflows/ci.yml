@@ -3,9 +3,9 @@
 # Edit structure via the template and cargo xtask verify --write-ci; update action tags in the workflow.
 name: CI
 run-name: >-
-  ${{ github.event_name == 'push' && format('FleetIQ Rust cache warm at {0}', github.sha)
-  || format('FleetIQ PR {0} from {1} to {2} at {3}', github.event.pull_request.number,
-  github.event.pull_request.head.sha, github.event.pull_request.base.ref, github.sha) }}
+  ${{ github.event_name == 'pull_request' && format('PR #{0} · {1}', github.event.pull_request.number, github.event.pull_request.title)
+  || github.event_name == 'push' && format('Warm main Rust cache · {0}', github.event.head_commit.message)
+  || format('Manual pilot · {0}', inputs.pilot) }}
 
 on:
   pull_request:
@@ -221,7 +221,11 @@ jobs:
 
     steps:
       - &rust-checkout
-        name: Check out source
+        # The Rust application tests job records the exact PR checkout for publication and measurement.
+        name: >-
+          ${{ github.event_name == 'pull_request' && format('FleetIQ PR {0} from {1} to {2} at {3}',
+          github.event.pull_request.number, github.event.pull_request.head.sha,
+          github.event.pull_request.base.ref, github.sha) || 'Check out source' }}
         uses: actions/checkout@v7
         with:
           persist-credentials: false
