@@ -1030,7 +1030,8 @@ execution cannot produce a passing test. See the
 ## Nightly models
 
 These are [T3 specialized checks](harness.md#cost-and-timing-tiers). The Nightly
-models `explore` job owns the runner contracts, exploration and trace replay.
+models `explore` job runs the runner contracts, exploration and trace replay.
+Ordinary Linux harness tests also enforce the runner and audit contracts.
 The Nightly models audit workflow checks scheduled completion.
 
 [Scheduled exploration](../../.github/workflows/nightly-models.yml) starts at
@@ -1040,18 +1041,26 @@ from the Actions run ID and records it before starting. The same run ID
 retains its seeds on rerun. No user-supplied revision, test filter, trial
 count or database is accepted by Actions.
 
-For each of two consecutive seeds the [runner](../../scripts/nightly-models.py)
-checks five strict-text and seven aggregate properties. A clean run requires
-256 passing generation cases per property (6,144 total), the resolved seed,
-the default backend, disabled database, strict nondeterminism, generation,
-targeting, shrinking and failure blobs. Shrinking can require additional
+For each of two consecutive seeds the [runner](../../harness/xtask/src/verification/nightly.rs)
+compares the [reviewed names](../../harness/xtask/src/verification/nightly/evidence.rs)
+with both libtest discovery and serial outcomes. Add each new strict-text or
+aggregate property to that inventory in the same review. Duplicates, ignored
+cases, substitutions and omissions fail. Hegel 0.54.7 keeps its settings
+private, so a tested adapter reads its resolved Debug settings and generation
+statistics. A clean run requires 256 passing generation cases per property,
+the resolved seed, the default backend, disabled database, strict
+nondeterminism, generation, targeting, shrinking and failure blobs. Shrinking can require additional
 calls on failure. Ordinary tests retain seed 652 and 128 cases. The three
 [frozen first-receipt tests](../../harness/model-based-testing/first-receipt/README.md)
 then use fresh migrated SQLx databases for exact retry, collision and the
-deliberately misclassified retry. No model generator runs here.
+deliberately misclassified retry. The tests emit JSON observations and first
+mismatches. The harness independently checks all four steps and projects
+only reviewed fields and values into evidence. No model generator runs here.
 
 Each property suite has four minutes per seed and PostgreSQL has twelve
-minutes including compilation. GNU timeout allows ten seconds for shutdown.
+minutes. Each budget includes compilation, discovery and execution. On timeout
+the Linux harness signals the process group, allows ten seconds for shutdown,
+then kills remaining members. Each child has an 8 MiB combined output limit.
 A nonzero exit, timeout, missing evidence or unexpected outcome fails the
 run. Other suites continue within the 32-minute job limit. The seven-day
 artifact contains only `target/nightly-models/report.json`. Check its status,
@@ -1065,13 +1074,13 @@ incomplete evidence as a failure. Raw output stays out of logs and artifacts.
 Choose **Actions → Nightly models → Run workflow** on main and enter the
 recorded base seed (decimal 1 through 4294967294, no leading zeros). This
 tests current main. To reproduce the original revision, use a clean checkout
-of its recorded SHA on Linux with the pinned Rust toolchain, GNU timeout,
-Python 3 and `DATABASE_URL` set to disposable PostgreSQL 18.6 with permission
+of its recorded SHA on Linux with the pinned Rust toolchain and
+`DATABASE_URL` set to disposable PostgreSQL 18.6 with permission
 to create databases. Substitute the recorded seed for 664.
 
 ```bash
-python3 -B -m unittest scripts/tests/test_nightly_models.py
-SQLX_OFFLINE=true python3 scripts/nightly-models.py run 664
+cargo test --locked --manifest-path harness/Cargo.toml --test nightly_models
+SQLX_OFFLINE=true cargo xtask nightly-models 664
 ```
 
 SQLx uses checked-in query metadata for compilation and live PostgreSQL for
@@ -1093,6 +1102,6 @@ or the Actions API is unavailable. A manual success cannot clear a missed
 schedule. The owner should subscribe to failed Actions notifications, check
 the run history for delays or cancellations and replay missing coverage.
 If both schedules stop, check independently with an authenticated
-`python3 scripts/nightly-models.py audit` after the deadline. To roll back,
+GitHub CLI and `bash harness/nightly-models-audit.sh` after the deadline. To roll back,
 disable both advisory workflows and revert the change through review. No
 application deployment or persisted data migration is required.

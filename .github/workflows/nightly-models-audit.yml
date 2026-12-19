@@ -18,4 +18,4 @@ jobs:
       - name: Require today's successful scheduled exploration
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/nightly-models.py audit
+        run: bash harness/nightly-models-audit.sh

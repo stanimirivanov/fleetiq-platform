@@ -13,6 +13,14 @@ use std::{env, process::ExitCode};
 fn main() -> ExitCode {
     match cli::parse(env::args().skip(1)) {
         Ok(cli::Command::Architecture) => run_architecture_check(),
+        #[cfg(target_os = "linux")]
+        Ok(cli::Command::NightlyModels(seed)) => match verification::nightly::run(&seed) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(message) => {
+                eprintln!("{message}");
+                ExitCode::FAILURE
+            }
+        },
         Ok(cli::Command::Repository) => run_repository_check(),
         Ok(cli::Command::Executables { base }) => {
             let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
@@ -165,6 +173,7 @@ fn print_usage() {
         "FleetIQ repository tasks\n\n\
          Usage:\n\
            cargo xtask architecture           Verify dependency ownership and inherited lints\n\
+           cargo xtask nightly-models SEED   Run bounded property and PostgreSQL replay on Linux\n\
            cargo xtask repository             Verify documentation and repository policy\n\
            cargo xtask executables --base REV  Verify executable registrations\n\
            cargo xtask migrations --base REV  Protect published migrations\n\

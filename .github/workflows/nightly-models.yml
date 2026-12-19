@@ -37,14 +37,14 @@ jobs:
         with:
           persist-credentials: false
       - name: Check nightly runner contracts
-        run: python3 -B -m unittest scripts/tests/test_nightly_models.py
+        run: cargo test --locked --manifest-path harness/Cargo.toml --test nightly_models
       - name: Explore domain properties and replay migrated SQLx traces
         env:
           BASE_SEED: ${{ inputs.seed }}
           DATABASE_URL: postgres://fleetiq:fleetiq-ci@localhost:5432/fleetiq
           SQLX_OFFLINE: 'true'
           CARGO_PROFILE_TEST_DEBUG: line-tables-only
-        run: python3 scripts/nightly-models.py run "$BASE_SEED"
+        run: cargo xtask nightly-models "$BASE_SEED"
       - name: Publish sanitized witnesses
         if: always()
         uses: actions/upload-artifact@v7

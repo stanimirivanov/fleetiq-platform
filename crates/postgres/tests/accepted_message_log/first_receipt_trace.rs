@@ -38,6 +38,7 @@ async fn rejects_incorrect_contested_retry_outcome(pool: PgPool) -> Result<(), B
     };
     assert!(error.to_string().starts_with("model mismatch at step 3:"));
     eprintln!("negative control rejected: {error}");
+    eprintln!("FleetIQ control rejected");
     Ok(())
 }
 
@@ -66,6 +67,10 @@ async fn replay(pool: &PgPool, fixture: &str) -> Result<(Value, Value), Box<dyn 
     )
     .await
     .map_err(|_| "receipt trace timed out")??;
+    eprintln!(
+        "FleetIQ trace {}",
+        json!({"states": observed, "duration_ms": started.elapsed().as_millis()})
+    );
     for (index, (step, actual)) in states.iter().zip(&observed).enumerate() {
         check_state(index, step, actual)?;
     }
@@ -191,6 +196,10 @@ fn pending_state(phase: &str, retry_kind: &str, receipt: &str) -> Value {
 fn check_state(index: usize, step: &Value, actual: &Value) -> Result<(), Box<dyn Error>> {
     let expected = step.get("state").ok_or("trace step has no state")?;
     if expected != actual {
+        eprintln!(
+            "FleetIQ mismatch {}",
+            json!({"step": index, "expected": expected, "observed": actual})
+        );
         return Err(format!(
             "model mismatch at step {index}: expected {expected}, observed {actual}"
         )

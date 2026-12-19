@@ -188,6 +188,7 @@ pub(super) const PACKAGE_POLICIES: &[ExternalPackagePolicy] = &[
             "percent-encoding",
             "proc-macro2",
             "pulldown-cmark",
+            "rustix",
             "serde_json",
             "sha2",
             "syn",
