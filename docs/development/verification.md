@@ -277,17 +277,21 @@ prints the checksum and version, followed by the result for each model.
 ## Execution and result semantics
 
 Local acceptance runs at most two checks at once. After the shared source,
-trusted-base, CI and tool probes, application Clippy runs alongside a sequence
-of four compiled xtask checks. Migrations reads Git and SQL files, the secrets
-scan and its fixtures use Gitleaks in turn, and SQL style uses the pinned
-formatter. These checks do not build with Cargo or access PostgreSQL. Clippy
-has exclusive use of the Cargo target and online SQLx connection during this
-phase. The limit applies to commands, not each tool's internal workers.
+trusted-base, CI and tool probes, the repository and architecture checks finish
+in order before any database-backed checks start. Application Clippy then runs
+alongside four compiled xtask checks. The migrations check reads Git and SQL
+files, the secrets scan and its fixtures use Gitleaks in turn, and SQL style
+uses the pinned formatter. These checks do not build with Cargo or access
+PostgreSQL. Clippy has exclusive use of the Cargo target and online SQLx
+connection during this phase. The limit applies to commands, not each tool's
+internal workers.
 
 Both lanes finish before the remaining checks run in inventory order. This
 keeps Cargo metadata, package caches, advisory fetches, SQLx preparation,
 tests and documentation builds separate. Focused groups, hooks, application
 isolation, coverage and mutation measurements retain their serial coordinator.
+If the worker thread cannot start, the runner executes all remaining checks
+serially in inventory order without repeating the two structural checks.
 For a constrained host or to diagnose contention, run
 `cargo xtask verify --group acceptance --base origin/main --serial` to execute
 the same twenty checks in inventory order.
