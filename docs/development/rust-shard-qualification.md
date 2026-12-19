@@ -152,16 +152,26 @@ for app, iso in zip(rows[::2], rows[1::2], strict=True):
     assert iso['cache'] == 'off' and app['cache'] == ('miss' if app['pair'] == '1' else 'exact')
     groups['app'].append(measure(app))
     groups['iso'].append(measure(iso))
-    b, c, old, new, archive = zip(groups['app'][-1], groups['iso'][-1])
-    both = max(b), max(c), sum(old), sum(new), sum(archive)
+    full_elapsed, candidate_elapsed, full_cost, candidate_cost, archive_cost = zip(
+        groups['app'][-1], groups['iso'][-1]
+    )
+    both = (
+        max(full_elapsed), max(candidate_elapsed),
+        sum(full_cost), sum(candidate_cost), sum(archive_cost),
+    )
     groups['both'].append(both)
     if app['load'].startswith('burst'):
         groups['burst'].append(both)
 
 for scope, group in groups.items():
     if group:
-        b, c, old, new, archive = zip(*group)
-        print(scope, len(b), median(b), median(c), median(x - y for x, y in zip(b, c)),
-              p90(b), p90(c), sum(old), sum(new), sum(old) + sum(new) + sum(archive))
+        full_elapsed, candidate_elapsed, full_cost, candidate_cost, archive_cost = zip(*group)
+        print(
+            scope, len(full_elapsed), median(full_elapsed), median(candidate_elapsed),
+            median(x - y for x, y in zip(full_elapsed, candidate_elapsed)),
+            p90(full_elapsed), p90(candidate_elapsed),
+            sum(full_cost), sum(candidate_cost),
+            sum(full_cost) + sum(candidate_cost) + sum(archive_cost),
+        )
 PYTHON
 ```
