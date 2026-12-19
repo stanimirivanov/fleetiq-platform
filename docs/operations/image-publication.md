@@ -131,6 +131,36 @@ Compose use this command; Kubernetes can use the same HTTP endpoint directly.
 Inspect runtime inventories through `migration-inventory`; do not expect a
 shell or diagnostic tools inside the production container.
 
+### CVE-2026-146838 assessment (19 December 2026)
+
+[Debian tracks CVE-2026-146838](https://security-tracker.debian.org/tracker/CVE-2026-146838)
+as vulnerable in the pinned Trixie package, with no stable fix listed.
+The issue concerns wide-character conversion under a locale whose maximum
+character width is understated. CP1255 is used by `yi_US`. Debian lists no
+locale using CP1258.
+
+The amd64 image includes both gconv modules. An isolated check with the
+image loader and libraries could open both encodings with `iconv_open`.
+The process started in the C locale. No compiled `yi_US` locale or locale
+archive was present, and selecting `yi_US` or `yi_US.CP1255` failed even
+with `LANG=yi_US.CP1255`. The image sets no locale override. Neither the
+server nor the three protocol executors directly import `setlocale`,
+`newlocale`, `uselocale`, `wcrtomb`, `wcsrtombs` or `iconv_open`.
+No affected conversion path was identified in the shipped configuration.
+Reassess if native dependencies, locale data or runtime mounts change.
+
+The 18 December CI scan rated this HIGH. On 19 December, a supplemental
+all-severity scan of the rebuilt runtime with the same Trivy 0.76.0 pin
+reported MEDIUM, still affected, with no fixed version. The installed
+`libc6` version was unchanged. A passing HIGH/CRITICAL scan therefore
+does not establish that the package was patched.
+
+Keep publication blocked while the scan fails. Removing converter files alone
+leaves the affected package installed. Prefer a reviewed Trixie update through
+the checksummed overlay or a fixed Distroless digest. Keep package evidence
+intact and rerun full qualification. Debian's unstable fix would introduce a
+different libc release and is outside the reviewed Trixie runtime.
+
 ## Request an immutable publication
 
 After this implementation merges and the relevant PR CI passes:
@@ -245,7 +275,15 @@ A missing tool, incompatible source, invalid inventory, stale/failed scan or
 cleanup failure prevents success. Inspect the named stage and redacted reports;
 fix the cause and rerun the complete affected gate.
 
-Captured tool failures now retain only `failure.operation`, numeric or null
+The job prints the failing stage. For a failed scanner command with a report
+matching the runtime config, the log includes finding counts and up to five
+HIGH/CRITICAL entries. Each shows severity, CVE, package, installed version
+and reported fix. `fix=unavailable` means the scanner supplied no fixed version.
+Unsupported fields are redacted. Secret findings contribute only a count.
+Inspect `scan.json` in the qualification artifact for the full redacted report.
+A nonzero exit alone does not establish a vulnerability.
+
+Captured tool failures retain only `failure.operation`, numeric or null
 `failure.exitCode`, `failure.bounded` and an allowlisted `failure.category` in
 `qualification.json`. Categories distinguish storage exhaustion, unavailable
 Docker, registry authentication, network/timeout, image lookup, invalid mounts,

@@ -7,6 +7,7 @@ import {
   existsSync,
 } from "node:fs";
 import { join } from "node:path";
+import { ImageToolFailure } from "./failure.mjs";
 import { docker, containerUser } from "./process.mjs";
 import { validateScan, readJson, hash, ensure, DIGEST } from "./policy.mjs";
 export function redactScan(scan) {
@@ -20,6 +21,37 @@ export function redactScan(scan) {
       }));
   return scan;
 }
+// Trivy exits nonzero for both findings and operational errors. Never infer
+// findings from the exit code or print scanner output, paths or secret fields.
+function scanSummary(report) {
+  const examples = [];
+  let vulnerabilities = 0;
+  let secrets = 0;
+  const field = (value, pattern) =>
+    typeof value === "string" && pattern.test(value) ? value : "redacted";
+  const version = (value) => field(value, /^[0-9][A-Za-z0-9.+~_-]{0,63}$/u);
+  for (const result of report.Results ?? []) {
+    if (Array.isArray(result.Secrets)) secrets += result.Secrets.length;
+    if (!Array.isArray(result.Vulnerabilities)) continue;
+    for (const finding of result.Vulnerabilities) {
+      if (!["HIGH", "CRITICAL"].includes(finding?.Severity)) continue;
+      vulnerabilities++;
+      if (examples.length >= 5) continue;
+      const id = field(finding.VulnerabilityID, /^CVE-[0-9]{4}-[0-9]{4,12}$/u);
+      const name = field(finding.PkgName, /^[a-z0-9][a-z0-9.+-]{0,63}$/u);
+      const fix = finding.FixedVersion ? version(finding.FixedVersion) : "unavailable";
+      examples.push(
+        `${finding.Severity} ${id} ${name} ${version(finding.InstalledVersion)} fix=${fix}`,
+      );
+    }
+  }
+  if (!vulnerabilities && !secrets) return "";
+  return [
+    `Blocking vulnerabilities=${vulnerabilities}, secret findings=${secrets}. See scan.json.`,
+    ...examples,
+  ].join("\n");
+}
+
 export function prepareScanLayout(directory, artifact) {
   ensure(
     DIGEST.test(artifact?.manifest) &&
@@ -109,7 +141,7 @@ export async function scanRuntime(
         "--skip-version-check",
         "--no-progress",
       ],
-      { capture: false, timeout: 660_000 },
+      { timeout: 660_000 },
     );
   } catch (error) {
     failure = error;
@@ -117,10 +149,15 @@ export async function scanRuntime(
     const raw = join(privateOutput, "raw.json");
     if (existsSync(raw)) {
       try {
+        const report = redactScan(readJson(raw));
         writeFileSync(
           join(reports, "scan.json"),
-          JSON.stringify(redactScan(readJson(raw)), null, 2) + "\n",
+          JSON.stringify(report, null, 2) + "\n",
         );
+        if (failure instanceof ImageToolFailure && report.Metadata?.ImageID === artifact.config) {
+          const summary = scanSummary(report);
+          if (summary) failure.message += "\n" + summary;
+        }
       } finally {
         rmSync(raw);
       }

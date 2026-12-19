@@ -9,6 +9,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { scanRuntime } from "../scan.mjs";
+import { ImageToolFailure } from "../failure.mjs";
 import { layoutFixture } from "./fixtures.mjs";
 
 function scannerFixture(f) {
@@ -125,6 +126,70 @@ test("analysis errors, different images and malformed selectors cannot become a 
       if (mode === "analysis-error") assert.equal(s.calls.length, 1);
       if (["invalid-manifest", "wrong-descriptor"].includes(mode))
         assert.equal(s.calls.length, 0);
+    } finally {
+      f.cleanup();
+    }
+  }
+});
+
+test("failed scanner explains blockers without exposing secret matches or arbitrary fields", async () => {
+  const f = layoutFixture();
+  try {
+    const s = scannerFixture(f);
+    const finding = {
+      VulnerabilityID: "CVE-2026-146838", Severity: "HIGH",
+      PkgName: "libc6", InstalledVersion: "2.41-12+deb13u6",
+      Title: "private-title",
+    };
+    s.report.Results[0].Vulnerabilities = [
+      finding,
+      { ...finding, Severity: "CRITICAL", FixedVersion: "2.41-12+deb13u7" },
+      ...Array(10).fill({ ...finding, PkgName: "private\n::warning::", FixedVersion: "private text" }),
+    ];
+    s.report.Results[0].Secrets = [{ RuleID: "private-rule", Match: "private-match" }];
+    const failure = new ImageToolFailure("exec", 1, false, "command-failed");
+    await assert.rejects(
+      scanRuntime(f.directory, s.tools, s.artifact, s.resources, async (args) => {
+        await s.execute(args);
+        throw failure;
+      }),
+      (error) => {
+        assert.equal(error, failure);
+        assert.match(error.message, /HIGH CVE-2026-146838 libc6 2\.41-12\+deb13u6 fix=unavailable/);
+        assert.match(error.message, /CRITICAL .*fix=2\.41-12\+deb13u7/);
+        assert.match(error.message, /Blocking vulnerabilities=12, secret findings=1/);
+        assert.doesNotMatch(error.message, /private|::warning::/);
+        assert.equal(error.message.match(/CVE-/g).length, 5);
+        assert.equal(error.details.exitCode, 1);
+        return true;
+      },
+    );
+    assert.equal(s.calls.length, 1);
+    assert.ok(!existsSync(join(f.directory, "private-scan/raw.json")));
+  } finally {
+    f.cleanup();
+  }
+});
+
+test("scanner exit 1 alone or findings for a different image cannot diagnose the candidate", async () => {
+  for (const wrongImage of [false, true]) {
+    const f = layoutFixture();
+    try {
+      const s = scannerFixture(f);
+      if (wrongImage) {
+        s.report.Metadata.ImageID = "sha256:" + "b".repeat(64);
+        s.report.Results[0].Vulnerabilities = [{ Severity: "HIGH" }];
+      }
+      const failure = new ImageToolFailure("exec", 1, false, "command-failed");
+      const original = failure.message;
+      await assert.rejects(
+        scanRuntime(f.directory, s.tools, s.artifact, s.resources, async (args) => {
+          await s.execute(args);
+          throw failure;
+        }),
+        { message: original },
+      );
+      assert.ok(!existsSync(join(f.directory, "private-scan/raw.json")));
     } finally {
       f.cleanup();
     }
