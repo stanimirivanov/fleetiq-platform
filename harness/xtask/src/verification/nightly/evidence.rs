@@ -3,6 +3,7 @@
 mod hegel;
 mod trace;
 
+use super::Suite;
 use serde_json::{Map, Value};
 use std::collections::BTreeSet;
 
@@ -28,51 +29,66 @@ const TRACES: &[&str] = &[
     "first_receipt_trace::rejects_incorrect_contested_retry_outcome",
 ];
 
-pub(super) fn evaluate(suite: &str, seed: Option<u32>, listing: &str, body: &str) -> (bool, Value) {
+pub(super) fn evaluate(suite: Suite, listing: &str, body: &str) -> (Vec<&'static str>, Value) {
     let reviewed = match suite {
-        "strict_text_properties" => STRICT,
-        "aggregate_properties" => AGGREGATE,
-        "accepted_message_log" => TRACES,
-        _ => return (false, Value::Null),
+        Suite::StrictText(_) => STRICT,
+        Suite::Aggregate(_) => AGGREGATE,
+        Suite::FirstReceipt => TRACES,
     };
+    let mut reasons = Vec::new();
     let expected: BTreeSet<_> = reviewed.iter().copied().collect();
     let mut discovered = BTreeSet::new();
-    let mut ok = expected.len() == reviewed.len() && !expected.is_empty();
+    let mut discovery_ok = expected.len() == reviewed.len() && !expected.is_empty();
     for line in listing.lines() {
         if let Some(name) = line.strip_suffix(": test") {
-            ok &= discovered.insert(name);
+            discovery_ok &= discovered.insert(name);
         }
         if line.ends_with(": benchmark") {
-            ok = false;
+            discovery_ok = false;
         }
     }
-    ok &= discovered == expected;
+    if !discovery_ok || discovered != expected {
+        reasons.push("discovery_mismatch");
+    }
+    let mut inventory_ok = true;
+    let mut cases_ok = true;
     let summary = format!(
         "test result: ok. {} passed; 0 failed; 0 ignored;",
         expected.len()
     );
     let mut summaries = body.lines().filter(|line| line.starts_with("test result:"));
-    ok &= summaries.next().is_some_and(|s| s.starts_with(&summary)) && summaries.next().is_none();
+    let summary_ok =
+        summaries.next().is_some_and(|s| s.starts_with(&summary)) && summaries.next().is_none();
     let mut cases = Map::new();
     let text = format!("\n{body}");
     for block in text.split("\ntest ").skip(1) {
         let Some((name, output)) = block.split_once(" ... ") else {
             if !block.starts_with("result:") {
-                ok = false;
+                inventory_ok = false;
             }
             continue;
         };
         let Some(&known) = expected.get(name) else {
-            ok = false;
+            inventory_ok = false;
             continue;
         };
-        let (key, case) = if let Some(seed) = seed {
-            (known, hegel::property(output, seed))
-        } else {
-            trace::case(known, output)
+        let (key, case) = match suite {
+            Suite::StrictText(seed) | Suite::Aggregate(seed) => {
+                (known, hegel::property(output, seed))
+            }
+            Suite::FirstReceipt => trace::case(known, output),
         };
-        ok &= case.get("ok").and_then(Value::as_bool) == Some(true) && !cases.contains_key(key);
-        cases.insert(key.to_owned(), case);
+        cases_ok &= case.get("ok").and_then(Value::as_bool) == Some(true);
+        inventory_ok &= cases.insert(key.to_owned(), case).is_none();
     }
-    (ok && cases.len() == expected.len(), Value::Object(cases))
+    if !inventory_ok || cases.len() != expected.len() {
+        reasons.push("execution_mismatch");
+    }
+    if !summary_ok {
+        reasons.push("summary_mismatch");
+    }
+    if !cases_ok {
+        reasons.push("case_failed");
+    }
+    (reasons, Value::Object(cases))
 }

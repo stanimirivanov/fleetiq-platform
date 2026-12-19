@@ -9,17 +9,45 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub(super) fn capture(command: Command, deadline: Instant) -> io::Result<(i32, String)> {
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Failure {
+    Setup,
+    Launch,
+    Signal,
+    Capture,
+    OutputLimit,
+    Timeout,
+}
+
+impl Failure {
+    pub(super) fn report(&self) -> (&'static str, &'static str) {
+        match self {
+            Self::Setup => ("not-run", "capture_setup_failed"),
+            Self::Launch => ("not-run", "launch_failed"),
+            Self::Signal => ("failed", "signal"),
+            Self::Capture => ("failed", "capture_failed"),
+            Self::OutputLimit => ("failed", "output_limit"),
+            Self::Timeout => ("failed", "timeout"),
+        }
+    }
+}
+
+pub(super) fn capture(command: Command, deadline: Instant) -> Result<(i32, String), Failure> {
     bounded(command, deadline, Duration::from_secs(10))
 }
 
-fn bounded(mut command: Command, deadline: Instant, grace: Duration) -> io::Result<(i32, String)> {
-    let (reader, writer) = io::pipe()?;
+fn bounded(
+    mut command: Command,
+    deadline: Instant,
+    grace: Duration,
+) -> Result<(i32, String), Failure> {
+    let (reader, writer) = io::pipe().map_err(|_| Failure::Setup)?;
     let mut child = command
         .process_group(0)
-        .stdout(writer.try_clone()?)
+        .stdout(writer.try_clone().map_err(|_| Failure::Setup)?)
         .stderr(writer)
-        .spawn()?;
+        .spawn()
+        .map_err(|_| Failure::Launch)?;
     drop(command);
     let group = Pid::from_child(&child);
     let (send, recv) = mpsc::channel();
@@ -29,23 +57,29 @@ fn bounded(mut command: Command, deadline: Instant, grace: Duration) -> io::Resu
         let result = reader
             .take(LIMIT + 1)
             .read_to_end(&mut bytes)
+            .map_err(|_| Failure::Capture)
             .and_then(|size| {
                 if size as u64 > LIMIT {
-                    return Err(io::Error::other("nightly output limit exceeded"));
+                    return Err(Failure::OutputLimit);
                 }
 
                 // Leave the leader unreaped until after signalling, preventing PID reuse.
                 waitid(
                     WaitId::Pid(group),
                     WaitIdOptions::EXITED | WaitIdOptions::NOWAIT,
-                )?;
+                )
+                .map_err(|_| Failure::Capture)?;
                 Ok(bytes)
             });
         drop(send.send(result));
     });
     let outcome = recv.recv_timeout(deadline.saturating_duration_since(Instant::now()));
     if let Ok(Ok(bytes)) = outcome {
-        let code = child.wait()?.code().unwrap_or(-1);
+        let code = child
+            .wait()
+            .map_err(|_| Failure::Capture)?
+            .code()
+            .ok_or(Failure::Signal)?;
         return Ok((code, String::from_utf8_lossy(&bytes).into_owned()));
     }
     // A descendant can ignore TERM and keep stdout open after Cargo exits.
@@ -62,14 +96,14 @@ fn bounded(mut command: Command, deadline: Instant, grace: Duration) -> io::Resu
     } else {
         true
     };
-    child.wait()?;
+    child.wait().map_err(|_| Failure::Capture)?;
     if !drained {
-        return Err(io::Error::other("nightly pipes still open"));
+        return Err(Failure::Capture);
     }
     match outcome {
-        Err(mpsc::RecvTimeoutError::Timeout) => Ok((124, String::new())),
+        Err(mpsc::RecvTimeoutError::Timeout) => Err(Failure::Timeout),
         Ok(Err(error)) => Err(error),
-        _ => Err(io::Error::other("nightly capture failed")),
+        _ => Err(Failure::Capture),
     }
 }
 
@@ -89,7 +123,7 @@ mod tests {
         let mut command = Command::new("head");
         command.args(["-c", "8388609", "/dev/zero"]);
         let error = capture(command, Instant::now() + Duration::from_secs(10)).unwrap_err();
-        assert_eq!(error.to_string(), "nightly output limit exceeded");
+        assert_eq!(error, Failure::OutputLimit);
     }
 
     #[test]
@@ -97,13 +131,14 @@ mod tests {
         let mut command = Command::new("sh");
         command.args(["-c", "(trap '' TERM; exec sleep 30) & wait"]);
         let start = Instant::now();
-        let (exit, _) = bounded(
+        let failure = bounded(
             command,
             start + Duration::from_millis(250),
             Duration::from_millis(100),
         )
-        .unwrap();
-        assert_eq!(exit, 124);
+        .unwrap_err();
+        assert_eq!(failure, Failure::Timeout);
+        assert_eq!(failure.report(), ("failed", "timeout"));
         assert!(start.elapsed() < Duration::from_secs(5));
     }
 }

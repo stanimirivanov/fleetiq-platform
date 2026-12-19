@@ -79,13 +79,13 @@ pub(crate) fn run(raw: &str) -> Result<(), &'static str> {
             .map_err(|_| STORE)
     };
     for seed in [base, base + 1] {
-        for suite in ["strict_text_properties", "aggregate_properties"] {
+        for suite in [Suite::StrictText(seed), Suite::Aggregate(seed)] {
             checkpoint("incomplete", &runs)?;
-            runs.push(execute(suite, Some(seed)));
+            runs.push(execute(suite));
         }
     }
     checkpoint("incomplete", &runs)?;
-    runs.push(execute("accepted_message_log", None));
+    runs.push(execute(Suite::FirstReceipt));
     if runs.iter().all(|run| run["ok"] == true) {
         checkpoint("passed", &runs)
     } else {
@@ -94,54 +94,111 @@ pub(crate) fn run(raw: &str) -> Result<(), &'static str> {
     }
 }
 
-fn cargo(suite: &str, seed: Option<u32>, list: bool) -> Command {
-    let mut cmd = Command::new("cargo");
-    let package = if seed.is_some() {
-        "fleetiq-domain"
-    } else {
-        "fleetiq-postgres"
-    };
-    cmd.args(["test", "--locked", "-p", package, "--test", suite, "--"]);
-    if list {
-        cmd.arg("--list");
-    } else {
-        cmd.args(["--nocapture", "--test-threads=1"]);
-    }
-    for (name, _) in env::vars_os() {
-        if name.as_encoded_bytes().starts_with(b"HEGEL_")
-            || name.as_encoded_bytes().starts_with(b"FLEETIQ_HEGEL_")
-        {
-            cmd.env_remove(name);
-        }
-    }
-    if let Some(seed) = seed {
-        cmd.env("FLEETIQ_HEGEL_SEED", seed.to_string())
-            .env("HEGEL_STATISTICS", "1");
-    } else {
-        cmd.args(["--ignored", "first_receipt_trace::"]);
-    }
-    cmd
+#[derive(Clone, Copy)]
+enum Suite {
+    StrictText(u32),
+    Aggregate(u32),
+    FirstReceipt,
 }
 
-fn execute(suite: &str, seed: Option<u32>) -> Value {
-    let budget = if seed.is_some() { 240 } else { 720 };
+impl Suite {
+    fn name(self) -> &'static str {
+        match self {
+            Self::StrictText(_) => "strict_text_properties",
+            Self::Aggregate(_) => "aggregate_properties",
+            Self::FirstReceipt => "accepted_message_log",
+        }
+    }
+
+    fn seed(self) -> Option<u32> {
+        match self {
+            Self::StrictText(seed) | Self::Aggregate(seed) => Some(seed),
+            Self::FirstReceipt => None,
+        }
+    }
+
+    fn budget(self) -> u64 {
+        match self {
+            Self::StrictText(_) | Self::Aggregate(_) => 240,
+            Self::FirstReceipt => 720,
+        }
+    }
+
+    fn cargo(self, list: bool) -> Command {
+        let mut cmd = Command::new("cargo");
+        let package = match self {
+            Self::StrictText(_) | Self::Aggregate(_) => "fleetiq-domain",
+            Self::FirstReceipt => "fleetiq-postgres",
+        };
+        cmd.args([
+            "test",
+            "--locked",
+            "-p",
+            package,
+            "--test",
+            self.name(),
+            "--",
+        ]);
+        if list {
+            cmd.arg("--list");
+        } else {
+            cmd.args(["--nocapture", "--test-threads=1"]);
+        }
+        for (name, _) in env::vars_os() {
+            if name.as_encoded_bytes().starts_with(b"HEGEL_")
+                || name.as_encoded_bytes().starts_with(b"FLEETIQ_HEGEL_")
+            {
+                cmd.env_remove(name);
+            }
+        }
+        if let Some(seed) = self.seed() {
+            cmd.env("FLEETIQ_HEGEL_SEED", seed.to_string())
+                .env("HEGEL_STATISTICS", "1");
+        } else {
+            cmd.args(["--ignored", "first_receipt_trace::"]);
+        }
+        cmd
+    }
+}
+
+fn execute(suite: Suite) -> Value {
+    let budget = suite.budget();
     let start = Instant::now();
     let deadline = start + Duration::from_secs(budget);
-    let result =
-        process::capture(cargo(suite, seed, true), deadline).and_then(|(code, listing)| {
-            if code != 0 {
-                return Ok((code, listing, String::new()));
-            }
-            process::capture(cargo(suite, seed, false), deadline)
-                .map(|(code, body)| (code, listing, body))
-        });
+    let mut phase = "discovery";
+    let result = process::capture(suite.cargo(true), deadline).and_then(|(code, listing)| {
+        if code != 0 {
+            return Ok((code, json!({}), vec!["nonzero_exit"]));
+        }
+        phase = "execution";
+        let (code, body) = process::capture(suite.cargo(false), deadline)?;
+        let (mut reasons, cases) = evidence::evaluate(suite, &listing, &body);
+        if code != 0 {
+            reasons.push("nonzero_exit");
+        }
+        Ok((code, cases, reasons))
+    });
     let seconds = start.elapsed().as_secs_f64();
-    let (exit, listing, body) = result.unwrap_or((-1, String::new(), String::new()));
-    let (verified, cases) = evidence::evaluate(suite, seed, &listing, &body);
-    let ok = exit == 0 && verified;
+    let (status, exit, cases, reasons) = match result {
+        Ok((code, cases, reasons)) => {
+            let status = if reasons.is_empty() {
+                "passed"
+            } else {
+                "failed"
+            };
+            (status, Some(code), cases, reasons)
+        }
+        Err(failure) => {
+            let (status, reason) = failure.report();
+            (status, None, json!({}), vec![reason])
+        }
+    };
+    let ok = reasons.is_empty();
+    let seed = suite.seed();
+    let suite = suite.name();
     println!("{suite} {seed:?} ok={ok} {seconds:.3} seconds");
     json!({
         "suite":suite, "seed":seed, "timeout_seconds":budget, "exit":exit,
-        "seconds":seconds, "ok":ok, "cases":cases
+        "seconds":seconds, "ok":ok, "cases":cases, "phase":phase, "status":status, "reasons":reasons
     })
 }

@@ -264,6 +264,9 @@ fn trusted_replay_requires_all_five_runs() {
             if seed.is_some() { 240 } else { 720 }
         );
         assert_eq!(run["ok"], true);
+        assert_eq!(run["status"], "passed");
+        assert_eq!(run["exit"], 0);
+        assert_eq!(run["reasons"], json!([]));
         let listing = fs::read_to_string(f.0.join(format!(
             "{suite}-{}.list",
             seed.map_or_else(String::new, |n| n.to_string())
@@ -342,6 +345,7 @@ fn rejects_wrong_settings_and_requires_actual_generation() {
         replace(&f, "strict_text_properties-664", before, after);
         let data = f.replay(false);
         assert_eq!(data["runs"][0]["ok"], false);
+        assert_eq!(data["runs"][0]["reasons"], json!(["case_failed"]));
     }
 }
 
@@ -403,11 +407,19 @@ fn rejects_substitution_in_discovery_execution_or_both_for_either_suite() {
             if execution {
                 replace(&f, suite, name, "private_unrelated_test");
             }
-            assert!(
-                !f.replay(false)
-                    .to_string()
-                    .contains("private_unrelated_test")
-            );
+            let data = f.replay(false);
+            assert!(!data.to_string().contains("private_unrelated_test"));
+            let run = &data["runs"][if suite.starts_with("strict") { 0 } else { 3 }];
+            let mut expected = Vec::new();
+            if discovery {
+                expected.push("discovery_mismatch");
+            }
+            if execution {
+                expected.push("execution_mismatch");
+            }
+            assert_eq!(run["reasons"], json!(expected));
+            assert_eq!(run["status"], "failed");
+            assert_eq!(run["exit"], 0);
         }
     }
 }
@@ -436,7 +448,20 @@ fn duplicates_unexpected_and_ignored_cases_cannot_pass() {
     ] {
         let f = Fixture::success();
         replace(&f, path, before, after);
-        assert_eq!(f.replay(false)["runs"][1]["ok"], false);
+        let data = f.replay(false);
+        assert_eq!(data["runs"][1]["ok"], false);
+        let reason = match before {
+            "0 ignored;" => "summary_mismatch",
+            "\nok\n" => "case_failed",
+            ": test\n" => "discovery_mismatch",
+            _ => "execution_mismatch",
+        };
+        assert!(
+            data["runs"][1]["reasons"]
+                .as_array()
+                .unwrap()
+                .contains(&json!(reason))
+        );
     }
 }
 
@@ -446,6 +471,10 @@ fn timeout_fails_the_verdict_but_runs_remaining_suites() {
     fs::write(f.0.join("timeout-first"), "").unwrap();
     let data = f.replay(false);
     assert_eq!(data["runs"][0]["exit"], 124);
+    assert_eq!(
+        data["runs"][0]["reasons"],
+        json!(["execution_mismatch", "summary_mismatch", "nonzero_exit"])
+    );
     assert_eq!(
         data["runs"]
             .as_array()
@@ -496,4 +525,41 @@ FAILED"#,
     );
     assert!(!data.to_string().contains("secret"));
     assert!(!data.to_string().contains("postgresql"));
+}
+
+#[test]
+fn unavailable_cargo_is_not_run_and_has_no_exit_code() {
+    let f = Fixture::new();
+    fs::remove_file(f.0.join("cargo")).unwrap();
+    let output = f.command("664").env("PATH", &f.0).output().unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    let data: Value = serde_json::from_slice(&fs::read(f.report()).unwrap()).unwrap();
+    assert_eq!(data["status"], "failed");
+    let runs = data["runs"].as_array().unwrap();
+    assert_eq!(runs.len(), 5);
+    for run in runs {
+        assert_eq!(run.get("exit"), Some(&Value::Null));
+        assert_eq!(run["status"], "not-run");
+        assert_eq!(run["phase"], "discovery");
+        assert_eq!(run["reasons"], json!(["launch_failed"]));
+    }
+}
+
+#[test]
+fn terminated_and_oversized_executions_have_no_exit_code() {
+    for (command, reason) in [
+        ("kill -TERM $$", "signal"),
+        ("exec head -c 8388609 /dev/zero", "output_limit"),
+    ] {
+        let f = Fixture::success();
+        replace(&f, "cargo", "exit 124", command);
+        fs::write(f.0.join("timeout-first"), "").unwrap();
+        let data = f.replay(false);
+        let run = &data["runs"][0];
+        assert_eq!(run.get("exit"), Some(&Value::Null));
+        assert_eq!(run["status"], "failed");
+        assert_eq!(run["phase"], "execution");
+        assert_eq!(run["reasons"], json!([reason]));
+        assert_eq!(data["runs"][4]["ok"], true);
+    }
 }

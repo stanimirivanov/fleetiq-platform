@@ -1069,6 +1069,17 @@ states. The control must reject `appended` instead of `already_present` at
 step 3. Other first mismatches require investigation. Treat missing or
 incomplete evidence as a failure. Raw output stays out of logs and artifacts.
 
+Each run records the last attempted `phase` (discovery or execution), its
+`status`, and sanitized `reasons`. A command that could not start is
+`not-run` (`capture_setup_failed` or `launch_failed`). A started command
+can fail with `signal`, `timeout`, `capture_failed`, `output_limit` or
+`nonzero_exit`. The `exit` field is null without a completed command result.
+A real exit of 124 is distinct from a harness timeout. Even with exit zero,
+`discovery_mismatch` and `execution_mismatch` identify which inventory differs
+from review, `summary_mismatch` flags a missing or inconsistent libtest
+summary, and `case_failed` flags invalid property or trace evidence. Compare
+the reviewed names locally. The report omits unreviewed names.
+
 ### Reproduce and triage
 
 Choose **Actions → Nightly models → Run workflow** on main and enter the
