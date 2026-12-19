@@ -1,6 +1,8 @@
 """Run locked application tests and publish only synthetic, typed evidence."""
 
+from contextlib import ExitStack, suppress
 from datetime import datetime, timezone
+from functools import partial
 import json
 import os
 from pathlib import Path
@@ -11,7 +13,7 @@ import time
 
 REPORT = Path("target/nightly-models/report.json")
 OWNER = "@stanimirivanov"
-SUITES = {"strict_text_properties": 5, "aggregate_properties": 7}
+PROPERTY_SUITES = {"strict_text_properties": 5, "aggregate_properties": 7}
 
 
 def test_blocks(output):
@@ -100,27 +102,30 @@ def trace_evidence(output):
     return results
 
 
-def execute(suite, seed=None):
-    domain = seed is not None
-    package = "fleetiq-domain" if domain else "fleetiq-postgres"
-    budget = 240 if domain else 720
-    command = ["timeout", "--kill-after=10", str(budget), "cargo", "test", "--locked",
-               "-p", package, "--test", suite, "--", "--nocapture", "--test-threads=1"]
+def execute(suite, seed):
     env = {k: v for k, v in os.environ.items() if not k.startswith(("HEGEL_", "FLEETIQ_HEGEL_"))}
-    if domain:
+    if suite in PROPERTY_SUITES and seed is not None:
+        package, budget, expected = "fleetiq-domain", 240, PROPERTY_SUITES[suite]
         env.update(FLEETIQ_HEGEL_SEED=str(seed), HEGEL_STATISTICS="1")
+        filters = []
+        evidence = partial(property_evidence, seed=seed)
+    elif suite == "accepted_message_log" and seed is None:
+        package, budget, expected = "fleetiq-postgres", 720, len(TRACES)
+        filters = ["--ignored", "first_receipt_trace::"]
+        evidence = trace_evidence
     else:
-        command.extend(["--ignored", "first_receipt_trace::"])
+        raise ValueError("Unexpected nightly suite or seed")
+    command = ["timeout", "--kill-after=10", str(budget), "cargo", "test", "--locked",
+               "-p", package, "--test", suite, "--", "--nocapture", "--test-threads=1", *filters]
     started = time.monotonic()
     process = subprocess.run(command, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                              text=True, errors="replace")
     result = {"suite": suite, "seed": seed, "timeout_seconds": budget, "exit": process.returncode,
               "seconds": round(time.monotonic() - started, 3), "ok": False}
     try:
-        cases = property_evidence(process.stdout, seed) if domain else trace_evidence(process.stdout)
+        cases = evidence(process.stdout)
     except (ValueError, TypeError, RecursionError):
         return result
-    expected = SUITES[suite] if domain else len(TRACES)
     result["cases"] = cases
     result["ok"] = (process.returncode == 0 and len(cases) == expected
                     and all(case["ok"] for case in cases.values())
@@ -129,7 +134,33 @@ def execute(suite, seed=None):
 
 
 def run(raw):
-    REPORT.unlink(missing_ok=True)
+    # Pin each directory so neither cleanup nor later writes follow a replaced path.
+    with ExitStack() as stack:
+        directory = None
+        for part in REPORT.parent.parts:
+            try:
+                with suppress(FileExistsError):
+                    os.mkdir(part, dir_fd=directory)
+                directory = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=directory)
+            except OSError as error:
+                raise SystemExit(f"Unsafe report directory or unavailable storage: {error}") from error
+            stack.callback(os.close, directory)
+        with suppress(FileNotFoundError):
+            os.unlink(REPORT.name, dir_fd=directory)
+        return explore(raw, directory)
+
+
+def write_report(report, directory):
+    # Exclusive creation also rejects links to existing files between checkpoints.
+    with suppress(FileNotFoundError):
+        os.unlink(REPORT.name, dir_fd=directory)
+    fd = os.open(REPORT.name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=directory)
+    with os.fdopen(fd, "w") as stream:
+        json.dump(report, stream, indent=2)
+        stream.write("\n")
+
+
+def explore(raw, directory):
     event = "local"
     if os.getenv("GITHUB_ACTIONS") == "true":
         event = os.getenv("GITHUB_EVENT_NAME")
@@ -147,18 +178,17 @@ def run(raw):
         raise SystemExit("Unexpected checkout revision")
     report = {"revision": revision, "owner": OWNER, "event": event, "base_seed": base,
               "cases_per_property": 256, "status": "incomplete", "runs": []}
-    REPORT.parent.mkdir(parents=True, exist_ok=True)
-    plan = [(suite, seed) for seed in (base, base + 1) for suite in SUITES]
+    plan = [(suite, seed) for seed in (base, base + 1) for suite in PROPERTY_SUITES]
     plan.append(("accepted_message_log", None))
     print(f"Replay {revision} with python3 scripts/nightly-models.py run {base} (owner {OWNER})", flush=True)
     for suite, seed in plan:
-        REPORT.write_text(json.dumps(report, indent=2) + "\n")
+        write_report(report, directory)
         result = execute(suite, seed)
         report["runs"].append(result)
         print(suite, seed, "passed" if result["ok"] else "failed", result["seconds"], "seconds", flush=True)
     passed = all(result["ok"] for result in report["runs"])
     report["status"] = "passed" if passed else "failed"
-    REPORT.write_text(json.dumps(report, indent=2) + "\n")
+    write_report(report, directory)
     return 0 if passed else 1
 
 

@@ -1029,6 +1029,10 @@ execution cannot produce a passing test. See the
 
 ## Nightly models
 
+These are [T3 specialized checks](harness.md#cost-and-timing-tiers). The Nightly
+models `explore` job owns the runner contracts, exploration and trace replay.
+The Nightly models audit workflow checks scheduled completion.
+
 [Scheduled exploration](../../.github/workflows/nightly-models.yml) starts at
 02:37 UTC on trusted platform main. It runs separately from PR, isolation,
 mutation and acceptance checks. The workflow derives a rotating base seed
