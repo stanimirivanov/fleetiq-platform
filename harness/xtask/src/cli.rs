@@ -9,17 +9,29 @@ use crate::verification::{
 pub(super) enum Command {
     Architecture,
     Repository,
-    Executables { base: String },
-    Migrations { base: String },
-    Secrets { base: Option<String> },
+    Executables {
+        base: String,
+    },
+    Migrations {
+        base: String,
+    },
+    Secrets {
+        base: Option<String>,
+    },
     SecretFixtures,
     AppIsolation,
     IsolationShards(ShardJob),
     SqlStyle,
     VerifyList,
     VerifyPrePush,
-    VerifyCi { write: bool },
-    Verify { group: Group, base: Option<String> },
+    VerifyCi {
+        write: bool,
+    },
+    Verify {
+        group: Group,
+        base: Option<String>,
+        serial: bool,
+    },
     Help,
 }
 
@@ -82,16 +94,34 @@ pub(super) fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Comma
         ["verify", "--stage", stage, "--base", base] if valid_base(base) => {
             let group = Group::parse_stage(stage).ok_or(())?;
             Ok(Command::Verify {
+                serial: false,
                 group,
                 base: Some((*base).to_owned()),
             })
         }
+        [
+            "verify",
+            "--group",
+            "acceptance",
+            "--base",
+            base,
+            "--serial",
+        ] if valid_base(base) => Ok(Command::Verify {
+            group: Group::Acceptance,
+            base: Some((*base).to_owned()),
+            serial: true,
+        }),
         ["verify", "--group", group] => Group::parse(group)
-            .map(|group| Command::Verify { group, base: None })
+            .map(|group| Command::Verify {
+                serial: false,
+                group,
+                base: None,
+            })
             .ok_or(()),
         ["verify", "--group", group, "--base", base] if valid_base(base) => Group::parse(group)
             .filter(|group| matches!(group, Group::Architecture | Group::Acceptance))
             .map(|group| Command::Verify {
+                serial: false,
                 group,
                 base: Some((*base).to_owned()),
             })
@@ -145,6 +175,7 @@ mod tests {
             (
                 vec!["verify", "--group", "rust"],
                 Command::Verify {
+                    serial: false,
                     group: Group::Rust,
                     base: None,
                 },
@@ -152,6 +183,7 @@ mod tests {
             (
                 vec!["verify", "--group", "architecture", "--base", "origin/main"],
                 Command::Verify {
+                    serial: false,
                     group: Group::Architecture,
                     base: Some("origin/main".to_owned()),
                 },
@@ -159,6 +191,43 @@ mod tests {
         ] {
             assert_eq!(parse(arguments(&input)), Ok(expected));
         }
+    }
+
+    #[test]
+    fn serial_fallback_is_exclusive_to_acceptance() {
+        let input = |group| {
+            arguments(&[
+                "verify",
+                "--group",
+                group,
+                "--base",
+                "origin/main",
+                "--serial",
+            ])
+        };
+        assert_eq!(
+            parse(input("acceptance")),
+            Ok(Command::Verify {
+                group: Group::Acceptance,
+                base: Some("origin/main".into()),
+                serial: true
+            })
+        );
+        assert_eq!(
+            parse(arguments(&[
+                "verify",
+                "--group",
+                "acceptance",
+                "--base",
+                "origin/main"
+            ])),
+            Ok(Command::Verify {
+                group: Group::Acceptance,
+                base: Some("origin/main".into()),
+                serial: false
+            })
+        );
+        assert_eq!(parse(input("architecture")), Err(()));
     }
 
     #[test]
@@ -172,6 +241,7 @@ mod tests {
                 "origin/main"
             ])),
             Ok(Command::Verify {
+                serial: false,
                 group: Group::Edit,
                 base: Some("origin/main".to_owned())
             })
@@ -198,6 +268,7 @@ mod tests {
                 "origin/main"
             ])),
             Ok(Command::Verify {
+                serial: false,
                 group: Group::Commit,
                 base: Some("origin/main".to_owned())
             })

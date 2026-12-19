@@ -276,7 +276,28 @@ prints the checksum and version, followed by the result for each model.
 
 ## Execution and result semantics
 
-Checks run in inventory order. A blocked or failed check does not prevent
+Local acceptance runs at most two checks at once. After the shared source,
+trusted-base, CI and tool probes, application Clippy runs alongside a sequence
+of four compiled xtask checks. Migrations reads Git and SQL files, the secrets
+scan and its fixtures use Gitleaks in turn, and SQL style uses the pinned
+formatter. These checks do not build with Cargo or access PostgreSQL. Clippy
+has exclusive use of the Cargo target and online SQLx connection during this
+phase. The limit applies to commands, not each tool's internal workers.
+
+Both lanes finish before the remaining checks run in inventory order. This
+keeps Cargo metadata, package caches, advisory fetches, SQLx preparation,
+tests and documentation builds separate. Focused groups, hooks, application
+isolation, coverage and mutation measurements retain their serial coordinator.
+For a constrained host or to diagnose contention, run
+`cargo xtask verify --group acceptance --base origin/main --serial` to execute
+the same twenty checks in inventory order.
+
+Console output may interleave. Reports always follow inventory order and
+include individual elapsed times, which can overlap. Missing, duplicate or
+misordered results invalidate the run. The same final source observation
+determines consistency and appears in evidence.
+
+A blocked or failed check does not prevent
 independent later checks from producing evidence. The runner adds no automatic
 retries, setup commands, package downloads, database migrations, or skip-to-pass
 behavior. Underlying tools retain their ordinary behavior, including Cargo

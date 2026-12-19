@@ -58,14 +58,52 @@ fn evaluate(checks: &[&'static Check], executor: &mut impl Executor) -> Vec<Resu
         .collect()
 }
 
-pub(super) fn run(root: &Path, group: Group, base: Option<&str>) -> Result<bool, String> {
+fn scheduled(
+    checks: &[&'static Check],
+    overlap: bool,
+    executor: &mut (impl Executor + Clone + Send),
+) -> Vec<ResultEntry> {
+    if !overlap {
+        return evaluate(checks, executor);
+    }
+
+    // One compiler owns Cargo's target and the online SQLx connection. Only
+    // compiled, non-Cargo sensors may run beside it. New checks stay exclusive.
+    let (metadata, exclusive): (Vec<_>, Vec<_>) = checks.iter().copied().partition(|check| {
+        matches!(
+            check.id,
+            "migrations" | "secrets" | "secret-fixtures" | "sql-style"
+        )
+    });
+    let (compiler, remaining): (Vec<_>, Vec<_>) = exclusive
+        .into_iter()
+        .partition(|check| check.id == "clippy");
+    let mut worker = executor.clone();
+    let mut entries = std::thread::scope(|scope| {
+        let handle = scope.spawn(|| evaluate(&compiler, &mut worker));
+        let mut entries = evaluate(&metadata, executor);
+        entries.extend(
+            handle
+                .join()
+                .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
+        );
+        entries
+    });
+    entries.extend(evaluate(&remaining, executor));
+    entries.sort_by_key(|entry| checks.iter().position(|check| check.id == entry.check.id));
+    entries
+}
+
+pub(super) fn run(
+    root: &Path,
+    group: Group,
+    base: Option<&str>,
+    serial: bool,
+) -> Result<bool, String> {
     let checks: Vec<_> = group.checks().collect();
     let mut system = System::new(root, base, &checks);
-    let entries = evaluate(&checks, &mut system);
-    let consistency = system.finish();
-    let passed =
-        consistency.is_ok() && entries.iter().all(|entry| entry.outcome == Outcome::Passed);
-    let report = system.report(group, &entries, passed, consistency.err().as_deref());
+    let entries = scheduled(&checks, group == Group::Acceptance && !serial, &mut system);
+    let (passed, report) = system.finish(group, &entries);
     let path = evidence::write(root, group, &report)?;
     println!("verification evidence: {path}");
     if !passed {
@@ -79,6 +117,82 @@ mod tests {
     use super::*;
     use crate::verification::catalogue::CHECKS;
 
+    #[test]
+    fn acceptance_overlaps_only_independent_sensors_and_joins_before_exclusive_checks() {
+        use std::{
+            sync::{Arc, Condvar, Mutex},
+            time::Duration,
+        };
+
+        #[derive(Clone)]
+        struct Probe {
+            rendezvous: Arc<(Mutex<usize>, Condvar)>,
+            completed: Arc<Mutex<Vec<&'static str>>>,
+        }
+        impl Executor for Probe {
+            fn prerequisite(&mut self, check: &Check) -> Result<(), String> {
+                if check.id == "secrets" {
+                    return Err("required fixture tool is unavailable".into());
+                }
+                Ok(())
+            }
+            fn execute(&mut self, check: &Check) -> Outcome {
+                match check.id {
+                    "clippy" | "migrations" => {
+                        let (count, ready) = &*self.rendezvous;
+                        let mut started = count.lock().unwrap();
+                        *started += 1;
+                        ready.notify_all();
+                        let (started, _) = ready
+                            .wait_timeout_while(started, Duration::from_secs(5), |n| *n < 2)
+                            .unwrap();
+                        assert_eq!(*started, 2, "expected overlapping checks");
+                    }
+                    "secret-fixtures" | "sql-style" => (),
+                    _ => assert!(self.completed.lock().unwrap().contains(&"clippy")),
+                }
+                self.completed.lock().unwrap().push(check.id);
+                if check.id == "clippy" {
+                    Outcome::Failed {
+                        exit_code: Some(17),
+                    }
+                } else {
+                    Outcome::Passed
+                }
+            }
+        }
+
+        let mut probe = Probe {
+            rendezvous: Arc::default(),
+            completed: Arc::default(),
+        };
+        let checks: Vec<_> = Group::Acceptance.checks().collect();
+        let results = scheduled(&checks, true, &mut probe);
+        let mut serial = Fixture {
+            blocked: Some("secrets"),
+            failures: vec!["clippy"],
+            executed: vec![],
+        };
+        let baseline = scheduled(&checks, false, &mut serial);
+        assert!(
+            results
+                .iter()
+                .map(|r| (r.check.id, &r.outcome))
+                .eq(baseline.iter().map(|r| (r.check.id, &r.outcome)))
+        );
+        assert!(
+            serial.executed.iter().copied().eq(Group::Acceptance
+                .checks()
+                .map(|check| check.id)
+                .filter(|id| *id != "secrets"))
+        );
+        let mut completed = probe.completed.lock().unwrap();
+        completed.sort_unstable();
+        serial.executed.sort_unstable();
+        assert_eq!(*completed, serial.executed);
+    }
+
+    #[derive(Clone)]
     struct Fixture {
         blocked: Option<&'static str>,
         failures: Vec<&'static str>,
