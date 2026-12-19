@@ -756,6 +756,42 @@ Sum job durations including both controls for total runner minutes. The
 manifest's `build_seconds` covers archive creation only. Use the whole producer
 step for the locked build and doctests as well.
 
+#### Local isolation results and decision
+
+Keep full isolation authoritative. On one shared Linux host, the cold producer
+and concurrent slices including local copies took 548.70 s elapsed versus
+608.05 s for clean isolation. They consumed 13.79 local runner-minutes versus
+10.13. The pilot ran the full archive afterward and verified all results in
+0.21 s. Including both controls, copies and verification, the comparison used
+29.39 local runner-minutes.
+
+The clean control at `f8a097c` and pilot at `95a8440` used identical application
+code, locks and Nextest policy with Rust 1.100.1 and Nextest 0.9.145. Each of
+five PostgreSQL 18.6 services applied all 59 migrations. Cargo and Nextest
+agreed on 137 binaries (three empty), 1,288 runnable tests and seven ignored.
+The slices had no overlap. Their union and the full archive each matched
+every passing control test by binary and name. All 35 separate doctests
+matched too. Slice 1 retained the alert selection report and slice 2 retained
+the TCP ingestion report. The full archive produced both.
+
+| Run | Passed | Local copy (s) | Extract and list (s) | Nextest execution (s) |
+|:--|--:|--:|--:|--:|
+| Clean isolation | 1,288 | — | — | 349.835 |
+| Slice 1 | 644 | 8.18 | 51.788 | 244.813 |
+| Slice 2 | 644 | 8.18 | 51.669 | 210.517 |
+| Full archive | 1,288 | 2.36 | 21.166 | 299.941 |
+
+The 235.37 s producer included 76.13 s to create the 1,275,366,177-byte
+archive. Slice execution differed by 34.30 s. The runs shared 20 logical CPUs
+and Cargo and Docker caches. The control used tmpfs and the pilot used NVMe.
+Figures exclude harness compilation and database setup. Local copies cannot
+establish hosted transfer time, queue delay, speedup or billing.
+
+The verifier rejected a missing shard, an ordinary producer identity, a
+missing measured fixture and an incomplete passing receipt even with a
+recomputed digest. CLI regression tests also rejected a real ordinary archive,
+a missing committed runtime fixture and a failing doctest.
+
 ### Application coverage pilot
 
 Dispatch **CI** for a branch or tag with the default `coverage` choice, or run
