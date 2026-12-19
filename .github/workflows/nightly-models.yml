@@ -1,0 +1,55 @@
+name: Nightly models
+on:
+  schedule:
+    - cron: '37 2 * * *'
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: Recorded base seed (1 to 4294967294)
+        type: string
+        required: true
+permissions:
+  contents: read
+
+jobs:
+  explore:
+    if: >-
+      github.repository == 'stanimirivanov/fleetiq-platform' && github.ref == 'refs/heads/main'
+      && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-26.04
+    timeout-minutes: 32
+    services:
+      postgres:
+        image: postgres:18.6-alpine3.23
+        env:
+          POSTGRES_DB: fleetiq
+          POSTGRES_USER: fleetiq
+          POSTGRES_PASSWORD: fleetiq-ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U fleetiq -d fleetiq"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check nightly runner contracts
+        run: python3 -B -m unittest scripts/tests/test_nightly_models.py
+      - name: Explore domain properties and replay migrated SQLx traces
+        env:
+          BASE_SEED: ${{ inputs.seed }}
+          DATABASE_URL: postgres://fleetiq:fleetiq-ci@localhost:5432/fleetiq
+          SQLX_OFFLINE: 'true'
+          CARGO_PROFILE_TEST_DEBUG: line-tables-only
+        run: python3 scripts/nightly-models.py run "$BASE_SEED"
+      - name: Publish sanitized witnesses
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: nightly-models-${{ github.run_id }}-${{ github.run_attempt }}
+          path: target/nightly-models/report.json
+          if-no-files-found: error
+          retention-days: 7
