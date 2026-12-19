@@ -619,6 +619,9 @@ Hosted cold and warm cache runs remain the authority for CI performance. See
 
 ### Application shard pilot
 
+The [hosted qualification](rust-shard-qualification.md) compared both pilots
+over ten pairs. Keep the full application and isolation commands required.
+
 Select **CI → Run workflow → application-shards** on a reviewed ref. The pilot
 does not run on pushes or pull requests. The ordinary `rust-tests` job still
 runs the full suite and separate doctests. Its checks and the four required PR
