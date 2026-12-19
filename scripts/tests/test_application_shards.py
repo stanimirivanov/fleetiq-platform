@@ -77,6 +77,58 @@ class Shards(unittest.TestCase):
         else:
             self.assertEqual(proc.returncode, 0, proc.stderr)
 
+    def isolated(self, *args, error=None):
+        proc = subprocess.run([self.xtask, "app-isolation", "shards", *args], cwd=self.root,
+                              env=self.env, capture_output=True, text=True)
+        if error:
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn(error, proc.stderr)
+        else:
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    def test_isolated_archive(self):
+        messages = subprocess.check_output(
+            ["cargo", "build", "--manifest-path", "harness/Cargo.toml", "--locked", "--message-format=json"],
+            cwd=SCRIPT.parents[1], text=True)
+        self.xtask, = (m["executable"] for m in map(json.loads, messages.splitlines())
+                       if m.get("executable") and m["target"]["name"] == "fleetiq-xtask")
+        self.env.pop("GITHUB_SHA")
+        self.env.update(CARGO_PROFILE_DEV_DEBUG="line-tables-only", TMPDIR=str(self.root))
+        shutil.copy(SCRIPT.parents[1] / ".config/nextest.toml", self.config)
+        for name in ("fleetiq-archive", "fleetiq-protocol-wasm"):
+            (self.root / name / "src").mkdir(parents=True)
+            (self.root / name / "src/lib.rs").touch()
+            (self.root / name / "Cargo.toml").write_text(
+                f'[package]\nname = "{name}"\nversion = "1.0.0"\nedition = "2024"\n')
+        cargo = self.root / "Cargo.toml"
+        cargo.write_text(cargo.read_text().replace('["postgres"]', '["postgres", "fleetiq-*"]'))
+        subprocess.run(["cargo", "generate-lockfile"], cwd=self.root, env=self.env, check=True)
+        (self.root / "scripts").mkdir()
+        shutil.copy(SCRIPT, self.root / "scripts")
+        (self.root / "harness").mkdir()
+        (self.root / "harness/marker").touch()
+        with self.server.open("a") as server:
+            server.write("""
+                #[test] fn committed_fixture() {
+                    assert!(!std::path::Path::new("harness").exists());
+                    assert!(!std::path::Path::new("untracked").exists());
+                    assert!(std::path::Path::new("fixture").exists());
+                }
+            """)
+        (self.root / "fixture").touch()
+        def git(*args):
+            subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=test@example.invalid",
+                            "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", *args],
+                           cwd=self.root, env=self.env, check=True)
+
+        git("init", "--quiet")
+        git("add", ".")
+        git("commit", "-qm", "fixture")
+        (self.root / "untracked").touch()
+        self.isolated("build", "pilot")
+        self.env["MANIFEST_SHA256"] = digest(self.root / "pilot/manifest.json")
+        self.isolated("run", "pilot", "baseline", "full")
+
     def test_failed_process_retains_diagnostic_and_emits_no_receipt(self):
         self.server.write_text(self.server.read_text() + '#[test] fn fail() { panic!("fixture failure") }')
         self.cli("build", "archive")

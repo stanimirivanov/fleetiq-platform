@@ -7,7 +7,7 @@ pub(crate) mod catalogue;
 pub(crate) mod ci;
 mod coverage;
 mod evidence;
-mod isolation;
+pub(crate) mod isolation;
 mod mutation;
 mod nextest;
 mod pre_push;

@@ -11,6 +11,7 @@ pub(super) enum Command {
     Secrets { base: Option<String> },
     SecretFixtures,
     AppIsolation,
+    IsolationShards(Vec<String>),
     SqlStyle,
     VerifyList,
     VerifyPrePush,
@@ -39,6 +40,18 @@ pub(super) fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Comma
         ["secrets", "--fixtures"] => Ok(Command::SecretFixtures),
         ["sql-style"] => Ok(Command::SqlStyle),
         ["app-isolation"] => Ok(Command::AppIsolation),
+        ["app-isolation", "shards", "build", _]
+        | [
+            "app-isolation",
+            "shards",
+            "run",
+            _,
+            "1" | "2" | "baseline",
+            _,
+        ]
+        | ["app-isolation", "shards", "verify", _, _, _, _] => Ok(Command::IsolationShards(
+            arguments.into_iter().skip(2).collect(),
+        )),
         ["verify", "--list"] => Ok(Command::VerifyList),
         ["verify", "--pre-push"] => Ok(Command::VerifyPrePush),
         ["verify", "--check-ci"] => Ok(Command::VerifyCi { write: false }),
