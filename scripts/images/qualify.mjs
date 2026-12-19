@@ -194,6 +194,7 @@ export async function qualify() {
     cancel.check();
     successful = true;
   } catch (error) {
+    console.error(`Image qualification failed at stage=${stage}. See qualification.json.`);
     record.failure = failureDetails(error);
     failure = error;
     throw error;
@@ -224,6 +225,7 @@ export async function qualify() {
         record.outcome = "passed";
       }
     } catch (cleanupError) {
+      console.error("Image qualification failed at stage=cleanup. See qualification.json.");
       record.cleanupFailure = failureDetails(cleanupError);
       if (failure)
         throw new AggregateError(

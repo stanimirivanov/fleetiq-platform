@@ -26,6 +26,7 @@ on:
         default: coverage
         options:
           - coverage
+          - application-shards
           - mutation
           - mutation-identifier
           - mutation-live-cursor
@@ -282,7 +283,7 @@ jobs:
           retention-days: 14
 
   rust-tests:
-    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.pilot == 'coverage')
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && (inputs.pilot == 'coverage' || inputs.pilot == 'application-shards'))
     name: Rust application tests
     runs-on: ubuntu-26.04
     timeout-minutes: 25
@@ -307,7 +308,7 @@ jobs:
       - name: Run authoritative Rust verification
         id: verify
         run: @verify:rust-tests@
-        env:
+        env: &application-profile
           CARGO_PROFILE_TEST_DEBUG: line-tables-only
 
       - name: Publish Rust verification evidence
@@ -321,6 +322,110 @@ jobs:
             target/alert-selection-measurements/*.json
           if-no-files-found: error
           retention-days: 14
+
+  shard-build:
+    if: github.event_name == 'workflow_dispatch' && inputs.pilot == 'application-shards'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    env: *rust-env
+    services: *rust-services
+    outputs:
+      manifest_sha256: ${{ steps.build.outputs.manifest_sha256 }}
+    steps:
+      - *rust-checkout
+      - *rust-nextest
+      - *rust-sqlx
+      - *rust-migrate
+      - name: Test shard evidence checks
+        run: python3 scripts/tests/test_application_shards.py
+      - name: Build and reconcile application test archive
+        id: build
+        env: *application-profile
+        run: python3 scripts/application-shards.py build pilot
+      - name: Upload test archive
+        uses: actions/upload-artifact@@action:upload-artifact@
+        with:
+          name: application-archive-${{ github.run_attempt }}
+          path: pilot/tests.tar.zst
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+      - name: Publish reconciled inventory
+        uses: actions/upload-artifact@@action:upload-artifact@
+        with:
+          name: application-manifest-${{ github.run_attempt }}
+          path: pilot/manifest.json
+          if-no-files-found: error
+          retention-days: 14
+
+  # Each consumer has a separate service, workspace and digest output.
+  shard-1: &archive-consumer
+    if: github.event_name == 'workflow_dispatch' && inputs.pilot == 'application-shards'
+    needs: shard-build
+    runs-on: ubuntu-26.04
+    timeout-minutes: 35
+    env: *rust-env
+    services: *rust-services
+    outputs:
+      result_sha256: ${{ steps.run.outputs.result_sha256 }}
+    steps:
+      - *rust-checkout
+      - *rust-nextest
+      - *rust-sqlx
+      - *rust-migrate
+      - name: Download test archive
+        uses: actions/download-artifact@@action:download-artifact@
+        with:
+          name: application-archive-${{ github.run_attempt }}
+          path: pilot
+      - &download-manifest
+        name: Download reconciled inventory
+        uses: actions/download-artifact@@action:download-artifact@
+        with:
+          name: application-manifest-${{ github.run_attempt }}
+          path: pilot
+      - name: Run archived tests
+        id: run
+        env:
+          CARGO_PROFILE_TEST_DEBUG: line-tables-only
+          MANIFEST_SHA256: ${{ needs.shard-build.outputs.manifest_sha256 }}
+        run: python3 scripts/application-shards.py run pilot "${GITHUB_JOB#shard-}" evidence
+      - name: Publish test result and measurements
+        uses: actions/upload-artifact@@action:upload-artifact@
+        with:
+          name: result-${{ github.run_attempt }}-${{ github.job }}
+          path: evidence
+          if-no-files-found: error
+          retention-days: 14
+
+  shard-2: *archive-consumer
+  shard-baseline: *archive-consumer
+
+  shard-verify:
+    if: always() && github.event_name == 'workflow_dispatch' && inputs.pilot == 'application-shards'
+    needs: [rust-tests, shard-build, shard-1, shard-2, shard-baseline]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - *rust-checkout
+      - *download-manifest
+      - name: Download attempt results
+        uses: actions/download-artifact@@action:download-artifact@
+        with:
+          pattern: result-${{ github.run_attempt }}-shard-*
+          path: results
+      - name: Reconcile completed tests with both inventories
+        env:
+          CARGO_PROFILE_TEST_DEBUG: line-tables-only
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          MANIFEST_SHA256: ${{ needs.shard-build.outputs.manifest_sha256 }}
+          RESULT_1_SHA256: ${{ needs.shard-1.outputs.result_sha256 }}
+          RESULT_2_SHA256: ${{ needs.shard-2.outputs.result_sha256 }}
+          RESULT_BASELINE_SHA256: ${{ needs.shard-baseline.outputs.result_sha256 }}
+        run: |
+          # Sorted expansion supplies 1, 2, baseline. Extra results fail the CLI's arity check.
+          export LC_ALL=C
+          python3 scripts/application-shards.py verify pilot results/result-"$GITHUB_RUN_ATTEMPT"-shard-*
 
   coverage:
     name: Rust application coverage
