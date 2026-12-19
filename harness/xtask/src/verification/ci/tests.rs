@@ -1092,52 +1092,36 @@ fn reduced_debug_info_is_scoped_to_application_verification() {
         5
     );
     assert_eq!(pilot.matches("CARGO_PROFILE_").count(), 6);
-    for name in [
-        "isolation-shard-build",
-        "isolation-shard-1",
-        "isolation-shard-2",
-        "isolation-shard-baseline",
-        "isolation-shard-verify",
+    for (prefix, command) in [
+        ("isolation-shard", "cargo xtask app-isolation shards "),
+        ("shard", "python3 scripts/application-shards.py "),
     ] {
-        let steps = jobs[name]["steps"].as_vec().unwrap();
-        let scoped: Vec<_> = steps
-            .iter()
-            .filter(|step| !step["env"]["CARGO_PROFILE_TEST_DEBUG"].is_badvalue())
-            .collect();
-        assert_eq!(scoped.len(), 1);
-        assert!(
-            scoped[0]["run"]
-                .as_str()
-                .unwrap()
-                .contains("cargo xtask app-isolation shards ")
-        );
-        for key in ["CARGO_PROFILE_DEV_DEBUG", "CARGO_PROFILE_TEST_DEBUG"] {
-            assert_eq!(scoped[0]["env"][key].as_str(), Some("line-tables-only"));
+        for suffix in ["build", "1", "2", "baseline", "verify"] {
+            let name = format!("{prefix}-{suffix}");
+            let steps = jobs[name.as_str()]["steps"].as_vec().unwrap();
+            let scoped: Vec<_> = steps
+                .iter()
+                .filter(|step| !step["env"]["CARGO_PROFILE_TEST_DEBUG"].is_badvalue())
+                .collect();
+            assert_eq!(scoped.len(), 1, "{name}");
+            assert!(
+                scoped[0]["run"].as_str().unwrap().contains(command),
+                "{name}"
+            );
+            let env = &scoped[0]["env"];
+            assert_eq!(
+                env["CARGO_PROFILE_TEST_DEBUG"].as_str(),
+                Some("line-tables-only"),
+                "{name}"
+            );
+            if prefix == "isolation-shard" {
+                assert_eq!(
+                    env["CARGO_PROFILE_DEV_DEBUG"].as_str(),
+                    Some("line-tables-only"),
+                    "{name}"
+                );
+            }
         }
-    }
-    for name in [
-        "shard-build",
-        "shard-1",
-        "shard-2",
-        "shard-baseline",
-        "shard-verify",
-    ] {
-        let steps = jobs[name]["steps"].as_vec().unwrap();
-        let scoped: Vec<_> = steps
-            .iter()
-            .filter(|step| !step["env"]["CARGO_PROFILE_TEST_DEBUG"].is_badvalue())
-            .collect();
-        assert_eq!(scoped.len(), 1);
-        assert!(
-            scoped[0]["run"]
-                .as_str()
-                .unwrap()
-                .contains("python3 scripts/application-shards.py ")
-        );
-        assert_eq!(
-            scoped[0]["env"]["CARGO_PROFILE_TEST_DEBUG"].as_str(),
-            Some("line-tables-only")
-        );
     }
 }
 
@@ -1179,7 +1163,15 @@ fn application_shards_only_qualify_against_the_complete_manual_run() {
             );
         }
     }
-    let verify = &jobs["shard-verify"];
+    assert_shard_verifier(&jobs["shard-verify"], manual, dependencies, "shard");
+}
+
+fn assert_shard_verifier(
+    verify: &yaml_rust2::Yaml,
+    manual: &str,
+    dependencies: [&str; 5],
+    prefix: &str,
+) {
     assert_eq!(
         verify["if"].as_str(),
         Some(format!("always() && {manual}").as_str())
@@ -1200,7 +1192,7 @@ fn application_shards_only_qualify_against_the_complete_manual_run() {
     );
     for id in ["1", "2", "baseline"] {
         let key = format!("RESULT_{}_SHA256", id.to_uppercase());
-        let output = format!("${{{{ needs.shard-{id}.outputs.result_sha256 }}}}");
+        let output = format!("${{{{ needs.{prefix}-{id}.outputs.result_sha256 }}}}");
         assert_eq!(step["env"][key.as_str()].as_str(), Some(output.as_str()));
     }
 }
@@ -1256,19 +1248,7 @@ fn isolated_shards_require_the_clean_control_and_independent_migrated_workers() 
         );
     }
     let verify = &jobs["isolation-shard-verify"];
-    assert_eq!(
-        verify["if"].as_str(),
-        Some(format!("always() && {manual}").as_str())
-    );
-    assert_eq!(
-        verify["needs"]
-            .as_vec()
-            .unwrap()
-            .iter()
-            .map(|n| n.as_str().unwrap())
-            .collect::<Vec<_>>(),
-        dependencies
-    );
+    assert_shard_verifier(verify, manual, dependencies, "isolation-shard");
     let step = verify["steps"].as_vec().unwrap().last().unwrap();
     assert!(
         step["run"]
@@ -1276,13 +1256,4 @@ fn isolated_shards_require_the_clean_control_and_independent_migrated_workers() 
             .unwrap()
             .contains("cargo xtask app-isolation shards verify pilot")
     );
-    assert_eq!(
-        step["env"]["NEEDS_JSON"].as_str(),
-        Some("${{ toJSON(needs) }}")
-    );
-    for id in ["1", "2", "baseline"] {
-        let key = format!("RESULT_{}_SHA256", id.to_uppercase());
-        let output = format!("${{{{ needs.isolation-shard-{id}.outputs.result_sha256 }}}}");
-        assert_eq!(step["env"][key.as_str()].as_str(), Some(output.as_str()));
-    }
 }

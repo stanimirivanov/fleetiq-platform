@@ -72,9 +72,34 @@ fn doctests(application: &Path) -> Result<(), String> {
     )
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum ShardJob {
+    Build {
+        archive: String,
+    },
+    Run {
+        archive: String,
+        part: ShardPart,
+        evidence: String,
+    },
+    Verify {
+        archive: String,
+        first: String,
+        second: String,
+        baseline: String,
+    },
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum ShardPart {
+    First,
+    Second,
+    Baseline,
+}
+
 /// Run one pilot job at the same absolute path on independent runners.
 /// Compiled fixture and child-process paths cannot be relocated.
-pub(crate) fn shards(root: &Path, args: &[String]) -> Result<(), String> {
+pub(crate) fn shards(root: &Path, job: &ShardJob) -> Result<(), String> {
     check_source(root)?;
     let revision = crate::migrations::git::resolve_base(root, "HEAD")
         .map_err(|_| "cannot resolve isolated source revision")?;
@@ -84,21 +109,43 @@ pub(crate) fn shards(root: &Path, args: &[String]) -> Result<(), String> {
     if target.try_exists().map_err(|_| "cannot inspect target")? || target.is_symlink() {
         return Err("isolated source needs a fresh target".into());
     }
-    if args.first().is_some_and(|action| action == "build") {
-        build(&application)?;
-        doctests(&application)?;
-    }
     let mut command = Command::new("python3");
     isolated_command(&mut command, &application, &target);
-    checked(
-        command
-            .arg("scripts/application-shards.py")
-            .arg("--isolation")
-            .arg(revision)
-            .arg(root)
-            .args(args),
-        "reconcile isolated application shards",
-    )
+    command
+        .arg("scripts/application-shards.py")
+        .arg("--isolation")
+        .arg(revision)
+        .arg(root);
+    match job {
+        ShardJob::Build { archive } => {
+            build(&application)?;
+            doctests(&application)?;
+            command.arg("build").arg(archive);
+        }
+        ShardJob::Run {
+            archive,
+            part,
+            evidence,
+        } => {
+            let id = match part {
+                ShardPart::First => "1",
+                ShardPart::Second => "2",
+                ShardPart::Baseline => "baseline",
+            };
+            command.arg("run").arg(archive).arg(id).arg(evidence);
+        }
+        ShardJob::Verify {
+            archive,
+            first,
+            second,
+            baseline,
+        } => {
+            command
+                .arg("verify")
+                .args([archive, first, second, baseline]);
+        }
+    }
+    checked(&mut command, "reconcile isolated application shards")
 }
 
 pub(super) fn committed_source(root: &Path, scratch: &Scratch) -> Result<PathBuf, String> {

@@ -30,10 +30,10 @@ fn main() -> ExitCode {
             let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
             verification_result(verification::app_isolation(root))
         }
-        Ok(cli::Command::IsolationShards(args)) => verification_result(
+        Ok(cli::Command::IsolationShards(job)) => verification_result(
             env::current_dir()
                 .map_err(|error| format!("cannot read current directory: {}", error.kind()))
-                .and_then(|root| verification::isolation::shards(&root, &args)),
+                .and_then(|root| verification::isolation::shards(&root, &job)),
         ),
         Ok(cli::Command::VerifyList) => verification_result(verification::list()),
         Ok(cli::Command::VerifyPrePush) => verification_result(verification::pre_push()),
