@@ -30,6 +30,11 @@ fn main() -> ExitCode {
             let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
             verification_result(verification::app_isolation(root))
         }
+        Ok(cli::Command::IsolationShards(job)) => verification_result(
+            env::current_dir()
+                .map_err(|error| format!("cannot read current directory: {}", error.kind()))
+                .and_then(|root| verification::isolation::shards(&root, &job)),
+        ),
         Ok(cli::Command::VerifyList) => verification_result(verification::list()),
         Ok(cli::Command::VerifyPrePush) => verification_result(verification::pre_push()),
         Ok(cli::Command::VerifyCi { write }) => {
@@ -163,6 +168,7 @@ fn print_usage() {
            cargo xtask secrets --fixtures     Verify the pinned detector against bypasses\n\
            cargo xtask sql-style             Check PostgreSQL formatting in the retention pilot\n\
            cargo xtask app-isolation          Build and test the application without harness/\n\
+           cargo xtask app-isolation shards build DIR | run DIR 1|2|baseline OUT | verify DIR OUT1 OUT2 BASELINE\n\
            cargo xtask verify --pre-push      Verify outgoing branch tips from Git hook input\n\
            cargo xtask verify --list          List commands, prerequisites, and tool pins\n\
            cargo xtask verify --stage edit --base REV  Run fast local verification\n\

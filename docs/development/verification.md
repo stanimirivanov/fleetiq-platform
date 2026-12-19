@@ -706,6 +706,92 @@ archive. The verifier accepted all three receipts and measurement files.
 It rejected a wrong revision, a digest mismatch, failed, cancelled, skipped
 or missing jobs, and missing or duplicate test results.
 
+### Application isolation shard pilot
+
+Select **CI → Run workflow → isolation-shards** on a reviewed commit. This
+manual comparison keeps the existing `rust-isolation` job as the independent
+control. Pull requests still require the complete clean isolation run, and the
+Rust rollup has no dependency on the pilot. Stop dispatching this choice to
+roll back. Keep the pilot advisory until repeated hosted measurements show a
+critical-path improvement at acceptable total runner cost.
+
+Every pilot job extracts the same committed revision into a new private
+`$TMPDIR/fleetiq-isolation-shards/source` and removes `harness/`. A preexisting
+scratch directory or symlink fails the job. Independent runners must use the
+same absolute scratch path because binaries embed paths to fixtures and child
+processes. The producer starts with a cold target, builds the locked workspace
+offline for SQLx, runs separate doctests and only then creates the Nextest
+archive. Its producer identity and artifact names are distinct from those of
+the ordinary [application pilot](#application-shard-pilot). The producer, both
+slices and the unpartitioned archive control each migrate a separate PostgreSQL
+service. The two slices must pass exactly the same runnable tests as the full
+archive and preserve both measured fixtures. Verification also requires all
+five predecessor jobs to succeed.
+
+For local qualification, use the same pinned tools and service prerequisites
+as the full isolation group. Set both `CARGO_PROFILE_DEV_DEBUG` and
+`CARGO_PROFILE_TEST_DEBUG` to `line-tables-only` for every stage. From clean
+checkouts of one commit run the following stages, transferring files between
+runners as in the generated workflow.
+
+1. Run `cargo xtask verify --group rust-isolation` as the independent control.
+2. Run `cargo xtask app-isolation shards build pilot`. Transfer only
+   `pilot/manifest.json` and `pilot/tests.tar.zst` to each consumer. Supply
+   the producer's `manifest_sha256` output as `MANIFEST_SHA256` to all consumers
+   and the verifier.
+3. Run `cargo xtask app-isolation shards run pilot PART OUT` for each of
+   `1`, `2` and `baseline` on separate runners. Collect their output directories
+   as `one`, `two` and `full`. Supply each `result_sha256` output independently
+   as `RESULT_1_SHA256`, `RESULT_2_SHA256` and `RESULT_BASELINE_SHA256`.
+4. Transfer only the manifest into the verifier's `pilot/` directory and run
+   `cargo xtask app-isolation shards verify pilot one two full`. Repeat the
+   entire run on failure. The archive expires after one day and evidence after
+   14 days.
+
+Run `python3 scripts/tests/test_application_shards.py` for the real archive
+and failure fixtures. Record runnable and ignored counts, doctests, archive
+size, cold build, extraction, execution, transfer and queue times. Compare the
+producer plus slower worker and reconciliation with full clean isolation.
+Sum job durations including both controls for total runner minutes. The
+manifest's `build_seconds` covers archive creation only. Use the whole producer
+step for the locked build and doctests as well.
+
+#### Local isolation results and decision
+
+Keep full isolation authoritative. On one shared Linux host, the cold producer
+and concurrent slices including local copies took 548.70 s elapsed versus
+608.05 s for clean isolation. They consumed 13.79 local runner-minutes versus
+10.13. The pilot ran the full archive afterward and verified all results in
+0.21 s. Including both controls, copies and verification, the comparison used
+29.39 local runner-minutes.
+
+The clean control at `f8a097c` and pilot at `95a8440` used identical application
+code, locks and Nextest policy with Rust 1.100.1 and Nextest 0.9.145. Each of
+five PostgreSQL 18.6 services applied all 59 migrations. Cargo and Nextest
+agreed on 137 binaries (three empty), 1,288 runnable tests and seven ignored.
+The slices had no overlap. Their union and the full archive each matched
+every passing control test by binary and name. All 35 separate doctests
+matched too. Slice 1 retained the alert selection report and slice 2 retained
+the TCP ingestion report. The full archive produced both.
+
+| Run | Passed | Local copy (s) | Extract and list (s) | Nextest execution (s) |
+|:--|--:|--:|--:|--:|
+| Clean isolation | 1,288 | — | — | 349.835 |
+| Slice 1 | 644 | 8.18 | 51.788 | 244.813 |
+| Slice 2 | 644 | 8.18 | 51.669 | 210.517 |
+| Full archive | 1,288 | 2.36 | 21.166 | 299.941 |
+
+The 235.37 s producer included 76.13 s to create the 1,275,366,177-byte
+archive. Slice execution differed by 34.30 s. The runs shared 20 logical CPUs
+and Cargo and Docker caches. The control used tmpfs and the pilot used NVMe.
+Figures exclude harness compilation and database setup. Local copies cannot
+establish hosted transfer time, queue delay, speedup or billing.
+
+The verifier rejected a missing shard, an ordinary producer identity, a
+missing measured fixture and an incomplete passing receipt even with a
+recomputed digest. CLI regression tests also rejected a real ordinary archive,
+a missing committed runtime fixture and a failing doctest.
+
 ### Application coverage pilot
 
 Dispatch **CI** for a branch or tag with the default `coverage` choice, or run

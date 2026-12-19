@@ -19,6 +19,8 @@ NEXTEST_VERSION = tomllib.loads(POLICY.decode())["nextest-version"]
 FLAGS = ["--workspace", "--all-features", "--locked", "--profile", "ci"]
 ENV = os.environ
 NEXT = ["cargo", "nextest"]
+ISOLATED = sys.argv[1:2] == ["--isolation"]
+JOB = "isolation-shard" if ISOLATED else "shard"
 
 
 def require(condition, message):
@@ -45,14 +47,19 @@ def publish(directory, key, data):
 
 def context(job):
     hosted = ENV.get("GITHUB_ACTIONS") == "true"
-    revision = output("git", "rev-parse", "HEAD").strip() if hosted or Path(".git").exists() else ENV["GITHUB_SHA"]
+    if ISOLATED:
+        revision = sys.argv[2]
+        require(not (ROOT / "harness").exists() and not (ROOT / "harness").is_symlink(), "unexpected harness")
+        require(ENV.get("CARGO_PROFILE_DEV_DEBUG") == "line-tables-only", "wrong dev debug profile")
+    else:
+        revision = output("git", "rev-parse", "HEAD").strip() if hosted or Path(".git").exists() else ENV["GITHUB_SHA"]
     require(re.fullmatch("[a-f0-9]{40}", revision) and ENV.get("GITHUB_SHA", revision) == revision,
             "wrong checkout revision")
     if hosted:
         require(ENV["GITHUB_JOB"] == job, "wrong job")
     require(ENV.get("CARGO_PROFILE_TEST_DEBUG") == "line-tables-only", "wrong test debug profile")
     return {
-        "producer": "shard-build", "revision": revision, "workspace": str(ROOT),
+        "producer": f"{JOB}-build", "revision": revision, "workspace": str(ROOT),
         "run": ENV["GITHUB_RUN_ID"] if hosted else "local",
         "attempt": ENV["GITHUB_RUN_ATTEMPT"] if hosted else "local",
         "repository": ENV["GITHUB_REPOSITORY"] if hosted else "local",
@@ -95,7 +102,7 @@ def inventory(listing):
 
 
 def build(directory):
-    binding = context("shard-build")
+    binding = context(f"{JOB}-build")
     directory.mkdir(parents=True, exist_ok=True)
     archive = directory / "tests.tar.zst"
     start = time.monotonic()
@@ -179,7 +186,7 @@ def measurements(passed, destination, copy=False):
 
 def run(directory, part, destination):
     require(part in PARTS, "unknown partition")
-    job = f"shard-{part}"
+    job = f"{JOB}-{part}"
     manifest = manifest_for(directory, job)
     archive = directory / "tests.tar.zst"
     require(files(directory) == {"manifest.json", "tests.tar.zst"}
@@ -223,18 +230,19 @@ def run(directory, part, destination):
 def verify(directory, results):
     if ENV.get("GITHUB_ACTIONS") == "true" or "NEEDS_JSON" in ENV:
         needs = json.loads(ENV["NEEDS_JSON"])
-        jobs = ["rust-tests", "shard-build", "shard-1", "shard-2", "shard-baseline"]
+        jobs = ["rust-isolation" if ISOLATED else "rust-tests", f"{JOB}-build",
+                *(f"{JOB}-{part}" for part in PARTS)]
         for job in jobs:
             require(needs.get(job, {}).get("result") == "success", f"missing or unsuccessful job: {job}")
     require(files(directory) == {"manifest.json"}, "expected only manifest.json")
-    manifest = manifest_for(directory, "shard-verify")
+    manifest = manifest_for(directory, f"{JOB}-verify")
     expected = {(key, name) for key, tests in manifest["inventory"].items()
                 for name, ignored in tests.items() if not ignored}
     runs = {}
     timings = {}
     for part, folder in zip(PARTS, results, strict=True):
         result = checked(folder / "result.json", f"RESULT_{part.upper()}_SHA256")
-        require(result["job"] == f"shard-{part}" and result["manifest_sha256"] == ENV["MANIFEST_SHA256"],
+        require(result["job"] == f"{JOB}-{part}" and result["manifest_sha256"] == ENV["MANIFEST_SHA256"],
                 f"wrong receipt for {part}")
         passed = set(map(tuple, result["passed"]))
         require(passed and len(passed) == len(result["passed"]), f"empty or duplicate results in {part}")
@@ -254,14 +262,16 @@ if __name__ == "__main__":
     for key in list(ENV):
         if key.startswith("NEXTEST_"):
             del ENV[key]
-    command, directory, *args = sys.argv[1:]
+    base = Path(sys.argv[3]) if ISOLATED else ROOT
+    command, directory, *args = sys.argv[4:] if ISOLATED else sys.argv[1:]
+    directory = base / directory
     if command != "verify":
         require(output(*NEXT, "--version").startswith(f"cargo-nextest {NEXTEST_VERSION} "), "wrong Nextest version")
     if command == "build" and not args:
-        build(Path(directory))
+        build(directory)
     elif command == "run" and len(args) == 2:
-        run(Path(directory), args[0], Path(args[1]))
+        run(directory, args[0], base / args[1])
     elif command == "verify" and len(args) == 3:
-        verify(Path(directory), list(map(Path, args)))
+        verify(directory, [base / arg for arg in args])
     else:
         sys.exit("expected build DIR | run DIR 1|2|baseline OUT | verify DIR OUT1 OUT2 BASELINE")
