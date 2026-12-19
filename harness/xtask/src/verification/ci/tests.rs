@@ -45,6 +45,7 @@ fn advisory_dispatch_choices_are_separate_from_pull_request_verification() {
         [
             "coverage",
             "application-shards",
+            "isolation-shards",
             "mutation",
             "mutation-identifier",
             "mutation-live-cursor",
@@ -1084,7 +1085,36 @@ fn reduced_debug_info_is_scoped_to_application_verification() {
         }
     }
     // No overrides for assertions, overflow checks, installers or other jobs.
-    assert_eq!(workflow.matches("CARGO_PROFILE_").count(), 5);
+    let (before, pilot) = workflow.split_once("\n  isolation-shard-build:").unwrap();
+    let (pilot, after) = pilot.split_once("\n  coverage:").unwrap();
+    assert_eq!(
+        format!("{before}{after}").matches("CARGO_PROFILE_").count(),
+        5
+    );
+    assert_eq!(pilot.matches("CARGO_PROFILE_").count(), 6);
+    for name in [
+        "isolation-shard-build",
+        "isolation-shard-1",
+        "isolation-shard-2",
+        "isolation-shard-baseline",
+        "isolation-shard-verify",
+    ] {
+        let steps = jobs[name]["steps"].as_vec().unwrap();
+        let scoped: Vec<_> = steps
+            .iter()
+            .filter(|step| !step["env"]["CARGO_PROFILE_TEST_DEBUG"].is_badvalue())
+            .collect();
+        assert_eq!(scoped.len(), 1);
+        assert!(
+            scoped[0]["run"]
+                .as_str()
+                .unwrap()
+                .contains("cargo xtask app-isolation shards ")
+        );
+        for key in ["CARGO_PROFILE_DEV_DEBUG", "CARGO_PROFILE_TEST_DEBUG"] {
+            assert_eq!(scoped[0]["env"][key].as_str(), Some("line-tables-only"));
+        }
+    }
     for name in [
         "shard-build",
         "shard-1",
@@ -1171,6 +1201,88 @@ fn application_shards_only_qualify_against_the_complete_manual_run() {
     for id in ["1", "2", "baseline"] {
         let key = format!("RESULT_{}_SHA256", id.to_uppercase());
         let output = format!("${{{{ needs.shard-{id}.outputs.result_sha256 }}}}");
+        assert_eq!(step["env"][key.as_str()].as_str(), Some(output.as_str()));
+    }
+}
+
+#[test]
+fn isolated_shards_require_the_clean_control_and_independent_migrated_workers() {
+    let yaml = yaml_rust2::YamlLoader::load_from_str(&generated()).unwrap();
+    let jobs = &yaml[0]["jobs"];
+    let manual = "github.event_name == 'workflow_dispatch' && inputs.pilot == 'isolation-shards'";
+    let control = &jobs["rust-isolation"];
+    assert_eq!(
+        control["if"].as_str(),
+        Some(format!("github.event_name == 'pull_request' || ({manual})").as_str())
+    );
+    let dependencies = [
+        "rust-isolation",
+        "isolation-shard-build",
+        "isolation-shard-1",
+        "isolation-shard-2",
+        "isolation-shard-baseline",
+    ];
+    for name in &dependencies[1..] {
+        let job = &jobs[*name];
+        assert_eq!(job["if"].as_str(), Some(manual));
+        assert_eq!(job["services"], control["services"]);
+        assert_eq!(job["runs-on"], control["runs-on"]);
+        let steps = job["steps"].as_vec().unwrap();
+        assert!(
+            steps
+                .iter()
+                .all(|s| s["if"].is_badvalue() && s["continue-on-error"].is_badvalue())
+        );
+        let migration = steps
+            .iter()
+            .position(|s| s["run"].as_str() == Some("sqlx migrate run --source migrations"))
+            .unwrap();
+        let action = if *name == "isolation-shard-build" {
+            assert!(job["needs"].is_badvalue());
+            "build pilot"
+        } else {
+            assert_eq!(job["needs"].as_str(), Some("isolation-shard-build"));
+            assert_eq!(
+                job["outputs"]["result_sha256"].as_str(),
+                Some("${{ steps.run.outputs.result_sha256 }}")
+            );
+            r#"run pilot "${GITHUB_JOB#isolation-shard-}" evidence"#
+        };
+        let command = format!("cargo xtask app-isolation shards {action}");
+        assert!(
+            steps[migration + 1..]
+                .iter()
+                .any(|s| s["run"].as_str() == Some(command.as_str()))
+        );
+    }
+    let verify = &jobs["isolation-shard-verify"];
+    assert_eq!(
+        verify["if"].as_str(),
+        Some(format!("always() && {manual}").as_str())
+    );
+    assert_eq!(
+        verify["needs"]
+            .as_vec()
+            .unwrap()
+            .iter()
+            .map(|n| n.as_str().unwrap())
+            .collect::<Vec<_>>(),
+        dependencies
+    );
+    let step = verify["steps"].as_vec().unwrap().last().unwrap();
+    assert!(
+        step["run"]
+            .as_str()
+            .unwrap()
+            .contains("cargo xtask app-isolation shards verify pilot")
+    );
+    assert_eq!(
+        step["env"]["NEEDS_JSON"].as_str(),
+        Some("${{ toJSON(needs) }}")
+    );
+    for id in ["1", "2", "baseline"] {
+        let key = format!("RESULT_{}_SHA256", id.to_uppercase());
+        let output = format!("${{{{ needs.isolation-shard-{id}.outputs.result_sha256 }}}}");
         assert_eq!(step["env"][key.as_str()].as_str(), Some(output.as_str()));
     }
 }

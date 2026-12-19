@@ -84,7 +84,7 @@ pub(crate) fn shards(root: &Path, args: &[String]) -> Result<(), String> {
     if target.try_exists().map_err(|_| "cannot inspect target")? || target.is_symlink() {
         return Err("isolated source needs a fresh target".into());
     }
-    if args[0] == "build" {
+    if args.first().is_some_and(|action| action == "build") {
         build(&application)?;
         doctests(&application)?;
     }

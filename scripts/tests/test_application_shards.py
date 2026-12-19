@@ -69,17 +69,13 @@ class Shards(unittest.TestCase):
         subprocess.run(["cargo", "generate-lockfile"], cwd=self.root, env=self.env, check=True)
 
     def cli(self, *args, error=None):
-        proc = subprocess.run([sys.executable, SCRIPT, *args], cwd=self.root,
-                              env=self.env, capture_output=True, text=True)
-        if error:
-            self.assertNotEqual(proc.returncode, 0)
-            self.assertIn(error, proc.stderr)
-        else:
-            self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.check_command([sys.executable, SCRIPT, *args], error)
 
     def isolated(self, *args, error=None):
-        proc = subprocess.run([self.xtask, "app-isolation", "shards", *args], cwd=self.root,
-                              env=self.env, capture_output=True, text=True)
+        self.check_command([self.xtask, "app-isolation", "shards", *args], error)
+
+    def check_command(self, command, error):
+        proc = subprocess.run(command, cwd=self.root, env=self.env, capture_output=True, text=True)
         if error:
             self.assertNotEqual(proc.returncode, 0)
             self.assertIn(error, proc.stderr)
@@ -116,6 +112,7 @@ class Shards(unittest.TestCase):
                 }
             """)
         (self.root / "fixture").touch()
+
         def git(*args):
             subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=test@example.invalid",
                             "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", *args],
@@ -125,9 +122,56 @@ class Shards(unittest.TestCase):
         git("add", ".")
         git("commit", "-qm", "fixture")
         (self.root / "untracked").touch()
+        scratch = self.root / "fleetiq-isolation-shards"
+        scratch.symlink_to(self.root, target_is_directory=True)
+        self.isolated("build", "pilot", error="fresh isolation directory")
+        self.assertTrue(scratch.is_symlink())
+        scratch.unlink()
+
+        self.cli("build", "ordinary")
+        self.env["MANIFEST_SHA256"] = digest(self.root / "ordinary/manifest.json")
+        self.isolated("run", "ordinary", "1", "discard", error="wrong producer")
+        self.assertFalse((self.root / "discard/result.json").exists())
+
         self.isolated("build", "pilot")
         self.env["MANIFEST_SHA256"] = digest(self.root / "pilot/manifest.json")
-        self.isolated("run", "pilot", "baseline", "full")
+        for part in ["1", "2", "baseline"]:
+            self.isolated("run", "pilot", part, part)
+            self.env[f"RESULT_{part.upper()}_SHA256"] = digest(self.root / part / "result.json")
+            self.assertFalse(scratch.exists())
+        (self.root / "pilot/tests.tar.zst").unlink()
+        verify = ("verify", "pilot", "1", "2", "baseline")
+        jobs = {job: {"result": "success"} for job in
+                ["rust-isolation", "isolation-shard-build", "isolation-shard-1",
+                 "isolation-shard-2", "isolation-shard-baseline"]}
+        self.env["NEEDS_JSON"] = json.dumps(jobs)
+        self.isolated(*verify)
+        for job in ["rust-isolation", "isolation-shard-2"]:
+            self.env["NEEDS_JSON"] = json.dumps({k: v for k, v in jobs.items() if k != job})
+            self.isolated(*verify, error=f"unsuccessful job: {job}")
+        self.env["NEEDS_JSON"] = json.dumps(jobs)
+        path = self.root / "1/result.json"
+        receipt = json.loads(path.read_text())
+        path.unlink()
+        self.isolated(*verify, error="missing or tampered")
+        receipt["passed"] = [case for case in receipt["passed"] if case[1] != "a"]
+        path.write_text(json.dumps(receipt))
+        self.env["RESULT_1_SHA256"] = digest(path)
+        self.isolated(*verify, error="coverage")
+
+        git("rm", "-q", "fixture")
+        git("commit", "-qm", "missing runtime fixture")
+        (self.root / "fixture").touch()  # An untracked local copy cannot rescue the test.
+        self.isolated("build", "broken")
+        self.env["MANIFEST_SHA256"] = digest(self.root / "broken/manifest.json")
+        self.isolated("run", "broken", "baseline", "failed", error="committed_fixture")
+        self.assertFalse((self.root / "failed/result.json").exists())
+
+        self.server.write_text('//! ```\n//! panic!("broken doctest");\n//! ```\n' + self.server.read_text())
+        self.isolated("build", "dirty", error="commit tracked changes")
+        git("commit", "-qam", "broken doctest")
+        self.isolated("build", "docs", error="run application doctests")
+        self.assertFalse((self.root / "docs/manifest.json").exists())
 
     def test_failed_process_retains_diagnostic_and_emits_no_receipt(self):
         self.server.write_text(self.server.read_text() + '#[test] fn fail() { panic!("fixture failure") }')

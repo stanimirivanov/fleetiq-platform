@@ -27,6 +27,7 @@ on:
         options:
           - coverage
           - application-shards
+          - isolation-shards
           - mutation
           - mutation-identifier
           - mutation-live-cursor
@@ -427,6 +428,114 @@ jobs:
           export LC_ALL=C
           python3 scripts/application-shards.py verify pilot results/result-"$GITHUB_RUN_ATTEMPT"-shard-*
 
+  isolation-shard-build:
+    if: github.event_name == 'workflow_dispatch' && inputs.pilot == 'isolation-shards'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    env: *rust-env
+    services: *rust-services
+    outputs:
+      manifest_sha256: ${{ steps.build.outputs.manifest_sha256 }}
+    steps:
+      - *rust-checkout
+      - *rust-nextest
+      - *rust-sqlx
+      - *rust-migrate
+      - name: Test shard evidence checks
+        run: python3 scripts/tests/test_application_shards.py
+      - name: Build isolated application, run doctests and reconcile test archive
+        id: build
+        env:
+          CARGO_PROFILE_DEV_DEBUG: line-tables-only
+          CARGO_PROFILE_TEST_DEBUG: line-tables-only
+        run: cargo xtask app-isolation shards build pilot
+      - name: Upload test archive
+        uses: actions/upload-artifact@v7
+        with:
+          name: isolation-archive-${{ github.run_attempt }}
+          path: pilot/tests.tar.zst
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+      - name: Publish reconciled inventory
+        uses: actions/upload-artifact@v7
+        with:
+          name: isolation-manifest-${{ github.run_attempt }}
+          path: pilot/manifest.json
+          if-no-files-found: error
+          retention-days: 14
+
+  # Each consumer has a separate service, workspace and digest output.
+  isolation-shard-1: &isolated-archive-consumer
+    if: github.event_name == 'workflow_dispatch' && inputs.pilot == 'isolation-shards'
+    needs: isolation-shard-build
+    runs-on: ubuntu-26.04
+    timeout-minutes: 35
+    env: *rust-env
+    services: *rust-services
+    outputs:
+      result_sha256: ${{ steps.run.outputs.result_sha256 }}
+    steps:
+      - *rust-checkout
+      - *rust-nextest
+      - *rust-sqlx
+      - *rust-migrate
+      - name: Download test archive
+        uses: actions/download-artifact@v8
+        with:
+          name: isolation-archive-${{ github.run_attempt }}
+          path: pilot
+      - &download-isolated-manifest
+        name: Download reconciled inventory
+        uses: actions/download-artifact@v8
+        with:
+          name: isolation-manifest-${{ github.run_attempt }}
+          path: pilot
+      - name: Run isolated archived tests
+        id: run
+        env:
+          CARGO_PROFILE_DEV_DEBUG: line-tables-only
+          CARGO_PROFILE_TEST_DEBUG: line-tables-only
+          MANIFEST_SHA256: ${{ needs.isolation-shard-build.outputs.manifest_sha256 }}
+        run: cargo xtask app-isolation shards run pilot "${GITHUB_JOB#isolation-shard-}" evidence
+      - name: Publish test result and measurements
+        uses: actions/upload-artifact@v7
+        with:
+          name: result-${{ github.run_attempt }}-${{ github.job }}
+          path: evidence
+          if-no-files-found: error
+          retention-days: 14
+
+  isolation-shard-2: *isolated-archive-consumer
+  isolation-shard-baseline: *isolated-archive-consumer
+
+  isolation-shard-verify:
+    if: always() && github.event_name == 'workflow_dispatch' && inputs.pilot == 'isolation-shards'
+    needs: [rust-isolation, isolation-shard-build, isolation-shard-1, isolation-shard-2, isolation-shard-baseline]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - *rust-checkout
+      - *download-isolated-manifest
+      - name: Download attempt results
+        uses: actions/download-artifact@v8
+        with:
+          pattern: result-${{ github.run_attempt }}-isolation-shard-*
+          path: results
+      - name: Reconcile completed tests with both inventories
+        env:
+          CARGO_PROFILE_DEV_DEBUG: line-tables-only
+          CARGO_PROFILE_TEST_DEBUG: line-tables-only
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          MANIFEST_SHA256: ${{ needs.isolation-shard-build.outputs.manifest_sha256 }}
+          RESULT_1_SHA256: ${{ needs.isolation-shard-1.outputs.result_sha256 }}
+          RESULT_2_SHA256: ${{ needs.isolation-shard-2.outputs.result_sha256 }}
+          RESULT_BASELINE_SHA256: ${{ needs.isolation-shard-baseline.outputs.result_sha256 }}
+        run: |
+          # Sorted expansion supplies 1, 2, baseline. Extra results fail the CLI's arity check.
+          export LC_ALL=C
+          cargo xtask app-isolation shards verify pilot results/result-"$GITHUB_RUN_ATTEMPT"-isolation-shard-*
+
   coverage:
     name: Rust application coverage
     if: github.event_name == 'workflow_dispatch' && inputs.pilot == 'coverage'
@@ -529,7 +638,7 @@ jobs:
           retention-days: 14
 
   rust-isolation:
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.pilot == 'isolation-shards')
     name: Rust application isolation
     runs-on: ubuntu-26.04
     timeout-minutes: 25
