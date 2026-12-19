@@ -18,6 +18,7 @@ use super::{
     runner::{Executor, Outcome, ResultEntry},
 };
 
+#[derive(Clone)]
 pub(super) struct System<'a> {
     root: &'a Path,
     context: Result<Context, String>,
@@ -28,6 +29,7 @@ pub(super) struct System<'a> {
     mutation: Option<Value>,
 }
 
+#[derive(Clone)]
 struct Context {
     head: String,
     dirty: bool,
@@ -63,23 +65,58 @@ impl<'a> System<'a> {
 
     /// HEAD and clean/dirty changes invalidate the group. These observations
     /// deliberately do not pretend to hash already-dirty file contents.
-    pub(super) fn finish(&self) -> Result<(), String> {
+    pub(super) fn finish(&self, group: Group, entries: &[ResultEntry]) -> (bool, Value) {
+        self.finish_at(group, entries, &context(self.root))
+    }
+
+    fn finish_at(
+        &self,
+        group: Group,
+        entries: &[ResultEntry],
+        end: &Result<Context, String>,
+    ) -> (bool, Value) {
+        let consistency = self.consistency(end).and_then(|()| {
+            if group
+                .checks()
+                .map(|check| check.id)
+                .eq(entries.iter().map(|entry| entry.check.id))
+            {
+                Ok(())
+            } else {
+                Err("verification results do not match the selected inventory".into())
+            }
+        });
+        let passed =
+            consistency.is_ok() && entries.iter().all(|entry| entry.outcome == Outcome::Passed);
+        (
+            passed,
+            self.report(
+                group,
+                entries,
+                passed,
+                consistency.err().as_deref(),
+                end.as_ref().ok(),
+            ),
+        )
+    }
+
+    fn consistency(&self, end: &Result<Context, String>) -> Result<(), String> {
         let start = self.context.as_ref().map_err(Clone::clone)?;
-        let end = context(self.root)?;
+        let end = end.as_ref().map_err(Clone::clone)?;
         if start.head != end.head || start.dirty != end.dirty {
             return Err("checkout revision or clean/dirty state changed during verification; rerun on stable source".into());
         }
         ci::check(self.root)
     }
 
-    pub(super) fn report(
+    fn report(
         &self,
         group: Group,
         entries: &[ResultEntry],
         passed: bool,
         run_blocker: Option<&str>,
+        end: Option<&Context>,
     ) -> Value {
-        let end = context(self.root);
         let source = |context: &Context| json!({ "commit": context.head, "dirty": context.dirty });
         let trusted_base = self.base.as_ref().ok().and_then(Option::as_deref);
         let tool_observations = self
@@ -118,7 +155,7 @@ impl<'a> System<'a> {
             ("group", json!(group.name())),
             ("complete_pass", json!(passed)),
             ("source", json!(self.context.as_ref().ok().map(source))),
-            ("source_at_end", json!(end.as_ref().ok().map(source))),
+            ("source_at_end", json!(end.map(source))),
             ("trusted_base", json!(trusted_base)),
             ("tool_observations", Value::Array(tool_observations)),
             ("checks", Value::Array(checks)),
@@ -548,11 +585,89 @@ mod tests {
             arguments(external, None)
         );
     }
+    fn passing_acceptance_fixture() -> (System<'static>, Vec<ResultEntry>) {
+        let root = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
+        let mut system = System::new(root, None, &[]);
+        system.context = Ok(Context {
+            head: "b".repeat(40),
+            dirty: false,
+        });
+        let entries: Vec<_> = Group::Acceptance
+            .checks()
+            .map(|check| ResultEntry {
+                check,
+                outcome: Outcome::Passed,
+                elapsed_ms: 1,
+            })
+            .collect();
+        (system, entries)
+    }
+
+    #[test]
+    fn changed_source_invalidates_the_pass_and_records_the_exact_rejected_observation() {
+        let (system, entries) = passing_acceptance_fixture();
+        let start = system.context.as_ref().unwrap();
+        let mut changed = start.clone();
+        changed.dirty = !start.dirty;
+        let (passed, report) = system.finish_at(Group::Acceptance, &entries, &Ok(changed));
+        assert!(!passed);
+        assert!(report["run_blocker"].as_str().unwrap().contains("changed"));
+        assert_eq!(report["source"]["dirty"], start.dirty);
+        assert_eq!(report["source_at_end"]["dirty"], !start.dirty);
+
+        let new_head = "a".repeat(40);
+        let (passed, report) = system.finish_at(
+            Group::Acceptance,
+            &entries,
+            &Ok(Context {
+                head: new_head.clone(),
+                dirty: start.dirty,
+            }),
+        );
+        assert!(!passed);
+        assert_eq!(report["source_at_end"]["commit"], new_head);
+        let (passed, report) = system.finish_at(
+            Group::Acceptance,
+            &entries,
+            &Err("Git checkout metadata is unavailable".into()),
+        );
+        assert!(!passed);
+        assert!(report["source_at_end"].is_null());
+    }
+
+    #[test]
+    fn acceptance_rejects_missing_duplicate_or_misordered_results() {
+        let (system, mut entries) = passing_acceptance_fixture();
+        assert!(
+            system
+                .finish_at(Group::Acceptance, &entries, &system.context)
+                .0
+        );
+        let reject = |entries: &[ResultEntry]| {
+            let (passed, report) = system.finish_at(Group::Acceptance, entries, &system.context);
+            assert!(!passed);
+            assert_eq!(report["complete_pass"], false);
+            assert!(
+                report["run_blocker"]
+                    .as_str()
+                    .unwrap()
+                    .contains("inventory")
+            );
+        };
+        let last = entries.pop().unwrap();
+        reject(&entries);
+        entries.push(last);
+        entries.swap(0, 1);
+        reject(&entries);
+        entries[0].check = entries[1].check;
+        reject(&entries);
+    }
+
     #[test]
     fn unavailable_user_supplied_base_and_environment_values_never_enter_evidence() {
         let root = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
         let system = System::new(root, Some("do-not-record-this-invalid-reference"), &[]);
-        let report = system.report(Group::Architecture, &[], false, None);
+        let (_, report) = system.finish(Group::Architecture, &[]);
         let rendered = serde_json::to_string(&report).unwrap();
         assert!(!rendered.contains("do-not-record-this-invalid-reference"));
         assert!(report["trusted_base"].is_null());

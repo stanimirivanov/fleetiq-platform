@@ -45,9 +45,13 @@ fn main() -> ExitCode {
                 verification::ci::check(root)
             })
         }
-        Ok(cli::Command::Verify { group, base }) => {
+        Ok(cli::Command::Verify {
+            group,
+            base,
+            serial,
+        }) => {
             let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
-            match verification::run(root, group, base.as_deref()) {
+            match verification::run(root, group, base.as_deref(), serial) {
                 Ok(true) => ExitCode::SUCCESS,
                 Ok(false) => ExitCode::FAILURE,
                 Err(error) => verification_result(Err(error)),
@@ -174,6 +178,7 @@ fn print_usage() {
            cargo xtask verify --stage edit --base REV  Run fast local verification\n\
            cargo xtask verify --stage commit --base REV  Run local pre-commit verification\n\
            cargo xtask verify --group GROUP [--base REV]  Run a group and record evidence\n\
+           cargo xtask verify --group acceptance --base REV --serial  Run acceptance sequentially\n\
            cargo xtask verify --check-ci      Check generated CI wiring\n\
            cargo xtask verify --write-ci      Regenerate CI from reviewed template\n\n\
          Groups: architecture, supply-chain, rust, rust-static, rust-tests, rust-isolation, coverage, mutation, mutation-identifier, mutation-live-cursor, mutation-frame-processing, mutation-sdk-process-output, mutation-wasm-session-turn, wasm-release-workers, openapi, fizzbee, sql-style, acceptance"
