@@ -246,9 +246,11 @@ checkout. Hegel's local database is explicitly disabled, so test failures
 remain in Nextest output. Alternatives were keeping the existing fixed cases
 alone or adopting another PBT library. To retire the pilot, retain the original
 examples and promote any unique regressions to ordinary tests. Remove the
-property target, domain development dependency, workspace pin and corresponding
-architecture approval. Update the reviewed edge count, refresh the lockfile
-and apply the replay upgrade procedure below.
+domain property targets, domain development dependency and its architecture
+approval. While analytics still uses Hegel, keep the workspace pin, analytics
+approval and [shared settings](../../crates/domain/tests/property_support/mod.rs).
+Update the reviewed edge count, refresh the lockfile and apply the replay
+upgrade procedure below.
 [Published crate](https://crates.io/crates/hegeltest/0.54.7),
 [native engine](https://crates.io/crates/hegeltest-c/0.53.7),
 [upstream source](https://github.com/hegeldev/hegel).
@@ -281,7 +283,7 @@ packages, including target-specific platform paths. Macro dependencies reuse
 `proc-macro2`, `quote` and `syn`. The new `dashu-int` build script only declares
 a compiler cfg. Both registry and RustSec checks remain applicable to the
 entire graph. No policy exceptions are added. The dependency architecture
-sensor approves only the domain development edge by its canonical package name.
+sensor initially approved only the domain development edge by its canonical package name.
 The complete workspace all-target normal/build dependency tree contains no
 Hegel package.
 
@@ -296,3 +298,27 @@ that image and its matching schema ledger for those sessions. Deploy the host
 and both children from the same immutable new image. The test-only lock change
 requires no replay policy-tag bump. The stored fingerprint and durable replay
 semantics retain their existing contract.
+
+### Analytics alert histories (#667)
+
+Analytics maintainers own a second development-only edge to the same pinned
+Hegel package for [alert lifecycle tests](../../crates/analytics/tests/alert_lifecycle_properties.rs).
+The source, enabled features, engine, licenses and compiler requirements
+reviewed above carry over unchanged. The lockfile adds only the analytics
+reference to `hegeltest`. No new package, build script or normal/build edge
+enters the workspace. The tests reuse the domain test settings within the
+application checkout. To retire this suite, retain fixed witnesses and any
+regressions, remove the generated tests, analytics development dependency and
+its architecture approval, update the reviewed count and refresh the lockfile.
+While domain properties still use Hegel, keep the workspace pin, domain
+approval and shared settings. Remove the pin and shared settings only when
+the last suite retires.
+
+The exact application lockfile changes the `fleetiq-replay-policy-2` fingerprint
+from `e69d5661abf8d2ffa78e09cb4e9406a15aeb3885fb25e561baf2c7dda028feba`
+to `0ace0d34b871e0b189816c52b88ac95f8dae4f8521c7a1f67e29b91e0080cee9`.
+Follow the [replay upgrade procedure](../operations/protocol-replay.md#upgrades-and-compatibility)
+on rollout and rollback. Drain existing sessions or retain their original
+immutable image and matching schema ledger. Deploy the host and both children
+from one image. The policy tag, stored identities and replay semantics stay
+unchanged.

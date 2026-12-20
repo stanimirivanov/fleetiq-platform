@@ -9,9 +9,9 @@ use super::*;
 // The SQL audit adds server test-only indoc and harness proc-macro2 spans.
 // The private output contract adds SDK test-only serde_json.
 // Archive tests own Tokio features for loopback TCP fixtures.
-// Domain integration tests own the Hegel property-testing dependency.
+// Domain and analytics integration tests own the Hegel property-testing dependency.
 // Linux nightly verification owns rustix for report descriptors and process groups.
-const REVIEWED_EXTERNAL_EDGES: usize = 70;
+const REVIEWED_EXTERNAL_EDGES: usize = 71;
 
 #[test]
 fn current_workspace_matches_exact_external_ownership() {

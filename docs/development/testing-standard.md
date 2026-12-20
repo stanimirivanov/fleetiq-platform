@@ -59,6 +59,17 @@ overlap, membership, invalid ends and effective lookup on relationships and
 signal bindings. The reference range uses an exclusive upper bound one
 millisecond beyond `i64::MAX` for open intervals.
 
+Run the [alert lifecycle properties](../../crates/analytics/tests/alert_lifecycle_properties.rs)
+with `-p fleetiq-analytics --test alert_lifecycle_properties` and the same
+settings. The first law challenges unequal hold and resolution timers at
+threshold neighbors. The second inserts one rejected action among 2–12
+accepted windows. Each history records evidence, window bounds, both timers
+and resumption. Replay the printed actions from an empty lifecycle or restore
+the phase, candidate and last event at any prefix and run the suffix.
+The oracle measures time from the first end of the uninterrupted evidence
+run. It omits rejected actions and checks all three public fields on every
+path. See the [dependency and replay review](model-based-testing-research.md#analytics-alert-histories-667).
+
 ## Coverage map
 
 The suite names below point to existing coverage and the place to extend it
