@@ -244,13 +244,7 @@ and frontend declare no build script, and there is no separate engine service
 or runtime download. This keeps the test target within the application-only
 checkout. Hegel's local database is explicitly disabled, so test failures
 remain in Nextest output. Alternatives were keeping the existing fixed cases
-alone or adopting another PBT library. To retire the pilot, retain the original
-examples and promote any unique regressions to ordinary tests. Remove the
-domain property targets, domain development dependency and its architecture
-approval. While analytics or history still uses Hegel, keep the workspace pin,
-remaining approvals and [shared settings](../../crates/domain/tests/property_support/mod.rs).
-Update the reviewed edge count, refresh the lockfile and apply the replay
-upgrade procedure below.
+alone or adopting another PBT library.
 [Published crate](https://crates.io/crates/hegeltest/0.54.7),
 [native engine](https://crates.io/crates/hegeltest-c/0.53.7),
 [upstream source](https://github.com/hegeldev/hegel).
@@ -307,12 +301,7 @@ The source, enabled features, engine, licenses and compiler requirements
 reviewed above carry over unchanged. The lockfile adds only the analytics
 reference to `hegeltest`. No new package, build script or normal/build edge
 enters the workspace. The tests reuse the domain test settings within the
-application checkout. To retire this suite, retain fixed witnesses and any
-regressions, remove the generated tests, analytics development dependency and
-its architecture approval, update the reviewed count and refresh the lockfile.
-While domain or history properties still use Hegel, keep the workspace pin,
-remaining approvals and shared settings. Remove the pin and shared settings only when
-the last suite retires.
+application checkout.
 
 The exact application lockfile changes the `fleetiq-replay-policy-2` fingerprint
 from `e69d5661abf8d2ffa78e09cb4e9406a15aeb3885fb25e561baf2c7dda028feba`
@@ -333,11 +322,6 @@ the lockfile. No new package, build script, policy exception or normal/build
 dependency is needed. The oracle uses bounded integer arithmetic and the
 existing decimal type at the public boundary.
 
-Retiring these properties keeps the fixed witnesses and any regressions.
-Remove the generated laws, history development edge and architecture approval,
-adjust the reviewed count and refresh the lockfile. Preserve the workspace
-pin, other approvals and shared settings while another suite uses them.
-
 The application lockfile changes the `fleetiq-replay-policy-2` fingerprint
 from `0ace0d34b871e0b189816c52b88ac95f8dae4f8521c7a1f67e29b91e0080cee9`
 to `c1ec89e4038f7ba79eba0d767e058307d9fd865144c176cf5cb3ab66d5dea1f7`.
@@ -346,3 +330,16 @@ for rollout and rollback. Drain existing sessions or retain their immutable
 image and matching schema ledger. Deploy the host and both children together
 from one image. The policy tag, stored identities and replay semantics stay
 unchanged.
+
+### Retiring a Hegel suite
+
+Keep the fixed examples and turn any unique regressions into ordinary tests.
+Remove the suite’s generated tests. When its crate no longer uses Hegel,
+remove that crate’s development dependency and architecture approval, update
+the reviewed edge count and refresh the lockfile. Follow the
+[replay upgrade procedure](../operations/protocol-replay.md#upgrades-and-compatibility)
+for any lockfile change.
+
+Keep the workspace pin, [shared settings](../../crates/domain/tests/property_support/mod.rs)
+and other crates’ approvals while another suite uses them. Remove the pin
+and shared settings when the last suite retires.

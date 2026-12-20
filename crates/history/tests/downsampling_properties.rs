@@ -108,7 +108,8 @@ fn evidence(
 
 /// Rounding negative times toward zero, collapsing simultaneous identities or
 /// counting retries changes a bucket. Assign identities to six signed buckets,
-/// including both edges, a simultaneous pair, excluded-only and empty buckets.
+/// including both edges, a simultaneous pair and an excluded-only bucket.
+/// Some buckets may remain empty after the extra readings are assigned.
 /// Compare geometry, all counts, extrema and sum before and after shuffled
 /// retries with the original assignments in integer millionths. At width 10,
 /// good 1.2 and -0.02 at -1 plus a retry give two contributions totaling 1.18
