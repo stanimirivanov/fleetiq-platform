@@ -16,6 +16,7 @@ use std::{
 };
 
 use markdown::Document;
+pub(crate) use markdown::linked_table_paths;
 
 pub(super) const DOCUMENTATION_POLICY: &str = "CONTRIBUTING.md#documentation";
 pub(super) const ADR_POLICY: &str = "docs/adr/README.md#lifecycle";

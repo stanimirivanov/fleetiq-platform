@@ -23,6 +23,13 @@ pub(super) enum Target {
 }
 
 impl Surface {
+    pub(super) fn script_in_directory(&self) -> Option<&str> {
+        match self.target {
+            Target::Script => self.path.strip_prefix("scripts/"),
+            Target::Task(_) | Target::Inline(_) => None,
+        }
+    }
+
     pub(super) fn new(path: &str, target: Target) -> Self {
         Self {
             path: path.to_owned(),

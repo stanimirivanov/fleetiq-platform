@@ -17,6 +17,23 @@ pub(super) fn parse_fragment(relative_path: &str, body: &str) -> Document {
     parse(relative_path.to_owned(), body.to_owned())
 }
 
+/// Collect visible first-column paths paired with one inline link in that cell.
+pub(crate) fn linked_table_paths(path: &str, body: &str) -> Result<Vec<String>, usize> {
+    let document = parse_fragment(path, body);
+    document
+        .table_rows
+        .into_iter()
+        .map(|row| {
+            let name = row.cells.into_iter().next().ok_or(row.line)?;
+            if row.first_cell_links == [name.as_str()] {
+                Ok(name)
+            } else {
+                Err(row.line)
+            }
+        })
+        .collect()
+}
+
 const EXCLUDED_DIRECTORIES: &[&str] = &[
     ".git",
     ".idea",
@@ -111,6 +128,7 @@ pub(super) struct MarkdownCodeBlock {
 pub(super) struct MarkdownTableRow {
     pub(super) line: usize,
     pub(super) cells: Vec<String>,
+    first_cell_links: Vec<String>,
 }
 
 /// Loads every policy-controlled Markdown document below `root`.

@@ -81,6 +81,7 @@ impl DocumentBuilder {
                 self.current_table_row = Some(MarkdownTableRow {
                     line,
                     cells: Vec::new(),
+                    first_cell_links: Vec::new(),
                 });
             }
             Event::End(TagEnd::TableRow) => {
@@ -100,10 +101,7 @@ impl DocumentBuilder {
                 dest_url,
                 ..
             }) if !is_reference(link_type) => {
-                self.links.push(MarkdownLink {
-                    line,
-                    destination: dest_url.into_string(),
-                });
+                self.record_link(dest_url.into_string(), line);
             }
             Event::Start(Tag::Image {
                 link_type,
@@ -169,6 +167,16 @@ impl DocumentBuilder {
             }
             _ => {}
         }
+    }
+
+    fn record_link(&mut self, destination: String, line: usize) {
+        if let Some(row) = &mut self.current_table_row
+            && self.table_cell_open
+            && row.cells.len() == 1
+        {
+            row.first_cell_links.push(destination.clone());
+        }
+        self.links.push(MarkdownLink { line, destination });
     }
 
     fn start_heading(&mut self, level: HeadingLevel, id: Option<CowStr<'_>>, line: usize) {
