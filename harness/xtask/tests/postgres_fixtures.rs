@@ -34,6 +34,14 @@ fn emits_five_pairs_only_from_complete_successful_workers() {
 set -eu
 test "$PGHOSTADDR" = 127.0.0.1
 test "$SQLX_OFFLINE" = true
+for expected in test --locked --all-features -p fleetiq-postgres -p fleetiq-server \
+    --test tenant_catalog --test health -- --ignored --exact measure_fixture_phases \
+    --nocapture --quiet
+do
+    test "$1" = "$expected"
+    shift
+done
+test "$#" -eq 0
 echo 'running 1 test'
 echo 'fixture,probe_tenant_catalog,1,2,3,4,5'
 case "$CASE" in
