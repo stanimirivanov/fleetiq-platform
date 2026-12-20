@@ -55,19 +55,21 @@ impl ReplayRepository for Repository {
     }
     fn complete(
         &self,
-        _: &ReplayLease,
+        lease: &ReplayLease,
         _: &DecodedObservationBatch,
         _: &[u8],
     ) -> impl std::future::Future<Output = Result<bool, Self::Error>> + Send {
-        self.completed.store(self.accept, Ordering::SeqCst);
-        std::future::ready(Ok(self.accept))
+        let accepted = self.accept && lease.generation == 1;
+        self.completed.store(accepted, Ordering::SeqCst);
+        std::future::ready(Ok(accepted))
     }
     fn poison(
         &self,
-        _: &ReplayLease,
+        lease: &ReplayLease,
     ) -> impl std::future::Future<Output = Result<bool, Self::Error>> + Send {
+        let accepted = self.accept && lease.generation == 1;
         self.poisoned.store(true, Ordering::SeqCst);
-        std::future::ready(Ok(true))
+        std::future::ready(Ok(accepted))
     }
 }
 struct Executor {
@@ -196,3 +198,5 @@ fn replay_input_bounds_and_debug_do_not_expose_frame_or_state() {
     w.context.pre_state = vec![9];
     assert!(w.validate().is_err());
 }
+
+mod lease_fencing;
