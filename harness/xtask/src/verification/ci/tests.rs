@@ -44,8 +44,6 @@ fn advisory_dispatch_choices_are_separate_from_pull_request_verification() {
         choices,
         [
             "coverage",
-            "application-shards",
-            "isolation-shards",
             "mutation",
             "mutation-identifier",
             "mutation-live-cursor",
@@ -118,7 +116,7 @@ fn advisory_dispatch_choices_are_separate_from_pull_request_verification() {
     assert_eq!(
         jobs["rust-tests"]["if"].as_str(),
         Some(
-            "github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && (inputs.pilot == 'coverage' || inputs.pilot == 'application-shards'))"
+            "github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.pilot == 'coverage')"
         )
     );
     assert_eq!(jobs["coverage"]["services"], jobs["rust-tests"]["services"]);
@@ -436,7 +434,7 @@ fn verification_jobs_are_independent_and_migrations_use_the_pinned_cli() {
         ("openapi", "supply-chain"),
         ("supply-chain", "rust-static"),
         ("rust-static", "rust-tests"),
-        ("rust-tests", "shard-build"),
+        ("rust-tests", "coverage"),
         ("coverage", "rust-isolation"),
         ("rust-isolation", "rust"),
     ];
@@ -838,11 +836,7 @@ fn shell_literal_action_text_is_opaque_to_dependency_ref_collection() {
 
 #[test]
 fn performance_actions_remain_workflow_owned_major_dependencies() {
-    for repository in [
-        "Swatinem/rust-cache",
-        "taiki-e/install-action",
-        "actions/download-artifact",
-    ] {
+    for repository in ["Swatinem/rust-cache", "taiki-e/install-action"] {
         let fixture = Fixture::new();
         let original = generated();
         let prefix = format!("uses: {repository}@");
@@ -978,6 +972,11 @@ fn rust_rollup_waits_for_each_shard_and_rejects_non_success() {
     let candidate = generated();
     let yaml = yaml_rust2::YamlLoader::load_from_str(&candidate).unwrap();
     let jobs = &yaml[0]["jobs"];
+    assert_eq!(
+        jobs["rust-isolation"]["if"].as_str(),
+        Some("github.event_name == 'pull_request'")
+    );
+    assert!(!candidate.contains("shard-"));
     let shards = ["rust-static", "rust-tests", "rust-isolation"];
     let rollup = &jobs["rust"];
     let dependencies: Vec<_> = rollup["needs"]
@@ -997,6 +996,42 @@ fn rust_rollup_waits_for_each_shard_and_rejects_non_success() {
     );
     let reject = &rollup["steps"][0];
     assert_eq!(reject["run"].as_str(), Some("exit 1"));
+    assert!(rollup["continue-on-error"].is_badvalue());
+    assert!(reject["continue-on-error"].is_badvalue());
+    let predicate = reject["if"].as_str().unwrap();
+    // Evaluate the generated disjunction. Missing needs resolve to the empty string.
+    let operands: Vec<_> = predicate
+        .split(" || ")
+        .map(|term| {
+            term.strip_prefix("needs.")
+                .unwrap()
+                .strip_suffix(".result != 'success'")
+                .unwrap()
+        })
+        .collect();
+    assert_eq!(operands, dependencies);
+    let outcomes = ["success", "", "skipped", "cancelled", "failure"];
+    for mut combination in 0..outcomes.len().pow(4) {
+        let all_success = combination == 0;
+        let mut results = std::collections::BTreeMap::new();
+        for job in &dependencies {
+            let result = outcomes[combination % outcomes.len()];
+            combination /= outcomes.len();
+            if !result.is_empty() {
+                results.insert(*job, result);
+            }
+        }
+        let rejected = operands
+            .iter()
+            .any(|name| results.get(name).copied() != Some("success"));
+        assert_eq!(rejected, !all_success, "{results:?}");
+    }
+    for job in &dependencies {
+        assert!(jobs[*job]["continue-on-error"].is_badvalue());
+        let altered = candidate.replace(&format!("needs.{job}.result != 'success'"), "false");
+        assert_ne!(altered, candidate);
+        assert!(check_document(&altered, &candidate).is_err());
+    }
     for shard in shards {
         let job = &jobs[shard];
         assert!(job["needs"].is_badvalue());
@@ -1006,25 +1041,18 @@ fn rust_rollup_waits_for_each_shard_and_rejects_non_success() {
         );
         let steps = job["steps"].as_vec().unwrap();
         let verification = format!("cargo xtask verify --group {shard}");
-        assert!(
-            steps
-                .iter()
-                .any(|step| step["run"].as_str() == Some(verification.as_str()))
-        );
-        assert!(
-            steps
-                .iter()
-                .any(|step| step["run"].as_str() == Some("sqlx migrate run --source migrations"))
-        );
-        assert!(
-            reject["if"]
-                .as_str()
-                .unwrap()
-                .contains(&format!("needs.{shard}.result != 'success'"))
-        );
-        let altered = candidate.replace(&format!("needs.{shard}.result != 'success'"), "false");
-        assert_ne!(altered, candidate);
-        assert!(check_document(&altered, &candidate).is_err());
+        let migration = steps
+            .iter()
+            .position(|step| step["run"].as_str() == Some("sqlx migrate run --source migrations"))
+            .unwrap();
+        let verify = steps
+            .iter()
+            .position(|step| step["run"].as_str() == Some(&verification))
+            .unwrap();
+        assert!(migration < verify);
+        for step in [&steps[migration], &steps[verify]] {
+            assert!(step["if"].is_badvalue() && step["continue-on-error"].is_badvalue());
+        }
     }
 }
 
@@ -1085,175 +1113,5 @@ fn reduced_debug_info_is_scoped_to_application_verification() {
         }
     }
     // No overrides for assertions, overflow checks, installers or other jobs.
-    let (before, pilot) = workflow.split_once("\n  isolation-shard-build:").unwrap();
-    let (pilot, after) = pilot.split_once("\n  coverage:").unwrap();
-    assert_eq!(
-        format!("{before}{after}").matches("CARGO_PROFILE_").count(),
-        5
-    );
-    assert_eq!(pilot.matches("CARGO_PROFILE_").count(), 6);
-    for (prefix, command) in [
-        ("isolation-shard", "cargo xtask app-isolation shards "),
-        ("shard", "python3 scripts/application-shards.py "),
-    ] {
-        for suffix in ["build", "1", "2", "baseline", "verify"] {
-            let name = format!("{prefix}-{suffix}");
-            let steps = jobs[name.as_str()]["steps"].as_vec().unwrap();
-            let scoped: Vec<_> = steps
-                .iter()
-                .filter(|step| !step["env"]["CARGO_PROFILE_TEST_DEBUG"].is_badvalue())
-                .collect();
-            assert_eq!(scoped.len(), 1, "{name}");
-            assert!(
-                scoped[0]["run"].as_str().unwrap().contains(command),
-                "{name}"
-            );
-            let env = &scoped[0]["env"];
-            assert_eq!(
-                env["CARGO_PROFILE_TEST_DEBUG"].as_str(),
-                Some("line-tables-only"),
-                "{name}"
-            );
-            if prefix == "isolation-shard" {
-                assert_eq!(
-                    env["CARGO_PROFILE_DEV_DEBUG"].as_str(),
-                    Some("line-tables-only"),
-                    "{name}"
-                );
-            }
-        }
-    }
-}
-
-#[test]
-fn application_shards_only_qualify_against_the_complete_manual_run() {
-    let yaml = yaml_rust2::YamlLoader::load_from_str(&generated()).unwrap();
-    let jobs = &yaml[0]["jobs"];
-    let manual = "github.event_name == 'workflow_dispatch' && inputs.pilot == 'application-shards'";
-    let dependencies = [
-        "rust-tests",
-        "shard-build",
-        "shard-1",
-        "shard-2",
-        "shard-baseline",
-    ];
-    for name in &dependencies[1..] {
-        let job = &jobs[*name];
-        assert_eq!(job["if"].as_str(), Some(manual));
-        assert_eq!(job["services"], jobs["rust-tests"]["services"]);
-        assert_eq!(job["runs-on"], jobs["rust-tests"]["runs-on"]);
-        let steps = job["steps"].as_vec().unwrap();
-        assert!(
-            steps
-                .iter()
-                .any(|step| step["run"].as_str() == Some("sqlx migrate run --source migrations"))
-        );
-        assert!(
-            steps
-                .iter()
-                .all(|step| step["if"].is_badvalue() && step["continue-on-error"].is_badvalue())
-        );
-        if *name == "shard-build" {
-            assert!(job["needs"].is_badvalue());
-        } else {
-            assert_eq!(job["needs"].as_str(), Some("shard-build"));
-            assert_eq!(
-                job["outputs"]["result_sha256"].as_str(),
-                Some("${{ steps.run.outputs.result_sha256 }}")
-            );
-        }
-    }
-    assert_shard_verifier(&jobs["shard-verify"], manual, dependencies, "shard");
-}
-
-fn assert_shard_verifier(
-    verify: &yaml_rust2::Yaml,
-    manual: &str,
-    dependencies: [&str; 5],
-    prefix: &str,
-) {
-    assert_eq!(
-        verify["if"].as_str(),
-        Some(format!("always() && {manual}").as_str())
-    );
-    assert_eq!(
-        verify["needs"]
-            .as_vec()
-            .unwrap()
-            .iter()
-            .map(|name| name.as_str().unwrap())
-            .collect::<Vec<_>>(),
-        dependencies
-    );
-    let step = verify["steps"].as_vec().unwrap().last().unwrap();
-    assert_eq!(
-        step["env"]["NEEDS_JSON"].as_str(),
-        Some("${{ toJSON(needs) }}")
-    );
-    for id in ["1", "2", "baseline"] {
-        let key = format!("RESULT_{}_SHA256", id.to_uppercase());
-        let output = format!("${{{{ needs.{prefix}-{id}.outputs.result_sha256 }}}}");
-        assert_eq!(step["env"][key.as_str()].as_str(), Some(output.as_str()));
-    }
-}
-
-#[test]
-fn isolated_shards_require_the_clean_control_and_independent_migrated_workers() {
-    let yaml = yaml_rust2::YamlLoader::load_from_str(&generated()).unwrap();
-    let jobs = &yaml[0]["jobs"];
-    let manual = "github.event_name == 'workflow_dispatch' && inputs.pilot == 'isolation-shards'";
-    let control = &jobs["rust-isolation"];
-    assert_eq!(
-        control["if"].as_str(),
-        Some(format!("github.event_name == 'pull_request' || ({manual})").as_str())
-    );
-    let dependencies = [
-        "rust-isolation",
-        "isolation-shard-build",
-        "isolation-shard-1",
-        "isolation-shard-2",
-        "isolation-shard-baseline",
-    ];
-    for name in &dependencies[1..] {
-        let job = &jobs[*name];
-        assert_eq!(job["if"].as_str(), Some(manual));
-        assert_eq!(job["services"], control["services"]);
-        assert_eq!(job["runs-on"], control["runs-on"]);
-        let steps = job["steps"].as_vec().unwrap();
-        assert!(
-            steps
-                .iter()
-                .all(|s| s["if"].is_badvalue() && s["continue-on-error"].is_badvalue())
-        );
-        let migration = steps
-            .iter()
-            .position(|s| s["run"].as_str() == Some("sqlx migrate run --source migrations"))
-            .unwrap();
-        let action = if *name == "isolation-shard-build" {
-            assert!(job["needs"].is_badvalue());
-            "build pilot"
-        } else {
-            assert_eq!(job["needs"].as_str(), Some("isolation-shard-build"));
-            assert_eq!(
-                job["outputs"]["result_sha256"].as_str(),
-                Some("${{ steps.run.outputs.result_sha256 }}")
-            );
-            r#"run pilot "${GITHUB_JOB#isolation-shard-}" evidence"#
-        };
-        let command = format!("cargo xtask app-isolation shards {action}");
-        assert!(
-            steps[migration + 1..]
-                .iter()
-                .any(|s| s["run"].as_str() == Some(command.as_str()))
-        );
-    }
-    let verify = &jobs["isolation-shard-verify"];
-    assert_shard_verifier(verify, manual, dependencies, "isolation-shard");
-    let step = verify["steps"].as_vec().unwrap().last().unwrap();
-    assert!(
-        step["run"]
-            .as_str()
-            .unwrap()
-            .contains("cargo xtask app-isolation shards verify pilot")
-    );
+    assert_eq!(workflow.matches("CARGO_PROFILE_").count(), 3);
 }

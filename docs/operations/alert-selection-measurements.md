@@ -47,7 +47,8 @@ observations. Finally, two late commits with equal earlier event ends are select
 in C-collated ID order and receive out_of_order receipts without new transitions
 or notification intents.
 
-The fixture writes target/alert-selection-measurements/selection-<pid>.json.
+The fixture writes target/alert-selection-measurements/selection-<run>.json.
+The suffix is the verification run ID or the process ID for a direct test run.
 Writing the report is part of test success. CI retains it with Rust evidence for
 14 days. The report contains version, synthetic counts, min/median/max latency,
 worker turn times, root shared/temp buffer totals and plan node types, rows, loops

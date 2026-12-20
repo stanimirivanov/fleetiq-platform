@@ -86,7 +86,8 @@ same host or private container network; record forwarding or virtualization
 boundaries. Run a single test process on an otherwise idle host. Keep database/host CPU and
 memory limits recorded alongside the report when comparing revisions. The
 fixture writes synthetic aggregate JSON to ignored
-`target/ingestion-measurements/tcp-<pid>.json` and prints `INGESTION_MEASUREMENT`.
+`target/ingestion-measurements/tcp-<run>.json` and prints `INGESTION_MEASUREMENT`.
+The suffix is the verification run ID or the process ID for a direct test run.
 Retain the JSON and command/toolchain/environment description as evidence.
 The CI Rust evidence artifact retains these aggregate reports for 14 days.
 

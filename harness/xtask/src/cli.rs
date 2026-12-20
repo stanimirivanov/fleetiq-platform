@@ -1,9 +1,6 @@
 //! Exact repository command shapes; rejected arguments are never echoed.
 
-use crate::verification::{
-    Group,
-    isolation::{ShardJob, ShardPart},
-};
+use crate::verification::Group;
 
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Command {
@@ -22,7 +19,6 @@ pub(super) enum Command {
     },
     SecretFixtures,
     AppIsolation,
-    IsolationShards(ShardJob),
     SqlStyle,
     VerifyList,
     VerifyPrePush,
@@ -59,38 +55,6 @@ pub(super) fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Comma
         ["secrets", "--fixtures"] => Ok(Command::SecretFixtures),
         ["sql-style"] => Ok(Command::SqlStyle),
         ["app-isolation"] => Ok(Command::AppIsolation),
-        ["app-isolation", "shards", "build", archive] => {
-            Ok(Command::IsolationShards(ShardJob::Build {
-                archive: (*archive).into(),
-            }))
-        }
-        ["app-isolation", "shards", "run", archive, part, evidence] => {
-            let part = match *part {
-                "1" => ShardPart::First,
-                "2" => ShardPart::Second,
-                "baseline" => ShardPart::Baseline,
-                _ => return Err(()),
-            };
-            Ok(Command::IsolationShards(ShardJob::Run {
-                archive: (*archive).into(),
-                part,
-                evidence: (*evidence).into(),
-            }))
-        }
-        [
-            "app-isolation",
-            "shards",
-            "verify",
-            archive,
-            first,
-            second,
-            baseline,
-        ] => Ok(Command::IsolationShards(ShardJob::Verify {
-            archive: (*archive).into(),
-            first: (*first).into(),
-            second: (*second).into(),
-            baseline: (*baseline).into(),
-        })),
         ["verify", "--list"] => Ok(Command::VerifyList),
         ["verify", "--pre-push"] => Ok(Command::VerifyPrePush),
         ["verify", "--check-ci"] => Ok(Command::VerifyCi { write: false }),
@@ -303,6 +267,17 @@ mod tests {
             vec!["secrets", "--base", "HEAD\n"],
             vec!["secrets", "--fixtures", "--base", "HEAD"],
             vec!["secrets", "--baseline", "report.json"],
+            vec!["app-isolation", "shards", "build", "pilot"],
+            vec!["app-isolation", "shards", "run", "pilot", "1", "out"],
+            vec![
+                "app-isolation",
+                "shards",
+                "verify",
+                "pilot",
+                "1",
+                "2",
+                "baseline",
+            ],
             vec!["help", "extra"],
             vec!["repository", "extra"],
             vec!["architecture", "extra"],

@@ -474,7 +474,7 @@ Never enable PR writes to recover a missing cache.
 
 ### Rust build profiles
 
-The verification steps in `rust-tests`, `rust-isolation` and the manual shard pilot set
+The verification steps in `rust-tests` and `rust-isolation` set
 `CARGO_PROFILE_TEST_DEBUG=line-tables-only`. Isolation also sets
 `CARGO_PROFILE_DEV_DEBUG=line-tables-only` so its initial locked build and
 subsequent tests can share dependencies within the fresh target. These
@@ -642,183 +642,16 @@ retries, skip slow tests or increase connection limits to manufacture a speedup.
 Hosted cold and warm cache runs remain the authority for CI performance. See
 [ADR 0104](../adr/0104-bound-parallel-rust-tests-and-cache-dependencies.md).
 
-### Application shard pilot
+Both full verification paths require fresh, schema-valid TCP ingestion and
+alert selection reports after Nextest succeeds. The harness sets a numeric
+`FLEETIQ_MEASUREMENT_RUN` for the process. Each fixture uses that suffix in
+its existing report directory. Direct test runs use their process ID by default.
+Other runs' files remain untouched and cannot satisfy the check. Isolation
+validates its own reports before removing its private target. The regular job
+retains both reports with its verification evidence.
 
-The [hosted qualification](rust-shard-qualification.md) compared both pilots
-over ten pairs. Keep the full application and isolation commands required.
-
-Select **CI → Run workflow → application-shards** on a reviewed ref. The pilot
-does not run on pushes or pull requests. The ordinary `rust-tests` job still
-runs the full suite and separate doctests. Its checks and the four required PR
-Rust jobs remain authoritative. Stop dispatching the pilot to roll back.
-
-`shard-build` builds one locked, all-feature workspace archive. Cargo's test
-executables report their tests and ignored names through libtest. These must
-match Nextest discovery for every binary, including empty suites. Three fresh
-runners check out the same revision at the same path and migrate independent
-PostgreSQL services. They verify the manifest digest from the producing job,
-then the archive bytes and build context before extraction into a fresh target.
-This preserves workspace fixtures, compiled child paths and guest builds.
-`shard-1` and `shard-2` use `slice:1/2` and `slice:2/2`. `shard-baseline` runs
-the same archive without partitioning. All retain the reviewed CI profile,
-including both measurement reservations.
-
-`shard-verify` requires all five predecessors to succeed, validates each
-job's result against its independent digest and checks the measurement files.
-The two disjoint sets of passing tests must cover exactly the runnable inventory
-and match the baseline. Repeat the **whole** workflow after a failure. Artifacts
-and digests belong to one run attempt. The archive expires after one day.
-The manifest, per-job results and synthetic measurements expire after 14 days.
-Run `python3 scripts/tests/test_application_shards.py` for CLI regression checks
-with Python 3.11+, GNU tar, zstd and pinned Rust and Nextest.
-
-After a complete dispatch, set `run` and `attempt` to its numeric IDs. Capture
-runner time including both controls and the verification job. GitHub's job
-creation-to-start interval can include dependency waits. Compare start times
-against predecessor completion to isolate delay after a job becomes eligible.
-
-```bash
-gh api "repos/{owner}/{repo}/actions/runs/$run/attempts/$attempt/jobs?per_page=100" | jq '
-def duration: (.completed_at | fromdateiso8601) - (.started_at | fromdateiso8601);
-if .total_count != (.jobs | length) then error("incomplete page") else . end
-| [.jobs[] | select(.conclusion != "skipped")] as $all
-| if ($all | map(.name) | sort) != ["Rust application tests", "shard-1", "shard-2",
-    "shard-baseline", "shard-build", "shard-verify"]
-    or any($all[]; .conclusion != "success") then error("incomplete pilot") else . end
-| {runner_minutes: ([$all[] | duration] | add / 60),
-   jobs: [$all[] | {name, head_sha, started_at, completed_at, runner_seconds: duration,
-     queue_seconds: ((.started_at | fromdateiso8601) - (.created_at | fromdateiso8601)),
-     steps: [.steps[] | select(.conclusion == "success") | {name, seconds: duration}]}]}'
-```
-
-Record Cargo's test-profile duration from the build log, manifest
-`build_seconds` (includes compression) and `archive_bytes`. Use the **Upload
-test archive** and three **Download test archive** step durations for transfer.
-Compare each result's `extract_list_seconds` and `execution_seconds` separately.
-Skew is the absolute difference in slice execution seconds. Compare the slower
-slice with the archived baseline and the whole critical path with ordinary
-`rust-tests`. Include setup, queue and transfer before deciding whether to
-adopt sharding. A local speedup alone cannot justify changing the required gate.
-
-#### Local qualification and decision
-
-Keep sharding opt-in. After transfer, the concurrent workers took 359.77 s
-versus 309.04 s for the unpartitioned archive. The conventional run overlapped
-both slices on one Linux x86-64 host, with disk contention. The archived
-baseline ran later. Hosted queue, transfer and total runner time remain
-unmeasured, so these results cannot establish a CI speedup.
-
-At application revision `abc74b2`, Rust 1.100.1 and Nextest 0.9.145 used three
-separately migrated PostgreSQL 18.6 instances. Cargo and Nextest agreed on 137
-test binaries, 1,288 runnable tests and seven ignored tests. The two slices
-ran without `harness/`, built their guests independently and retained the alert
-selection and TCP ingestion reports respectively. Their passing tests were
-disjoint and matched both full runs exactly. All 35 separate doctests passed.
-
-| Run | Passed | Extract and list (s) | Execution (s) |
-|:--|--:|--:|--:|
-| Conventional | 1,288 | — | 565.44 |
-| Archived baseline | 1,288 | 23.395 | 284.395 |
-| Slice 1 | 644 | 52.76 | 303.97 |
-| Slice 2 | 644 | 52.82 | 255.10 |
-
-A cold archive took 138.36 s including 117 s of Cargo compilation. The pilot
-producer reused build state and took 14.45 s overall for a 1.28 GB archive.
-Local copies took 8.31 s per slice and 3.70 s for the baseline. Slice execution
-skew was 48.87 s. The warm producer, two copies and both slices consumed
-701.77 s in aggregate, excluding setup and controls.
-
-An initial mount blocked access to `/dev/null`. Both workers failed without
-publishing results. After repairing the mount, fresh workers used the same
-archive. The verifier accepted all three receipts and measurement files.
-It rejected a wrong revision, a digest mismatch, failed, cancelled, skipped
-or missing jobs, and missing or duplicate test results.
-
-### Application isolation shard pilot
-
-Select **CI → Run workflow → isolation-shards** on a reviewed commit. This
-manual comparison keeps the existing `rust-isolation` job as the independent
-control. Pull requests still require the complete clean isolation run, and the
-Rust rollup has no dependency on the pilot. Stop dispatching this choice to
-roll back. Keep the pilot advisory until repeated hosted measurements show a
-critical-path improvement at acceptable total runner cost.
-
-Every pilot job extracts the same committed revision into a new private
-`$TMPDIR/fleetiq-isolation-shards/source` and removes `harness/`. A preexisting
-scratch directory or symlink fails the job. Independent runners must use the
-same absolute scratch path because binaries embed paths to fixtures and child
-processes. The producer starts with a cold target, builds the locked workspace
-offline for SQLx, runs separate doctests and only then creates the Nextest
-archive. Its producer identity and artifact names are distinct from those of
-the ordinary [application pilot](#application-shard-pilot). The producer, both
-slices and the unpartitioned archive control each migrate a separate PostgreSQL
-service. The two slices must pass exactly the same runnable tests as the full
-archive and preserve both measured fixtures. Verification also requires all
-five predecessor jobs to succeed.
-
-For local qualification, use the same pinned tools and service prerequisites
-as the full isolation group. Set both `CARGO_PROFILE_DEV_DEBUG` and
-`CARGO_PROFILE_TEST_DEBUG` to `line-tables-only` for every stage. From clean
-checkouts of one commit run the following stages, transferring files between
-runners as in the generated workflow.
-
-1. Run `cargo xtask verify --group rust-isolation` as the independent control.
-2. Run `cargo xtask app-isolation shards build pilot`. Transfer only
-   `pilot/manifest.json` and `pilot/tests.tar.zst` to each consumer. Supply
-   the producer's `manifest_sha256` output as `MANIFEST_SHA256` to all consumers
-   and the verifier.
-3. Run `cargo xtask app-isolation shards run pilot PART OUT` for each of
-   `1`, `2` and `baseline` on separate runners. Collect their output directories
-   as `one`, `two` and `full`. Supply each `result_sha256` output independently
-   as `RESULT_1_SHA256`, `RESULT_2_SHA256` and `RESULT_BASELINE_SHA256`.
-4. Transfer only the manifest into the verifier's `pilot/` directory and run
-   `cargo xtask app-isolation shards verify pilot one two full`. Repeat the
-   entire run on failure. The archive expires after one day and evidence after
-   14 days.
-
-Run `python3 scripts/tests/test_application_shards.py` for the real archive
-and failure fixtures. Record runnable and ignored counts, doctests, archive
-size, cold build, extraction, execution, transfer and queue times. Compare the
-producer plus slower worker and reconciliation with full clean isolation.
-Sum job durations including both controls for total runner minutes. The
-manifest's `build_seconds` covers archive creation only. Use the whole producer
-step for the locked build and doctests as well.
-
-#### Local isolation results and decision
-
-Keep full isolation authoritative. On one shared Linux host, the cold producer
-and concurrent slices including local copies took 548.70 s elapsed versus
-608.05 s for clean isolation. They consumed 13.79 local runner-minutes versus
-10.13. The pilot ran the full archive afterward and verified all results in
-0.21 s. Including both controls, copies and verification, the comparison used
-29.39 local runner-minutes.
-
-The clean control at `f8a097c` and pilot at `95a8440` used identical application
-code, locks and Nextest policy with Rust 1.100.1 and Nextest 0.9.145. Each of
-five PostgreSQL 18.6 services applied all 59 migrations. Cargo and Nextest
-agreed on 137 binaries (three empty), 1,288 runnable tests and seven ignored.
-The slices had no overlap. Their union and the full archive each matched
-every passing control test by binary and name. All 35 separate doctests
-matched too. Slice 1 retained the alert selection report and slice 2 retained
-the TCP ingestion report. The full archive produced both.
-
-| Run | Passed | Local copy (s) | Extract and list (s) | Nextest execution (s) |
-|:--|--:|--:|--:|--:|
-| Clean isolation | 1,288 | — | — | 349.835 |
-| Slice 1 | 644 | 8.18 | 51.788 | 244.813 |
-| Slice 2 | 644 | 8.18 | 51.669 | 210.517 |
-| Full archive | 1,288 | 2.36 | 21.166 | 299.941 |
-
-The 235.37 s producer included 76.13 s to create the 1,275,366,177-byte
-archive. Slice execution differed by 34.30 s. The runs shared 20 logical CPUs
-and Cargo and Docker caches. The control used tmpfs and the pilot used NVMe.
-Figures exclude harness compilation and database setup. Local copies cannot
-establish hosted transfer time, queue delay, speedup or billing.
-
-The verifier rejected a missing shard, an ordinary producer identity, a
-missing measured fixture and an incomplete passing receipt even with a
-recomputed digest. CLI regression tests also rejected a real ordinary archive,
-a missing committed runtime fixture and a failing doctest.
+The [historical comparison and replay instructions](rust-shard-qualification.md)
+explain why the archive experiments ended. Both full commands remain required.
 
 ### Application coverage pilot
 

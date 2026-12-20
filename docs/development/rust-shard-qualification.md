@@ -83,10 +83,9 @@ application command does, so a replacement would still owe that work. The
 isolated producer builds committed source without `harness/` using offline
 SQLx and runs doctests before archiving. Keep both full commands, static checks
 and release-worker verification in **Rust quality**. Mutation scope, thresholds,
-regressions and failure handling stay unchanged. Stop manual dispatches to
-roll back the experiment. No production switch or hosted rollback was needed.
+regressions and failure handling stay unchanged. The manual dispatches have been retired. No production switch or hosted rollback was needed.
 
-On this revision all eight [archive fixtures](../../scripts/tests/test_application_shards.py)
+On this revision all eight [archive fixtures](https://github.com/stanimirivanov/fleetiq-platform/blob/1b86a5184b723b9a1d64f31e3662cb81fe52d446/scripts/tests/test_application_shards.py)
 passed, including tampered evidence, missing or overlapping coverage, failing
 tests and broken isolated doctests. Both verifier modes rejected each missing,
 skipped, cancelled or failed predecessor locally (40 cases). A local simulation
@@ -94,10 +93,29 @@ of the generated rollup predicate accepted only the all-success case among
 256 status combinations. The 38 CI wiring tests and `cargo xtask verify --check-ci`
 passed. These controls do not simulate hosted scheduling.
 
-## Reproduction
+## Scope of the retired controls
 
-Use the [application](verification.md#application-shard-pilot) and
-[isolation](verification.md#application-isolation-shard-pilot) procedures while
+[Application #660](https://github.com/stanimirivanov/fleetiq-platform/issues/660)
+and [isolation #661](https://github.com/stanimirivanov/fleetiq-platform/issues/661)
+used the same two measured fixtures and complete test selection. The
+[pre-retirement guide](https://github.com/stanimirivanov/fleetiq-platform/blob/1b86a5184b723b9a1d64f31e3662cb81fe52d446/docs/development/verification.md#local-qualification-and-decision)
+also preserves the local revisions, timings, costs, setup and failure observations
+for both comparisons. The tables above and the CSV are the paired hosted evidence.
+
+| Original assertions | Where they run now |
+|:--|:--|
+| Git checkout and index separation, clean tracked sources, no harness or untracked rescue, missing runtime fixture, failing doctest and recovery | The [committed Cargo fixtures](../../harness/xtask/src/verification/isolation/application_tests.rs) use the harness Git boundary and private source tree. The full isolation job still builds, runs Nextest and runs doctests from that tree. |
+| Missing, ignored or filtered measurements, both reports, correct schemas and retained diagnostics on failure | Both full runners require [fresh reports](../../harness/xtask/src/verification/measurements.rs). The Cargo fixtures exercise missing and ignored tests, stale files, wrong schemas and ignored panics. The [Nextest tests](../../harness/xtask/src/verification/nextest.rs) reject selection overrides, version drift and ambient options. |
+| Full locked selection, separate doctests, pinned tools and failure propagation | [Catalogue tests](../../harness/xtask/src/verification/catalogue.rs), [process tests](../../harness/xtask/src/verification/process.rs), [runner tests](../../harness/xtask/src/verification/runner.rs) and both unpartitioned gates. |
+| Required jobs, independent PostgreSQL migrations, profile scope, no tolerated failures, rollup and dependency updates | [Generated CI tests](../../harness/xtask/src/verification/ci/tests.rs) check every combination of success, missing, skipped, cancelled and failed results across all four required jobs. |
+| Archive-only discovery comparison including duplicate test names across binaries, ignored bits, empty suites, slice counts, overlap, gaps, duplicate passes and exact union | Pinned inventory and isolated archive fixtures below. The full paths have no partitions or archive baseline. |
+| Fresh archive targets, fixed scratch symlink rejection, wrong producer or ordinary archive in isolation, revision, attempt, archive, manifest, job, receipt and measurement identities or digests, missing files, no publication after failure, verification without archive bytes | Pinned CLI fixtures below, including tampered evidence with recomputed hashes. |
+| Manual guards, worker services and dependencies, digest outputs, debug profiles, download action and verifier predecessor checks | Pinned workflow tests and both five-job matrices below. |
+
+## Hosted reproduction
+
+For the original hosted runs use the pinned [application](https://github.com/stanimirivanov/fleetiq-platform/blob/1b86a5184b723b9a1d64f31e3662cb81fe52d446/docs/development/verification.md#application-shard-pilot) and
+[isolation](https://github.com/stanimirivanov/fleetiq-platform/blob/1b86a5184b723b9a1d64f31e3662cb81fe52d446/docs/development/verification.md#application-isolation-shard-pilot) procedures while
 logs and receipts are retained. For each `run`, read the Actions attempt and
 jobs, check `head_sha` and all six outcomes, and match the producer, run,
 attempt and revision in the manifest. Check the verifier and compare its
@@ -175,3 +193,76 @@ for scope, group in groups.items():
         )
 PYTHON
 ```
+
+## Replay the retired pilots locally
+
+The hosted measurements used `604e57cb33f4c7e6d51a9f83a4787c4116c1c40a`.
+The last pre-retirement replay used [#709](https://github.com/stanimirivanov/fleetiq-platform/pull/709)
+at the revision below. From a full platform clone containing that commit, use
+a Linux shell with Git, tar, Python 3.11+, Rustup with the pinned Rust 1.100.1
+toolchain, cargo-nextest 0.9.145, a native linker, executable temporary space
+and the locked harness dependencies cached or available from Cargo.
+Use a shell outside Git hooks and Actions. No database or hosted jobs
+are needed. Keep this shell in the detached clone for both commands.
+
+```sh
+set -eu
+unset NEEDS_JSON CARGO_TARGET_DIR
+rev=1b86a5184b723b9a1d64f31e3662cb81fe52d446
+replay=$(mktemp -d)
+git clone --no-hardlinks --no-checkout . "$replay"
+cd "$replay"
+git switch --detach "$rev"
+test "$(git rev-parse HEAD)" = "$rev"
+test -z "$(git status --porcelain)"
+python3 -B -m unittest -v scripts/tests/test_application_shards.py
+cargo test --locked --manifest-path harness/Cargo.toml -- verification::ci::tests
+cargo xtask verify --check-ci
+```
+
+Extend the two successful fixture verifications in memory. Keep the actual
+manifests, digests and receipts, changing one predecessor at a time. Each
+rejection must name the affected job and each restored verification must pass.
+
+```sh
+python3 -B - <<'PY'
+import json, unittest
+from scripts.tests.test_application_shards import Shards
+
+class Matrix(Shards):
+    def check_command(self, command, error):
+        run = super().check_command
+        run(command, error)
+        if error or "verify" not in command or "NEEDS_JSON" not in self.env:
+            return
+        original = self.env["NEEDS_JSON"]
+        jobs = json.loads(original)
+        self.assertEqual(len(jobs), 5)
+        for job in jobs:
+            for status in ("missing", "skipped", "cancelled", "failure"):
+                needs = jobs.copy()
+                if status == "missing":
+                    del needs[job]
+                else:
+                    needs[job] = {"result": status}
+                self.env["NEEDS_JSON"] = json.dumps(needs)
+                run(command, "missing or unsuccessful job: " + job)
+            print(job, "rejected all four")
+        self.env["NEEDS_JSON"] = original
+        run(command, None)
+        self.exercised = True
+
+    def tearDown(self):
+        self.assertTrue(getattr(self, "exercised", False))
+
+suite = unittest.TestSuite(Matrix(name) for name in (
+    "test_inventory", "test_isolated_shards_require_committed_sources_and_complete_evidence"))
+raise SystemExit(not unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful())
+PY
+test -z "$(git status --porcelain)"
+```
+
+Before retirement, all eight fixtures passed (16.191 s). Both matrix tests
+passed (8.335 s). Each verifier accepted the intact evidence before and after
+20 rejections. These are local CLI results, including the isolation xtask,
+with no simulation of hosted scheduling. The disposable clone can now be removed.

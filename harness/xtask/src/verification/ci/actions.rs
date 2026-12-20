@@ -8,7 +8,6 @@ use std::collections::BTreeMap;
 const ACTIONS: &[(&str, &str)] = &[
     ("checkout", "actions/checkout"),
     ("setup-node", "actions/setup-node"),
-    ("download-artifact", "actions/download-artifact"),
     ("upload-artifact", "actions/upload-artifact"),
     ("pnpm", "pnpm/action-setup"),
     ("nextest-install", "taiki-e/install-action"),
