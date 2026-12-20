@@ -1,6 +1,15 @@
+//! Shared configuration for reproducible `FleetIQ` property tests.
+
 use hegel::{Backend, NondeterminismStrictness, Phase, Settings};
 
-pub(super) fn settings() -> Settings {
+/// Run 128 cases with seed 652, or 256 with the explicit `FLEETIQ_HEGEL_SEED`.
+/// Disable the example database so previous runs cannot change the input stream.
+/// Failures print a replay blob after shrinking.
+///
+/// # Panics
+///
+/// Panics if the supplied seed is not a canonical positive decimal `u32`.
+pub fn settings() -> Settings {
     let exploration = std::env::var_os("FLEETIQ_HEGEL_SEED");
     let (seed, cases) = match &exploration {
         None => (652, 128),

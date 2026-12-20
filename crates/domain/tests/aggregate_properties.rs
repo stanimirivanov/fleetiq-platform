@@ -2,8 +2,6 @@
 //! the uniqueness keys and the expected read order, independently of domain Eq.
 #![cfg(test)]
 
-mod property_support;
-
 use fleetiq_domain::{
     Asset, AssetError, AssetId, AssetName, AssetTypeDefinition, AssetTypeDefinitionError,
     AssetTypeId, AssetTypeRef, CommunicationDevice, CommunicationDeviceError, DefinitionName,
@@ -11,8 +9,8 @@ use fleetiq_domain::{
     ExternalIdentifier, ExternalIdentifierAuthority, ExternalIdentifierKind,
     ExternalIdentifierValue, PropertyDefinitionId, PropertyDefinitionRef, TenantId,
 };
+use fleetiq_test_support::settings;
 use hegel::{TestCase, generators as gs};
-use property_support::settings;
 use std::{collections::BTreeSet, fmt::Debug};
 
 // A rejected declaration never enters the model. Check the entire public state

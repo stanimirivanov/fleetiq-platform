@@ -4,6 +4,13 @@ const NONE: &[&str] = &[];
 
 pub(super) const PACKAGE_POLICIES: &[PackagePolicy] = &[
     PackagePolicy {
+        name: "fleetiq-test-support",
+        role: CrateRole::Tooling,
+        normal: NONE,
+        development: NONE,
+        build: NONE,
+    },
+    PackagePolicy {
         name: "fleetiq-archive",
         role: CrateRole::Adapter,
         normal: &[
@@ -40,14 +47,14 @@ pub(super) const PACKAGE_POLICIES: &[PackagePolicy] = &[
         name: "fleetiq-analytics",
         role: CrateRole::Policy,
         normal: &["fleetiq-domain"],
-        development: NONE,
+        development: &["fleetiq-test-support"],
         build: NONE,
     },
     PackagePolicy {
         name: "fleetiq-domain",
         role: CrateRole::Domain,
         normal: NONE,
-        development: NONE,
+        development: &["fleetiq-test-support"],
         build: NONE,
     },
     PackagePolicy {
@@ -59,7 +66,7 @@ pub(super) const PACKAGE_POLICIES: &[PackagePolicy] = &[
             "fleetiq-semantics",
             "fleetiq-telemetry",
         ],
-        development: NONE,
+        development: &["fleetiq-test-support"],
         build: NONE,
     },
     PackagePolicy {
@@ -79,7 +86,7 @@ pub(super) const PACKAGE_POLICIES: &[PackagePolicy] = &[
             "fleetiq-protocol-sdk",
             "fleetiq-telemetry",
         ],
-        development: NONE,
+        development: &["fleetiq-test-support"],
         build: NONE,
     },
     PackagePolicy {
@@ -93,14 +100,14 @@ pub(super) const PACKAGE_POLICIES: &[PackagePolicy] = &[
             "fleetiq-semantics",
             "fleetiq-telemetry",
         ],
-        development: NONE,
+        development: &["fleetiq-test-support"],
         build: NONE,
     },
     PackagePolicy {
         name: "fleetiq-live",
         role: CrateRole::Contract,
         normal: NONE,
-        development: NONE,
+        development: &["fleetiq-test-support"],
         build: NONE,
     },
     PackagePolicy {
@@ -133,7 +140,7 @@ pub(super) const PACKAGE_POLICIES: &[PackagePolicy] = &[
         name: "fleetiq-protocol-host",
         role: CrateRole::Policy,
         normal: &["fleetiq-protocol-sdk", "fleetiq-telemetry"],
-        development: NONE,
+        development: &["fleetiq-test-support"],
         build: NONE,
     },
     PackagePolicy {
@@ -187,7 +194,7 @@ pub(super) const PACKAGE_POLICIES: &[PackagePolicy] = &[
         name: "fleetiq-telemetry",
         role: CrateRole::Contract,
         normal: &["fleetiq-domain"],
-        development: NONE,
+        development: &["fleetiq-test-support"],
         build: NONE,
     },
     PackagePolicy {

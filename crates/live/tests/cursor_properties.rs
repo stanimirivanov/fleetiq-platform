@@ -7,11 +7,8 @@ use fleetiq_live::{
     ProjectionDelta, ProjectionRevision as Revision, ProjectionSnapshot, RevisionCursor,
     RevisionCursorError,
 };
+use fleetiq_test_support::settings;
 use hegel::{TestCase, generators as gs};
-use property_support::settings;
-
-#[path = "../../domain/tests/property_support/mod.rs"]
-mod property_support;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct Failed(u8);

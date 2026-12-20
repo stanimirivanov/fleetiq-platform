@@ -64,6 +64,24 @@ fn development_exception_does_not_authorize_a_production_edge() {
 }
 
 #[test]
+fn shared_test_support_cannot_enter_the_domain_production_graph() {
+    let mut graph = declared_graph();
+    graph.dependencies.insert(DependencyEdge::new(
+        "fleetiq-domain",
+        "fleetiq-test-support",
+        DependencyClass::Normal,
+    ));
+
+    assert_eq!(
+        policy_violations(validate_graph(&graph)),
+        vec![
+            "unapproved dependency from domain package: \
+              fleetiq-domain -[normal]-> fleetiq-test-support"
+        ]
+    );
+}
+
+#[test]
 fn unapproved_development_dependency_is_rejected() {
     let mut graph = declared_graph();
     graph.dependencies.insert(DependencyEdge::new(

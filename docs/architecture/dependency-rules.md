@@ -34,6 +34,7 @@
 | `fleetiq-server` | Composition root | Process configuration, inbound HTTP, and concrete wiring |
 | `fleetiq-teltonika` | Adapter | Bounded vendor wire parser and import-free Teltonika guest |
 | `fleetiq-custom-protocol-example` | Tooling | Import-free, source-built custom protocol guest and authoring example |
+| `fleetiq-test-support` | Tooling | Shared Hegel settings, consumed only through development dependencies |
 | `fleetiq-xtask` | Tooling | Repository checks that do not enter production binaries |
 
 These roles describe the current workspace. Capability crates own their

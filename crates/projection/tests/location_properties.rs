@@ -17,11 +17,8 @@ use fleetiq_telemetry::{
     ObservationQuality::{self, Good, Invalid, Uncertain},
     ObservationTimes, ProtocolPackageId, ProtocolPackageRef, ProtocolPackageVersion,
 };
+use fleetiq_test_support::settings;
 use hegel::{TestCase, generators as gs};
-use property_support::settings;
-
-#[path = "../../domain/tests/property_support/mod.rs"]
-mod property_support;
 
 const AXIS_LIMITS: [i64; 2] = [90, 180];
 

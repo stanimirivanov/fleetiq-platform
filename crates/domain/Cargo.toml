@@ -11,6 +11,7 @@ rust-version.workspace = true
 bigdecimal.workspace = true
 
 [dev-dependencies]
+fleetiq-test-support = { path = "../test-support" }
 hegel.workspace = true
 
 [lints]

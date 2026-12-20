@@ -1,0 +1,14 @@
+[package]
+name = "fleetiq-test-support"
+version = "0.1.0"
+description = "Shared FleetIQ property test configuration"
+edition.workspace = true
+publish = false
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+hegel.workspace = true
+
+[lints]
+workspace = true
