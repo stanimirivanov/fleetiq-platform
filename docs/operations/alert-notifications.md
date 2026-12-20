@@ -83,6 +83,36 @@ That procedure observes both firing and resolution at a private synthetic
 receiver. The platform worker's accepted version records Alertmanager HTTP
 acceptance.
 
+### Deterministic retry and reconciliation schedules
+
+Replay both [schedules](../../crates/server/src/alert_delivery/tests/retry_reconciliation/schedules.rs)
+with the usual migrated test database available through DATABASE_URL.
+
+```bash
+cargo test --locked --all-features -p fleetiq-server --lib alert_delivery::tests::retry_reconciliation::schedules
+```
+
+Each run creates a fresh SQLx database per schedule. Only the test worker pool
+uses a logical PostgreSQL clock. The fixture aligns the seeded due time once,
+then advances the clock without editing delivery rows. Each claim uses the
+production store and payload encoder. The script supplies HTTP acceptance or
+transport loss after observing the submission, so a retry can represent a
+duplicate external effect. The loopback tests above exercise the transport.
+
+Times below are milliseconds from the original firing event. Each step checks
+the committed generation, versions, attempts, lease, next attempt, failure and
+resolution deadline against explicit expectations. Each submission keeps the
+same incident labels and start time. Firing validity moves with the claim.
+Resolution always ends at +1,000 ms.
+
+| Schedule and input | Expected observation and defect exposed |
+|:--|:--|
+| Both schedules lose the firing response at 1,000 | Idle at 2,999, retry at 3,000. Premature acceptance or backoff measured from claim fails. |
+| Both claim resolution at 4,000 and hold the reply | Idle at 33,999, reclaim at 34,000. Late success in the first schedule and late transport failure in the second at 34,001 must leave generation 4 untouched. |
+| Both accept resolution at 35,000, lose the reconciliation response at 65,000 and accept the retry at 67,000 | Idle at 64,999 and 66,999. The deadline stays at 215,000 after both outcomes, exposing a sliding window. |
+| First schedule claims at 214,999 | One last submission succeeds without moving the deadline. Early expiry fails. |
+| Second schedule skips that last claim and probes at 215,000 and 215,001 | Both probes are idle with unchanged state. Work has been due since 97,000 with no lease, so a lease or backoff cannot hide an inclusive or missing cutoff. |
+
 ## Migration and rollback
 
 0049 creates empty destination/incident work state and its due index. It scans no
