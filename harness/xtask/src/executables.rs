@@ -74,7 +74,11 @@ fn check_script_guide(
             "EXEC_REGISTRY FAIL {why} ({label})\nFix: index each script with its exact relative path and link in {INDEX}\nRead: {GUIDE}"
         )
     };
-    let bytes = snapshot.read(INDEX)?.unwrap_or_default();
+    let bytes = snapshot.read(INDEX).map_err(|_| {
+        format!(
+            "EXEC_REGISTRY FAIL {INDEX} is unreadable or not a regular file ({label})\nFix: restore {INDEX} as a readable regular file\nRead: {GUIDE}"
+        )
+    })?.unwrap_or_default();
     let body = std::str::from_utf8(&bytes).map_err(|_| failure("expected UTF-8 guide"))?;
     let entries = crate::repository::linked_table_paths(INDEX, body)
         .map_err(|line| failure(&format!("invalid script link at {INDEX}:{line}")))?;

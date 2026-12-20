@@ -45,6 +45,7 @@ struct DocumentBuilder {
     current_code_block: Option<MarkdownCodeBlock>,
     current_table_row: Option<MarkdownTableRow>,
     table_cell_open: bool,
+    first_cell_link_open: bool,
     used_anchors: BTreeSet<String>,
     visible_lines: BTreeMap<usize, String>,
 }
@@ -66,6 +67,7 @@ impl DocumentBuilder {
             current_code_block: None,
             current_table_row: None,
             table_cell_open: false,
+            first_cell_link_open: false,
             used_anchors: BTreeSet::new(),
             visible_lines: BTreeMap::new(),
         }
@@ -82,6 +84,7 @@ impl DocumentBuilder {
                     line,
                     cells: Vec::new(),
                     first_cell_links: Vec::new(),
+                    first_cell_link_text: String::new(),
                 });
             }
             Event::End(TagEnd::TableRow) => {
@@ -103,6 +106,7 @@ impl DocumentBuilder {
             }) if !is_reference(link_type) => {
                 self.record_link(dest_url.into_string(), line);
             }
+            Event::End(TagEnd::Link) => self.first_cell_link_open = false,
             Event::Start(Tag::Image {
                 link_type,
                 dest_url,
@@ -174,6 +178,7 @@ impl DocumentBuilder {
             && self.table_cell_open
             && row.cells.len() == 1
         {
+            self.first_cell_link_open = true;
             row.first_cell_links.push(destination.clone());
         }
         self.links.push(MarkdownLink { line, destination });
@@ -254,12 +259,13 @@ impl DocumentBuilder {
 
     fn append_table_text(&mut self, text: &str) {
         if self.table_cell_open
-            && let Some(cell) = self
-                .current_table_row
-                .as_mut()
-                .and_then(|row| row.cells.last_mut())
+            && let Some(row) = &mut self.current_table_row
+            && let Some(cell) = row.cells.last_mut()
         {
             cell.push_str(text);
+            if self.first_cell_link_open {
+                row.first_cell_link_text.push_str(text);
+            }
         }
     }
 

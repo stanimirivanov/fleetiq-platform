@@ -40,9 +40,10 @@ installer suite.
 
 ## Check contracts and models
 
-These **harness** commands run in CI and locally. For the native Redocly
-plugin use Node ≥22.12, pnpm 12.5.1 and `pnpm install --frozen-lockfile`.
-`cargo xtask verify --group openapi` calls `pnpm check:openapi`, which runs
+These **harness** commands run in CI and locally. The package declares
+Node ≥22.12.0. The `cargo xtask verify --group openapi` check requires
+Node 24, Git and pnpm 12.5.1. Install the native Redocly plugin dependencies
+with `pnpm install --frozen-lockfile`. The check calls `pnpm check:openapi`, which runs
 `pnpm test:openapi` before lint and bundle verification. Only an explicit
 `pnpm bundle:openapi` regenerates the committed JSON.
 
@@ -50,7 +51,7 @@ plugin use Node ≥22.12, pnpm 12.5.1 and `pnpm install --frozen-lockfile`.
 |---|---|---|
 | [lint-openapi-layout.mjs](lint-openapi-layout.mjs) | `pnpm lint:openapi` runs this Node wrapper on modular YAML and Redocly configuration | Lint diagnostics reject invalid layout, references and ignore policy. See layout tests below. |
 | [check-openapi.mjs](check-openapi.mjs) | `pnpm check:openapi` runs this Node wrapper on the same contract and committed bundle | Builds a temporary bundle and fails on conflicts or byte drift. See bundle tests below. |
-| [check-fizzbee.mjs](check-fizzbee.mjs) | `cargo xtask verify --group fizzbee` runs Node on Linux x64 with tar and [a public or offline archive](../docs/development/verification.md#fizzbee-prerequisites-and-offline-setup) | Runs the independent pinned checker on temporary copies of acknowledgement and replay fencing models. Rejects checksum errors, failed safety checks, incomplete exploration or missing witnesses. Evidence fixtures run first. |
+| [check-fizzbee.mjs](check-fizzbee.mjs) | `cargo xtask verify --group fizzbee` requires Linux x64, Node 24, GNU tar, Python 3 and [a public or offline archive](../docs/development/verification.md#fizzbee-prerequisites-and-offline-setup) | Runs the independent pinned checker on temporary copies of acknowledgement and replay fencing models. Rejects checksum errors, failed safety checks, incomplete exploration or missing witnesses. Evidence fixtures run first. |
 
 ## Measure or evaluate a change
 

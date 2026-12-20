@@ -283,6 +283,27 @@ fn a_link_to_another_existing_file_does_not_document_a_script() {
     assert!(error.contains("scripts/README.md:3") && error.contains("working tree"));
 }
 
+#[test]
+fn the_entire_script_path_must_be_clickable() {
+    let fixture = Fixture::new();
+    fixture.write("scripts/tools/probe", "#!/bin/sh\n");
+    fixture.inventory(&[script("scripts/tools/probe")]);
+    for link in [
+        "tools/probe[](tools/probe)",
+        "tools/[probe](tools/probe)",
+        "[tools/](tools/probe)probe",
+    ] {
+        fixture.write(
+            "scripts/README.md",
+            &INDEX.replace("[tools/probe](tools/probe)", link),
+        );
+        let error = fixture.check().unwrap_err();
+        assert!(error.contains("scripts/README.md:3") && error.contains("working tree"));
+    }
+    fixture.write("scripts/README.md", INDEX);
+    fixture.check().unwrap();
+}
+
 #[cfg(unix)]
 #[test]
 fn a_registered_symlink_cannot_supply_the_guide() {
@@ -291,7 +312,10 @@ fn a_registered_symlink_cannot_supply_the_guide() {
     fixture.inventory(&[script("scripts/tools/probe"), script("scripts/README.md")]);
     fixture.write("outside.md", INDEX);
     std::os::unix::fs::symlink("../outside.md", fixture.0.join("scripts/README.md")).unwrap();
-    assert!(fixture.check().unwrap_err().contains("not a regular file"));
+    let error = fixture.check().unwrap_err();
+    assert!(error.contains("not a regular file"));
+    assert!(error.contains("scripts/README.md") && error.contains("working tree"));
+    assert!(error.contains("Fix:") && error.contains("readable regular file"));
 }
 
 #[test]

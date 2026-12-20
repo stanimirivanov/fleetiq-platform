@@ -25,7 +25,7 @@ pub(crate) fn linked_table_paths(path: &str, body: &str) -> Result<Vec<String>, 
         .into_iter()
         .map(|row| {
             let name = row.cells.into_iter().next().ok_or(row.line)?;
-            if row.first_cell_links == [name.as_str()] {
+            if row.first_cell_links == [name.as_str()] && row.first_cell_link_text == name {
                 Ok(name)
             } else {
                 Err(row.line)
@@ -129,6 +129,7 @@ pub(super) struct MarkdownTableRow {
     pub(super) line: usize,
     pub(super) cells: Vec<String>,
     first_cell_links: Vec<String>,
+    first_cell_link_text: String,
 }
 
 /// Loads every policy-controlled Markdown document below `root`.
