@@ -90,6 +90,16 @@ with the unread queue, including exact refills after two short frames and
 extractions at and beyond the midpoint. See the
 [dependency and replay review](model-based-testing-research.md#protocol-host-session-framing-669).
 
+Run the [fleet location properties](../../crates/projection/tests/location_properties.rs)
+with `-p fleetiq-projection --test location_properties` and the same settings.
+Each case starts with two mapped changes. Read axis 0 as latitude and axis 1
+as longitude. The success law packs expected text into E7 or degree inputs
+and checks both coordinate views, combined quality and borrowed source identity.
+The precedence law crosses each single mismatch and a coherent control with
+all four combinations of invalid quality and exceeded bounds. For example,
+`Output` copies the other index while keeping the signals distinct.
+See the [dependency and replay review](model-based-testing-research.md#projection-fleet-location-670).
+
 ## Coverage map
 
 The suite names below point to existing coverage and the place to extend it

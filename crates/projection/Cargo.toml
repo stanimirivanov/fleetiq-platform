@@ -15,5 +15,8 @@ fleetiq-semantics = { path = "../semantics" }
 fleetiq-history = { path = "../history" }
 fleetiq-live = { path = "../live" }
 
+[dev-dependencies]
+hegel.workspace = true
+
 [lints]
 workspace = true
