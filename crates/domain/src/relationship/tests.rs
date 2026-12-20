@@ -108,3 +108,11 @@ fn relationship_preserves_direction_type_and_bitemporal_metadata() {
     assert_eq!(relationship.effective_interval(), interval);
     assert!(relationship.is_effective_at(instant(1_500)));
 }
+
+#[test]
+fn open_interval_starting_at_the_last_instant_overlaps_itself() {
+    let last = instant(i64::MAX);
+    let interval = EffectiveInterval::new(last, None).expect("one representable instant");
+    assert!(interval.contains(last));
+    assert!(interval.overlaps(interval));
+}
