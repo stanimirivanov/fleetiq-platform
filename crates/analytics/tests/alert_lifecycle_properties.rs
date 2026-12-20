@@ -150,6 +150,15 @@ fn check(tc: &TestCase, actions: &[Action], rejected: Option<usize>) {
 /// starts a fresh clearing run.
 #[hegel::test(settings())]
 fn only_uninterrupted_evidence_satisfies_the_relevant_timer(tc: TestCase) {
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    enum Continuity {
+        Touch,
+        Overlap,
+        Gap,
+        Resume,
+        Missing,
+    }
+
     let clearing = tc.draw(gs::booleans());
     let timer = tc.draw(gs::integers::<u32>().max_value(8));
     let other = (timer + tc.draw(gs::integers::<u32>().min_value(1).max_value(8))) % 9;
@@ -193,7 +202,11 @@ fn only_uninterrupted_evidence_satisfies_the_relevant_timer(tc: TestCase) {
     let delta =
         (i64::from(timer) + tc.draw(gs::integers::<i64>().min_value(-1).max_value(1))).max(1);
     let mode = tc.draw(gs::sampled_from(vec![
-        "touch", "overlap", "gap", "resume", "missing",
+        Continuity::Touch,
+        Continuity::Overlap,
+        Continuity::Gap,
+        Continuity::Resume,
+        Continuity::Missing,
     ]));
     let mut next = Action {
         start: end,
@@ -201,21 +214,22 @@ fn only_uninterrupted_evidence_satisfies_the_relevant_timer(tc: TestCase) {
         ..first
     };
     match mode {
-        "touch" | "overlap" if delta > 1 => {
+        Continuity::Touch | Continuity::Overlap if delta > 1 => {
             actions.push(Action {
                 start: end,
                 end: end + 1,
                 ..first
             });
-            next.start += i64::from(mode == "touch");
+            next.start += i64::from(mode == Continuity::Touch);
         }
-        "overlap" => next.start -= 1,
-        "gap" => {
+        Continuity::Touch => {}
+        Continuity::Overlap => next.start -= 1,
+        Continuity::Gap => {
             next.start += 1;
             next.end = next.end.max(next.start + 1);
         }
-        "resume" => next.resumed = true,
-        "missing" => {
+        Continuity::Resume => next.resumed = true,
+        Continuity::Missing => {
             actions.push(Action {
                 evidence: Missing,
                 start: end,
@@ -225,15 +239,20 @@ fn only_uninterrupted_evidence_satisfies_the_relevant_timer(tc: TestCase) {
             next.start += 1;
             next.end += 1;
         }
-        _ => {}
     }
     actions.push(next);
     tc.event(format!(
         "three consecutive ends = {}",
-        delta > 1 && matches!(mode, "touch" | "overlap")
+        delta > 1 && matches!(mode, Continuity::Touch | Continuity::Overlap)
     ));
     tc.event(format!("clearing = {clearing}"));
-    tc.event(format!("continuity = {mode}"));
+    tc.event(match mode {
+        Continuity::Touch => "continuity = touch",
+        Continuity::Overlap => "continuity = overlap",
+        Continuity::Gap => "continuity = gap",
+        Continuity::Resume => "continuity = resume",
+        Continuity::Missing => "continuity = missing",
+    });
     tc.event(format!("zero timer = {}", timer == 0));
     tc.event(format!(
         "elapsed vs timer = {:?}",
