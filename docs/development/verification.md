@@ -627,8 +627,9 @@ all postgres/server tests and two Wasmtime slots. Every SQLx test retains its
 isolated migrated database; explicit asynchronous races inside tests remain.
 The CI profile inherits the default resource groups. Both profiles disable
 retries and fail-fast; all selected tests run even after failures.
-See the [PostgreSQL fixture measurements](postgres-fixture-costs.md) for phase
-timings and the comparison with a separate group for in-memory tests.
+Run `cargo xtask measure-postgres-fixtures` separately on the idle disposable
+local database for [PostgreSQL fixture timings](postgres-fixture-costs.md).
+That guide also covers the comparison with a separate group for in-memory tests.
 
 A test prerequisite parses and checks the entire supported execution shape,
 including package classifications. Extra filters, retry rules, scripts, profiles,

@@ -23,11 +23,30 @@ mod support;
 async fn pages_are_deterministic_in_stable_identity_order(
     pool: PgPool,
 ) -> Result<(), Box<dyn Error>> {
-    seed_operator(&pool).await?;
-    seed_tenant(&pool, "tenant-z", true).await?;
-    seed_tenant(&pool, "tenant-a", true).await?;
-    seed_tenant(&pool, "tenant-m", false).await?;
+    seed_pagination(&pool).await?;
+    check_pagination(pool).await
+}
 
+#[test]
+#[ignore = "opt-in local fixture timing"]
+fn measure_fixture_phases() -> Result<(), Box<dyn Error>> {
+    fleetiq_postgres_test_support::measure(
+        module_path!(),
+        &fleetiq_postgres::MIGRATOR,
+        seed_pagination,
+        check_pagination,
+    )
+}
+
+async fn seed_pagination(pool: &PgPool) -> Result<(), Box<dyn Error>> {
+    seed_operator(pool).await?;
+    seed_tenant(pool, "tenant-z", true).await?;
+    seed_tenant(pool, "tenant-a", true).await?;
+    seed_tenant(pool, "tenant-m", false).await?;
+    Ok(())
+}
+
+async fn check_pagination(pool: PgPool) -> Result<(), Box<dyn Error>> {
     let catalog = TenantCatalog::new(PostgresTenantCatalogRepository::new(pool.clone()));
     let first = catalog
         .find_page(manage_tenant_lifecycle(&pool).await?, &query(None))

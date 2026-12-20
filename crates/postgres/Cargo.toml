@@ -25,6 +25,7 @@ fleetiq-telemetry = { path = "../telemetry" }
 sqlx.workspace = true
 
 [dev-dependencies]
+fleetiq-postgres-test-support = { path = "../postgres-test-support" }
 fleetiq-protocol-host = { path = "../protocol-host" }
 tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
 

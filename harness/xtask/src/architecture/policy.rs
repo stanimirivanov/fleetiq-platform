@@ -4,6 +4,13 @@ const NONE: &[&str] = &[];
 
 pub(super) const PACKAGE_POLICIES: &[PackagePolicy] = &[
     PackagePolicy {
+        name: "fleetiq-postgres-test-support",
+        role: CrateRole::Tooling,
+        normal: NONE,
+        development: NONE,
+        build: NONE,
+    },
+    PackagePolicy {
         name: "fleetiq-test-support",
         role: CrateRole::Tooling,
         normal: NONE,
@@ -133,7 +140,7 @@ pub(super) const PACKAGE_POLICIES: &[PackagePolicy] = &[
             "fleetiq-semantics",
             "fleetiq-telemetry",
         ],
-        development: &["fleetiq-protocol-host"],
+        development: &["fleetiq-protocol-host", "fleetiq-postgres-test-support"],
         build: NONE,
     },
     PackagePolicy {
@@ -187,7 +194,7 @@ pub(super) const PACKAGE_POLICIES: &[PackagePolicy] = &[
             "fleetiq-postgres",
             "fleetiq-projection",
         ],
-        development: NONE,
+        development: &["fleetiq-postgres-test-support"],
         build: NONE,
     },
     PackagePolicy {

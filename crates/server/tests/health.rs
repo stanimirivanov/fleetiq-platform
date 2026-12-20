@@ -44,11 +44,31 @@ async fn readiness_tracks_postgresql_availability(pool: PgPool) -> Result<(), Bo
 async fn readiness_rejects_schema_drift_while_liveness_remains_available(
     pool: PgPool,
 ) -> Result<(), Box<dyn Error>> {
+    corrupt_checksum(&pool).await?;
+    check_health(pool).await
+}
+
+#[test]
+#[ignore = "opt-in local fixture timing"]
+fn measure_fixture_phases() -> Result<(), Box<dyn Error>> {
+    fleetiq_postgres_test_support::measure(
+        module_path!(),
+        &fleetiq_postgres::MIGRATOR,
+        corrupt_checksum,
+        check_health,
+    )
+}
+
+async fn corrupt_checksum(pool: &PgPool) -> Result<(), Box<dyn Error>> {
     sqlx::query!(
         "UPDATE public._sqlx_migrations SET checksum = decode('00', 'hex') WHERE version = 1"
     )
-    .execute(&pool)
+    .execute(pool)
     .await?;
+    Ok(())
+}
+
+async fn check_health(pool: PgPool) -> Result<(), Box<dyn Error>> {
     let router = health_router(pool);
     for (path, expected) in [
         ("/health/live", StatusCode::NO_CONTENT),

@@ -1,0 +1,15 @@
+[package]
+name = "fleetiq-postgres-test-support"
+version = "0.1.0"
+description = "Opt-in SQLx fixture measurements for FleetIQ integration tests"
+edition.workspace = true
+publish = false
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+sqlx.workspace = true
+tokio = { workspace = true, features = ["rt", "time"] }
+
+[lints]
+workspace = true
