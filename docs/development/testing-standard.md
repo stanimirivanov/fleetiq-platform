@@ -44,8 +44,12 @@ For generated domain tests, follow the [strict-text property guide](strict-text-
 to choose a law, explore additional inputs and replay a failure.
 The [aggregate collection properties](../../crates/domain/tests/aggregate_properties.rs)
 use the same settings. Substitute `--test aggregate_properties` and omit the
-name filter to inspect all seven laws. Each law checks bulk construction and
-incremental additions against raw declarations. The duplicate-key laws also
+name filter to inspect all nine laws. Each law checks bulk construction and
+incremental additions against raw declarations. Asset equality compares the
+raw scope and set of complete identifier triples in both directions. Three
+equivalent permutations exercise transitivity. Removing identifiers or changing
+one scope field must break equality without changing how either builder exposes
+the supplied order. The duplicate-key laws also
 check the complete public state after each rejected addition and any subsequent
 valid additions.
 

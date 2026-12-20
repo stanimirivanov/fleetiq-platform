@@ -13,7 +13,7 @@ use fleetiq_domain::{
 };
 use hegel::{TestCase, generators as gs};
 use property_support::settings;
-use std::fmt::Debug;
+use std::{collections::BTreeSet, fmt::Debug};
 
 // A rejected declaration never enters the model. Check the entire public state
 // at step zero and after *each* attempt, even if a later append could hide damage.
@@ -95,7 +95,7 @@ fn type_ref() -> AssetTypeRef {
     )
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 struct Identifier {
     kind: &'static str,
     authority: Option<&'static str>,
@@ -113,8 +113,33 @@ impl Identifier {
     }
 }
 
-fn check_asset(rows: &[Identifier]) -> Asset {
-    let name = || AssetName::new("Press").unwrap();
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct Scope {
+    tenant: &'static str,
+    id: &'static str,
+    type_id: &'static str,
+    version: u32,
+    name: &'static str,
+}
+
+const PRESS: Scope = Scope {
+    tenant: "tenant-b",
+    id: "machine-7",
+    type_id: "machine",
+    version: 3,
+    name: "Press",
+};
+
+fn check_asset(scope: Scope, rows: &[Identifier]) -> Asset {
+    let tenant = || TenantId::new(scope.tenant).unwrap();
+    let asset_id = || AssetId::new(scope.id).unwrap();
+    let type_ref = || {
+        AssetTypeRef::new(
+            AssetTypeId::new(scope.type_id).unwrap(),
+            DefinitionVersion::new(scope.version).unwrap(),
+        )
+    };
+    let name = || AssetName::new(scope.name).unwrap();
     check_collection_contract(
         rows,
         |row| row,
@@ -129,11 +154,11 @@ fn check_asset(rows: &[Identifier]) -> Asset {
         Asset::new(tenant(), asset_id(), type_ref(), name()),
         |a, row| a.add_external_identifier(row.typed()),
         |a, expected| {
-            assert_eq!(a.tenant_id().as_str(), "tenant-b");
-            assert_eq!(a.id().as_str(), "machine-7");
-            assert_eq!(a.asset_type().id().as_str(), "machine");
-            assert_eq!(a.asset_type().version().get(), 3);
-            assert_eq!(a.name().as_str(), "Press");
+            assert_eq!(a.tenant_id().as_str(), scope.tenant);
+            assert_eq!(a.id().as_str(), scope.id);
+            assert_eq!(a.asset_type().id().as_str(), scope.type_id);
+            assert_eq!(a.asset_type().version().get(), scope.version);
+            assert_eq!(a.name().as_str(), scope.name);
             assert_eq!(a.external_identifiers().len(), expected.len());
             for (id, row) in a.external_identifiers().iter().zip(expected) {
                 assert_eq!(id.kind().as_str(), row.kind);
@@ -142,6 +167,39 @@ fn check_asset(rows: &[Identifier]) -> Asset {
             }
         },
     )
+}
+
+// Equality uses raw sets. The builder checks declaration order separately,
+// before any comparisons, so canonicalizing the stored order cannot pass.
+struct CheckedAsset {
+    scope: Scope,
+    identifiers: BTreeSet<Identifier>,
+    asset: Asset,
+}
+
+impl CheckedAsset {
+    fn new(scope: Scope, rows: &[Identifier]) -> Self {
+        let identifiers: BTreeSet<_> = rows.iter().copied().collect();
+        assert_eq!(identifiers.len(), rows.len());
+        Self {
+            scope,
+            identifiers,
+            asset: check_asset(scope, rows),
+        }
+    }
+
+    fn assert_equivalent(&self, other: &Self) {
+        assert_eq!(self.scope, other.scope);
+        assert_eq!(self.identifiers, other.identifiers);
+        assert_eq!(self.asset, other.asset);
+        assert_eq!(other.asset, self.asset);
+    }
+
+    fn assert_different(&self, other: &Self) {
+        assert!(self.scope != other.scope || self.identifiers != other.identifiers);
+        assert_ne!(self.asset, other.asset);
+        assert_ne!(other.asset, self.asset);
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -207,14 +265,83 @@ fn identifiers(tc: &TestCase, minimum: usize) -> Vec<Identifier> {
     rows
 }
 
-/// Draw 0–6 unique triples and permute them. Both builders must return each
-/// sequence verbatim, but both assets must compare equal. This catches sorting,
-/// positional equality and partial keys. For example, serial/A/100 and
-/// serial/B/100 coexist and reversing them changes only the read order.
+/// Draw 0–6 distinct triples and compare three declarations with the same
+/// raw scope and triple set. Both builders must expose each order verbatim.
+/// Checking every pair in both directions catches asymmetric, positional or
+/// non-transitive equality. For example, [A,B,C] equals [B,C,A] and [C,A,B],
+/// which must also equal each other, even if A and B differ only by authority.
 #[hegel::test(settings())]
 fn asset_equality_ignores_identifier_order_but_reads_preserve_it(tc: TestCase) {
     let rows = identifiers(&tc, 0);
-    assert_eq!(check_asset(&rows), check_asset(&permute(&tc, &rows)));
+    let second = permute(&tc, &rows);
+    let mut third = rows.clone();
+    if rows.len() >= 3 {
+        third.rotate_left(1);
+        if third == second {
+            third.rotate_left(1);
+        }
+    }
+    tc.event(format!("three distinct orders = {}", rows.len() >= 3));
+    let a = CheckedAsset::new(PRESS, &rows);
+    let b = CheckedAsset::new(PRESS, &second);
+    let c = CheckedAsset::new(PRESS, &third);
+    a.assert_equivalent(&b);
+    b.assert_equivalent(&c);
+    a.assert_equivalent(&c);
+}
+
+/// Shuffle 1–6 distinct triples and retain a shorter prefix, possibly empty.
+/// Both builders must expose the retained order. With scope fixed, different
+/// raw sets require inequality both ways. A one-way membership check without
+/// the count guard would accept [serial/A/100, serial/B/100] == [serial/B/100].
+#[hegel::test(settings())]
+fn removing_any_identifiers_changes_the_asset(tc: TestCase) {
+    let rows = identifiers(&tc, 1);
+    // Allow the identity permutation so either member of a pair can survive.
+    let mut subset = tc.draw(gs::permutations(&rows));
+    let kept = tc.draw(gs::integers::<usize>().max_value(rows.len() - 1));
+    tc.event(format!("retained count = {kept}"));
+    subset.truncate(kept);
+    CheckedAsset::new(PRESS, &rows).assert_different(&CheckedAsset::new(PRESS, &subset));
+}
+
+#[derive(Clone, Copy, Debug)]
+enum ScopeField {
+    Tenant,
+    AssetId,
+    AssetTypeId,
+    Version,
+    Name,
+}
+
+/// Keep the same set of 0–6 raw triples and vary just one raw scope field
+/// (tenant, asset ID, asset type ID, version or name).
+/// Changing only version 3 to 4, for instance, must break equality both ways
+/// even for the same type ID. Comparing identical and shuffled declarations
+/// catches omitted fields on either equality path. Both builders must return
+/// the changed scope and each supplied order.
+#[hegel::test(settings())]
+fn changing_one_scope_field_changes_the_asset(tc: TestCase) {
+    let rows = identifiers(&tc, 0);
+    let field = tc.draw(gs::sampled_from(vec![
+        ScopeField::Tenant,
+        ScopeField::AssetId,
+        ScopeField::AssetTypeId,
+        ScopeField::Version,
+        ScopeField::Name,
+    ]));
+    tc.event(format!("changed scope = {field:?}"));
+    let mut changed = PRESS;
+    match field {
+        ScopeField::Tenant => changed.tenant = "tenant-a",
+        ScopeField::AssetId => changed.id = "machine-8",
+        ScopeField::AssetTypeId => changed.type_id = "pump",
+        ScopeField::Version => changed.version = 4,
+        ScopeField::Name => changed.name = "Lathe",
+    }
+    let original = CheckedAsset::new(PRESS, &rows);
+    original.assert_different(&CheckedAsset::new(changed, &rows));
+    original.assert_different(&CheckedAsset::new(changed, &permute(&tc, &rows)));
 }
 
 /// Replace one field of a generated tuple with a fresh value. Both builders
@@ -223,7 +350,7 @@ fn asset_equality_ignores_identifier_order_but_reads_preserve_it(tc: TestCase) {
 #[hegel::test(settings())]
 fn changing_one_identifier_component_changes_the_asset(tc: TestCase) {
     let mut rows = identifiers(&tc, 1);
-    let original = check_asset(&rows);
+    let original = CheckedAsset::new(PRESS, &rows);
     let at = tc.draw(gs::integers::<usize>().max_value(rows.len() - 1));
     let component = component(&tc);
     tc.event(format!("changed {component:?}"));
@@ -232,9 +359,8 @@ fn changing_one_identifier_component_changes_the_asset(tc: TestCase) {
         Component::Authority => rows[at].authority = Some("C"),
         Component::Value => rows[at].value = "700",
     }
-    let changed = check_asset(&rows);
-    assert_ne!(original, changed);
-    assert_ne!(original, check_asset(&permute(&tc, &rows)));
+    original.assert_different(&CheckedAsset::new(PRESS, &rows));
+    original.assert_different(&CheckedAsset::new(PRESS, &permute(&tc, &rows)));
 }
 
 /// Insert an exact repeat in a shuffled list. Bulk and incremental calls must
@@ -245,7 +371,7 @@ fn changing_one_identifier_component_changes_the_asset(tc: TestCase) {
 fn duplicate_identifier_is_rejected_without_changing_the_asset(tc: TestCase) {
     let mut rows = permute(&tc, &identifiers(&tc, 1));
     repeat(&tc, &mut rows, |row| row);
-    check_asset(&rows);
+    check_asset(PRESS, &rows);
 }
 
 fn ids(tc: &TestCase, minimum: usize) -> Vec<&'static str> {
