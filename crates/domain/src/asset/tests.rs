@@ -121,6 +121,18 @@ fn allows_equal_values_from_different_identifier_schemes() {
 }
 
 #[test]
+fn empty_and_singleton_assets_differ_in_both_directions() {
+    let empty = asset();
+    let mut singleton = asset();
+    singleton
+        .add_external_identifier(external_identifier("serial", "100"))
+        .unwrap();
+
+    assert_ne!(empty, singleton);
+    assert_ne!(singleton, empty);
+}
+
+#[test]
 fn asset_equality_uses_the_set_of_complete_external_identifiers() {
     let first = external_identifier("operator.number", "100");
     let second = external_identifier("manufacturer.serial-number", "100");

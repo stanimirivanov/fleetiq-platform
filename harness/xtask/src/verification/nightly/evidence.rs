@@ -16,6 +16,8 @@ const STRICT: &[&str] = &[
 ];
 const AGGREGATE: &[&str] = &[
     "asset_equality_ignores_identifier_order_but_reads_preserve_it",
+    "removing_any_identifiers_changes_the_asset",
+    "changing_one_scope_field_changes_the_asset",
     "changing_one_identifier_component_changes_the_asset",
     "duplicate_identifier_is_rejected_without_changing_the_asset",
     "device_preserves_endpoint_order_and_fields",
