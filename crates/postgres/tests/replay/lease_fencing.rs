@@ -56,6 +56,21 @@ enum Order {
     WinnerFirst,
 }
 
+async fn lease_metadata(pool: &PgPool, work: &ReplayWork) -> (i64, i32) {
+    sqlx::query_as(indoc::indoc! { r"
+        SELECT lease_until_ms,
+            attempts
+        FROM ingestion.replay_work
+        WHERE tenant_id = $1
+            AND message_id = $2
+        " })
+    .bind(work.message().tenant_id().as_str())
+    .bind(work.message().id().as_str())
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
 async fn race(pool: PgPool, evidence: Evidence, order: Order) {
     let repo = PostgresReplayRepository::new(pool.clone());
     let work = repo.enqueue(&seed(&pool).await).await.unwrap().unwrap();
@@ -95,10 +110,12 @@ async fn race(pool: PgPool, evidence: Evidence, order: Order) {
 
         let reject = async {
             let before = replay_snapshot(&pool, &work).await.unwrap();
+            let lease_before = lease_metadata(&pool, &work).await;
             first.release.notify_one();
             let tick = stale.await.unwrap();
             assert_eq!(tick, ReplayTick::LostLease);
             assert_eq!(replay_snapshot(&pool, &work).await.unwrap(), before);
+            assert_eq!(lease_metadata(&pool, &work).await, lease_before);
             tick
         };
         let finish = async {
@@ -132,18 +149,18 @@ async fn race(pool: PgPool, evidence: Evidence, order: Order) {
 }
 
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
-async fn rejected_before_commit(pool: PgPool) {
+async fn stale_rejection_before_commit_returns_lost_lease(pool: PgPool) {
     race(pool, Evidence::Rejected, Order::StaleFirst).await;
 }
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
-async fn rejected_after_commit(pool: PgPool) {
+async fn stale_rejection_after_commit_returns_lost_lease(pool: PgPool) {
     race(pool, Evidence::Rejected, Order::WinnerFirst).await;
 }
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
-async fn invalid_before_commit(pool: PgPool) {
+async fn stale_invalid_effects_before_commit_returns_lost_lease(pool: PgPool) {
     race(pool, Evidence::Invalid, Order::StaleFirst).await;
 }
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
-async fn invalid_after_commit(pool: PgPool) {
+async fn stale_invalid_effects_after_commit_returns_lost_lease(pool: PgPool) {
     race(pool, Evidence::Invalid, Order::WinnerFirst).await;
 }

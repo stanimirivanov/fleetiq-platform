@@ -124,33 +124,36 @@ order, with at most seven worker polls including the two idle probes.
 
 | Schedule | Observation and defect exposed |
 |:--|:--|
-| `rejected_before_commit` | A returns a protocol rejection. Quarantine with token 1 must fail without poisoning B's pending turn. |
-| `invalid_before_commit` | A returns a state one byte over the limit. Batch validation must attempt the same fenced quarantine, even if a shortcut could return the right tick. |
-| `rejected_after_commit` | B publishes first. A must report lost ownership and preserve the committed result. This catches false reports of successful quarantine. |
-| `invalid_after_commit` | After B publishes, invalid effects must still use token 1. The attempt log detects a substituted token even when either token would fail. |
+| `stale_rejection_before_commit_returns_lost_lease` | A returns a protocol rejection. Quarantine with token 1 must fail without poisoning B's pending turn. |
+| `stale_invalid_effects_before_commit_returns_lost_lease` | A returns a state one byte over the limit. Batch validation must attempt the same fenced quarantine, even if a shortcut could return the right tick. |
+| `stale_rejection_after_commit_returns_lost_lease` | B publishes first. A must report lost ownership and preserve the committed result. This catches false reports of successful quarantine. |
+| `stale_invalid_effects_after_commit_returns_lost_lease` | After B publishes, invalid effects must still use token 1. The attempt log detects a substituted token even when either token would fail. |
 | `current_rejection_quarantines_without_advancing` | Release A while current, without reclaim. A must report `Poisoned`, leave the checkpoint empty and block recovery after expiry. This catches unconditional lease loss. |
 | `lock_before_expiry_preserves_completion_and_exact_retry` | Pause A after locked validation, then expire. Recovery must skip the lock. A commits once, an exact retry succeeds and a changed receipt fails. This catches a second expiry check or duplicate publication. |
 
 The [PostgreSQL races](../../crates/postgres/tests/replay/lease_fencing.rs)
 use executor gates and explicitly expire A in an isolated test database. A
 ten-second timeout bounds failures. Each race checks the marker, both ordered
-observations, receipt, checkpoint, status and generation before and after A.
+observations, receipt, checkpoint, status, generation, lease expiry and attempt
+count before and after A.
 The application fixture uses an empty output batch and records every attempt.
 Both expect one publication with successor state `[1]`. The single-turn fixture
 does not simulate SQL locking, rollback or exhaustion. Keep the full database
 suite for those properties and for exact retries after a later turn.
 
 Run the first command without services. For the others use the migrated test
-database with `DATABASE_URL` set and `SQLX_OFFLINE` unset.
+database with `DATABASE_URL` set and `SQLX_OFFLINE` unset. The full suite uses
+four test threads to limit contention for database connections during lock tests.
 
 ```bash
 cargo test --locked -p fleetiq-ingestion --lib lease_fencing -- --nocapture --test-threads=1
 cargo test --locked -p fleetiq-postgres --test replay lease_fencing -- --nocapture --test-threads=1
-cargo test --locked -p fleetiq-postgres --test replay
+cargo test --locked -p fleetiq-postgres --test replay -- --test-threads=4
 ```
 
-Append `::rejected_before_commit` or another case name to the filter to isolate
-it. Repeat each filtered command in a fresh process. Compare the four sorted
+Append `::stale_rejection_before_commit_returns_lost_lease` or another case
+name to the filter to isolate it. Repeat each filtered command in a fresh process.
+Compare the four sorted
 `replay-fence` records (extract with `grep -o 'replay-fence .*' | sort` after
 checking test success). Each evidence/order pair must appear once with
 `generation=2 a=LostLease b=Completed checkpoint=1`.

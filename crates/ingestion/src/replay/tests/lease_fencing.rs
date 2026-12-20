@@ -212,19 +212,19 @@ fn race(evidence: Evidence, order: Order) {
 }
 
 #[test]
-fn rejected_before_commit() {
+fn stale_rejection_before_commit_returns_lost_lease() {
     race(Evidence::Rejected, Order::StaleFirst);
 }
 #[test]
-fn rejected_after_commit() {
+fn stale_rejection_after_commit_returns_lost_lease() {
     race(Evidence::Rejected, Order::WinnerFirst);
 }
 #[test]
-fn invalid_before_commit() {
+fn stale_invalid_effects_before_commit_returns_lost_lease() {
     race(Evidence::Invalid, Order::StaleFirst);
 }
 #[test]
-fn invalid_after_commit() {
+fn stale_invalid_effects_after_commit_returns_lost_lease() {
     race(Evidence::Invalid, Order::WinnerFirst);
 }
 

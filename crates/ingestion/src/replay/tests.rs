@@ -37,6 +37,7 @@ fn work(frame_len: usize) -> ReplayWork {
 struct Repository {
     lease: Mutex<Option<ReplayLease>>,
     completed: AtomicBool,
+    poison_called: AtomicBool,
     poisoned: AtomicBool,
     accept: bool,
 }
@@ -68,7 +69,8 @@ impl ReplayRepository for Repository {
         lease: &ReplayLease,
     ) -> impl std::future::Future<Output = Result<bool, Self::Error>> + Send {
         let accepted = self.accept && lease.generation == 1;
-        self.poisoned.store(true, Ordering::SeqCst);
+        self.poison_called.store(true, Ordering::SeqCst);
+        self.poisoned.store(accepted, Ordering::SeqCst);
         std::future::ready(Ok(accepted))
     }
 }
@@ -102,8 +104,10 @@ async fn worker_never_advances_on_rejection_unavailability_invalid_effects_or_lo
         (0, true, ReplayTick::Completed),
         (0, false, ReplayTick::LostLease),
         (1, true, ReplayTick::Poisoned),
+        (1, false, ReplayTick::LostLease),
         (2, true, ReplayTick::Deferred),
         (3, true, ReplayTick::Poisoned),
+        (3, false, ReplayTick::LostLease),
     ] {
         let repo = Repository {
             lease: Mutex::new(Some(ReplayLease {
@@ -111,6 +115,7 @@ async fn worker_never_advances_on_rejection_unavailability_invalid_effects_or_lo
                 generation: 1,
             })),
             completed: AtomicBool::new(false),
+            poison_called: AtomicBool::new(false),
             poisoned: AtomicBool::new(false),
             accept,
         };
@@ -123,6 +128,10 @@ async fn worker_never_advances_on_rejection_unavailability_invalid_effects_or_lo
         assert_eq!(
             repo.completed.load(Ordering::SeqCst),
             expected == ReplayTick::Completed
+        );
+        assert_eq!(
+            repo.poison_called.load(Ordering::SeqCst),
+            matches!(mode, 1 | 3)
         );
         assert_eq!(
             repo.poisoned.load(Ordering::SeqCst),
@@ -145,6 +154,7 @@ async fn worker_dispatches_only_nonempty_bounded_frames() {
                 generation: 1,
             })),
             completed: AtomicBool::new(false),
+            poison_called: AtomicBool::new(false),
             poisoned: AtomicBool::new(false),
             accept: true,
         };
