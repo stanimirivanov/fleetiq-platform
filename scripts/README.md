@@ -66,7 +66,7 @@ and runs the original pagination and readiness assertions as its test.
 |---|---|---|
 | [measure-postgres-fixtures.py](measure-postgres-fixtures.py) | Harness. Run `python3 scripts/measure-postgres-fixtures.py` manually to time SQLx phases without modifying installed dependencies. | Five serial runs per case create and drop databases and emit CSV microseconds. A failed assertion or cleanup fails the probe and can leave a database. Retire when Rust measures the same phases with both assertions intact. |
 | [pilot-postgres-templates.py](pilot-postgres-templates.py) | Harness. Run `python3 scripts/pilot-postgres-templates.py` manually with psql and pg_dump to supervise fresh migrations and private clones. | Reports timings and drops created databases. Reject dump, ledger, isolation or cleanup differences. Exercise `--fail-fixture` and SIGTERM. End the pilot after a migration strategy decision backed by parity, leakage, cleanup and repeated timing evidence. |
-| [application-shards.py](application-shards.py) | Harness. Manual CI uses `python3 scripts/application-shards.py` or `cargo xtask app-isolation shards` with `build`, `run` and `verify` to compare Nextest archive partitions. | [Application](../docs/development/verification.md#application-shard-pilot) and [isolation](../docs/development/verification.md#application-isolation-shard-pilot) require Git, Rust, Nextest, clean targets, disposable DB access and producer identities. Write archives, digests, Actions outputs and results. Reject mismatched attempts, fixtures, overlaps and incomplete coverage. Retire after the no-go decision once both comparisons remain reproducible with their controls. |
+| [application-shards.py](application-shards.py) | Harness. Manual CI uses `python3 scripts/application-shards.py` or `cargo xtask app-isolation shards` with `build`, `run` and `verify` to compare Nextest archive partitions. | [Application](../docs/development/verification.md#application-shard-pilot) and [isolation](../docs/development/verification.md#application-isolation-shard-pilot) require Python ≥3.11, Git, the pinned Rust and Nextest versions, GNU tar, zstd, clean targets, disposable DB access and producer identities. Write archives, digests, Actions outputs and results. Reject mismatched attempts, fixtures, overlaps and incomplete coverage. Retire after the no-go decision once both comparisons remain reproducible with their controls. |
 | [measure-rust-cache.mjs](measure-rust-cache.mjs) | Harness. Run [`node scripts/measure-rust-cache.mjs RUN_ID/ATTEMPT …`](../docs/development/verification.md#hosted-rust-cache-measurements) manually with authenticated gh for native Actions job and log reads. | Reports JSON timing, cache and tested revision evidence. Reject missing identity or job data. Retire when equivalent reporting preserves checkout verification shared with publication. |
 | [schemathesis-pilot.py](schemathesis-pilot.py) | Operation. HTTP maintainers run the ignored [`schemathesis_admin_pilot`](../contracts/http/README.md) test on Unix with Python ≥3.12 and locked uv dependencies for independent validation. | Rust owns disposable DB access and loopback login. Offline validator reads synthetic JSON on stdin and committed OpenAPI, with a 30-second deadline. Require the valid exchange to pass and missing `next_after` to fail. End when comparative evidence supports adopting or dropping this validator. |
 
@@ -120,8 +120,10 @@ context above.
 
 ## Regression tests
 
-The following files are tests. The Node runner accepts each path individually
-with `node --test scripts/PATH`. Use the suites shown to exercise related cases.
+Run individual `.mjs` tests with `node --test scripts/PATH` or use the suites
+shown below. The shard tests use Python ≥3.11, Git, the pinned Rust and
+Nextest versions, GNU tar and zstd. They use temporary fixtures and need
+no database server.
 
 | File | Runner or suite |
 |---|---|
