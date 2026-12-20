@@ -53,12 +53,49 @@ pub(crate) fn check(root: &Path, base: &str) -> Result<(), String> {
             continue;
         };
         enforce(&grandfathered, &inventory, &observed, label)?;
+        check_script_guide(snapshot, &observed, label)?;
         if !inventory.sensors.is_empty() {
             let manifest = snapshot.read("harness/manifest.yaml")?.unwrap_or_default();
             registry::validate_sensors(&inventory.sensors, &manifest)?;
         }
     }
     println!("executable registration passed for committed, staged, and working tree files");
+    Ok(())
+}
+
+fn check_script_guide(
+    snapshot: &git::Snapshot<'_>,
+    observed: &BTreeSet<Surface>,
+    label: &str,
+) -> Result<(), String> {
+    const INDEX: &str = "scripts/README.md";
+    let failure = |why: &str| {
+        format!(
+            "EXEC_REGISTRY FAIL {why} ({label})\nFix: index each script with its exact relative path and link in {INDEX}\nRead: {GUIDE}"
+        )
+    };
+    let bytes = snapshot.read(INDEX).map_err(|_| {
+        format!(
+            "EXEC_REGISTRY FAIL {INDEX} is unreadable or not a regular file ({label})\nFix: restore {INDEX} as a readable regular file\nRead: {GUIDE}"
+        )
+    })?.unwrap_or_default();
+    let body = std::str::from_utf8(&bytes).map_err(|_| failure("expected UTF-8 guide"))?;
+    let entries = crate::repository::linked_table_paths(INDEX, body)
+        .map_err(|line| failure(&format!("invalid script link at {INDEX}:{line}")))?;
+    let mut remaining: BTreeSet<_> = observed
+        .iter()
+        .filter_map(Surface::script_in_directory)
+        .collect();
+    for path in entries {
+        if !remaining.remove(path.as_str()) {
+            return Err(failure(&format!(
+                "stale or duplicate script reference scripts/{path}"
+            )));
+        }
+    }
+    if let Some(path) = remaining.first() {
+        return Err(failure(&format!("undocumented script scripts/{path}")));
+    }
     Ok(())
 }
 

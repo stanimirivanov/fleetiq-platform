@@ -235,3 +235,100 @@ fn staged_shebang_is_checked_even_if_git_classifies_the_blob_as_binary() {
     let error = fixture.check().unwrap_err();
     assert!(error.contains("staged") && error.contains("launcher"));
 }
+
+const INDEX: &str = "| File | Role |\n|---|---|\n| [tools/probe](tools/probe) | Probe |\n";
+
+#[test]
+fn registered_scripts_need_a_visible_guide_entry_in_each_snapshot() {
+    let fixture = Fixture::new();
+    fixture.write("scripts/tools/probe", "#!/bin/sh\n");
+    fixture.inventory(&[script("scripts/tools/probe")]);
+    fixture.write("scripts/README.md", &format!("~~~\n{INDEX}~~~\n"));
+    let error = fixture.check().unwrap_err();
+    assert!(error.contains("scripts/tools/probe") && error.contains("scripts/README.md"));
+    fixture.git(&["add", "."]);
+    fixture.write("scripts/README.md", INDEX);
+    assert!(fixture.check().unwrap_err().contains("staged"));
+    fixture.git(&["add", "scripts/README.md"]);
+    fixture.check().unwrap();
+}
+
+#[test]
+fn committed_guide_cannot_index_a_path_that_stopped_being_executable() {
+    let fixture = Fixture::new();
+    fixture.write("scripts/tools/probe", "plain data\n");
+    fixture.write("scripts/README.md", INDEX);
+    fixture.git(&["add", "."]);
+    fixture.git(&["commit", "-qm", "stale guide"]);
+    fixture.write("scripts/README.md", "No scripts.\n");
+    fixture.git(&["add", "scripts/README.md"]);
+    let error = fixture.check().unwrap_err();
+    assert!(
+        error.contains("committed")
+            && error.contains("stale")
+            && error.contains("scripts/tools/probe")
+    );
+}
+
+#[test]
+fn a_link_to_another_existing_file_does_not_document_a_script() {
+    let fixture = Fixture::new();
+    fixture.write("scripts/tools/probe", "#!/bin/sh\n");
+    fixture.inventory(&[script("scripts/tools/probe")]);
+    fixture.write(
+        "scripts/README.md",
+        &INDEX.replace("(tools/probe)", "(../data)"),
+    );
+    let error = fixture.check().unwrap_err();
+    assert!(error.contains("scripts/README.md:3") && error.contains("working tree"));
+}
+
+#[test]
+fn the_entire_script_path_must_be_clickable() {
+    let fixture = Fixture::new();
+    fixture.write("scripts/tools/probe", "#!/bin/sh\n");
+    fixture.inventory(&[script("scripts/tools/probe")]);
+    for link in [
+        "tools/probe[](tools/probe)",
+        "tools/[probe](tools/probe)",
+        "[tools/](tools/probe)probe",
+    ] {
+        fixture.write(
+            "scripts/README.md",
+            &INDEX.replace("[tools/probe](tools/probe)", link),
+        );
+        let error = fixture.check().unwrap_err();
+        assert!(error.contains("scripts/README.md:3") && error.contains("working tree"));
+    }
+    fixture.write("scripts/README.md", INDEX);
+    fixture.check().unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_registered_symlink_cannot_supply_the_guide() {
+    let fixture = Fixture::new();
+    fixture.write("scripts/tools/probe", "#!/bin/sh\n");
+    fixture.inventory(&[script("scripts/tools/probe"), script("scripts/README.md")]);
+    fixture.write("outside.md", INDEX);
+    std::os::unix::fs::symlink("../outside.md", fixture.0.join("scripts/README.md")).unwrap();
+    let error = fixture.check().unwrap_err();
+    assert!(error.contains("not a regular file"));
+    assert!(error.contains("scripts/README.md") && error.contains("working tree"));
+    assert!(error.contains("Fix:") && error.contains("readable regular file"));
+}
+
+#[test]
+fn a_link_in_another_column_cannot_stand_in_for_the_script_link() {
+    let fixture = Fixture::new();
+    fixture.write("scripts/tools/probe", "#!/bin/sh\n");
+    fixture.inventory(&[script("scripts/tools/probe")]);
+    fixture.write(
+        "scripts/README.md",
+        &INDEX.replace(
+            "[tools/probe](tools/probe) | Probe",
+            "tools/probe | [Probe](tools/probe)",
+        ),
+    );
+    assert!(fixture.check().unwrap_err().contains("scripts/README.md:3"));
+}
