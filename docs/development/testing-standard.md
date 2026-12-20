@@ -79,6 +79,17 @@ laws change only quality or value in a conflicting pair and isolate 100/101
 unique identities from 116/117 raw arrivals. See the
 [dependency and replay review](model-based-testing-research.md#history-numeric-downsampling-668).
 
+Run the [session framing properties](../../crates/protocol-host/tests/framing_properties.rs)
+with `-p fleetiq-protocol-host --test framing_properties` and the same settings.
+Replay each printed history with an empty buffer at the given limit. Concatenate
+the frames and suffix. Each `Read(n)` takes the next n bytes and `Poll` requests
+the next known frame or waits if incomplete. The last frame lacks one byte.
+`Overflow(n)` tries n extra 0xff bytes without advancing the stream. `Wait`,
+`PackageFailure` and `Oversize(n)` specify package responses. Compare each step
+with the unread queue, including exact refills after two short frames and
+extractions at and beyond the midpoint. See the
+[dependency and replay review](model-based-testing-research.md#protocol-host-session-framing-669).
+
 ## Coverage map
 
 The suite names below point to existing coverage and the place to extend it

@@ -125,7 +125,7 @@ pub(super) const PACKAGE_POLICIES: &[ExternalPackagePolicy] = &[
     ExternalPackagePolicy {
         name: "fleetiq-protocol-host",
         normal: NONE,
-        development: NONE,
+        development: &["hegeltest"],
         build: NONE,
     },
     ExternalPackagePolicy {
