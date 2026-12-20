@@ -206,16 +206,6 @@ fn rejected_actions_preserve_unread_bytes_and_exact_refills_across_compaction(tc
         PackageFailure,
         Oversize(limit + excess),
     ]));
-    let clean = [
-        Read(limit),
-        Poll,
-        Read(first),
-        Poll,
-        Read(second),
-        Poll,
-        Poll,
-        Poll,
-    ];
     tc.event(format!("wait first = {}", matches!(probes[0], Wait)));
     let mut actions = vec![
         Read(limit),
@@ -227,6 +217,11 @@ fn rejected_actions_preserve_unread_bytes_and_exact_refills_across_compaction(tc
     ];
     actions.extend(probes);
     actions.extend([Overflow(excess), Poll, Poll, Poll]);
+    let clean: Vec<_> = actions
+        .iter()
+        .copied()
+        .filter(|action| matches!(action, Read(_) | Poll))
+        .collect();
     tc.event(format!("excess = {excess}"));
 
     // Total admitted is twice (prefix + half). The first two polls
