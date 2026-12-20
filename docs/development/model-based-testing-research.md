@@ -367,6 +367,24 @@ for rollout and rollback. Drain existing sessions or retain their immutable
 image and matching schema ledger. Deploy the host and both children from one
 image. The policy tag, stored identities and replay semantics stay unchanged.
 
+### Live revision cursors (#671)
+
+Live contract maintainers own a development-only reference to the pinned
+Hegel package for [cursor histories](../../crates/live/tests/cursor_properties.rs).
+The shared settings and the source, engine, features, compiler and license
+review above still apply. The lockfile adds only the live reference to
+`hegeltest`. No new package, build script, normal or build dependency enters
+the graph. The suite uses synthetic changes in one authorized stream.
+Server tests still cover reconnection and authorization.
+
+The application lockfile changes the `fleetiq-replay-policy-2` fingerprint
+from `a1eaf67c67a280bca919030b24f3d679189ce7a44e021003854aa31d02132a99`
+to `79fb852cdfce47fee3ce25d6c9df6ed3828839e4001bab7509f31fdda6e9bd05`.
+Follow the [replay upgrade procedure](../operations/protocol-replay.md#upgrades-and-compatibility)
+for rollout and rollback. Drain existing sessions or retain their immutable
+image and matching schema ledger. Deploy the host and both children from one
+image. The policy tag, stored identities and replay semantics stay unchanged.
+
 ### Retiring a Hegel suite
 
 Keep the fixed examples and turn any unique regressions into ordinary tests.
