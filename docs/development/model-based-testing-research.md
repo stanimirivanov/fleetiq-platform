@@ -331,6 +331,24 @@ image and matching schema ledger. Deploy the host and both children together
 from one image. The policy tag, stored identities and replay semantics stay
 unchanged.
 
+### Protocol host session framing (#669)
+
+Protocol host maintainers own a development-only reference to the same pinned
+Hegel package for [session framing](../../crates/protocol-host/tests/framing_properties.rs).
+The shared test settings, source, engine, features, compiler and license review
+above still apply. The lockfile adds only the host reference to `hegeltest`.
+No new package, build script, normal or build dependency enters the graph.
+The tests use synthetic bytes and a standard library queue in the application
+checkout. Fixed TCP and guest tests still exercise the actual adapters.
+
+The application lockfile changes the `fleetiq-replay-policy-2` fingerprint
+from `c1ec89e4038f7ba79eba0d767e058307d9fd865144c176cf5cb3ab66d5dea1f7`
+to `400d9b67b6f0754a2e20bf6014f62813d83ca7916b17b07d63955a2b2c604537`.
+Use the [replay upgrade procedure](../operations/protocol-replay.md#upgrades-and-compatibility)
+for rollout and rollback. Drain existing sessions or retain their immutable
+image and matching schema ledger. Deploy the host and both children from one
+image. The policy tag, stored identities and replay semantics stay unchanged.
+
 ### Retiring a Hegel suite
 
 Keep the fixed examples and turn any unique regressions into ordinary tests.
