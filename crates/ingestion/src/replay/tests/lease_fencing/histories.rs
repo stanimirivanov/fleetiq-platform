@@ -1,11 +1,8 @@
 //! Two concurrent turns followed by a bounded recovery and a terminal probe.
 use super::*;
+use fleetiq_test_support::settings;
 use hegel::{TestCase, generators as gs};
 use std::{collections::BTreeMap, pin::Pin};
-
-#[path = "../../../../../domain/tests/property_support/mod.rs"]
-mod property_support;
-use property_support::settings;
 
 // Keep the model's lease independent of the queue's implementation.
 const LEASE_SECONDS: u32 = 30;

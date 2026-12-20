@@ -192,7 +192,7 @@ committed batch and state.
 HEGEL_STATISTICS=1 cargo test --locked -p fleetiq-ingestion --lib lease_fencing::histories:: -- --nocapture
 ```
 
-The [shared profile](../../crates/domain/tests/property_support/mod.rs) uses
+The [shared profile](../../crates/test-support/src/lib.rs) uses
 seed 652 and 128 cases. Prefix the command with `FLEETIQ_HEGEL_SEED=674`
 for 256 exploratory cases. On failure keep the minimized schedule, first
 divergent prefix, expected and actual observations, settings and reproduction

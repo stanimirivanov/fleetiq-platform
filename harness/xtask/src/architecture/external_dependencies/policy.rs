@@ -35,6 +35,12 @@ const NONE: &[&str] = &[];
 // no production infrastructure approvals for domain, contract, or policy crates.
 pub(super) const PACKAGE_POLICIES: &[ExternalPackagePolicy] = &[
     ExternalPackagePolicy {
+        name: "fleetiq-test-support",
+        normal: &["hegeltest"],
+        development: &[],
+        build: &[],
+    },
+    ExternalPackagePolicy {
         name: "fleetiq-archive",
         normal: &[
             "bytes",

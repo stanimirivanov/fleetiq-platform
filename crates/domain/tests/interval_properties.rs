@@ -2,8 +2,6 @@
 //! wider range so the exclusive end of the entire timeline fits exactly.
 #![cfg(test)]
 
-mod property_support;
-
 use fleetiq_domain::{
     AssetId, AssetRelationship, AssetRelationshipId, DefinitionVersion, DeviceEndpointId,
     EffectiveInterval, EffectiveIntervalError, PropertyDefinitionId, PropertyDefinitionRef,
@@ -11,8 +9,8 @@ use fleetiq_domain::{
     RelationshipTypeRef, SignalBinding, SignalBindingId, SignalSource, SignalTarget,
     SourceSignalId, TenantId, UnixTimeMillis,
 };
+use fleetiq_test_support::settings;
 use hegel::{TestCase, generators as gs};
-use property_support::settings;
 use std::ops::Range;
 
 #[derive(Clone, Copy, Debug)]

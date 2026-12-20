@@ -1,14 +1,12 @@
 //! Public strict-text laws. The expected text always comes from the generator,
 //! even when two public entry points share a validator.
 
-mod property_support;
-
 use fleetiq_domain::{
     AssetError, AssetId, AssetName, DefinitionName, DefinitionNameError, DeviceEndpointName,
     DeviceEndpointNameError, IdentifierError, TenantId,
 };
+use fleetiq_test_support::settings;
 use hegel::{TestCase, generators as gs};
-use property_support::settings;
 
 // Check every representation before consuming the value. Rejections compare
 // the full typed error, including both scalar counts where applicable.

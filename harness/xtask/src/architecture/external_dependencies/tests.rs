@@ -12,7 +12,8 @@ use super::*;
 // Domain, analytics, history, ingestion, live, projection, protocol host and telemetry tests
 // own the Hegel property-testing dependency.
 // Linux nightly verification owns rustix for report descriptors and process groups.
-const REVIEWED_EXTERNAL_EDGES: usize = 77;
+// Test support owns one normal Hegel edge for the shared settings constructor.
+const REVIEWED_EXTERNAL_EDGES: usize = 78;
 
 #[test]
 fn current_workspace_matches_exact_external_ownership() {

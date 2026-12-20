@@ -1,15 +1,12 @@
 //! Numeric evidence through the public fixed-bucket reducer (ADR 0149).
 #![cfg(test)]
 
-#[path = "../../domain/tests/property_support/mod.rs"]
-mod property_support;
-
 use bigdecimal::BigDecimal;
 use fleetiq_domain::{PropertyValue, PropertyValueKind};
 use fleetiq_history::downsampling::{NumericSample, NumericSpec, SummaryFailure, summarize};
 use fleetiq_telemetry::ObservationQuality::{self, Good, Invalid, Uncertain};
+use fleetiq_test_support::settings;
 use hegel::{TestCase, generators as gs};
-use property_support::settings;
 
 #[derive(Clone, Copy, Debug)]
 struct Evidence {

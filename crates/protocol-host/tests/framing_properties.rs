@@ -1,15 +1,12 @@
 //! Transport reads and package decisions at the public host buffer boundary.
 #![cfg(test)]
 
-#[path = "../../domain/tests/property_support/mod.rs"]
-mod property_support;
-
 use std::{collections::VecDeque, num::NonZeroUsize};
 
 use fleetiq_protocol_host::{FramePoll, FramePollError, InputBufferError, SessionInputBuffer};
 use fleetiq_protocol_sdk::FrameBoundary;
+use fleetiq_test_support::settings;
 use hegel::{TestCase, generators as gs};
-use property_support::settings;
 
 #[derive(Clone, Copy, Debug)]
 enum Action {

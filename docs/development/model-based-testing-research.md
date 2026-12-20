@@ -421,15 +421,32 @@ drain sessions or retain their original immutable image and matching schema
 ledger. Deploy the host and both children together from the same image. Leave
 the policy tag, stored identities and replay semantics unchanged.
 
+### Shared property settings
+
+All eight property-testing crates depend on [test support](../../crates/test-support/src/lib.rs)
+only for development. They still use Hegel directly for macros and generators.
+The unpublished tooling crate owns one normal dependency on the same pinned
+Hegel package. This adds no third-party package or feature. Keep domain
+generators and independent oracles beside their properties so a shared helper
+cannot silently change the expected result across suites.
+
+The new workspace member changes the lockfile and therefore the
+`fleetiq-replay-policy-2` fingerprint from
+`99284db1ee389f90cc5da263f38c6b04de6b014e1fadcdadd83ede0e635988df`
+to `0944743e21b627bd4a12f7ce02ccc99cd37967d3053a31669b2cd9917d447cd7`.
+For [upgrade or rollback](../operations/protocol-replay.md#upgrades-and-compatibility),
+drain sessions or retain the original image with its schema ledger. Deploy
+the host and both children together. Replay semantics are unchanged.
+
 ### Retiring a Hegel suite
 
 Keep the fixed examples and turn any unique regressions into ordinary tests.
 Remove the suite’s generated tests. When its crate no longer uses Hegel,
-remove that crate’s development dependency and architecture approval, update
+remove both development dependencies and their architecture approvals, update
 the reviewed edge count and refresh the lockfile. Follow the
 [replay upgrade procedure](../operations/protocol-replay.md#upgrades-and-compatibility)
 for any lockfile change.
 
-Keep the workspace pin, [shared settings](../../crates/domain/tests/property_support/mod.rs)
-and other crates’ approvals while another suite uses them. Remove the pin
-and shared settings when the last suite retires.
+Keep the workspace pin, [shared settings](../../crates/test-support/src/lib.rs)
+and other crates’ approvals while another suite uses them. When the last suite retires, remove
+the pin, test-support member and its policies, then update the edge count.

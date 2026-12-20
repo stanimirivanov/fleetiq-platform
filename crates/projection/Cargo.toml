@@ -16,6 +16,7 @@ fleetiq-history = { path = "../history" }
 fleetiq-live = { path = "../live" }
 
 [dev-dependencies]
+fleetiq-test-support = { path = "../test-support" }
 hegel.workspace = true
 
 [lints]

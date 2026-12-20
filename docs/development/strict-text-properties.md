@@ -34,7 +34,7 @@ CI uses seed 652 and 128 trials per property with strict nondeterminism
 checks, shrinking and no example database. Inspect the event percentages to
 see which positions, widths or space runs actually occurred.
 
-The strict-text and aggregate tests share [`settings()`](../../crates/domain/tests/property_support/mod.rs).
+The strict-text and aggregate tests share [`settings()`](../../crates/test-support/src/lib.rs).
 For a local exploration, prefix the command above with `FLEETIQ_HEGEL_SEED=664`.
 That selects 256 generated cases per property and prints resolved settings.
 Omit the variable to restore ordinary replay. The authoritative Nextest runner

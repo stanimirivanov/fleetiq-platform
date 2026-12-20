@@ -1123,6 +1123,7 @@ version = "0.1.0"
 dependencies = [
  "bigdecimal",
  "fleetiq-domain",
+ "fleetiq-test-support",
  "hegeltest",
 ]
 
@@ -1157,6 +1158,7 @@ name = "fleetiq-domain"
 version = "0.1.0"
 dependencies = [
  "bigdecimal",
+ "fleetiq-test-support",
  "hegeltest",
 ]
 
@@ -1169,6 +1171,7 @@ dependencies = [
  "fleetiq-domain",
  "fleetiq-semantics",
  "fleetiq-telemetry",
+ "fleetiq-test-support",
  "hegeltest",
  "tokio",
 ]
@@ -1191,6 +1194,7 @@ dependencies = [
  "fleetiq-protocol-host",
  "fleetiq-protocol-sdk",
  "fleetiq-telemetry",
+ "fleetiq-test-support",
  "hegeltest",
  "sha2 0.11.3",
  "tokio",
@@ -1200,6 +1204,7 @@ dependencies = [
 name = "fleetiq-live"
 version = "0.2.0"
 dependencies = [
+ "fleetiq-test-support",
  "hegeltest",
 ]
 
@@ -1246,6 +1251,7 @@ dependencies = [
  "fleetiq-live",
  "fleetiq-semantics",
  "fleetiq-telemetry",
+ "fleetiq-test-support",
  "hegeltest",
 ]
 
@@ -1255,6 +1261,7 @@ version = "0.1.0"
 dependencies = [
  "fleetiq-protocol-sdk",
  "fleetiq-telemetry",
+ "fleetiq-test-support",
  "hegeltest",
 ]
 
@@ -1340,6 +1347,7 @@ version = "0.1.0"
 dependencies = [
  "bigdecimal",
  "fleetiq-domain",
+ "fleetiq-test-support",
  "hegeltest",
 ]
 
@@ -1348,6 +1356,13 @@ name = "fleetiq-teltonika"
 version = "0.1.0"
 dependencies = [
  "wit-bindgen",
+]
+
+[[package]]
+name = "fleetiq-test-support"
+version = "0.1.0"
+dependencies = [
+ "hegeltest",
 ]
 
 [[package]]

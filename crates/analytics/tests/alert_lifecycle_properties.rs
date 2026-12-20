@@ -1,11 +1,8 @@
 //! Evidence histories through the public alert lifecycle checkpoint boundary.
 #![cfg(test)]
 
-#[path = "../../domain/tests/property_support/mod.rs"]
-mod property_support;
-
+use fleetiq_test_support::settings;
 use hegel::{TestCase, generators as gs};
-use property_support::settings;
 
 use fleetiq_analytics::{
     AlertCondition::{self, Matched, Missing, NotMatched},

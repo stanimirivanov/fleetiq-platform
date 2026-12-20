@@ -4,11 +4,8 @@
 use fleetiq_telemetry::{
     AcceptedMessageId, PipelineIdentifierError as Error, ProtocolPackageId, ProtocolPackageVersion,
 };
+use fleetiq_test_support::settings;
 use hegel::{TestCase, generators as gs};
-use property_support::settings;
-
-#[path = "../../domain/tests/property_support/mod.rs"]
-mod property_support;
 
 fn check(text: &str, expected: &Result<(), Error>) {
     macro_rules! observe {

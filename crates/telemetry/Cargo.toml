@@ -12,6 +12,7 @@ fleetiq-domain = { path = "../domain" }
 
 [dev-dependencies]
 bigdecimal.workspace = true
+fleetiq-test-support = { path = "../test-support" }
 hegel.workspace = true
 
 [lints]

@@ -17,6 +17,7 @@ members = [
     "crates/semantics",
     "crates/server",
     "crates/telemetry",
+    "crates/test-support",
     "examples/custom-protocol",
     "packages/teltonika",
 ]

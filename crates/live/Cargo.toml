@@ -8,6 +8,7 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dev-dependencies]
+fleetiq-test-support = { path = "../test-support" }
 hegel.workspace = true
 
 [lints]
