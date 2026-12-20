@@ -107,7 +107,7 @@ pub(super) const PACKAGE_POLICIES: &[ExternalPackagePolicy] = &[
     ExternalPackagePolicy {
         name: "fleetiq-live",
         normal: NONE,
-        development: NONE,
+        development: &["hegeltest"],
         build: NONE,
     },
     ExternalPackagePolicy {

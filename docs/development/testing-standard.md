@@ -101,6 +101,19 @@ bounds or both. For example, `Output` copies the other index while keeping
 the signals distinct. Statistics report the drawn mismatch and axis.
 See the [dependency and replay review](model-based-testing-research.md#projection-fleet-location-670).
 
+Run the [live cursor property](../../crates/live/tests/cursor_properties.rs)
+with `-p fleetiq-live --test cursor_properties` and the same settings. Start
+from a retained revision or a snapshot, including zero and the numeric limit.
+Draw 1–12 steps. A retry or duplicate expands into two deliveries of the same
+delta. A later snapshot replaces the caller’s state. The independent model
+records every matching attempt with its step, ordered changes and outcome.
+For example, a failed 4→7 followed by success and a duplicate must call the
+consumer twice and commit once. The caller stages changes until success.
+Compare the typed result, callback history, committed items and cursor after
+each action to catch premature progress and rejection of legal jumps.
+Statistics describe histories containing each event, so percentages overlap.
+See the [dependency and replay review](model-based-testing-research.md#live-revision-cursors-671).
+
 ## Coverage map
 
 The suite names below point to existing coverage and the place to extend it

@@ -1198,6 +1198,9 @@ dependencies = [
 [[package]]
 name = "fleetiq-live"
 version = "0.2.0"
+dependencies = [
+ "hegeltest",
+]
 
 [[package]]
 name = "fleetiq-metadata"
