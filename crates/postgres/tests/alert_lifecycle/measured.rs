@@ -244,6 +244,8 @@ async fn measured_retained_history_selection(pool: PgPool) -> Result<(), Box<dyn
         .fetch_one(&pool)
         .await?;
     let report = json!({
+        "binary":std::env::var("NEXTEST_BINARY_ID").ok(),
+        "test":std::thread::current().name(),
         "schema":"fleetiq.alert-selection-measurement.v1",
         "postgres_version":version,"observations":observations,
         "correctness":{"late_commits":2,"equal_end_id_order":true,"read_only_observations":true},

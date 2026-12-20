@@ -697,7 +697,7 @@ pub(crate) static CHECKS: &[Check] = &[
         command: "cargo test --manifest-path harness/Cargo.toml --locked",
         outcome: "Repository sensor positive, negative, and bypass fixtures",
         prerequisites: &[],
-        tools: &[Tool::Rust, Tool::Git],
+        tools: &[Tool::Rust, Tool::Git, Tool::Tar],
         acceptance: true,
     },
     Check {
@@ -867,7 +867,7 @@ mod tests {
         assert!(
             Group::Architecture
                 .checks()
-                .any(|check| check.id == "sensor-tests")
+                .any(|check| check.id == "sensor-tests" && check.tools.contains(&Tool::Tar))
         );
         assert_eq!(
             Group::Openapi

@@ -146,6 +146,8 @@ async fn measured_bounded_tcp_envelope(pool: PgPool) {
     collecting.await.unwrap();
     a.sort_unstable();
     let report = serde_json::json!({
+        "binary":std::env::var("NEXTEST_BINARY_ID").ok(),
+        "test":std::thread::current().name(),
         "schema":"fleetiq.ingestion-measurement.v1",
         "boundary":"real TCP + durable PostgreSQL; deterministic decoder; excludes Wasm, child process and vendor wire costs",
         "frames":frames,"telemetry_frames":a.len(),"payload_bytes":frames*2,"connections":2,

@@ -231,6 +231,9 @@ installation remains explicit in the [development guide](README.md),
 [dependency management guide](dependency-management.md), and
 [scanner installation guide](harness-protection.md#commands-and-prerequisites).
 
+The locked harness tests require Git and GNU tar to extract committed application
+fixtures. The coordinator probes both tools before starting `sensor-tests`.
+
 For architecture or acceptance, supply a current trusted published base with
 `--base`. Fetch the latest history before using `origin/main`. CI provides the
 PR event base SHA; do not select an older ancestor to hide
@@ -649,6 +652,14 @@ its existing report directory. Direct test runs use their process ID by default.
 Other runs' files remain untouched and cannot satisfy the check. Isolation
 validates its own reports before removing its private target. The regular job
 retains both reports with its verification evidence.
+
+The coordinator matches the Nextest binary ID and libtest test name in each
+report to the exact fixture with an eight-slot reservation. Running a renamed
+fixture or moving it to another binary cannot satisfy the check. Direct Cargo
+runs can omit the Nextest binary ID. Both paths check workload counts and
+numeric observations, including TCP latency and resource counters and all four
+alert history sizes with idle and pending selector plans. Linux process memory
+counters may be null when unavailable. These checks impose no timing thresholds.
 
 The [historical comparison and replay instructions](rust-shard-qualification.md)
 explain why the archive experiments ended. Both full commands remain required.
