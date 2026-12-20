@@ -11,5 +11,8 @@ rust-version.workspace = true
 bigdecimal.workspace = true
 fleetiq-domain = { path = "../domain" }
 
+[dev-dependencies]
+hegel.workspace = true
+
 [lints]
 workspace = true
