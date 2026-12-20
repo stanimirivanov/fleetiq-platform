@@ -1169,6 +1169,7 @@ dependencies = [
  "fleetiq-domain",
  "fleetiq-semantics",
  "fleetiq-telemetry",
+ "hegeltest",
  "tokio",
 ]
 

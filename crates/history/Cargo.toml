@@ -15,6 +15,7 @@ fleetiq-semantics = { path = "../semantics" }
 fleetiq-telemetry = { path = "../telemetry" }
 
 [dev-dependencies]
+hegel.workspace = true
 tokio = { workspace = true, features = ["macros", "rt"] }
 
 [lints]

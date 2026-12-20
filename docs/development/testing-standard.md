@@ -70,6 +70,15 @@ The oracle measures time from the first end of the uninterrupted evidence
 run. It omits rejected actions and checks all three public fields on every
 path. See the [dependency and replay review](model-based-testing-research.md#analytics-alert-histories-667).
 
+Run the [numeric downsampling properties](../../crates/history/tests/downsampling_properties.rs)
+with `-p fleetiq-history --test downsampling_properties` and the same settings.
+Replay the printed evidence by indexing the assignments in arrival order.
+Repeated indices submit identical evidence. The oracle groups by assigned
+bucket and compares exact integer millionths for good values. Two further
+laws change only quality or value in a conflicting pair and isolate 100/101
+unique identities from 116/117 raw arrivals. See the
+[dependency and replay review](model-based-testing-research.md#history-numeric-downsampling-668).
+
 ## Coverage map
 
 The suite names below point to existing coverage and the place to extend it
