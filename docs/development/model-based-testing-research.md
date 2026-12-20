@@ -247,8 +247,8 @@ remain in Nextest output. Alternatives were keeping the existing fixed cases
 alone or adopting another PBT library. To retire the pilot, retain the original
 examples and promote any unique regressions to ordinary tests. Remove the
 domain property targets, domain development dependency and its architecture
-approval. While analytics still uses Hegel, keep the workspace pin, analytics
-approval and [shared settings](../../crates/domain/tests/property_support/mod.rs).
+approval. While analytics or history still uses Hegel, keep the workspace pin,
+remaining approvals and [shared settings](../../crates/domain/tests/property_support/mod.rs).
 Update the reviewed edge count, refresh the lockfile and apply the replay
 upgrade procedure below.
 [Published crate](https://crates.io/crates/hegeltest/0.54.7),
@@ -310,8 +310,8 @@ enters the workspace. The tests reuse the domain test settings within the
 application checkout. To retire this suite, retain fixed witnesses and any
 regressions, remove the generated tests, analytics development dependency and
 its architecture approval, update the reviewed count and refresh the lockfile.
-While domain properties still use Hegel, keep the workspace pin, domain
-approval and shared settings. Remove the pin and shared settings only when
+While domain or history properties still use Hegel, keep the workspace pin,
+remaining approvals and shared settings. Remove the pin and shared settings only when
 the last suite retires.
 
 The exact application lockfile changes the `fleetiq-replay-policy-2` fingerprint
@@ -320,5 +320,29 @@ to `0ace0d34b871e0b189816c52b88ac95f8dae4f8521c7a1f67e29b91e0080cee9`.
 Follow the [replay upgrade procedure](../operations/protocol-replay.md#upgrades-and-compatibility)
 on rollout and rollback. Drain existing sessions or retain their original
 immutable image and matching schema ledger. Deploy the host and both children
+from one image. The policy tag, stored identities and replay semantics stay
+unchanged.
+
+### History numeric downsampling (#668)
+
+History maintainers own a development-only edge to the same pinned Hegel
+package for [numeric downsampling](../../crates/history/tests/downsampling_properties.rs).
+The domain test settings and the source, feature, engine, compiler and license
+review above apply unchanged. Only the history reference to `hegeltest` enters
+the lockfile. No new package, build script, policy exception or normal/build
+dependency is needed. The oracle uses bounded integer arithmetic and the
+existing decimal type at the public boundary.
+
+Retiring these properties keeps the fixed witnesses and any regressions.
+Remove the generated laws, history development edge and architecture approval,
+adjust the reviewed count and refresh the lockfile. Preserve the workspace
+pin, other approvals and shared settings while another suite uses them.
+
+The application lockfile changes the `fleetiq-replay-policy-2` fingerprint
+from `0ace0d34b871e0b189816c52b88ac95f8dae4f8521c7a1f67e29b91e0080cee9`
+to `c1ec89e4038f7ba79eba0d767e058307d9fd865144c176cf5cb3ab66d5dea1f7`.
+Follow the [replay upgrade procedure](../operations/protocol-replay.md#upgrades-and-compatibility)
+for rollout and rollback. Drain existing sessions or retain their immutable
+image and matching schema ledger. Deploy the host and both children together
 from one image. The policy tag, stored identities and replay semantics stay
 unchanged.

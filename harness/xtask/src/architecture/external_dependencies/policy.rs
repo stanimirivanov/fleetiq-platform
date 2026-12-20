@@ -83,7 +83,7 @@ pub(super) const PACKAGE_POLICIES: &[ExternalPackagePolicy] = &[
     ExternalPackagePolicy {
         name: "fleetiq-history",
         normal: &["bigdecimal"],
-        development: &["tokio"],
+        development: &["hegeltest", "tokio"],
         build: NONE,
     },
     ExternalPackagePolicy {
