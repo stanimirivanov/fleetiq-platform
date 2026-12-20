@@ -1026,3 +1026,93 @@ projection of analyzed PostgreSQL plan nodes and buffer totals. They omit SQL
 text, predicates and connection configuration. Missing or failed measurement
 execution cannot produce a passing test. See the
 [procedure and baseline](../operations/alert-selection-measurements.md).
+
+## Nightly models
+
+These are [T3 specialized checks](harness.md#cost-and-timing-tiers). The Nightly
+models `explore` job runs the runner contracts, exploration and trace replay.
+Ordinary Linux harness tests also enforce the runner and audit contracts.
+The Nightly models audit workflow checks scheduled completion.
+
+[Scheduled exploration](../../.github/workflows/nightly-models.yml) starts at
+02:37 UTC on trusted platform main. It runs separately from PR, isolation,
+mutation and acceptance checks. The workflow derives a rotating base seed
+from the Actions run ID and records it before starting. The same run ID
+retains its seeds on rerun. No user-supplied revision, test filter, trial
+count or database is accepted by Actions.
+
+For each of two consecutive seeds the [runner](../../harness/xtask/src/verification/nightly.rs)
+compares the [reviewed names](../../harness/xtask/src/verification/nightly/evidence.rs)
+with both libtest discovery and serial outcomes. Add each new strict-text or
+aggregate property to that inventory in the same review. Duplicates, ignored
+cases, substitutions and omissions fail. Hegel 0.54.7 keeps its settings
+private, so a tested adapter reads its resolved Debug settings and generation
+statistics. A clean run requires 256 passing generation cases per property,
+the resolved seed, the default backend, disabled database, strict
+nondeterminism, generation, targeting, shrinking and failure blobs. Shrinking can require additional
+calls on failure. Ordinary tests retain seed 652 and 128 cases. The three
+[frozen first-receipt tests](../../harness/model-based-testing/first-receipt/README.md)
+then use fresh migrated SQLx databases for exact retry, collision and the
+deliberately misclassified retry. The tests emit JSON observations and first
+mismatches. The harness independently checks all four steps and projects
+only reviewed fields and values into evidence. No model generator runs here.
+
+Each property suite has four minutes per seed and PostgreSQL has twelve
+minutes. Each budget includes compilation, discovery and execution. On timeout
+the Linux harness signals the process group, allows ten seconds for shutdown,
+then kills remaining members. Each child has an 8 MiB combined output limit.
+A nonzero exit, timeout, missing evidence or unexpected outcome fails the
+run. Other suites continue within the 32-minute job limit. The seven-day
+artifact contains only `target/nightly-models/report.json`. Check its status,
+revision, seed, per-test counts, timings, minimized failure blobs and synthetic
+states. The control must reject `appended` instead of `already_present` at
+step 3. Other first mismatches require investigation. Treat missing or
+incomplete evidence as a failure. Raw output stays out of logs and artifacts.
+
+Each run records the last attempted `phase` (discovery or execution), its
+`status`, and sanitized `reasons`. A command that could not start is
+`not-run` (`capture_setup_failed` or `launch_failed`). A started command
+can fail with `signal`, `timeout`, `capture_failed`, `output_limit` or
+`nonzero_exit`. The `exit` field is null without a completed command result.
+A real exit of 124 is distinct from a harness timeout. Even with exit zero,
+`discovery_mismatch` and `execution_mismatch` identify which inventory differs
+from review, `summary_mismatch` flags a missing or inconsistent libtest
+summary, and `case_failed` flags invalid property or trace evidence. Compare
+the reviewed names locally. The report omits unreviewed names.
+
+### Reproduce and triage
+
+Choose **Actions → Nightly models → Run workflow** on main and enter the
+recorded base seed (decimal 1 through 4294967294, no leading zeros). This
+tests current main. To reproduce the original revision, use a clean checkout
+of its recorded SHA on Linux with the pinned Rust toolchain and
+`DATABASE_URL` set to disposable PostgreSQL 18.6 with permission
+to create databases. Substitute the recorded seed for 664.
+
+```bash
+cargo test --locked --manifest-path harness/Cargo.toml --test nightly_models
+SQLX_OFFLINE=true cargo xtask nightly-models 664
+```
+
+SQLx uses checked-in query metadata for compilation and live PostgreSQL for
+the tests. For a build or setup failure rerun the affected Cargo command
+privately to see diagnostics. Keep connection strings and raw logs private.
+For an independent replay start a new process and compare counts, outcomes,
+blobs and steps, allowing timings to differ.
+
+@stanimirivanov owns triage. Reproduce any failure at its SHA and seed before
+classifying it. Use [ordinary Hegel replay](strict-text-properties.md#run-explore-and-replay)
+for a blob. For a genuine defect open a platform issue with the sanitized
+witness, add a focused non-ignored regression to the owning application suite,
+prove it fails before the fix, then rerun the regression, the original
+exploration and required PR checks. Preserve the existing controls.
+
+The independent [audit](../../.github/workflows/nightly-models-audit.yml)
+at 06:17 UTC fails if today's scheduled main run has no successful conclusion
+or the Actions API is unavailable. A manual success cannot clear a missed
+schedule. The owner should subscribe to failed Actions notifications, check
+the run history for delays or cancellations and replay missing coverage.
+If both schedules stop, check independently with an authenticated
+GitHub CLI and `bash harness/nightly-models-audit.sh` after the deadline. To roll back,
+disable both advisory workflows and revert the change through review. No
+application deployment or persisted data migration is required.

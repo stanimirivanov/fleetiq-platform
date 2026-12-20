@@ -10,7 +10,8 @@ use super::*;
 // The private output contract adds SDK test-only serde_json.
 // Archive tests own Tokio features for loopback TCP fixtures.
 // Domain integration tests own the Hegel property-testing dependency.
-const REVIEWED_EXTERNAL_EDGES: usize = 69;
+// Linux nightly verification owns rustix for report descriptors and process groups.
+const REVIEWED_EXTERNAL_EDGES: usize = 70;
 
 #[test]
 fn current_workspace_matches_exact_external_ownership() {

@@ -72,6 +72,7 @@ pub(super) fn isolate(command: &mut Command) {
     // Include explicit command overrides in tests without mutating global state.
     for name in [
         "NEXTEST_RETRIES",
+        "FLEETIQ_HEGEL_SEED",
         "NEXTEST_TEST_THREADS",
         "NEXTEST_PROFILE",
         "NEXTEST_RUN_EXTRA_ARGS",
@@ -129,6 +130,7 @@ mod tests {
         let mut command = Command::new("cargo");
         command
             .env("NEXTEST_RETRIES", "5")
+            .env("FLEETIQ_HEGEL_SEED", "664")
             .env("NEXTEST_TEST_THREADS", "128")
             .env("NEXTEST_PROFILE", "hidden")
             .env("NEXTEST_RUN_EXTRA_ARGS", "--skip concurrency")
@@ -137,6 +139,7 @@ mod tests {
         let overrides: std::collections::BTreeMap<_, _> = command.get_envs().collect();
         for name in [
             "NEXTEST_RETRIES",
+            "FLEETIQ_HEGEL_SEED",
             "NEXTEST_TEST_THREADS",
             "NEXTEST_PROFILE",
             "NEXTEST_RUN_EXTRA_ARGS",

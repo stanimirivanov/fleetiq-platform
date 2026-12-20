@@ -10,6 +10,8 @@ mod evidence;
 pub(crate) mod isolation;
 mod mutation;
 mod nextest;
+#[cfg(target_os = "linux")]
+pub(crate) mod nightly;
 mod pre_push;
 mod process;
 mod runner;

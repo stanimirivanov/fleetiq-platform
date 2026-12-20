@@ -35,9 +35,11 @@ checks, shrinking and no example database. Inspect the event percentages to
 see which positions, widths or space runs actually occurred.
 
 The strict-text and aggregate tests share [`settings()`](../../crates/domain/tests/property_support/mod.rs).
-Temporary edits affect both suites. To explore, change `.seed(Some(652))` to another recorded seed
-and set a bounded budget such as `.test_cases(512)`. Rerun and restore both
-settings before committing.
+For a local exploration, prefix the command above with `FLEETIQ_HEGEL_SEED=664`.
+That selects 256 generated cases per property and prints resolved settings.
+Omit the variable to restore ordinary replay. The authoritative Nextest runner
+clears this override. See [nightly models](verification.md#nightly-models)
+for both suites and the PostgreSQL replay.
 
 On failure, keep the minimized synthetic input and typed mismatch. Place
 the printed `#[hegel::reproduce_failure("…")]` directly below the failing

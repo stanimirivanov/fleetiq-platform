@@ -8,6 +8,8 @@ use crate::verification::{
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Command {
     Architecture,
+    #[cfg(target_os = "linux")]
+    NightlyModels(String),
     Repository,
     Executables {
         base: String,
@@ -41,6 +43,8 @@ pub(super) fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Comma
     match fields.as_slice() {
         [] | ["help" | "--help" | "-h"] => Ok(Command::Help),
         ["architecture"] => Ok(Command::Architecture),
+        #[cfg(target_os = "linux")]
+        ["nightly-models", seed] => Ok(Command::NightlyModels((*seed).to_owned())),
         ["repository"] => Ok(Command::Repository),
         ["executables", "--base", base] if valid_base(base) => Ok(Command::Executables {
             base: (*base).to_owned(),

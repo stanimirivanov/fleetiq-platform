@@ -213,6 +213,14 @@ those Rust types. The complete fixture suite remains the compatibility check
 for the associated `wat` compiler. See the
 [dependency management guide](../development/dependency-management.md).
 
+Linux nightly verification in `fleetiq-xtask` uses Bytecode Alliance's
+`rustix` 1.1.6 (MIT or Apache-2.0, optionally with LLVM exception) with
+`std`, `fs` and `process`. Safe directory-relative operations prevent
+redirected writes and process-group signals bound timed-out descendants.
+The standard library alone lacks these operations. The independent harness
+lockfile and supply-chain gate cover updates and advisories. Remove this edge
+when equivalent safe standard APIs cover both operations or the runner retires.
+
 ## Changing dependencies
 
 When a task changes a manifest:
