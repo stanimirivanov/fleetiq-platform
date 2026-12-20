@@ -114,6 +114,18 @@ each action to catch premature progress and rejection of legal jumps.
 Statistics describe histories containing each event, so percentages overlap.
 See the [dependency and replay review](model-based-testing-research.md#live-revision-cursors-671).
 
+Run the [telemetry identifier properties](../../crates/telemetry/tests/identifier_properties.rs)
+with `-p fleetiq-telemetry --test identifier_properties` and the same settings.
+Every law exercises accepted-message IDs, protocol package IDs and opaque
+package versions through construction and parsing. Check borrowed, displayed,
+reparsed and consumed text against the original. For invalid text, compare
+the complete typed error and require a nonempty diagnostic. Construction
+determines the expected class without consulting either validator. For
+example, moving a tab from the edge to the interior of a 129-scalar value
+changes the error from `SurroundingWhitespace` to `ControlCharacter`.
+Statistics include space runs, length classes and control positions.
+See the [dependency and replay review](model-based-testing-research.md#telemetry-pipeline-identifiers-672).
+
 ## Coverage map
 
 The suite names below point to existing coverage and the place to extend it

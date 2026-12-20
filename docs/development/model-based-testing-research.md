@@ -385,6 +385,24 @@ for rollout and rollback. Drain existing sessions or retain their immutable
 image and matching schema ledger. Deploy the host and both children from one
 image. The policy tag, stored identities and replay semantics stay unchanged.
 
+### Telemetry pipeline identifiers (#672)
+
+Telemetry contract maintainers own a development-only reference to Hegel
+for the [identifier properties](../../crates/telemetry/tests/identifier_properties.rs).
+The existing source, engine, compiler, feature and license review applies.
+The workspace still pins `hegeltest` 0.54.7 with default features disabled.
+The only lockfile change adds that reference to `fleetiq-telemetry`.
+No package, build script, normal dependency or build dependency was added.
+The tests reuse the shared settings and leave domain validation independent.
+
+The application lockfile changes the `fleetiq-replay-policy-2` fingerprint
+from `79fb852cdfce47fee3ce25d6c9df6ed3828839e4001bab7509f31fdda6e9bd05`
+to `29f0644a3b3a09792b26836dac727436f8273c9cfda26af06938988f985cdb79`.
+Follow the [replay upgrade procedure](../operations/protocol-replay.md#upgrades-and-compatibility)
+for rollout and rollback. Drain existing sessions or retain their immutable
+image and matching schema ledger. Deploy the host and both children from one
+image. The policy tag, stored identities and replay semantics stay unchanged.
+
 ### Retiring a Hegel suite
 
 Keep the fixed examples and turn any unique regressions into ordinary tests.
