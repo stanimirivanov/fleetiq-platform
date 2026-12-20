@@ -178,7 +178,7 @@ pub(super) const PACKAGE_POLICIES: &[ExternalPackagePolicy] = &[
     ExternalPackagePolicy {
         name: "fleetiq-telemetry",
         normal: NONE,
-        development: &["bigdecimal"],
+        development: &["bigdecimal", "hegeltest"],
         build: NONE,
     },
     ExternalPackagePolicy {
