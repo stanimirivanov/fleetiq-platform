@@ -1,9 +1,6 @@
 //! Pairing and precedence at the public fleet location boundary.
 #![cfg(test)]
 
-#[path = "../../domain/tests/property_support/mod.rs"]
-mod property_support;
-
 use fleetiq_domain::{
     AssetId, AssetName, AssetTypeId, AssetTypeRef, DefinitionVersion, DeviceEndpointId,
     PropertyDefinitionId, PropertyDefinitionRef, PropertyValue, RecordRevision, SignalBindingId,
@@ -22,6 +19,11 @@ use fleetiq_telemetry::{
 };
 use hegel::{TestCase, generators as gs};
 use property_support::settings;
+
+#[path = "../../domain/tests/property_support/mod.rs"]
+mod property_support;
+
+const AXIS_LIMITS: [i64; 2] = [90, 180];
 
 #[derive(Clone, Copy, Debug)]
 enum Format {
@@ -218,7 +220,7 @@ fn fixture(
 fn coherent_points_retain_exact_coordinates_quality_and_sources(tc: TestCase) {
     let format = Format::draw(&tc);
     let pair = coherent_pair(&tc);
-    let coordinates = [format.coordinate(&tc, 90), format.coordinate(&tc, 180)];
+    let coordinates = AXIS_LIMITS.map(|limit| format.coordinate(&tc, limit));
     let quality = [(); 2].map(|()| tc.draw(gs::sampled_from(vec![Good, Uncertain])));
     tc.event(format!("quality = {quality:?}"));
     if matches!(format, Format::E7) {
@@ -300,31 +302,19 @@ impl Mismatch {
 }
 
 /// A missing guard can combine different messages or reuse one output.
-/// A later failure can also mask that defect. Draw the affected axes
-/// independently and cross every single mismatch with and without invalid
-/// quality and an out-of-range value. The construction tags alone determine
-/// the public state. For signals north/east sharing output 3, invalid north
-/// and longitude 181 degrees, expect `Incoherent`. Repair only the output for
+/// A later failure can also mask that defect. Draw one mismatch and independently
+/// choose axes for that mismatch, invalid quality and an out-of-range value.
+/// Repair only the mismatch at each combination of quality and bounds.
+/// For signals north/east sharing output 3, invalid north and longitude 181
+/// degrees, expect `Incoherent`. Repair only the output for
 /// `InvalidQuality`, then only the quality for `InvalidCoordinates`.
 #[hegel::test(settings())]
 fn incoherence_precedes_invalid_quality_then_coordinate_limits(tc: TestCase) {
     use Mismatch::*;
     let format = Format::draw(&tc);
-    let pair = coherent_pair(&tc);
     let [axis, quality_axis, limit_axis] = [(); 3].map(|()| usize::from(tc.draw(gs::booleans())));
-    let sign = if tc.draw(gs::booleans()) { "-" } else { "" };
-    let limit = [90, 180][limit_axis];
-    let outside = match format {
-        Format::E7 => format!("{sign}{limit}.0000001"),
-        Format::Integer => format!("{sign}{}", limit + 1),
-        Format::Decimal => format!("{sign}{limit}.000000000000000001"),
-    };
-    let valid = [format.coordinate(&tc, 90), format.coordinate(&tc, 180)];
-    tc.event(format!(
-        "mismatch axis = {axis}, quality axis = {quality_axis}, limit axis = {limit_axis}"
-    ));
-    tc.note(&format!("{format:?} {pair:?} {valid:?} axis={axis} quality_axis={quality_axis} limit_axis={limit_axis} outside={outside}"));
-    for mismatch in [
+    let pair = coherent_pair(&tc);
+    let mismatch = tc.draw(gs::sampled_from(vec![
         Tenant,
         Device,
         Endpoint,
@@ -338,37 +328,48 @@ fn incoherence_precedes_invalid_quality_then_coordinate_limits(tc: TestCase) {
         DeviceTime,
         ReceiptBasis,
         Ambiguous,
-    ]
-    .into_iter()
-    .map(Some)
-    .chain([None])
-    {
-        let mut evidence = pair;
-        if let Some(tag) = mismatch {
-            tag.apply(&mut evidence, axis);
-        }
-        for (invalid, beyond) in [(false, false), (true, false), (false, true), (true, true)] {
-            let mut quality = [Good; 2];
-            if invalid {
-                quality[quality_axis] = Invalid;
-            }
-            let mut coordinates = valid.each_ref().map(String::as_str);
-            if beyond {
-                coordinates[limit_axis] = &outside;
-            }
-            let (mut asset, mapping) = fixture(format, evidence, coordinates, quality);
-            asset.ambiguous = matches!(mismatch, Some(Ambiguous));
-            let actual = classify_location(&asset, &mapping, true, UnixTimeMillis::new(1000));
-            let expected = match (mismatch, invalid, beyond) {
-                (Some(_), _, _) => LocationState::Incoherent,
-                (None, true, _) => LocationState::InvalidQuality,
-                (None, false, true) => LocationState::InvalidCoordinates,
-                (None, false, false) => {
-                    assert!(matches!(actual, LocationState::Observed(_)), "{actual:?}");
-                    continue;
-                }
-            };
-            assert_eq!(actual, expected, "{mismatch:?} {quality:?} {coordinates:?}");
+    ]));
+    let sign = if tc.draw(gs::booleans()) { "-" } else { "" };
+    let limit = AXIS_LIMITS[limit_axis];
+    let outside = match format {
+        Format::E7 => format!("{sign}{limit}.0000001"),
+        Format::Integer => format!("{sign}{}", limit + 1),
+        Format::Decimal => format!("{sign}{limit}.000000000000000001"),
+    };
+    let valid = AXIS_LIMITS.map(|limit| format.coordinate(&tc, limit));
+    tc.event(format!("mismatch = {mismatch:?}, axis = {axis}"));
+    tc.event(format!(
+        "mismatch axis = {axis}, quality axis = {quality_axis}, limit axis = {limit_axis}"
+    ));
+    tc.note(&format!("{format:?} {pair:?} {valid:?} {mismatch:?} axis={axis} quality_axis={quality_axis} limit_axis={limit_axis} outside={outside}"));
+    let mut broken = pair;
+    mismatch.apply(&mut broken, axis);
+    let valid = valid.each_ref().map(String::as_str);
+    let mut beyond = valid;
+    beyond[limit_axis] = &outside;
+    let mut invalid = [Good; 2];
+    invalid[quality_axis] = Invalid;
+
+    for (quality, coordinates, repaired) in [
+        ([Good; 2], valid, None),
+        (invalid, valid, Some(LocationState::InvalidQuality)),
+        (invalid, beyond, Some(LocationState::InvalidQuality)),
+        ([Good; 2], beyond, Some(LocationState::InvalidCoordinates)),
+    ] {
+        let (mut asset, mapping) = fixture(format, broken, coordinates, quality);
+        asset.ambiguous = matches!(mismatch, Ambiguous);
+        let now = UnixTimeMillis::new(1000);
+        assert_eq!(
+            classify_location(&asset, &mapping, true, now),
+            LocationState::Incoherent,
+            "{mismatch:?} {quality:?} {coordinates:?}"
+        );
+
+        let (asset, mapping) = fixture(format, pair, coordinates, quality);
+        let actual = classify_location(&asset, &mapping, true, now);
+        match repaired {
+            Some(expected) => assert_eq!(actual, expected, "{quality:?} {coordinates:?}"),
+            None => assert!(matches!(actual, LocationState::Observed(_)), "{actual:?}"),
         }
     }
 }
