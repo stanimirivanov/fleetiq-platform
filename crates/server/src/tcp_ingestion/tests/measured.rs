@@ -146,6 +146,8 @@ async fn measured_bounded_tcp_envelope(pool: PgPool) {
     collecting.await.unwrap();
     a.sort_unstable();
     let report = serde_json::json!({
+        "binary":std::env::var("NEXTEST_BINARY_ID").ok(),
+        "test":std::thread::current().name(),
         "schema":"fleetiq.ingestion-measurement.v1",
         "boundary":"real TCP + durable PostgreSQL; deterministic decoder; excludes Wasm, child process and vendor wire costs",
         "frames":frames,"telemetry_frames":a.len(),"payload_bytes":frames*2,"connections":2,
@@ -162,8 +164,13 @@ async fn measured_bounded_tcp_envelope(pool: PgPool) {
     let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../target/ingestion-measurements");
     std::fs::create_dir_all(&directory).unwrap();
+    // A verification run must not accept another process's report.
+    let run = std::env::var("FLEETIQ_MEASUREMENT_RUN")
+        .ok()
+        .and_then(|value| value.parse::<u128>().ok())
+        .unwrap_or_else(|| u128::from(std::process::id()));
     std::fs::write(
-        directory.join(format!("tcp-{}.json", std::process::id())),
+        directory.join(format!("tcp-{run}.json")),
         serde_json::to_vec_pretty(&report).unwrap(),
     )
     .unwrap();

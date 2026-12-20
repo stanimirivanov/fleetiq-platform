@@ -7,7 +7,8 @@ pub(crate) mod catalogue;
 pub(crate) mod ci;
 mod coverage;
 mod evidence;
-pub(crate) mod isolation;
+mod isolation;
+mod measurements;
 mod mutation;
 mod nextest;
 #[cfg(target_os = "linux")]

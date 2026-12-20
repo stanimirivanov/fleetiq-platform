@@ -17,8 +17,8 @@ fn check_source(root: &Path) -> Result<(), String> {
     )
 }
 
-fn application_source(root: &Path, scratch: &Scratch, revision: &str) -> Result<PathBuf, String> {
-    let application = archive_source(root, scratch, revision)?;
+fn application_source(root: &Path, scratch: &Scratch) -> Result<PathBuf, String> {
+    let application = committed_source(root, scratch)?;
     fs::remove_dir_all(application.join("harness"))
         .map_err(|_| "could not remove harness/ from the isolated tree")?;
 
@@ -37,7 +37,7 @@ fn build(application: &Path) -> Result<(), String> {
 pub(super) fn run(root: &Path) -> Result<(), String> {
     check_source(root)?;
     let scratch = Scratch::create("app-isolation")?;
-    let application = application_source(root, &scratch, "HEAD")?;
+    let application = application_source(root, &scratch)?;
     build(&application)?;
     let mut tests = cargo(&application, &application.join("target"));
     tests.args([
@@ -50,10 +50,12 @@ pub(super) fn run(root: &Path) -> Result<(), String> {
         "ci",
     ]);
     super::nextest::isolate(&mut tests);
+    let measurements = super::measurements::Measurements::prepare(&application, &mut tests)?;
     checked(
         &mut tests,
         "run the full application test suite without harness/",
     )?;
+    measurements.verify()?;
     doctests(&application)?;
     println!("application isolation passed: locked build, full Nextest suite, and doctests");
     Ok(())
@@ -72,87 +74,7 @@ fn doctests(application: &Path) -> Result<(), String> {
     )
 }
 
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum ShardJob {
-    Build {
-        archive: String,
-    },
-    Run {
-        archive: String,
-        part: ShardPart,
-        evidence: String,
-    },
-    Verify {
-        archive: String,
-        first: String,
-        second: String,
-        baseline: String,
-    },
-}
-
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum ShardPart {
-    First,
-    Second,
-    Baseline,
-}
-
-/// Run one pilot job at the same absolute path on independent runners.
-/// Compiled fixture and child-process paths cannot be relocated.
-pub(crate) fn shards(root: &Path, job: &ShardJob) -> Result<(), String> {
-    check_source(root)?;
-    let revision = crate::migrations::git::resolve_base(root, "HEAD")
-        .map_err(|_| "cannot resolve isolated source revision")?;
-    let scratch = Scratch::named("fleetiq-isolation-shards")?;
-    let application = application_source(root, &scratch, &revision)?;
-    let target = application.join("target");
-    if target.try_exists().map_err(|_| "cannot inspect target")? || target.is_symlink() {
-        return Err("isolated source needs a fresh target".into());
-    }
-    let mut command = Command::new("python3");
-    isolated_command(&mut command, &application, &target);
-    command
-        .arg("scripts/application-shards.py")
-        .arg("--isolation")
-        .arg(revision)
-        .arg(root);
-    match job {
-        ShardJob::Build { archive } => {
-            build(&application)?;
-            doctests(&application)?;
-            command.arg("build").arg(archive);
-        }
-        ShardJob::Run {
-            archive,
-            part,
-            evidence,
-        } => {
-            let id = match part {
-                ShardPart::First => "1",
-                ShardPart::Second => "2",
-                ShardPart::Baseline => "baseline",
-            };
-            command.arg("run").arg(archive).arg(id).arg(evidence);
-        }
-        ShardJob::Verify {
-            archive,
-            first,
-            second,
-            baseline,
-        } => {
-            command
-                .arg("verify")
-                .args([archive, first, second, baseline]);
-        }
-    }
-    checked(&mut command, "reconcile isolated application shards")
-}
-
 pub(super) fn committed_source(root: &Path, scratch: &Scratch) -> Result<PathBuf, String> {
-    archive_source(root, scratch, "HEAD")
-}
-
-fn archive_source(root: &Path, scratch: &Scratch, revision: &str) -> Result<PathBuf, String> {
     let archive = scratch.0.join("source.tar");
     let application = scratch.0.join("source");
     fs::create_dir(&application).map_err(|_| "could not create the isolated source directory")?;
@@ -161,7 +83,7 @@ fn archive_source(root: &Path, scratch: &Scratch, revision: &str) -> Result<Path
             .arg("archive")
             .args(["--format=tar", "--output"])
             .arg(&archive)
-            .arg(revision),
+            .arg("HEAD"),
         "archive the exact committed source",
     )?;
     checked(
@@ -178,11 +100,6 @@ fn archive_source(root: &Path, scratch: &Scratch, revision: &str) -> Result<Path
 
 pub(super) fn cargo(source: &Path, target: &Path) -> Command {
     let mut command = Command::new("cargo");
-    isolated_command(&mut command, source, target);
-    command
-}
-
-fn isolated_command(command: &mut Command, source: &Path, target: &Path) {
     command
         .current_dir(source)
         .env("CARGO_TARGET_DIR", target)
@@ -190,6 +107,7 @@ fn isolated_command(command: &mut Command, source: &Path, target: &Path) {
         .env_remove("CARGO_BUILD_BUILD_DIR")
         .env_remove("RUSTC_WRAPPER")
         .env_remove("RUSTC_WORKSPACE_WRAPPER");
+    command
 }
 
 fn checked(command: &mut Command, operation: &str) -> Result<(), String> {
@@ -209,14 +127,11 @@ impl Scratch {
         let stamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_err(|_| "could not name the isolation directory")?;
-        Self::named(&format!(
+        let name = format!(
             "fleetiq-{purpose}-{}-{}",
             std::process::id(),
             stamp.as_nanos()
-        ))
-    }
-
-    fn named(name: &str) -> Result<Self, String> {
+        );
         let directory = std::env::temp_dir()
             .canonicalize()
             .map_err(|_| "could not resolve the temporary directory")?
@@ -241,6 +156,9 @@ impl Drop for Scratch {
         }
     }
 }
+
+#[cfg(test)]
+mod application_tests;
 
 #[cfg(test)]
 mod tests {

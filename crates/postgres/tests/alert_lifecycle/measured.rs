@@ -244,6 +244,8 @@ async fn measured_retained_history_selection(pool: PgPool) -> Result<(), Box<dyn
         .fetch_one(&pool)
         .await?;
     let report = json!({
+        "binary":std::env::var("NEXTEST_BINARY_ID").ok(),
+        "test":std::thread::current().name(),
         "schema":"fleetiq.alert-selection-measurement.v1",
         "postgres_version":version,"observations":observations,
         "correctness":{"late_commits":2,"equal_end_id_order":true,"read_only_observations":true},
@@ -252,8 +254,13 @@ async fn measured_retained_history_selection(pool: PgPool) -> Result<(), Box<dyn
     let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../target/alert-selection-measurements");
     std::fs::create_dir_all(&directory)?;
+    // A verification run must not accept another process's report.
+    let run = std::env::var("FLEETIQ_MEASUREMENT_RUN")
+        .ok()
+        .and_then(|value| value.parse::<u128>().ok())
+        .unwrap_or_else(|| u128::from(std::process::id()));
     std::fs::write(
-        directory.join(format!("selection-{}.json", std::process::id())),
+        directory.join(format!("selection-{run}.json")),
         serde_json::to_vec_pretty(&report)?,
     )?;
     println!("ALERT_SELECTION_MEASUREMENT {report}");

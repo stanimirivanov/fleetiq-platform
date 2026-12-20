@@ -320,7 +320,19 @@ impl Executor for System<'_> {
             let mut command = Command::new(check.program);
             command.current_dir(self.root).args(&args);
             super::nextest::isolate(&mut command);
-            execute_command(&mut command)
+            let measurements =
+                match super::measurements::Measurements::prepare(self.root, &mut command) {
+                    Ok(run) => run,
+                    Err(reason) => return Outcome::NotRun { reason },
+                };
+            let outcome = execute_command(&mut command);
+            if outcome == Outcome::Passed
+                && let Err(reason) = measurements.verify()
+            {
+                eprintln!("{reason}");
+                return Outcome::Failed { exit_code: None };
+            }
+            outcome
         } else if check.id == "sensor-tests" {
             let mut command = Command::new(check.program);
             command.current_dir(self.root).args(&args);
