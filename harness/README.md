@@ -35,6 +35,10 @@ Release operations are tracked separately in
 
 ## Executable registration
 
+Start with the [platform scripts by task](../scripts/README.md) to find
+existing commands, their callers and tests. Include a guide row when adding
+a script, module or test under `scripts/`.
+
 Run `cargo xtask executables --base origin/main` for focused feedback. The
 Architecture policy group runs the same guard with its required trusted base.
 It inventories committed, staged, and reviewable working-tree files. Reports
