@@ -1242,6 +1242,7 @@ dependencies = [
  "fleetiq-live",
  "fleetiq-semantics",
  "fleetiq-telemetry",
+ "hegeltest",
 ]
 
 [[package]]

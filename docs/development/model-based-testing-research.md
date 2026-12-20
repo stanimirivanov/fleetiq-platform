@@ -349,6 +349,24 @@ for rollout and rollback. Drain existing sessions or retain their immutable
 image and matching schema ledger. Deploy the host and both children from one
 image. The policy tag, stored identities and replay semantics stay unchanged.
 
+### Projection fleet location (#670)
+
+Projection maintainers own a development-only reference to the same pinned
+Hegel package for [fleet location](../../crates/projection/tests/location_properties.rs).
+The shared settings, source, engine, features, compiler and license review
+above still apply. The lockfile adds only the projection reference to
+`hegeltest`. No new package, build script, normal or build dependency enters
+the graph. Synthetic changes use public constructors in the application
+checkout. PostgreSQL tests still cover tenant selection.
+
+The application lockfile changes the `fleetiq-replay-policy-2` fingerprint
+from `400d9b67b6f0754a2e20bf6014f62813d83ca7916b17b07d63955a2b2c604537`
+to `a1eaf67c67a280bca919030b24f3d679189ce7a44e021003854aa31d02132a99`.
+Follow the [replay upgrade procedure](../operations/protocol-replay.md#upgrades-and-compatibility)
+for rollout and rollback. Drain existing sessions or retain their immutable
+image and matching schema ledger. Deploy the host and both children from one
+image. The policy tag, stored identities and replay semantics stay unchanged.
+
 ### Retiring a Hegel suite
 
 Keep the fixed examples and turn any unique regressions into ordinary tests.
