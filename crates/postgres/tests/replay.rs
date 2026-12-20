@@ -680,3 +680,6 @@ async fn replay_work_is_visible_to_retention_protection(pool: PgPool) {
         .unwrap();
     assert!(!terminal.replay);
 }
+
+#[path = "replay/lease_fencing.rs"]
+mod lease_fencing;
