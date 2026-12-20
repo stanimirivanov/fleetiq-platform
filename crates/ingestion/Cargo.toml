@@ -16,6 +16,7 @@ fleetiq-protocol-sdk = { path = "../protocol-sdk" }
 fleetiq-telemetry = { path = "../telemetry" }
 
 [dev-dependencies]
+hegel.workspace = true
 tokio = { workspace = true, features = ["macros", "rt"] }
 
 [lints]

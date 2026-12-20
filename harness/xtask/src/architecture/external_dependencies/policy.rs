@@ -95,7 +95,7 @@ pub(super) const PACKAGE_POLICIES: &[ExternalPackagePolicy] = &[
     ExternalPackagePolicy {
         name: "fleetiq-ingestion",
         normal: &["sha2"],
-        development: &["tokio"],
+        development: &["hegeltest", "tokio"],
         build: NONE,
     },
     ExternalPackagePolicy {

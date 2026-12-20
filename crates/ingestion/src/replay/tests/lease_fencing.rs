@@ -47,6 +47,15 @@ impl Queue {
     }
 }
 
+// Dropping a parked completion rolls back its simulated row lock.
+struct Publication<'a>(&'a Mutex<Turn>);
+
+impl Drop for Publication<'_> {
+    fn drop(&mut self) {
+        self.0.lock().unwrap().locked = false;
+    }
+}
+
 impl ReplayRepository for Queue {
     type Error = io::Error;
 
@@ -105,17 +114,18 @@ impl ReplayRepository for Queue {
             }
             turn.locked = true;
         }
+        let _publication = Publication(&self.0);
         // Expose the point after ownership validation but before atomic publication.
         tokio::task::yield_now().await;
         let mut turn = self.0.lock().unwrap();
         turn.durable.commits.push((batch.clone(), state.to_vec()));
-        turn.locked = false;
         Ok(true)
     }
 }
 
 #[derive(Debug, Clone, Copy)]
 enum Evidence {
+    Unavailable,
     Rejected,
     Invalid,
     Valid,
@@ -133,6 +143,7 @@ impl ReplayExecutor for Evidence {
         assert_eq!(*input, work(1));
         tokio::task::yield_now().await;
         match self {
+            Self::Unavailable => Err(ReplayFailure::Unavailable),
             Self::Rejected => Err(ReplayFailure::Rejected),
             Self::Invalid => Ok(ReplayEffects {
                 outputs: vec![],
@@ -143,7 +154,7 @@ impl ReplayExecutor for Evidence {
     }
 }
 
-fn step<T>(future: std::pin::Pin<&mut impl Future<Output = io::Result<T>>>) -> Poll<T> {
+fn step<T>(future: std::pin::Pin<&mut (impl Future<Output = io::Result<T>> + ?Sized)>) -> Poll<T> {
     future
         .poll(&mut Context::from_waker(Waker::noop()))
         .map(Result::unwrap)
@@ -275,3 +286,34 @@ fn lock_before_expiry_preserves_completion_and_exact_retry() {
     );
     assert_eq!(queue.snapshot(), committed);
 }
+
+#[test]
+fn cancelled_publication_releases_lock_for_recovery_after_expiry() {
+    let queue = Queue::default();
+    let worker = ReplayWorker::new(&queue, &Evidence::Valid);
+    {
+        let mut run = pin!(worker.run_once());
+        assert!(step(run.as_mut()).is_pending());
+        assert!(step(run.as_mut()).is_pending());
+        assert!(queue.0.lock().unwrap().locked);
+    }
+    assert!(!queue.0.lock().unwrap().locked);
+    assert_eq!(
+        queue.snapshot(),
+        Snapshot {
+            generation: 1,
+            deadline: 30,
+            ..Snapshot::default()
+        }
+    );
+    assert_eq!(step(pin!(worker.run_once())), Poll::Ready(ReplayTick::Idle));
+    queue.expire();
+    let mut recovery = pin!(worker.run_once());
+    assert!(step(recovery.as_mut()).is_pending());
+    assert!(step(recovery.as_mut()).is_pending());
+    assert_eq!(step(recovery.as_mut()), Poll::Ready(ReplayTick::Completed));
+    assert_eq!(queue.snapshot().generation, 2);
+    assert_eq!(queue.snapshot().commits, [valid().batch(&work(1)).unwrap()]);
+}
+
+mod histories;

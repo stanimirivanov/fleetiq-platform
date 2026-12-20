@@ -130,6 +130,7 @@ order, with at most seven worker polls including the two idle probes.
 | `stale_invalid_effects_after_commit_returns_lost_lease` | After B publishes, invalid effects must still use token 1. The attempt log detects a substituted token even when either token would fail. |
 | `current_rejection_quarantines_without_advancing` | Release A while current, without reclaim. A must report `Poisoned`, leave the checkpoint empty and block recovery after expiry. This catches unconditional lease loss. |
 | `lock_before_expiry_preserves_completion_and_exact_retry` | Pause A after locked validation, then expire. Recovery must skip the lock. A commits once, an exact retry succeeds and a changed receipt fails. This catches a second expiry check or duplicate publication. |
+| `cancelled_publication_releases_lock_for_recovery_after_expiry` | Drop A after locking. No write is visible, the lock clears and the lease still excludes recovery until expiry. Generation 2 must then publish once. This catches abandoned locks and premature release of ownership. |
 
 The [PostgreSQL races](../../crates/postgres/tests/replay/lease_fencing.rs)
 use executor gates and explicitly expire A in an isolated test database. A
@@ -157,3 +158,44 @@ Compare the four sorted
 `replay-fence` records (extract with `grep -o 'replay-fence .*' | sort` after
 checking test success). Each evidence/order pair must appear once with
 `generation=2 a=LostLease b=Completed checkpoint=1`.
+
+### Generate and shrink two-worker histories
+
+[The worker property](../../crates/ingestion/src/replay/tests/lease_fencing/histories.rs)
+creates a fresh queue, logical clock, worker futures and symbolic ownership model
+for every example, shrink and replay. A and B name attempts, never stored lease
+tokens. A starts at zero. Time advances by 0, 1, 29, 30 or 31 seconds. The
+executor for each attempt independently supplies valid effects, a rejection,
+an oversized state or unavailability. Valid results are weighted to exercise
+identical receipts. Each start polls a real worker once. Resume polls once,
+cancel drops the future and advance changes only logical time. A resume or
+cancel without a pending invocation is explicitly blocked, even before start.
+A worker that finds no eligible work returns `Idle`.
+
+| Generated schedule | Expected observation and defect exposed |
+|:--|:--|
+| Start B immediately after the clock jump | At 29 A still owns the lease. At 30 B can reclaim. If both succeed in execution and B commits first, A must return `LostLease` even with the same receipt. This catches boundary errors and missing generation checks. |
+| Resume A and cancel before starting B | Cancelling a pending publication releases the lock without publishing or shortening the lease. A completed invocation makes cancellation a no-op. This detects leaked locks and premature recovery. |
+| Resume A and advance another 30 before starting B | A previously locked publication excludes B across expiry and still commits once. This detects reclaim during publication and a second deadline check. |
+| Insert zero to four actions each before and after B starts | Interleave resumes, cancellations and jumps of 1, 29, 30 or 31. Stale rejection or invalid state must attempt quarantine with the original generation and lose. Unavailability defers without any write. This catches token substitution, false poison and stale effects. |
+| Drain A and B in either order, then recover and probe | Two polls per symbol suffice. Advance 30 and run a valid recovery to completion if still eligible. After another 30 the probe must be idle. This detects stranded work, duplicate publication and resurrection after poison. |
+
+At most 21 actions and 339 logical seconds cover up to three successful
+claims. The third always uses valid evidence without interruption. Exhaustion
+remains a database test. The model transfers ownership by symbol at expiry,
+freezes it during publication and predicts generation logs independently of
+the repository's token checks. Every action compares the tick or scheduling
+outcome, time, generation, deadline, lock, attempt logs, quarantine and exact
+committed batch and state.
+
+```bash
+HEGEL_STATISTICS=1 cargo test --locked -p fleetiq-ingestion --lib lease_fencing::histories:: -- --nocapture
+```
+
+The [shared profile](../../crates/domain/tests/property_support/mod.rs) uses
+seed 652 and 128 cases. Prefix the command with `FLEETIQ_HEGEL_SEED=674`
+for 256 exploratory cases. On failure keep the minimized schedule, first
+divergent prefix, expected and actual observations, settings and reproduction
+blob. Follow [blob replay](../development/strict-text-properties.md#run-explore-and-replay)
+in two fresh processes and compare the schedule and numbered steps, ignoring
+timing and process IDs. Preserve genuine failures as named fixed tests.

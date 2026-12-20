@@ -403,6 +403,24 @@ for rollout and rollback. Drain existing sessions or retain their immutable
 image and matching schema ledger. Deploy the host and both children from one
 image. The policy tag, stored identities and replay semantics stay unchanged.
 
+### Replay worker histories (#674)
+
+Ingestion maintainers own a development-only reference to the existing
+`hegeltest` 0.54.7 pin for [worker histories](../../crates/ingestion/src/replay/tests/lease_fencing/histories.rs).
+The shared settings and the source, compiler, native engine and license review
+above still apply. Default features remain disabled. The application lockfile
+adds only the ingestion reference, with no new package, build script, normal
+edge or build edge. Keep the deterministic worker and PostgreSQL witnesses
+when applying the retirement procedure below.
+
+The `fleetiq-replay-policy-2` fingerprint changes from
+`29f0644a3b3a09792b26836dac727436f8273c9cfda26af06938988f985cdb79`
+to `99284db1ee389f90cc5da263f38c6b04de6b014e1fadcdadd83ede0e635988df`.
+For [upgrade or rollback](../operations/protocol-replay.md#upgrades-and-compatibility),
+drain sessions or retain their original immutable image and matching schema
+ledger. Deploy the host and both children together from the same image. Leave
+the policy tag, stored identities and replay semantics unchanged.
+
 ### Retiring a Hegel suite
 
 Keep the fixed examples and turn any unique regressions into ordinary tests.
