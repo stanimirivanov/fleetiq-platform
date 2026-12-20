@@ -11,15 +11,15 @@ use tokio::{
 };
 
 #[derive(Debug, PartialEq, Eq)]
-struct DeliveryState {
+struct DeliveryState<T = i64> {
     generation: i64,
     firing_version: i64,
     target_version: i64,
     accepted_version: i64,
     attempts: i32,
-    lease_until: Option<i64>,
-    next_attempt_at: i64,
-    resolved_until: Option<i64>,
+    lease_until: Option<T>,
+    next_attempt_at: T,
+    resolved_until: Option<T>,
     last_failure: Option<String>,
 }
 
@@ -443,3 +443,4 @@ async fn reconcile_within_fixed_window(
     alertmanager.assert_idle_turn(pool).await;
     assert_eq!(state(pool).await, expired);
 }
+mod schedules;
