@@ -7,6 +7,11 @@ use std::{collections::BTreeMap, pin::Pin};
 mod property_support;
 use property_support::settings;
 
+// Keep the model's lease independent of the queue's implementation.
+const LEASE_SECONDS: u32 = 30;
+const JUST_BEFORE_EXPIRY_SECONDS: u32 = LEASE_SECONDS - 1;
+const JUST_AFTER_EXPIRY_SECONDS: u32 = LEASE_SECONDS + 1;
+
 // Each symbol names one invocation, never a concrete generation. Recovery and
 // Probe reuse the two workers only after both initial invocations have drained.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -20,6 +25,7 @@ enum Claim {
 #[derive(Clone, Copy, Debug)]
 enum Action {
     Start(Claim, Evidence),
+    /// Move the logical clock forward by this many seconds.
     Advance(u32),
     Resume(Claim),
     Cancel(Claim),
@@ -124,7 +130,7 @@ impl Model {
                     return Tick(ReplayTick::Idle);
                 }
                 state.durable.generation += 1;
-                state.durable.deadline = state.now + 30;
+                state.durable.deadline = state.now + LEASE_SECONDS;
                 self.ownership = Held(id);
                 self.executing
                     .insert(id, (state.durable.generation, evidence));
@@ -195,7 +201,13 @@ fn schedule(tc: &TestCase) -> Vec<Action> {
             Valid
         }
     };
-    let delta = tc.draw(gs::sampled_from(vec![30, 29, 31, 0, 1]));
+    let delta = tc.draw(gs::sampled_from(vec![
+        LEASE_SECONDS,
+        JUST_BEFORE_EXPIRY_SECONDS,
+        JUST_AFTER_EXPIRY_SECONDS,
+        0,
+        1,
+    ]));
     let mut actions = vec![Start(A, evidence()), Advance(delta)];
     let interference = || {
         tc.draw(
@@ -205,9 +217,9 @@ fn schedule(tc: &TestCase) -> Vec<Action> {
                 Cancel(A),
                 Cancel(B),
                 Advance(1),
-                Advance(29),
-                Advance(30),
-                Advance(31),
+                Advance(JUST_BEFORE_EXPIRY_SECONDS),
+                Advance(LEASE_SECONDS),
+                Advance(JUST_AFTER_EXPIRY_SECONDS),
             ]))
             .max_size(4),
         )
@@ -216,7 +228,7 @@ fn schedule(tc: &TestCase) -> Vec<Action> {
     match tc.draw(gs::integers::<u8>().max_value(4)) {
         0 => actions.push(peer),
         1 => actions.extend([Resume(A), Cancel(A), peer]),
-        2 => actions.extend([Resume(A), Advance(30), peer]),
+        2 => actions.extend([Resume(A), Advance(LEASE_SECONDS), peer]),
         _ => {
             actions.extend(interference());
             actions.push(peer);
@@ -232,11 +244,11 @@ fn schedule(tc: &TestCase) -> Vec<Action> {
         actions.extend([Resume(id), Resume(id)]);
     }
     actions.extend([
-        Advance(30),
+        Advance(LEASE_SECONDS),
         Start(Recovery, Valid),
         Resume(Recovery),
         Resume(Recovery),
-        Advance(30),
+        Advance(LEASE_SECONDS),
         Start(Probe, Valid),
     ]);
     actions
@@ -245,7 +257,7 @@ fn schedule(tc: &TestCase) -> Vec<Action> {
 /// Detect stale writes and false success, including retries with matching receipts.
 /// Generate two workers' executor results, clock jumps, polls and cancellations.
 /// Compare public ticks, repository calls and durable effects with symbolic ownership
-/// after each step. A valid A resumed after B reclaims at 30 and commits must
+/// after each step. A valid A resumed after B reclaims at expiry and commits must
 /// return `LostLease`, leaving exactly one generation-2 checkpoint.
 #[hegel::test(settings())]
 fn only_the_current_lease_can_publish_or_quarantine_and_recovery_makes_progress(tc: TestCase) {
