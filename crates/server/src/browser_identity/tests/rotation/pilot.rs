@@ -1,6 +1,7 @@
 //! Fixed browser administration workflow with opt-in Schemathesis validation.
 
 use std::{
+    collections::BTreeSet,
     env, io,
     process::Stdio,
     time::{Duration, Instant},
@@ -117,6 +118,7 @@ async fn capture(response: Response, expected: StatusCode) -> Result<Value, Box<
 }
 
 fn operation_schema(
+    operation: &str,
     bundle: &Value,
     message: &Value,
 ) -> Result<jsonschema::Validator, Box<dyn Error>> {
@@ -127,17 +129,23 @@ fn operation_schema(
             .pointer(
                 reference
                     .strip_prefix('#')
-                    .ok_or("expected local reference")?,
+                    .ok_or_else(|| format!("{operation}: expected local reference"))?,
             )
-            .ok_or("unresolved message reference")?
+            .ok_or_else(|| format!("{operation}: unresolved message reference"))?
     } else {
         message
     };
     let schema = message["content"]["application/json"]
         .get("schema")
-        .ok_or("missing JSON schema")?;
+        .ok_or_else(|| format!("{operation}: missing JSON schema"))?;
     jsonschema::validator_for(&json!({"components": bundle["components"], "allOf": [schema]}))
-        .map_err(|_| "could not compile published operation schema".into())
+        .map_err(|error| {
+            format!(
+                "{operation}: could not compile schema at #{}",
+                error.schema_path()
+            )
+            .into()
+        })
 }
 
 fn check_rust(cases: &Value) -> Result<(), Box<dyn Error>> {
@@ -147,10 +155,16 @@ fn check_rust(cases: &Value) -> Result<(), Box<dyn Error>> {
         "/../../contracts/http/dist/openapi.json"
     ))?)?;
     let path = &bundle["paths"][TENANTS];
-    let request = operation_schema(&bundle, &path["post"]["requestBody"])?;
-    let provision = operation_schema(&bundle, &path["post"]["responses"]["201"])?;
-    let catalogue = operation_schema(&bundle, &path["get"]["responses"]["200"])?;
+    let request = operation_schema("POST request", &bundle, &path["post"]["requestBody"])?;
+    let provision = operation_schema("POST 201", &bundle, &path["post"]["responses"]["201"])?;
+    let catalogue = operation_schema("GET 200", &bundle, &path["get"]["responses"]["200"])?;
     let checking = Instant::now();
+    let mut unchecked: BTreeSet<_> = cases
+        .as_object()
+        .ok_or("expected pilot cases")?
+        .keys()
+        .map(String::as_str)
+        .collect();
     for (name, validator, status, expected) in [
         ("provision_request", &request, None, true),
         ("invalid_identifier", &request, None, false),
@@ -161,7 +175,10 @@ fn check_rust(cases: &Value) -> Result<(), Box<dyn Error>> {
         ("invalid_state", &catalogue, Some(200), false),
         ("missing_cursor", &catalogue, Some(200), false),
     ] {
-        let saved = cases.get(name).ok_or("missing pilot case")?;
+        if !unchecked.remove(name) {
+            return Err(format!("missing or duplicate Rust pilot case {name}").into());
+        }
+        let saved = &cases[name];
         let body = if let Some(status) = status {
             assert!(saved["status"] == status, "Rust {name} status");
             assert!(
@@ -181,6 +198,9 @@ fn check_rust(cases: &Value) -> Result<(), Box<dyn Error>> {
             );
         }
         assert_eq!(result.is_ok(), expected, "Rust {name} validity");
+    }
+    if !unchecked.is_empty() {
+        return Err("unexpected Rust pilot case".into());
     }
     println!(
         "Rust bundle and schema setup: {:?}, case checks: {:?}",
