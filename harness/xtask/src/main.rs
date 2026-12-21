@@ -42,10 +42,11 @@ fn main() -> ExitCode {
         Ok(cli::Command::MeasureRustCache(pairs)) => {
             verification_result(verification::rust_cache::run(&pairs))
         }
-        Ok(cli::Command::VerifyPostgresRuntimeGrants) => {
-            let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
-            verification_result(verification::postgres_grants::run(root))
-        }
+        Ok(cli::Command::VerifyPostgresRuntimeGrants) => verification_result(
+            env::current_dir()
+                .map_err(|error| format!("cannot read current directory: {}", error.kind()))
+                .and_then(|root| verification::postgres_grants::run(&root)),
+        ),
         Ok(cli::Command::MeasurePostgresFixtures) => {
             verification_result(verification::postgres_fixtures::run())
         }

@@ -113,8 +113,14 @@ Require both a successful pipeline and the final pass message. The Rust
 command checks the exact [v1 manifest](../../contracts/postgresql/runtime-grants.v1.json)
 (`fleetiq-postgresql-runtime-grants.v1`, head 0059) and the complete generated
 transaction against reviewed SHA-256 pins before writing any SQL. Even
-formatting changes require review. Use the matching historical checkout when
-the schema advances. Never publish or apply the output as provisioning SQL.
+formatting changes require review. Run from the repository root of the matching
+historical checkout when the schema advances. The tests isolate migrations
+through 0059, while the operator command rejects a newer head. Changes to
+`crates/postgres/src/history/retention/context.sql` or `candidates.sql` also
+change the transaction. Requalify those queries against 0059 with the controls
+below before updating either transaction digest. If they require a newer schema,
+preserve the reviewed queries as historical fixture inputs. Never publish or
+apply the output as provisioning SQL.
 
 The fixture checks the complete successful migration ledger before ACL changes.
 It uses one transaction, denies DDL and ledger writes for each restricted role,

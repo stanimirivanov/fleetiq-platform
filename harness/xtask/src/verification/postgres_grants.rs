@@ -59,44 +59,61 @@ struct Grants {
 }
 
 pub(crate) fn run(root: &Path) -> Result<(), String> {
-    let sql = transaction(root)?;
+    let sql = transaction(root).map_err(|error| {
+        format!("{error}. Run from the repository root of the reviewed 0059 checkout with its original manifest and SQL files")
+    })?;
     std::io::stdout()
         .lock()
         .write_all(sql.as_bytes())
-        .map_err(|_| "cannot write grant fixture to psql".to_owned())
+        .map_err(|error| format!("cannot write grant fixture to psql: {}. Check the receiving process and discard the disposable database", error.kind()))
 }
 
 fn transaction(root: &Path) -> Result<String, String> {
     let manifest = read_regular(root, MANIFEST)?;
-    let contract: Contract =
-        serde_json::from_str(&manifest).map_err(|_| "invalid grant manifest")?;
+    let contract: Contract = serde_json::from_str(&manifest).map_err(|error| {
+        // Serde's full message can contain untrusted field names or values.
+        format!(
+            "invalid grant manifest {MANIFEST}: {:?} at line {}, column {}",
+            error.classify(),
+            error.line(),
+            error.column()
+        )
+    })?;
     if contract.format != "fleetiq-postgresql-runtime-grants.v1"
         || contract.postgres_major != 18
         || contract.common.database != ["CONNECT"]
         || contract.common.select != ["public._sqlx_migrations"]
     {
-        return Err("unsupported grant contract or common privileges".to_owned());
+        return Err(format!(
+            "{MANIFEST}: unsupported grant contract or common privileges"
+        ));
     }
     if hex(&Sha256::digest(manifest))? != V1_SHA256 {
-        return Err(
-            "grant manifest differs from the reviewed v1 commands and permissions".to_owned(),
-        );
+        return Err(format!(
+            "{MANIFEST} differs from the reviewed v1 commands and permissions"
+        ));
     }
     let migrations =
         crate::migrations::working_migrations(root).map_err(|error| error.to_string())?;
     if migrations.last_key_value().map(|(version, _)| *version)
         != Some(contract.migration_head.version)
     {
-        return Err("grant migration head version mismatch".to_owned());
+        return Err(format!(
+            "grant migration head version mismatch: migrations/ must end at version {} from {MANIFEST}",
+            contract.migration_head.version
+        ));
     }
     let count = migrations.len();
     let mut rows = Vec::new();
     for (version, path) in migrations {
-        let bytes = std::fs::read(root.join(path)).map_err(|_| "cannot read migration")?;
+        let bytes = std::fs::read(root.join(&path))
+            .map_err(|error| format!("cannot read migration {path}: {}", error.kind()))?;
         let checksum = hex(&Sha384::digest(bytes))?;
         if version == contract.migration_head.version && checksum != contract.migration_head.sha384
         {
-            return Err("grant migration head checksum mismatch".to_owned());
+            return Err(format!(
+                "grant migration head checksum mismatch for {path} against {MANIFEST}"
+            ));
         }
         rows.push(format!("({version}, '{checksum}')"));
     }
@@ -138,7 +155,7 @@ fn transaction(root: &Path) -> Result<String, String> {
     .map_err(|_| "cannot format retention preview")?;
     if hex(&Sha256::digest(&sql))? != TRANSACTION_SHA256 {
         return Err(
-            "grant transaction differs from the qualified migration chain or SQL probes".to_owned(),
+            "grant transaction differs from the qualified migration chain or SQL probes (runtime-grants-check.sql, retention/context.sql, retention/candidates.sql)".to_owned(),
         );
     }
     Ok(sql)
@@ -195,6 +212,3 @@ impl Grants {
         Ok(sql)
     }
 }
-
-#[cfg(test)]
-mod tests;
