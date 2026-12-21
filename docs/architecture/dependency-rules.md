@@ -261,6 +261,13 @@ The [RustSec snapshot of 2026-12-17](https://github.com/RustSec/advisory-db/tree
 listed no advisories for either package. Remove the edge when the pilot
 retires or equivalent safe standard APIs are available.
 
+The FizzBee verifier in `fleetiq-xtask` directly uses the already locked
+serde 1.0.230 (`std` only, MIT or Apache-2.0) to inspect object members before
+serde_json maps discard duplicate keys. The crates.io index records its
+release on 2026-12-08. The RustSec snapshot above lists no serde advisory.
+Remove this direct edge if serde_json supports rejecting duplicate keys
+recursively during value decoding.
+
 ## Changing dependencies
 
 When a task changes a manifest:

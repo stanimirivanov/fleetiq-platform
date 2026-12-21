@@ -16,6 +16,14 @@ const AST: &str = r#"{"invariants":[
 const AFTER: &str = r#"{"name":"yield","witness":[[false,true,false]]}"#;
 const BEFORE: &str = r#"{"name":"yield","witness":[[false,false,true]]}"#;
 
+fn success() -> super::CheckerResult<'static> {
+    super::CheckerResult {
+        code: Some(0),
+        stdout: SUCCESS,
+        stderr: "",
+    }
+}
+
 fn fixture(ast: &str, records: &[&str]) -> Scratch {
     let states = Scratch::create("fizzbee-fixture").unwrap();
     fs::write(states.0.join("spec_ast.json"), ast).unwrap();
@@ -34,12 +42,14 @@ fn fixture(ast: &str, records: &[&str]) -> Scratch {
 #[test]
 fn accepts_both_witnesses_across_yields_in_declaration_order() {
     let states = fixture(AST, &[AFTER, BEFORE]);
-    super::verify(Some(0), SUCCESS, "", &states.0, EXPECTED).unwrap();
+    super::verify(success(), &states.0, EXPECTED).unwrap();
 }
 
 fn rejected(ast: &str, records: &[&str]) -> String {
     let states = fixture(ast, records);
-    super::verify(Some(0), SUCCESS, "", &states.0, EXPECTED).unwrap_err()
+    super::verify(success(), &states.0, EXPECTED)
+        .unwrap_err()
+        .to_string()
 }
 
 #[test]
@@ -77,7 +87,17 @@ fn rejects_missing_duplicate_unexpected_and_wrong_declarations() {
 fn rejects_zero_exit_with_failure_or_without_exhaustive_success() {
     let states = fixture(AST, &[AFTER, BEFORE]);
     let check = |code, stdout: &str, stderr: &str| {
-        super::verify(code, stdout, stderr, &states.0, EXPECTED).unwrap_err()
+        super::verify(
+            super::CheckerResult {
+                code,
+                stdout,
+                stderr,
+            },
+            &states.0,
+            EXPECTED,
+        )
+        .unwrap_err()
+        .to_string()
     };
     assert_eq!(
         check(
@@ -136,8 +156,9 @@ fn malformed_evidence_after_all_witnesses_still_fails() {
         bytes.extend_from_slice(tail);
         fs::write(file, bytes).unwrap();
         assert!(
-            super::verify(Some(0), SUCCESS, "", &states.0, EXPECTED)
+            super::verify(success(), &states.0, EXPECTED)
                 .unwrap_err()
+                .to_string()
                 .contains(reason)
         );
     }
@@ -157,7 +178,18 @@ fn malformed_evidence_after_all_witnesses_still_fails() {
 #[test]
 fn incomplete_shards_and_record_boundary_truncation_fail() {
     let states = fixture(AST, &[AFTER, BEFORE]);
-    let check = |stdout: &str| super::verify(Some(0), stdout, "", &states.0, EXPECTED).unwrap_err();
+    let check = |stdout: &str| {
+        super::verify(
+            super::CheckerResult {
+                stdout,
+                ..success()
+            },
+            &states.0,
+            EXPECTED,
+        )
+        .unwrap_err()
+        .to_string()
+    };
     for invalid in [
         SUCCESS.replace("Valid Nodes: 2 Unique states: 2\n", ""),
         SUCCESS.replace("Nodes: 2", "Nodes: 3"),
@@ -183,8 +215,9 @@ fn shard_symlinks_are_rejected() {
     fs::rename(&file, states.0.join("other")).unwrap();
     std::os::unix::fs::symlink("other", &file).unwrap();
     assert!(
-        super::verify(Some(0), SUCCESS, "", &states.0, EXPECTED)
+        super::verify(success(), &states.0, EXPECTED)
             .unwrap_err()
+            .to_string()
             .contains("symlink")
     );
 }
@@ -194,7 +227,9 @@ fn rejects_bad_local_archive_before_extraction() {
     let scratch = Scratch::create("fizzbee-archive").unwrap();
     let bad = scratch.0.join("bad.tar.gz");
     fs::write(&bad, b"not the release").unwrap();
-    let error = super::install(&scratch.0, Some(&bad)).unwrap_err();
+    let error = super::install(&scratch.0, Some(&bad))
+        .unwrap_err()
+        .to_string();
     assert!(error.contains("Archive SHA-256 mismatch"));
 }
 
@@ -205,5 +240,23 @@ fn rejects_unexpected_fields_in_ast_and_declarations() {
         AST.replace("\"name\"", "\"extra\":false,\"name\""),
     ] {
         assert!(rejected(&ast, &[AFTER, BEFORE]).contains("Unexpected field"));
+    }
+}
+
+#[test]
+fn rejects_duplicate_fields_before_the_last_value_can_hide_conflicts() {
+    for record in [
+        r#"{"state":{"x":1,"\u0078":2},"name":"yield","witness":[[false,true,false]]}"#,
+        r#"{"name":"action","name":"yield","witness":[[false,true,false]]}"#,
+        r#"{"witness":[[false,false,false]],"name":"yield","witness":[[false,true,false]]}"#,
+        r#"{"failedInvariants":[0],"failedInvariants":null,"name":"yield","witness":[[false,true,false]]}"#,
+    ] {
+        assert!(rejected(AST, &[record, BEFORE]).contains("duplicate field"));
+    }
+    for ast in [
+        AST.replace("\"invariants\"", "\"invariants\":[],\"invariants\""),
+        AST.replace("\"name\"", "\"name\":\"Other\",\"name\""),
+    ] {
+        assert!(rejected(&ast, &[AFTER, BEFORE]).contains("duplicate field"));
     }
 }

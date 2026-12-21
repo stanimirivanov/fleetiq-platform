@@ -604,6 +604,17 @@ mod tests {
             arguments(external, None)
         );
     }
+    #[test]
+    fn missing_gzip_blocks_model_extraction_before_execution() {
+        let (mut system, _) = passing_acceptance_fixture();
+        let check = Group::Fizzbee.checks().find(|c| c.id == "fizzbee").unwrap();
+        for tool in required_tools(check) {
+            system.tools.insert(tool.name(), Ok("1.0".into()));
+        }
+        system.tools.insert("gzip", Err("gzip unavailable".into()));
+        assert_eq!(system.prerequisite(check), Err("gzip unavailable".into()));
+    }
+
     fn passing_acceptance_fixture() -> (System<'static>, Vec<ResultEntry>) {
         let root = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
         let mut system = System::new(root, None, &[]);

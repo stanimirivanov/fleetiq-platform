@@ -2,24 +2,35 @@
 use serde_json::Value;
 use std::{fs, path::Path};
 
-use super::super::regular_file;
+use super::{super::regular_file, Error};
+use Error::InvalidEvidence;
+
+#[derive(Clone, Copy)]
+pub(super) struct CheckerResult<'a> {
+    pub(super) code: Option<i32>,
+    pub(super) stdout: &'a str,
+    pub(super) stderr: &'a str,
+}
 
 pub(super) fn verify(
-    code: Option<i32>,
-    stdout: &str,
-    stderr: &str,
+    result: CheckerResult<'_>,
     states: &Path,
     expected: &[&str],
-) -> Result<(), String> {
-    check_completion(code, stdout, stderr)?;
+) -> Result<(), Error> {
+    check_completion(result)?;
     if !states
         .symlink_metadata()
         .is_ok_and(|metadata| metadata.is_dir())
     {
-        return Err("Missing or invalid checker states directory.".into());
+        return Err(InvalidEvidence(
+            "Missing or invalid checker states directory.".into(),
+        ));
     }
-    let ast: Value = serde_json::from_slice(&read(states, "spec_ast.json")?)
-        .map_err(|e| format!("Invalid checker AST: {e}"))?;
+    let ast: Value =
+        super::json::decode(&read(states, "spec_ast.json")?).map_err(|source| Error::Json {
+            kind: "AST",
+            source,
+        })?;
     check_fields(
         &ast,
         "AST",
@@ -35,11 +46,15 @@ pub(super) fn verify(
     let invariants = ast
         .get("invariants")
         .and_then(Value::as_array)
-        .ok_or("Invalid checker invariants.")?;
+        .ok_or_else(|| InvalidEvidence("Invalid checker invariants.".into()))?;
     let mut witnesses = declarations(invariants, expected)?;
     let mut shards = Vec::new();
-    for entry in fs::read_dir(states).map_err(|e| e.to_string())? {
-        let name = entry.map_err(|e| e.to_string())?.file_name();
+    for entry in
+        fs::read_dir(states).map_err(|e| Error::io("Cannot enumerate checker states", e))?
+    {
+        let name = entry
+            .map_err(|e| Error::io("Cannot enumerate checker states", e))?
+            .file_name();
         let name = name.to_string_lossy();
         if name.starts_with("nodes_") {
             shards.push(name.into_owned());
@@ -50,13 +65,13 @@ pub(super) fn verify(
     let mut yields = 0;
     for (index, name) in shards.iter().enumerate() {
         if *name != format!("nodes_{index:06}_of_{:06}.pb", shards.len() - 1) {
-            return Err(format!(
+            return Err(InvalidEvidence(format!(
                 "Unexpected or incomplete checker node shard: {name}."
-            ));
+            )));
         }
         let bytes = read(states, name)?;
         if bytes.is_empty() {
-            return Err("Empty checker node shard.".into());
+            return Err(InvalidEvidence("Empty checker node shard.".into()));
         }
         let mut rest = bytes.as_slice();
         while !rest.is_empty() {
@@ -73,26 +88,32 @@ pub(super) fn verify(
         .map(|w| w.name)
         .collect();
     if !missing.is_empty() {
-        return Err(format!(
+        return Err(InvalidEvidence(format!(
             "Missing reachability evidence for: {}.",
             missing.join(", ")
-        ));
+        )));
     }
     // A cut at a record boundary can preserve every witness but lose part of the graph.
     let summary = format!("Valid Nodes: {count} Unique states: {yields}");
-    if !stdout
+    if !result
+        .stdout
         .lines()
         .filter(|line| line.starts_with("Valid Nodes"))
         .eq([summary.as_str()])
     {
-        return Err(format!(
+        return Err(InvalidEvidence(format!(
             "Incomplete checker node evidence. Expected one summary: {summary}."
-        ));
+        )));
     }
     Ok(())
 }
 
-fn check_completion(code: Option<i32>, stdout: &str, stderr: &str) -> Result<(), String> {
+fn check_completion(result: CheckerResult<'_>) -> Result<(), Error> {
+    let CheckerResult {
+        code,
+        stdout,
+        stderr,
+    } = result;
     let success = stdout
         .lines()
         .any(|line| line == "PASSED: Model checker completed successfully");
@@ -112,32 +133,31 @@ fn check_completion(code: Option<i32>, stdout: &str, stderr: &str) -> Result<(),
         })
         .collect::<Vec<_>>();
     if code != Some(0) || !success || !failures.is_empty() {
-        let termination = code.map_or_else(
-            || "terminated by signal".into(),
-            |code| format!("exit {code}"),
-        );
         let detail = if failures.is_empty() {
             "missing exhaustive checker success".into()
         } else {
             failures.join(", ")
         };
-        return Err(format!("Checker {termination}: {detail}."));
+        return Err(Error::Checker { code, detail });
     }
     Ok(())
 }
 
-fn check_fields(value: &Value, kind: &str, allowed: &[&str]) -> Result<(), String> {
+fn check_fields(value: &Value, kind: &str, allowed: &[&str]) -> Result<(), Error> {
     let fields = value
         .as_object()
-        .ok_or_else(|| format!("Invalid checker {kind}."))?;
+        .ok_or_else(|| InvalidEvidence(format!("Invalid checker {kind}.")))?;
     if let Some(key) = fields.keys().find(|key| !allowed.contains(&key.as_str())) {
-        return Err(format!("Unexpected field {key} in checker {kind}."));
+        return Err(InvalidEvidence(format!(
+            "Unexpected field {key} in checker {kind}."
+        )));
     }
     Ok(())
 }
 
-fn read(states: &Path, name: &str) -> Result<Vec<u8>, String> {
-    fs::read(regular_file(states, name)?).map_err(|e| format!("Cannot read {name}: {e}"))
+fn read(states: &Path, name: &str) -> Result<Vec<u8>, Error> {
+    fs::read(regular_file(states, name).map_err(Error::Operational)?)
+        .map_err(|e| Error::io(format!("Cannot read {name}"), e))
 }
 
 struct Witness<'a> {
@@ -146,10 +166,7 @@ struct Witness<'a> {
     seen: bool,
 }
 
-fn declarations<'a>(
-    invariants: &[Value],
-    expected: &[&'a str],
-) -> Result<Vec<Witness<'a>>, String> {
+fn declarations<'a>(invariants: &[Value], expected: &[&'a str]) -> Result<Vec<Witness<'a>>, Error> {
     let mut names = std::collections::BTreeSet::new();
     let mut declared = std::collections::BTreeMap::new();
     for (index, invariant) in invariants.iter().enumerate() {
@@ -169,18 +186,24 @@ fn declarations<'a>(
             .get("name")
             .and_then(Value::as_str)
             .filter(|n| !n.is_empty())
-            .ok_or("Invalid invariant name.")?;
+            .ok_or_else(|| InvalidEvidence("Invalid invariant name.".into()))?;
         if !names.insert(name) {
-            return Err(format!("Duplicate witness declaration {name}."));
+            return Err(InvalidEvidence(format!(
+                "Duplicate witness declaration {name}."
+            )));
         }
         let operators = invariant
             .get("temporalOperators")
             .and_then(Value::as_array)
-            .ok_or("Invalid temporal operators.")?;
+            .ok_or_else(|| InvalidEvidence("Invalid temporal operators.".into()))?;
         match operators.as_slice() {
             [op] if op == "always" || op == "transition" => continue,
             [op] if op == "exists" => (),
-            _ => return Err(format!("Invalid temporal operators for {name}.")),
+            _ => {
+                return Err(InvalidEvidence(format!(
+                    "Invalid temporal operators for {name}."
+                )));
+            }
         }
         declared.insert(name, index);
     }
@@ -190,10 +213,10 @@ fn declarations<'a>(
         .filter(|name| !declared.contains_key(name))
         .collect();
     if !missing.is_empty() {
-        return Err(format!(
+        return Err(InvalidEvidence(format!(
             "Missing witness declaration: {}.",
             missing.join(", ")
-        ));
+        )));
     }
     let unexpected: Vec<_> = declared
         .keys()
@@ -201,10 +224,10 @@ fn declarations<'a>(
         .filter(|name| !expected.contains(name))
         .collect();
     if !unexpected.is_empty() {
-        return Err(format!(
+        return Err(InvalidEvidence(format!(
             "Unexpected witness declaration: {}.",
             unexpected.join(", ")
-        ));
+        )));
     }
     Ok(expected
         .iter()
@@ -218,9 +241,11 @@ fn declarations<'a>(
         .collect())
 }
 
-fn record(bytes: &mut &[u8]) -> Result<Value, String> {
+fn record(bytes: &mut &[u8]) -> Result<Value, Error> {
     let Some((10, rest)) = bytes.split_first() else {
-        return Err("Unexpected field in checker node evidence.".into());
+        return Err(InvalidEvidence(
+            "Unexpected field in checker node evidence.".into(),
+        ));
     };
     *bytes = rest;
     let mut length = 0_u32;
@@ -240,21 +265,25 @@ fn record(bytes: &mut &[u8]) -> Result<Value, String> {
             let (json, rest) = bytes
                 .split_at_checked(length as usize)
                 .filter(|(json, _)| !json.is_empty())
-                .ok_or("Truncated checker node record.")?;
+                .ok_or_else(|| InvalidEvidence("Truncated checker node record.".into()))?;
             *bytes = rest;
-            return serde_json::from_slice(json)
-                .map_err(|e| format!("Invalid checker node JSON: {e}"));
+            return super::json::decode(json).map_err(|source| Error::Json {
+                kind: "node JSON",
+                source,
+            });
         }
     }
-    Err("Invalid checker node record length.".into())
+    Err(InvalidEvidence(
+        "Invalid checker node record length.".into(),
+    ))
 }
 
-fn observe(node: &Value, width: usize, witnesses: &mut [Witness<'_>]) -> Result<bool, String> {
+fn observe(node: &Value, width: usize, witnesses: &mut [Witness<'_>]) -> Result<bool, Error> {
     let kind = node
         .get("name")
         .and_then(Value::as_str)
         .filter(|n| !n.is_empty())
-        .ok_or("Invalid checker node name.")?;
+        .ok_or_else(|| InvalidEvidence("Invalid checker node name.".into()))?;
     check_fields(
         node,
         "node JSON",
@@ -276,7 +305,9 @@ fn observe(node: &Value, width: usize, witnesses: &mut [Witness<'_>]) -> Result<
         .get("failedInvariants")
         .is_some_and(|failures| !failures.is_null())
     {
-        return Err("Checker node reports failed invariants.".into());
+        return Err(InvalidEvidence(
+            "Checker node reports failed invariants.".into(),
+        ));
     }
     let row = node
         .get("witness")
@@ -285,7 +316,9 @@ fn observe(node: &Value, width: usize, witnesses: &mut [Witness<'_>]) -> Result<
         .and_then(|rows| rows.first())
         .and_then(Value::as_array)
         .filter(|row| row.len() == width && row.iter().all(Value::is_boolean))
-        .ok_or("Invalid witness matrix in checker node evidence.")?;
+        .ok_or_else(|| {
+            InvalidEvidence("Invalid witness matrix in checker node evidence.".into())
+        })?;
     if kind != "yield" {
         return Ok(false);
     }

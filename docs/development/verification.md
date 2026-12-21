@@ -266,7 +266,7 @@ completion or found a vulnerability.
 ### FizzBee prerequisites and offline setup
 
 The T1 FizzBee group uses the pinned Rust toolchain and Git for the verification
-runner. The bounded models run on Linux x86-64 with GNU tar and Python 3 on
+runner. The bounded models run on Linux x86-64 with GNU tar, gzip and Python 3 on
 `PATH`. The external checker launches `python3` through `/usr/bin/env`. Rust
 checker-output fixtures run first and also belong to the ordinary locked
 harness tests. They need no network access or installed checker.
@@ -421,7 +421,7 @@ or rolling a Dependabot proposal back. Ordinary checks never repair policy.
 |:--|:--|
 | Architecture policy | Rust and Git run CI, repository, and architecture policy checks before Node 24 installs checksum-verified Gitleaks |
 | OpenAPI contract | Rust, Git, pinned pnpm, Node 24, and locked local Redocly installation |
-| FizzBee model checks | Pinned Rust, Git, curl, Ubuntu GNU tar and Python 3 checked before running the checksum-verified FizzBee v0.5.4 release |
+| FizzBee model checks | Pinned Rust, Git, curl, Ubuntu GNU tar, gzip and Python 3 checked before running the checksum-verified FizzBee v0.5.4 release |
 | Supply-chain policy | Rust and the inventoried cargo-deny/cargo-machete versions; no Node or npm setup |
 | Rust static checks | `cargo xtask verify --group rust-static` runs Rust and workspace SQL formatting, SQLx metadata, Clippy and rustdoc across their existing scopes |
 | Rust application tests | `cargo xtask verify --group rust-tests` runs full Nextest and application doctests and retains the existing measurement artifacts |

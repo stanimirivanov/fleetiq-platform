@@ -53,7 +53,7 @@ to rule out disallowed states and changes throughout that exploration.
 
 ## Run the checks and read the results
 
-Use Linux x86-64 with the repository's Rust toolchain, Git, GNU tar and
+Use Linux x86-64 with the repository's Rust toolchain, Git, GNU tar, gzip and
 Python 3. The Rust runner uses curl to download the FizzBee v0.5.4 archive and
 checks its SHA-256. For offline checker use, point `FIZZBEE_ARCHIVE` at a local
 copy of the same archive.

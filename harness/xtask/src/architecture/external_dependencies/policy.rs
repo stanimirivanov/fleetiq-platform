@@ -202,6 +202,7 @@ pub(super) const PACKAGE_POLICIES: &[ExternalPackagePolicy] = &[
             "proc-macro2",
             "pulldown-cmark",
             "rustix",
+            "serde",
             "serde_json",
             "sha2",
             "signal-hook",
