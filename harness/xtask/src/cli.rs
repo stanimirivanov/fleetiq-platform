@@ -19,6 +19,7 @@ pub(super) enum Command {
     },
     SecretFixtures,
     AppIsolation,
+    VerifyPostgresRuntimeGrants,
     MeasurePostgresFixtures,
     MeasureRustCache(Vec<crate::verification::rust_cache::Attempt>),
     #[cfg(unix)]
@@ -76,6 +77,7 @@ pub(super) fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Comma
             .map(|pair| pair.parse())
             .collect::<Result<_, _>>()
             .map(Command::MeasureRustCache),
+        ["verify-postgres-runtime-grants"] => Ok(Command::VerifyPostgresRuntimeGrants),
         ["measure-postgres-fixtures"] => Ok(Command::MeasurePostgresFixtures),
         ["verify", "--list"] => Ok(Command::VerifyList),
         ["verify", "--pre-push"] => Ok(Command::VerifyPrePush),

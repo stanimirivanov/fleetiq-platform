@@ -73,9 +73,12 @@ covers the duplicate-tenant control and cancellation checks.
 
 ## Qualify grants and release images
 
+Use the [historical grant fixture](../docs/operations/postgres-runtime-grants.md)
+to pipe `cargo xtask verify-postgres-runtime-grants` to psql on a disposable
+PostgreSQL 18 database. Deployment owns executable installation grants.
+
 | File | Caller, class and reason | Effects and failure controls |
 |---|---|---|
-| [verify-postgres-runtime-grants.mjs](verify-postgres-runtime-grants.mjs) | Operation. Follow the [historical grant fixture](../docs/operations/postgres-runtime-grants.md) to pipe Node output to psql with pipefail and ON_ERROR_STOP. | Generates SQL from migration and grant inputs. Use only a disposable migrated PostgreSQL 18 database with CREATEROLE administration. Ledger, denial and handoff assertions run inside a rolled-back transaction. Keep as historical qualification pending consumer review. Deployment owns live grants. |
 | [images/qualify.mjs](images/qualify.mjs) | Unclassified, under review. PR CI and release both run this Node command. Locally use `pnpm qualify:image` for the same native Docker checks. | Builds one OCI artifact from source, tests transfer, scans and Compose runtime, cleans temporary resources and writes reports under `target/images` plus a directory output. Any failed check blocks publication. No registry login required. |
 | [images/preflight.mjs](images/preflight.mjs) | Operation. Protected dispatch runs `node scripts/images/preflight.mjs` before qualification and in the initial authorization job. | Reads GitHub Actions, repository and PR evidence with `GITHUB_TOKEN` and `FLEETIQ_SOURCE_REVISION`. Rejects unauthorized or stale revisions before registry access. Writes `target/images/authorization.json` on success. |
 | [images/publish.mjs](images/publish.mjs) | Operation. Only [protected dispatch](../.github/workflows/publish-image.yml) runs `node scripts/images/publish.mjs` after GHCR login with packages write permission. | Requires the same token and revision plus `FLEETIQ_QUALIFICATION_DIR`. Pushes exact qualified bytes and verifies the registry digest. Failure retains reports and may leave remote writes. Follow [publication recovery](../docs/operations/image-publication.md). |
