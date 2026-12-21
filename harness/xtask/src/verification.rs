@@ -11,6 +11,7 @@ mod evidence;
 pub(crate) mod fizzbee;
 mod isolation;
 mod measurements;
+pub(crate) mod mqtt;
 mod mutation;
 mod nextest;
 #[cfg(target_os = "linux")]

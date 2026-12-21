@@ -8,6 +8,11 @@ pub(super) enum Command {
     #[cfg(target_os = "linux")]
     NightlyModels(String),
     Repository,
+    MqttReport {
+        directory: String,
+        plan: String,
+        authorization: Option<String>,
+    },
     Executables {
         base: String,
     },
@@ -51,6 +56,13 @@ pub(super) fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Comma
         #[cfg(target_os = "linux")]
         ["nightly-models", seed] => Ok(Command::NightlyModels((*seed).to_owned())),
         ["repository"] => Ok(Command::Repository),
+        ["mqtt-report", directory, plan, authorization @ ..] if authorization.len() <= 1 => {
+            Ok(Command::MqttReport {
+                directory: (*directory).to_owned(),
+                plan: (*plan).to_owned(),
+                authorization: authorization.first().map(|value| (*value).to_owned()),
+            })
+        }
         ["executables", "--base", base] if valid_base(base) => Ok(Command::Executables {
             base: (*base).to_owned(),
         }),

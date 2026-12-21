@@ -1,0 +1,14 @@
+{
+  "contract": "mqtt-hardware-v1",
+  "plan_sha256": "cc801f134ca342011f1a8cc149d3c0694b3e48aa099a734ab7e7390fcedb2d84",
+  "scope": "synthetic-fixture",
+  "verdict": "not-run",
+  "evidence": "not-run",
+  "connect": "not-run",
+  "disconnect": "not-run",
+  "broker_restart": "not-run",
+  "device_reboot": "not-run",
+  "receipt_probe": "not-run",
+  "installed": "not-run",
+  "cleanup": "not-run"
+}

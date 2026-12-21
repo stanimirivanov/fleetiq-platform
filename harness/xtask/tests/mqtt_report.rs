@@ -1,0 +1,386 @@
+//! Exercise the MQTT handoff through the operator command and real files.
+#![cfg(test)]
+
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::{
+    fmt::Write,
+    fs,
+    io::Write as _,
+    path::{Path, PathBuf},
+    process::{Command, Output, Stdio},
+    sync::atomic::{AtomicUsize, Ordering},
+};
+
+const EXAMPLES: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../contracts/hardware/mqtt/v1"
+);
+const PLAN: &str = "cc801f134ca342011f1a8cc149d3c0694b3e48aa099a734ab7e7390fcedb2d84";
+
+fn example(name: &str) -> Vec<u8> {
+    fs::read(Path::new(EXAMPLES).join(name)).expect("synthetic example")
+}
+
+fn json_file(name: &str) -> Value {
+    serde_json::from_slice(&example(name)).expect("example JSON")
+}
+
+fn run(root: &Path, pin: &str, authorization: Option<&str>, report: &[u8]) -> Output {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_fleetiq-xtask"))
+        .arg("mqtt-report")
+        .arg(root)
+        .arg(pin)
+        .args(authorization)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("run xtask");
+    // A bad plan is rejected before the checker consumes stdin.
+    if let Err(error) = child.stdin.take().expect("stdin").write_all(report) {
+        assert_eq!(error.kind(), std::io::ErrorKind::BrokenPipe);
+    }
+    child.wait_with_output().expect("xtask output")
+}
+
+fn reject(output: &Output, reason: &str) {
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{stderr}");
+    assert_eq!(output.stdout, b"");
+    assert!(stderr.contains(reason), "{stderr}");
+    assert!(!stderr.contains("private-marker"));
+}
+
+#[test]
+fn checks_all_published_outcomes_and_rejects_relabeling() {
+    for outcome in ["passed", "failed", "incomplete", "not-run"] {
+        let bytes = example(&format!("{outcome}.json"));
+        let output = run(Path::new(EXAMPLES), PLAN, None, &bytes);
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(
+            output.stdout,
+            format!("valid synthetic report: {outcome}; no support claim\n").as_bytes()
+        );
+        let mut report: Value = serde_json::from_slice(&bytes).expect("report");
+        report["verdict"] = json!(if outcome == "passed" {
+            "not-run"
+        } else {
+            "passed"
+        });
+        reject(
+            &run(
+                Path::new(EXAMPLES),
+                PLAN,
+                None,
+                report.to_string().as_bytes(),
+            ),
+            "verdict",
+        );
+    }
+}
+
+struct Bundle(PathBuf);
+
+impl Bundle {
+    fn new() -> Self {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let path = std::env::temp_dir().join(format!(
+            "fleetiq-mqtt-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir(&path).expect("fresh directory");
+        fs::write(path.join("evidence.bin"), example("evidence.bin")).expect("evidence");
+        Self(path)
+    }
+
+    fn pin(&self, name: &str, data: &Value) -> String {
+        let bytes = data.to_string();
+        fs::write(self.0.join(name), &bytes).expect("reviewed metadata");
+        let mut pin = String::new();
+        for byte in Sha256::digest(bytes) {
+            write!(pin, "{byte:02x}").expect("digest");
+        }
+        pin
+    }
+
+    fn check(&self, plan: &Value, report: &Value, authorization: Option<&Value>) -> Output {
+        let pin = self.pin("plan.json", plan);
+        let mut bound = report.clone();
+        bound["plan_sha256"] = json!(pin);
+        let authority = authorization.map(|auth| {
+            let mut auth = auth.clone();
+            auth["plan_sha256"] = json!(pin);
+            self.pin("authorization.json", &auth)
+        });
+        run(
+            &self.0,
+            &pin,
+            authority.as_deref(),
+            bound.to_string().as_bytes(),
+        )
+    }
+}
+
+impl Drop for Bundle {
+    fn drop(&mut self) {
+        fs::remove_dir_all(&self.0).expect("remove disposable synthetic examples");
+    }
+}
+
+#[test]
+fn original_requires_current_external_authorization_and_retrievable_bytes() {
+    let bundle = Bundle::new();
+    let mut plan = json_file("plan.json");
+    plan["source"] = json!({"original":{"custody":"store-1"}});
+    plan["scope"] = json!("isolated-device");
+    let mut report = json_file("passed.json");
+    report["scope"] = json!("isolated-device");
+    let mut auth = json!({
+        "scope":"isolated-device", "custody":"store-1", "authorization_id":"review-1",
+        "issued_at":150, "expires_at":4_102_444_800_u64, "max_bytes":1024
+    });
+    let accepted = bundle.check(&plan, &report, Some(&auth));
+    assert_eq!(
+        accepted.stdout,
+        b"valid original report: passed; no support claim\n",
+        "{}",
+        String::from_utf8_lossy(&accepted.stderr)
+    );
+    reject(&bundle.check(&plan, &report, None), "authorization");
+    for (field, bad) in [
+        ("expires_at", json!(600)),
+        ("issued_at", json!(210)),
+        ("scope", json!("sanitized-replay")),
+        ("custody", json!("other")),
+        ("max_bytes", json!(0)),
+    ] {
+        let mut changed = auth.clone();
+        changed[field] = bad;
+        reject(
+            &bundle.check(&plan, &report, Some(&changed)),
+            "authorization",
+        );
+    }
+    fs::remove_file(bundle.0.join("evidence.bin")).expect("simulate loss");
+    reject(&bundle.check(&plan, &report, Some(&auth)), "evidence.bin");
+    fs::write(bundle.0.join("evidence.bin"), b"changed").expect("tamper");
+    reject(&bundle.check(&plan, &report, Some(&auth)), "digest");
+    auth["max_bytes"] = json!(2);
+    reject(&bundle.check(&plan, &report, Some(&auth)), "oversized");
+}
+
+#[test]
+fn rejects_future_original_even_in_an_open_capture_window() {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("clock")
+        .as_secs();
+    let bundle = Bundle::new();
+    let mut plan = json_file("plan.json");
+    plan["source"] = json!({"original":{"custody":"store-1"}});
+    plan["scope"] = json!("isolated-device");
+    plan["window_start"] = json!(now - 100);
+    plan["window_end"] = json!(now + 4000);
+    let mut report = json_file("passed.json");
+    report["scope"] = json!("isolated-device");
+    report["evidence"]["captured"]["started_at"] = json!(now + 1000);
+    report["evidence"]["captured"]["ended_at"] = json!(now + 2000);
+    let auth = json!({
+        "scope":"isolated-device", "custody":"store-1", "authorization_id":"review-1",
+        "issued_at":150, "expires_at":now + 5000, "max_bytes":1024
+    });
+    reject(&bundle.check(&plan, &report, Some(&auth)), "authorization");
+}
+
+#[cfg(unix)]
+#[test]
+fn rejects_symlinked_bundle_or_evidence() {
+    use std::os::unix::fs::symlink;
+    let bundle = Bundle::new();
+    let alias = bundle.0.join("alias");
+    symlink(EXAMPLES, &alias).expect("symlink bundle");
+    for directory in [&alias, &alias.join(""), &alias.join(".")] {
+        reject(
+            &run(directory, PLAN, None, &example("passed.json")),
+            "directory",
+        );
+    }
+    let path = bundle.0.join("evidence.bin");
+    fs::remove_file(&path).expect("replace test fixture");
+    symlink(Path::new(EXAMPLES).join("evidence.bin"), &path).expect("symlink artifact");
+    reject(
+        &bundle.check(&json_file("plan.json"), &json_file("passed.json"), None),
+        "symlink",
+    );
+}
+
+fn check_report(report: &Value) -> Output {
+    run(
+        Path::new(EXAMPLES),
+        PLAN,
+        None,
+        report.to_string().as_bytes(),
+    )
+}
+
+#[test]
+fn rejects_missing_or_mutable_identities_and_plan_substitution() {
+    let bundle = Bundle::new();
+    let report = json_file("passed.json");
+    for field in [
+        "role",
+        "model",
+        "hardware",
+        "firmware",
+        "codec",
+        "settings_sha256",
+        "mqtt",
+        "qos",
+        "tls",
+    ] {
+        let mut plan = json_file("plan.json");
+        plan["target"]
+            .as_object_mut()
+            .expect("target")
+            .remove(field);
+        reject(&bundle.check(&plan, &report, None), "plan.json");
+    }
+    for (field, bad) in [
+        ("run_id", json!("")),
+        ("contract", json!("tcp-v1")),
+        ("frozen_at", json!(220)),
+        ("scenario_revision", json!("latest")),
+    ] {
+        let mut plan = json_file("plan.json");
+        plan[field] = bad;
+        reject(&bundle.check(&plan, &report, None), "MQTT");
+    }
+    let mut plan = json_file("plan.json");
+    plan["target"]["settings_sha256"] = json!("latest");
+    reject(&bundle.check(&plan, &report, None), "identity");
+    plan = json_file("plan.json");
+    plan["target"]["role"] = json!("gateway");
+    let changed = bundle.pin("plan.json", &plan);
+    reject(&run(&bundle.0, PLAN, None, &example("passed.json")), "pin");
+    reject(
+        &run(&bundle.0, &changed, None, &example("passed.json")),
+        "scope",
+    );
+}
+
+#[test]
+fn distinguishes_negative_unknown_and_unsupported_observations() {
+    for case in ["disconnect", "broker_restart", "device_reboot"] {
+        for (field, value) in [
+            ("puback", "no"),
+            ("probe_receipt", "yes"),
+            ("fleet_receipt", "yes"),
+            ("deletion", "broker-puback"),
+            ("buffered", "no"),
+            ("retried", "unsupported"),
+            ("same_key", "no"),
+            ("same_bytes", "unknown"),
+        ] {
+            let mut report = json_file("passed.json");
+            report[case]["passed"][field] = json!(value);
+            reject(&check_report(&report), case);
+            let verdict = if value == "unknown" {
+                "incomplete"
+            } else {
+                "failed"
+            };
+            report["verdict"] = json!(verdict);
+            report[case] = json!({(verdict): report[case]["passed"]});
+            assert!(check_report(&report).status.success());
+        }
+    }
+    let mut report = json_file("incomplete.json");
+    report["cleanup"] = json!("failed");
+    reject(&check_report(&report), "verdict");
+    report["verdict"] = json!("failed");
+    assert!(check_report(&report).status.success());
+}
+
+#[test]
+fn installed_scenario_requires_independent_observations() {
+    let bundle = Bundle::new();
+    let mut plan = json_file("plan.json");
+    let mut report = json_file("passed.json");
+    plan["scenario_revision"] = json!("installed-1");
+    reject(&bundle.check(&plan, &report, None), "verdict");
+    report["installed"] = json!({"passed":{
+        "puback":"yes","fleet_receipt":"yes","durable_storage":"yes",
+        "downstream_visibility":"yes","deletion":"fleet-receipt"
+    }});
+    reject(&check_report(&report), "characterization");
+    assert!(bundle.check(&plan, &report, None).status.success());
+    for field in [
+        "puback",
+        "fleet_receipt",
+        "durable_storage",
+        "downstream_visibility",
+    ] {
+        let mut changed = report.clone();
+        changed["installed"]["passed"][field] = json!("unknown");
+        reject(&bundle.check(&plan, &changed, None), "installed");
+    }
+}
+
+#[test]
+fn rejects_unbounded_ambiguous_and_self_approving_reports_without_echoing_input() {
+    let mut report = json_file("passed.json");
+    report["support"] = json!("private-marker");
+    reject(&check_report(&report), "report JSON");
+    let mut report = json_file("passed.json");
+    let array: Vec<_> = report.as_object().expect("report").values().collect();
+    reject(&check_report(&json!(array)), "report JSON");
+    report["verdict"] = json!({"passed":null});
+    reject(&check_report(&report), "report JSON");
+    let duplicate = String::from_utf8(example("passed.json"))
+        .expect("utf8")
+        .replacen('{', r#"{"installed":"not-run","#, 1);
+    reject(
+        &run(Path::new(EXAMPLES), PLAN, None, duplicate.as_bytes()),
+        "report JSON",
+    );
+    let mut oversized = example("passed.json");
+    oversized.resize(32 * 1024 + 1, b' ');
+    reject(
+        &run(Path::new(EXAMPLES), PLAN, None, &oversized),
+        "oversized",
+    );
+}
+
+#[test]
+fn derivative_replay_needs_distinct_parent_and_reviewed_transformation() {
+    let bundle = Bundle::new();
+    let mut plan = json_file("plan.json");
+    let mut report = json_file("passed.json");
+    report["scope"] = json!("sanitized-replay");
+    plan["scope"] = report["scope"].clone();
+    let parent = bundle.pin("parent.bin", &json!("synthetic parent"));
+    let description = bundle.pin("transformation.txt", &json!("replace identifiers"));
+    plan["source"] = json!({"derivative":{
+        "fixture_sha256":plan["source"]["synthetic"]["fixture_sha256"], "custody":"store-1",
+        "parent_sha256":parent, "transformation_sha256":description
+    }});
+    let auth = json!({
+        "scope":"sanitized-replay", "custody":"store-1", "authorization_id":"review-1",
+        "issued_at":150, "expires_at":4_102_444_800_u64, "max_bytes":1024
+    });
+    let accepted = bundle.check(&plan, &report, Some(&auth));
+    assert_eq!(
+        accepted.stdout,
+        b"valid derivative report: passed; no support claim\n"
+    );
+    fs::write(bundle.0.join("transformation.txt"), b"changed").expect("tamper");
+    reject(&bundle.check(&plan, &report, Some(&auth)), "transformation");
+    fs::remove_file(bundle.0.join("parent.bin")).expect("simulate loss");
+    reject(&bundle.check(&plan, &report, Some(&auth)), "parent.bin");
+}
