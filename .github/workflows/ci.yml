@@ -260,7 +260,7 @@ jobs:
         run: sqlx migrate run --source migrations
 
       - name: Install pinned pgFormatter
-        run: bash scripts/install-pgformatter.sh
+        run: cargo xtask install-pgformatter
 
       - name: Run authoritative Rust verification
         id: verify
