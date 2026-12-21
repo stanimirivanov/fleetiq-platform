@@ -133,7 +133,7 @@ fn rejects_changes_to_the_reviewed_contract_and_chain() {
         ),
         ("postgresMajor\": 18", "postgresMajor\": 17", common),
         ("CONNECT", "TEMP", common),
-        ("select\": [", "unknown\": [", data),
+        ("\"select\": [", "\"unknown\": [", data),
     ] {
         let invalid = valid.replacen(before, after, 1);
         assert_ne!(valid, invalid);

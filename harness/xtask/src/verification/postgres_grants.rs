@@ -172,11 +172,9 @@ fn hex(bytes: &[u8]) -> Result<String, String> {
 impl Grants {
     fn for_role(&self, role: &str) -> Result<String, String> {
         let mut sql = format!(
-            "CREATE ROLE {role} NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;\n\
-             GRANT CONNECT ON DATABASE fleetiq_grant_contract_test TO {role};\n\
-             GRANT USAGE ON SCHEMA {} TO {role};\n\
-             GRANT SELECT ON TABLE public._sqlx_migrations TO {role};\n",
-            self.schemas.join(", ")
+            include_str!("postgres_grants/role.sql"),
+            role = role,
+            schemas = self.schemas.join(", ")
         );
         for (action, tables) in [
             ("SELECT", &self.select),
