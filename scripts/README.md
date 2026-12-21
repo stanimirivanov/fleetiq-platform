@@ -56,15 +56,15 @@ with `pnpm install --frozen-lockfile`. The check calls `pnpm check:openapi`, whi
 ## Measure or evaluate a change
 
 These are opt-in. Keep full application and isolation gates, regression
-examples, mutation scope and thresholds intact. For both PostgreSQL probes
-follow [fixture costs](../docs/development/postgres-fixture-costs.md). Use
-Python 3, Git, tar, Rust, offline SQLx compilation and the default disposable
-PostgreSQL 18.6 `DATABASE_URL`. Each instruments a temporary archive of HEAD
-and runs the original pagination and readiness assertions as its test.
+examples, mutation scope and thresholds intact. For PostgreSQL timings run
+`cargo xtask measure-postgres-fixtures` as described in
+[fixture costs](../docs/development/postgres-fixture-costs.md). The separate
+template pilot still needs Python 3, Git, tar, Rust, offline SQLx compilation
+and the default disposable PostgreSQL 18.6 `DATABASE_URL`. It instruments a
+temporary archive of HEAD and runs the same pagination and readiness assertions.
 
 | File | Caller, class and reason | Effects, checks and exit criterion |
 |---|---|---|
-| [measure-postgres-fixtures.py](measure-postgres-fixtures.py) | Harness. Run `python3 scripts/measure-postgres-fixtures.py` manually to time SQLx phases without modifying installed dependencies. | Five serial runs per case create and drop databases and emit CSV microseconds. A failed assertion or cleanup fails the probe and can leave a database. Retire when Rust measures the same phases with both assertions intact. |
 | [pilot-postgres-templates.py](pilot-postgres-templates.py) | Harness. Run `python3 scripts/pilot-postgres-templates.py` manually with psql and pg_dump to supervise fresh migrations and private clones. | Reports timings and drops created databases. Reject dump, ledger, isolation or cleanup differences. Exercise `--fail-fixture` and SIGTERM. End the pilot after a migration strategy decision backed by parity, leakage, cleanup and repeated timing evidence. |
 | [measure-rust-cache.mjs](measure-rust-cache.mjs) | Harness. Run [`node scripts/measure-rust-cache.mjs RUN_ID/ATTEMPT …`](../docs/development/verification.md#hosted-rust-cache-measurements) manually with authenticated gh for native Actions job and log reads. | Reports JSON timing, cache and tested revision evidence. Reject missing identity or job data. Retire when equivalent reporting preserves checkout verification shared with publication. |
 | [schemathesis-pilot.py](schemathesis-pilot.py) | Operation. HTTP maintainers run the ignored [`schemathesis_admin_pilot`](../contracts/http/README.md) test on Unix with Python ≥3.12 and locked uv dependencies for independent validation. | Rust owns disposable DB access and loopback login. Offline validator reads synthetic JSON on stdin and committed OpenAPI, with a 30-second deadline. Require the valid exchange to pass and missing `next_after` to fail. End when comparative evidence supports adopting or dropping this validator. |

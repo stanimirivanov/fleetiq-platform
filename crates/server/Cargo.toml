@@ -37,6 +37,7 @@ subtle.workspace = true
 tokio = { workspace = true, features = ["io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
 
 [dev-dependencies]
+fleetiq-postgres-test-support = { path = "../postgres-test-support" }
 indoc.workspace = true
 # Signed real S3 fixture qualification only; no new runtime dependency.
 object_store.workspace = true

@@ -13,7 +13,8 @@ use super::*;
 // own the Hegel property-testing dependency.
 // Linux nightly verification owns rustix for report descriptors and process groups.
 // Test support owns one normal Hegel edge for the shared settings constructor.
-const REVIEWED_EXTERNAL_EDGES: usize = 78;
+// PostgreSQL test support owns SQLx and Tokio for the opt-in fixture lifecycle.
+const REVIEWED_EXTERNAL_EDGES: usize = 80;
 
 #[test]
 fn current_workspace_matches_exact_external_ownership() {

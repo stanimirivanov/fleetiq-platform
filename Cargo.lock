@@ -1230,6 +1230,7 @@ dependencies = [
  "fleetiq-identity",
  "fleetiq-ingestion",
  "fleetiq-metadata",
+ "fleetiq-postgres-test-support",
  "fleetiq-projection",
  "fleetiq-protocol-host",
  "fleetiq-protocol-sdk",
@@ -1237,6 +1238,14 @@ dependencies = [
  "fleetiq-telemetry",
  "indoc",
  "serde_json",
+ "sqlx",
+ "tokio",
+]
+
+[[package]]
+name = "fleetiq-postgres-test-support"
+version = "0.1.0"
+dependencies = [
  "sqlx",
  "tokio",
 ]
@@ -1317,6 +1326,7 @@ dependencies = [
  "fleetiq-ingestion",
  "fleetiq-metadata",
  "fleetiq-postgres",
+ "fleetiq-postgres-test-support",
  "fleetiq-projection",
  "fleetiq-protocol-sdk",
  "fleetiq-semantics",

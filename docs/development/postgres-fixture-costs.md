@@ -16,19 +16,36 @@ with its default local `DATABASE_URL` exported, run the following command.
 Keep other test runs and builds off the host during sampling.
 
 ```bash
-CARGO_PROFILE_TEST_DEBUG=0 SQLX_OFFLINE=true python3 scripts/measure-postgres-fixtures.py
+CARGO_PROFILE_TEST_DEBUG=0 cargo xtask measure-postgres-fixtures
 ```
 
-The [probe](../../scripts/measure-postgres-fixtures.py) instruments a temporary
-`git archive HEAD` using Python 3 and tar. Offline mode uses checked-in SQLx
-query metadata during compilation. Both tests still execute against PostgreSQL.
-Each runs five times, one process at a time. The probe replaces the SQLx test
-attribute in the copy with the equivalent SQLx 0.9.1 lifecycle on a current-thread
-Tokio runtime. Review that lifecycle when upgrading SQLx. Each sample has a
-fresh database. Assertion, migration, pool-close and database-drop errors fail
-the probe. Use only a disposable instance since a failed test can retain its
-database for diagnosis.
+The [Rust command](../../harness/xtask/src/verification/postgres_fixtures.rs)
+requires the exact default Compose URL, pins `PGHOSTADDR` to loopback and
+sets `SQLX_OFFLINE=true` for compilation. It runs the current checkout's two
+ignored measurement tests serially, five pairs in separate worker processes.
+Each worker independently checks the URL and host address. Both ordinary
+`#[sqlx::test]` wrappers still run their shared setup and assertions against
+real PostgreSQL without the harness. The template pilot uses those wrappers.
 
+The [worker](../../crates/postgres-test-support/src/lib.rs) follows SQLx
+0.9.1's `run_test_with_pool` and `setup_test_db` on current-thread Tokio.
+Review these internals on upgrade. Each process uses a probe-specific SQLx
+test path with its process ID because `test_context` drops any previous
+database for that path before creating a fresh one. It runs the embedded
+migrator with `run_direct` and uses SQLx's test pool options. After setup or
+assertion failure the worker still attempts cleanup. A ten-second pool-close
+timeout or a failed `cleanup_test` fails the command and can leave a database.
+Use a disposable instance only. Missing, duplicate or invalid samples and
+unsuccessful workers fail the pass. Discard partial output on any failure.
+
+Standard output retains the original CSV header and target names.
+
+```text
+sample,target,create_us,migrate_us,setup_us,body_us,cleanup_us
+```
+
+Each successful pass contributes one `fixture` row for `probe_tenant_catalog`
+and one for `probe_health`. Diagnostics go to standard error.
 The CSV reports monotonic elapsed microseconds inside the test, excluding build
 and process startup. Creation includes SQLx bookkeeping and stale-name cleanup.
 Migration includes connecting, applying the entire embedded chain and closing
@@ -36,6 +53,35 @@ the migration connection. Setup opens the pool and either seeds an operator and
 three tenants or corrupts a migration checksum. The body runs both pagination
 queries and their assertions or checks liveness and readiness through the router.
 Cleanup closes the pool and drops the database.
+
+Adding the development-only helper changes the lockfile and therefore the
+`fleetiq-replay-policy-2` fingerprint from
+`0944743e21b627bd4a12f7ce02ccc99cd37967d3053a31669b2cd9917d447cd7`
+to `4729df53857e6834fed42db62f33dd467f6944978cd9923ce29fb694fbf81e6f`.
+For [upgrade or rollback](../operations/protocol-replay.md#upgrades-and-compatibility),
+drain sessions or retain their original image with its matching schema ledger.
+Deploy the host and both children together. Replay semantics are unchanged.
+
+### Probe comparison
+
+Before retiring the Python probe in #687, we ran it on `da21b80` and the
+Rust candidate on that same base, in that order. Both used the same idle
+Compose PostgreSQL 18.6 instance, 59 migrations, Rust 1.100.1, offline SQLx
+compilation and test debug level 0. Both returned five serial pairs and left
+the database inventory and empty SQLx test ledger unchanged. Independent
+medians in microseconds exclude compilation and process startup.
+
+| Probe | Scenario | Create | Migrate | Setup | Body | Cleanup |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Python | Pagination | 68,194 | 605,520 | 62,305 | 3,673 | 75,713 |
+| Rust | Pagination | 48,386 | 343,895 | 54,905 | 3,209 | 37,134 |
+| Python | Readiness | 58,753 | 590,425 | 27,561 | 28,257 | 67,336 |
+| Rust | Readiness | 44,608 | 360,874 | 26,807 | 25,440 | 39,149 |
+
+Migration dominated both. Times were already falling during the Python
+runs, so the sequential comparison cannot establish a speedup.
+
+### Original #657 measurements
 
 | Fixture, five passes each | Create ms | Migrate ms | Setup ms | Body ms | Cleanup ms | Total ms |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |

@@ -34,6 +34,9 @@ fn main() -> ExitCode {
                 .map_err(|error| format!("cannot read current directory: {}", error.kind()))
                 .and_then(|root| verification::sql_style::check(&root)),
         ),
+        Ok(cli::Command::MeasurePostgresFixtures) => {
+            verification_result(verification::postgres_fixtures::run())
+        }
         Ok(cli::Command::AppIsolation) => {
             let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
             verification_result(verification::app_isolation(root))
@@ -176,6 +179,7 @@ fn print_usage() {
            cargo xtask secrets --fixtures     Verify the pinned detector against bypasses\n\
            cargo xtask sql-style             Check PostgreSQL formatting in the retention pilot\n\
            cargo xtask app-isolation          Build and test the application without harness/\n\
+           cargo xtask measure-postgres-fixtures  Time disposable local SQLx fixtures\n\
            cargo xtask verify --pre-push      Verify outgoing branch tips from Git hook input\n\
            cargo xtask verify --list          List commands, prerequisites, and tool pins\n\
            cargo xtask verify --stage edit --base REV  Run fast local verification\n\

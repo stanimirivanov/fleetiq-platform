@@ -34,6 +34,7 @@
 | `fleetiq-server` | Composition root | Process configuration, inbound HTTP, and concrete wiring |
 | `fleetiq-teltonika` | Adapter | Bounded vendor wire parser and import-free Teltonika guest |
 | `fleetiq-custom-protocol-example` | Tooling | Import-free, source-built custom protocol guest and authoring example |
+| `fleetiq-postgres-test-support` | Tooling | Local SQLx fixture timing, consumed only by PostgreSQL and server development dependencies |
 | `fleetiq-test-support` | Tooling | Shared Hegel settings, consumed only through development dependencies |
 | `fleetiq-xtask` | Tooling | Repository checks that do not enter production binaries |
 
@@ -221,6 +222,19 @@ redirected writes and process-group signals bound timed-out descendants.
 The standard library alone lacks these operations. The independent harness
 lockfile and supply-chain gate cover updates and advisories. Remove this edge
 when equivalent safe standard APIs cover both operations or the runner retires.
+
+## SQLx fixture measurements
+
+The unpublished [fixture helper](../../crates/postgres-test-support/src/lib.rs)
+keeps the SQLx test lifecycle in one place without importing the harness or
+linking database support into property tests. The two integration suites supply
+their own migrator and scenarios. The helper reuses locked SQLx 0.9.1
+(MIT or Apache-2.0) with the workspace PostgreSQL, migration, macros,
+BigDecimal, Tokio runtime and Rustls features, and Tokio 1.54.2 (MIT) with
+`rt` and `time`. Both follow the existing workspace update and supply-chain
+checks. Review SQLx test internals on upgrades. Retiring the
+[measurement command](../development/postgres-fixture-costs.md#fixture-phases)
+removes the helper, two development edges and corresponding policy entries.
 
 ## Changing dependencies
 
