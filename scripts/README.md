@@ -28,15 +28,13 @@ manually. The guards check coverage and links.
 
 ## Bootstrap trusted tools
 
-Contributors and CI use these **harness** installers before their respective
-checks. They need public HTTPS, verify pinned archives before use and fail on
-download, checksum, extraction or version errors. Neither has a standalone
-installer suite.
+Contributors and CI use the Gitleaks installer before secret scanning.
+For SQL formatting, use [the Rust installer](../docs/development/harness.md#sql-formatting)
+with `cargo xtask install-pgformatter`.
 
 | File | Command and prerequisites | Effect and verification |
 |---|---|---|
 | [install-gitleaks.mjs](install-gitleaks.mjs) | `node scripts/install-gitleaks.mjs` on Linux x64 or arm64 with tar | Installs the independent scanner in `target/tools/gitleaks`. The [secret sensor](../docs/development/harness-protection.md) probes its version and `cargo xtask secrets --fixtures` checks detection. |
-| [install-pgformatter.sh](install-pgformatter.sh) | `bash scripts/install-pgformatter.sh` with curl, sha256sum, tar and Perl | Installs selected Perl files in `target/tools/pgformatter` for native SQL formatting. [SQL style](../docs/development/harness.md#sql-formatting) checks the version. Harness CI tests check setup order. |
 
 ## Check contracts and models
 

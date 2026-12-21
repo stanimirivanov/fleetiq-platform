@@ -25,6 +25,7 @@ pub(super) enum Command {
         fail_fixture: bool,
     },
     SqlStyle,
+    InstallPgFormatter,
     Fizzbee,
     VerifyList,
     VerifyPrePush,
@@ -60,6 +61,7 @@ pub(super) fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Comma
         }),
         ["secrets", "--fixtures"] => Ok(Command::SecretFixtures),
         ["sql-style"] => Ok(Command::SqlStyle),
+        ["install-pgformatter"] => Ok(Command::InstallPgFormatter),
         ["fizzbee"] => Ok(Command::Fizzbee),
         ["app-isolation"] => Ok(Command::AppIsolation),
         #[cfg(unix)]

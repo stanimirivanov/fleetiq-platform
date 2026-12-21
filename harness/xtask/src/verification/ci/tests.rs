@@ -352,7 +352,7 @@ fn rust_static_installs_pinned_pgformatter_before_running_its_gate() {
     let steps = workflow["jobs"]["rust-static"]["steps"].as_vec().unwrap();
     let install = steps
         .iter()
-        .position(|step| step["run"].as_str() == Some("bash scripts/install-pgformatter.sh"));
+        .position(|step| step["run"].as_str() == Some("cargo xtask install-pgformatter"));
     let verify = steps
         .iter()
         .position(|step| step["run"].as_str() == Some("cargo xtask verify --group rust-static"));

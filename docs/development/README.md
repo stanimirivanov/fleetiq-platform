@@ -123,7 +123,8 @@ cargo xtask repository
 cargo xtask architecture
 ```
 
-Then run the complete database-backed Rust gate from
+Install the [SQL formatter](harness.md#sql-formatting) with
+`cargo xtask install-pgformatter`, then run the database-backed Rust gate from
 [CONTRIBUTING.md](../../CONTRIBUTING.md#verification). The
 [verification runner](verification.md) coordinates that acceptance
 gate and writes fresh metadata-only reports. Focused groups do not replace the

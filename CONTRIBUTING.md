@@ -58,7 +58,7 @@ cargo xtask architecture
 ```
 
 Install the [pinned SQL formatter](docs/development/harness.md#sql-formatting)
-with `bash scripts/install-pgformatter.sh` before running acceptance.
+with `cargo xtask install-pgformatter` before running acceptance.
 
 Before handoff, run the complete Rust acceptance gate with `DATABASE_URL`
 pointing to the fully migrated supported PostgreSQL database:

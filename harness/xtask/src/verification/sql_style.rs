@@ -1,5 +1,7 @@
 //! PostgreSQL formatting in Git-tracked Rust source.
 
+mod install;
+pub(crate) use install::install;
 mod source;
 
 use std::{
@@ -14,7 +16,7 @@ use crate::migrations::git;
 use source::{Queries, Query};
 
 const CONFIG: &str = "harness/sql-style/pg_format.conf";
-const FORMATTER: &str = "target/tools/pgformatter/pg_format";
+const FORMATTER: &str = "target/tools/pgformatter";
 pub(super) const VERSION: &str = "5.11";
 
 pub(crate) fn check(root: &Path) -> Result<(), String> {
@@ -66,10 +68,10 @@ pub(crate) fn check(root: &Path) -> Result<(), String> {
     }
 }
 
-fn formatter(root: &Path) -> Command {
+fn formatter(root: &Path, directory: &Path) -> Command {
     let mut command = Command::new("perl");
     command
-        .arg(root.join(FORMATTER))
+        .arg(directory.join("pg_format"))
         .current_dir(root)
         .env_remove("PERL5OPT")
         .env_remove("PERL5LIB")
@@ -78,7 +80,11 @@ fn formatter(root: &Path) -> Command {
 }
 
 pub(super) fn version(root: &Path) -> Result<String, String> {
-    let output = formatter(root).arg("--version").output();
+    probe(root, &root.join(FORMATTER))
+}
+
+fn probe(root: &Path, directory: &Path) -> Result<String, String> {
+    let output = formatter(root, directory).arg("--version").output();
     if let Ok(output) = output
         && output.status.success()
         && std::str::from_utf8(&output.stdout)
@@ -89,12 +95,12 @@ pub(super) fn version(root: &Path) -> Result<String, String> {
         return Ok(VERSION.to_owned());
     }
     Err(format!(
-        "pgFormatter {VERSION} is required; run bash scripts/install-pgformatter.sh"
+        "pgFormatter {VERSION} is required; run cargo xtask install-pgformatter"
     ))
 }
 
 fn format_sql(root: &Path, actual: &str) -> Result<String, String> {
-    let mut child = formatter(root)
+    let mut child = formatter(root, &root.join(FORMATTER))
         .args(["--no-rcfile", "--config", CONFIG, "-"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

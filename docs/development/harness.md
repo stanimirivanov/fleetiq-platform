@@ -262,12 +262,26 @@ Install the checksummed PostgreSQL formatter and run the database-independent
 workspace check from the repository root.
 
 ```bash
-bash scripts/install-pgformatter.sh
+cargo xtask install-pgformatter
 cargo xtask verify --group sql-style
 ```
 
-The installer uses Bash, curl, GNU tar and coreutils, and Perl. It keeps
-pgFormatter 5.11 under ignored `target/tools/`. The Rust static CI job installs
+The installer needs curl, GNU tar and Perl. It downloads pgFormatter 5.11
+over HTTPS with a 4 MiB limit, up to five HTTPS redirects and a 60-second
+timeout per attempt. It retries transient network failures twice. After
+checking the archive SHA-256, it extracts only the script and three Perl
+modules into a private directory under ignored `target/tools/`. It verifies
+the files and probes the version before publishing `target/tools/pgformatter`.
+System Perl stays unchanged.
+
+Repeat runs check the same file hashes and version offline. The installer
+refuses symlinks and preserves existing installations on failure. Inspect
+the reported path before moving an obsolete directory or the link itself
+aside. Leave the link target intact, then rerun the installer. When updating
+the version, review both the archive and extracted file checksums in the
+[installer](../../harness/xtask/src/verification/sql_style/install.rs).
+
+The Rust static CI job installs
 the same version and selects the same catalogue entry. Local acceptance runs
 it too. See the [tool release](https://github.com/darold/pgFormatter/releases/tag/v5.11)
 and [checked-in configuration](../../harness/sql-style/pg_format.conf).

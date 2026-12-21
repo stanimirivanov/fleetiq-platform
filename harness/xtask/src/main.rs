@@ -29,6 +29,11 @@ fn main() -> ExitCode {
         Ok(cli::Command::Migrations { base }) => run_migration_check(&base),
         Ok(cli::Command::Secrets { base }) => run_secrets_check(base.as_deref()),
         Ok(cli::Command::SecretFixtures) => run_secret_fixtures(),
+        Ok(cli::Command::InstallPgFormatter) => verification_result(
+            env::current_dir()
+                .map_err(|error| format!("cannot read current directory: {}", error.kind()))
+                .and_then(|root| verification::sql_style::install(&root)),
+        ),
         Ok(cli::Command::SqlStyle) => verification_result(
             env::current_dir()
                 .map_err(|error| format!("cannot read current directory: {}", error.kind()))
@@ -185,6 +190,7 @@ fn print_usage() {
            cargo xtask migrations --base REV  Protect published migrations\n\
            cargo xtask secrets [--base REV]   Scan files, index, and optional incoming history\n\
            cargo xtask secrets --fixtures     Verify the pinned detector against bypasses\n\
+           cargo xtask install-pgformatter    Install the checksum-pinned SQL formatter\n\
            cargo xtask sql-style             Check PostgreSQL formatting in the retention pilot\n\
            cargo xtask fizzbee                Check bounded models with pinned FizzBee\n\
            cargo xtask app-isolation          Build and test the application without harness/\n\

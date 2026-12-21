@@ -124,6 +124,13 @@ pub(super) struct Scratch(pub(super) PathBuf);
 
 impl Scratch {
     pub(super) fn create(purpose: &str) -> Result<Self, String> {
+        let parent = std::env::temp_dir()
+            .canonicalize()
+            .map_err(|_| "could not resolve the temporary directory")?;
+        Self::create_in(&parent, purpose)
+    }
+
+    pub(super) fn create_in(parent: &Path, purpose: &str) -> Result<Self, String> {
         let stamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_err(|_| "could not name the isolation directory")?;
@@ -132,10 +139,7 @@ impl Scratch {
             std::process::id(),
             stamp.as_nanos()
         );
-        let directory = std::env::temp_dir()
-            .canonicalize()
-            .map_err(|_| "could not resolve the temporary directory")?
-            .join(name);
+        let directory = parent.join(name);
         let mut builder = fs::DirBuilder::new();
         #[cfg(unix)]
         {

@@ -6,6 +6,7 @@
 pub(crate) mod catalogue;
 pub(crate) mod ci;
 mod coverage;
+mod download;
 mod evidence;
 pub(crate) mod fizzbee;
 mod isolation;
