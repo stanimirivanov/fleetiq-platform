@@ -8,7 +8,12 @@ const REPO: &str = "stanimirivanov/fleetiq-platform";
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let recording: Json = serde_json::from_reader(io::stdin().lock())?;
-    println!("{}", serde_json::to_string(&verify(&recording)?)?);
+    let output = match verify(&recording) {
+        Ok(evidence) => evidence,
+        Err(Rejected(category)) => json!({"denied": category}),
+        Err(Failure::Operational(error)) => return Err(error.into()),
+    };
+    println!("{}", serde_json::to_string(&output)?);
     Ok(())
 }
 
@@ -108,30 +113,60 @@ fn digest(bytes: &[u8]) -> String {
     format!("sha256:{}", encode(&Sha256::digest(bytes)))
 }
 
-fn blob(desc: &Json) -> Option<Json> {
-    let id = desc["digest"].as_str()?.strip_prefix("sha256:")?;
-    (id.len() == 64 && hex(id)).then_some(())?;
-    let path = format!("layout/blobs/sha256/{id}");
-    let meta = fs::symlink_metadata(&path).ok()?;
-    (meta.is_file() && meta.len() == desc["size"] && meta.len() <= 32 * 1024 * 1024)
-        .then_some(())?;
-    let bytes = fs::read(path).ok()?;
-    (digest(&bytes) == desc["digest"]).then_some(())?;
-    serde_json::from_slice(&bytes).ok()
+enum Failure {
+    Rejected(&'static str),
+    Operational(io::Error),
 }
 
-fn artifact(index: &Json, q: &Json) -> Option<()> {
-    let [root] = index["manifests"].as_array()?.as_slice() else {
-        return None;
+use Failure::Rejected;
+
+impl From<io::Error> for Failure {
+    fn from(error: io::Error) -> Self {
+        Self::Operational(error)
+    }
+}
+
+fn blob(desc: &Json) -> Result<Json, Failure> {
+    let id = desc["digest"]
+        .as_str()
+        .and_then(|v| v.strip_prefix("sha256:"))
+        .ok_or(Rejected("descriptor"))?;
+    (id.len() == 64 && hex(id))
+        .then_some(())
+        .ok_or(Rejected("artifact"))?;
+    let path = format!("layout/blobs/sha256/{id}");
+    let meta = fs::symlink_metadata(&path)?;
+    (meta.is_file() && meta.len() == desc["size"] && meta.len() <= 32 * 1024 * 1024)
+        .then_some(())
+        .ok_or(Rejected("artifact"))?;
+    let bytes = fs::read(path)?;
+    (digest(&bytes) == desc["digest"])
+        .then_some(())
+        .ok_or(Rejected("artifact"))?;
+    Ok(serde_json::from_slice(&bytes).map_err(io::Error::from)?)
+}
+
+fn artifact(index: &Json, q: &Json) -> Result<(), Failure> {
+    let [root] = index["manifests"]
+        .as_array()
+        .ok_or(Rejected("artifact"))?
+        .as_slice()
+    else {
+        return Err(Rejected("artifact"));
     };
     let inner = &blob(root)?;
-    let descriptors = inner["manifests"].as_array()?;
-    let image = descriptors.iter().find(|d| {
-        nested(d, "/platform")["os"] == "linux" && nested(d, "/platform")["architecture"] == "amd64"
-    })?;
-    let att = descriptors.iter().find(|d| {
-        nested(d, "/annotations")["vnd.docker.reference.type"] == "attestation-manifest"
-    })?;
+    let descriptors = inner["manifests"].as_array().ok_or(Rejected("artifact"))?;
+    let image = descriptors
+        .iter()
+        .find(|d| {
+            nested(d, "/platform")["os"] == "linux"
+                && nested(d, "/platform")["architecture"] == "amd64"
+        })
+        .ok_or(Rejected("artifact"))?;
+    let att = descriptors
+        .iter()
+        .find(|d| nested(d, "/annotations")["vnd.docker.reference.type"] == "attestation-manifest")
+        .ok_or(Rejected("artifact"))?;
     let manifest = &blob(image)?;
     let config = &blob(&manifest["config"])?;
     let runtime = &config["config"];
@@ -151,43 +186,74 @@ fn artifact(index: &Json, q: &Json) -> Option<()> {
         && runtime["Cmd"] == json!(["serve", "--check-schema"])
         && nested(runtime, "/Labels")["org.opencontainers.image.revision"] == *revision
         && nested(runtime, "/Labels")["org.opencontainers.image.source"] == source)
-        .then_some(())?;
-    let subject = image["digest"].as_str()?.strip_prefix("sha256:")?;
-    let mut runtime_sbom = false;
+        .then_some(())
+        .ok_or(Rejected("artifact"))?;
+    let subject = image["digest"]
+        .as_str()
+        .and_then(|v| v.strip_prefix("sha256:"))
+        .ok_or(Rejected("descriptor"))?;
+    let mut runtime_sbom = None;
     let mut builder = false;
-    let mut provenance = false;
-    for layer in blob(att)?.get("layers")?.as_array()? {
-        let stmt = &blob(layer)?;
-        stmt["subject"]
-            .as_array()?
-            .iter()
-            .find(|s| nested(s, "/digest")["sha256"] == subject)?;
-        let p = &stmt["predicate"];
-        if stmt["predicateType"] == "https://slsa.dev/provenance/v1" {
-            let vcs = &nested(p, "/runDetails/metadata/buildkit_metadata")["vcs"];
-            provenance = layer["digest"] == nested(q, "/provenance")["digest"]
-                && vcs["revision"] == *revision
-                && vcs["source"] == format!("{source}.git");
-        } else if stmt["predicateType"] == "https://spdx.dev/Document" {
-            let packages = p["packages"].as_array()?;
-            let has = |prefix| {
-                packages
+    let mut provenance = None;
+    let attestation = &blob(att)?;
+    for layer in attestation["layers"]
+        .as_array()
+        .ok_or(Rejected("artifact"))?
+    {
+        let stmt = blob(layer)?;
+        if !nested(&stmt, "/subject")
+            .as_array()
+            .is_some_and(|subjects| {
+                subjects
                     .iter()
-                    .filter_map(|v| v["externalRefs"].as_array())
-                    .flatten()
-                    .any(|v| {
-                        v["referenceLocator"]
-                            .as_str()
-                            .is_some_and(|s| s.starts_with(prefix))
-                    })
-            };
-            runtime_sbom |= p["name"] == "sbom"
-                && layer["digest"] == nested(q, "/sbom")["digest"]
-                && has("pkg:deb/debian/");
-            builder |= p["name"] == "sbom-builder" && has("pkg:cargo/");
+                    .any(|s| nested(s, "/digest")["sha256"] == subject)
+            })
+        {
+            return Err(Rejected("subject"));
+        }
+        let p = nested(&stmt, "/predicate");
+        if nested(&stmt, "/predicateType") == "https://slsa.dev/provenance/v1" {
+            provenance.get_or_insert((layer, stmt));
+        } else if nested(&stmt, "/predicateType") == "https://spdx.dev/Document" {
+            if p["name"] == "sbom" {
+                runtime_sbom.get_or_insert((layer, stmt));
+            } else if p["name"] == "sbom-builder" {
+                builder |= has_package(p, "pkg:cargo/");
+            }
         }
     }
-    (runtime_sbom && builder && provenance).then_some(())
+    let (sbom_layer, sbom) = runtime_sbom.ok_or(Rejected("sbom"))?;
+    if !builder || !has_package(nested(&sbom, "/predicate"), "pkg:deb/debian/") {
+        return Err(Rejected("sbom"));
+    }
+    let (prov_layer, prov) = provenance.ok_or(Rejected("provenance"))?;
+    let vcs = nested(
+        &prov,
+        "/predicate/runDetails/metadata/buildkit_metadata/vcs",
+    );
+    if vcs["revision"] != *revision || vcs["source"] != format!("{source}.git") {
+        return Err(Rejected("provenance"));
+    }
+    if sbom_layer["digest"] != nested(q, "/sbom")["digest"]
+        || prov_layer["digest"] != nested(q, "/provenance")["digest"]
+    {
+        return Err(Rejected("detached"));
+    }
+    Ok(())
+}
+
+fn has_package(predicate: &Json, prefix: &str) -> bool {
+    predicate["packages"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v["externalRefs"].as_array())
+        .flatten()
+        .any(|v| {
+            v["referenceLocator"]
+                .as_str()
+                .is_some_and(|s| s.starts_with(prefix))
+        })
 }
 
 fn scan_ok(scan: &Json, scanner: &Json, config: &Json, now: i64) -> Option<()> {
@@ -219,9 +285,9 @@ fn scan_ok(scan: &Json, scanner: &Json, config: &Json, now: i64) -> Option<()> {
     .then_some(())
 }
 
-fn verify(r: &Json) -> io::Result<Option<Json>> {
+fn verify(r: &Json) -> Result<Json, Failure> {
     let Some(ci) = eligible(r) else {
-        return Ok(None);
+        return Err(Rejected("authorization"));
     };
     let read = |path| -> io::Result<Json> { Ok(serde_json::from_slice(&fs::read(path)?)?) };
     let q = &read("reports/qualification.json")?;
@@ -245,10 +311,10 @@ fn verify(r: &Json) -> io::Result<Option<Json>> {
         || q["source"] != r["source"]
         || nested(q, "/source")["dirty"] != false
         || nested(q, "/source")["repository"] != REPO
-        || artifact(&read("layout/index.json")?, q).is_none()
     {
-        return Ok(None);
+        return Err(Rejected("qualification"));
     }
+    artifact(&read("layout/index.json")?, q)?;
     for name in ["inventory", "scan", "sbom", "provenance"] {
         let file = if name == "inventory" {
             "migrations"
@@ -261,7 +327,7 @@ fn verify(r: &Json) -> io::Result<Option<Json>> {
                 .and_then(Json::as_str)
                 .unwrap_or_default()
         {
-            return Ok(None);
+            return Err(Rejected("report"));
         }
     }
     // This corpus has exactly one source migration.
@@ -275,15 +341,18 @@ fn verify(r: &Json) -> io::Result<Option<Json>> {
         || inventory["checksum_algorithm"] != "sha384"
         || inventory["migrations"]
             != json!([{"version":"1","description":"create example","checksum":checksum}])
-        || r["now"]
-            .as_i64()
-            .and_then(|now| scan_ok(&scan, &scanner, &nested(q, "/image")["config"], now))
-            .is_none()
     {
-        return Ok(None);
+        return Err(Rejected("inventory"));
     }
-    Ok(Some(
+    if r["now"]
+        .as_i64()
+        .and_then(|now| scan_ok(&scan, &scanner, &nested(q, "/image")["config"], now))
+        .is_none()
+    {
+        return Err(Rejected("scan"));
+    }
+    Ok(
         json!({"ci":ci,"tree":nested(r, "/tested/tree")["sha"],"image":q["image"],"inventory":q["inventory"],
         "scan":q["scan"],"sbom":q["sbom"],"provenance":q["provenance"]}),
-    ))
+    )
 }
