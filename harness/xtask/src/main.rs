@@ -39,6 +39,9 @@ fn main() -> ExitCode {
                 .map_err(|error| format!("cannot read current directory: {}", error.kind()))
                 .and_then(|root| verification::sql_style::check(&root)),
         ),
+        Ok(cli::Command::MeasureRustCache(pairs)) => {
+            verification_result(verification::rust_cache::run(&pairs))
+        }
         Ok(cli::Command::MeasurePostgresFixtures) => {
             verification_result(verification::postgres_fixtures::run())
         }
@@ -194,6 +197,7 @@ fn print_usage() {
            cargo xtask sql-style             Check PostgreSQL formatting in the retention pilot\n\
            cargo xtask fizzbee                Check bounded models with pinned FizzBee\n\
            cargo xtask app-isolation          Build and test the application without harness/\n\
+           cargo xtask measure-rust-cache RUN_ID/ATTEMPT …  Read hosted Rust CI measurements\n\
            cargo xtask measure-postgres-fixtures  Time disposable local SQLx fixtures\n\
            cargo xtask pilot-postgres-templates [--fail-fixture]  Compare private clones on Unix\n\
            cargo xtask verify --pre-push      Verify outgoing branch tips from Git hook input\n\

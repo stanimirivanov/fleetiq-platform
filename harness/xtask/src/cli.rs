@@ -20,6 +20,7 @@ pub(super) enum Command {
     SecretFixtures,
     AppIsolation,
     MeasurePostgresFixtures,
+    MeasureRustCache(Vec<crate::verification::rust_cache::Attempt>),
     #[cfg(unix)]
     PilotPostgresTemplates {
         fail_fixture: bool,
@@ -70,6 +71,11 @@ pub(super) fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Comma
                 fail_fixture: fields.len() == 2,
             })
         }
+        ["measure-rust-cache", pairs @ ..] if !pairs.is_empty() => pairs
+            .iter()
+            .map(|pair| pair.parse())
+            .collect::<Result<_, _>>()
+            .map(Command::MeasureRustCache),
         ["measure-postgres-fixtures"] => Ok(Command::MeasurePostgresFixtures),
         ["verify", "--list"] => Ok(Command::VerifyList),
         ["verify", "--pre-push"] => Ok(Command::VerifyPrePush),
@@ -263,6 +269,18 @@ mod tests {
             vec!["verify", "--group", "commit"],
         ] {
             assert_eq!(parse(arguments(&input)), Err(()));
+        }
+    }
+
+    #[test]
+    fn measurement_requires_explicit_positive_run_attempt_pairs() {
+        let command = "measure-rust-cache";
+        assert!(parse(arguments(&[command, "1/1", "99/2"])).is_ok());
+        assert!(parse(arguments(&[command])).is_err());
+        for argument in [
+            "42", "--help", "1/0", "0/2", "1/2/3", "1/+2", "1/3?x", "1/2\n",
+        ] {
+            assert!(parse(arguments(&[command, "1/1", argument])).is_err());
         }
     }
 

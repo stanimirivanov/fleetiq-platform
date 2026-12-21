@@ -61,7 +61,7 @@ Producers, both slices and verifiers cost 19,628 seconds. The unsplit archive
 controls added 9,065 seconds to the experiment alone. The unchanged
 [main warm-up](https://github.com/stanimirivanov/fleetiq-platform/actions/runs/50461032985)
 missed both caches and took 763 application plus 276 static runner seconds
-(`node scripts/measure-rust-cache.mjs 50461032985/1`). Charge those 1,039
+(`cargo xtask measure-rust-cache 50461032985/1`). Charge those 1,039
 seconds once per policy across all ten pairs. Full commands cost 211.57
 runner minutes versus 344.45 for the candidate. The actual experiment used
 689.78 minutes including both controls and one warm-up.

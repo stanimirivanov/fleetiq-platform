@@ -17,7 +17,8 @@ use super::*;
 // Unix template supervision owns signal-hook to drain children before cleanup.
 // The Unix pilot also owns indoc for multiline PostgreSQL statements.
 // FizzBee uses serde to reject duplicate evidence fields before conversion.
-const REVIEWED_EXTERNAL_EDGES: usize = 83;
+// Hosted CI measurements own time for timestamps and regex for fixed log patterns.
+const REVIEWED_EXTERNAL_EDGES: usize = 85;
 
 #[test]
 fn current_workspace_matches_exact_external_ownership() {

@@ -1,4 +1,6 @@
 import test from "node:test";
+import { readFileSync } from "node:fs";
+import { prCheckout } from "../../ci-checkout.mjs";
 import assert from "node:assert/strict";
 import {
   validateRequest,
@@ -182,5 +184,14 @@ test("legacy run names cannot rescue missing or inconsistent checkout evidence",
     assert.throws(() => validateMergedCi(pulls, { workflow_runs: [passed] }, revision, {
       jobs: [{ ...legacyJob, ...change }], total_count: 1,
     }));
+  }
+});
+
+test("publication checkout agrees with the shared measurement examples", () => {
+  const fixtures = JSON.parse(readFileSync(new URL("../../tests/ci-checkout.json", import.meta.url), "utf8"));
+  for (const { label, title, jobs, testedSha } of fixtures.cases) {
+    const run = { ...fixtures.run, display_title: title };
+    const evidence = prCheckout(run, jobs.map(job => ({ ...fixtures.job, ...job })));
+    assert.equal(evidence?.sha ?? null, testedSha, label);
   }
 });

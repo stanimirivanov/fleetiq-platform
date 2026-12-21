@@ -262,11 +262,21 @@ listed no advisories for either package. Remove the edge when the pilot
 retires or equivalent safe standard APIs are available.
 
 The FizzBee verifier in `fleetiq-xtask` directly uses the already locked
-serde 1.0.230 (`std` only, MIT or Apache-2.0) to inspect object members before
+serde 1.0.230 (`std` and `derive`, MIT or Apache-2.0) to inspect object members before
 serde_json maps discard duplicate keys. The crates.io index records its
 release on 2026-12-08. The RustSec snapshot above lists no serde advisory.
 Remove this direct edge if serde_json supports rejecting duplicate keys
 recursively during value decoding.
+
+Hosted Rust measurements in `fleetiq-xtask` use serde derives for the
+GitHub metadata subset, time 0.3.55 (`parsing` only) for RFC 3339 timestamps,
+and regex 1.13.2 (`std` only) for fixed Cargo, Nextest and cache patterns.
+Both additional crates use MIT or Apache-2.0 licensing. The RustSec
+snapshot above lists no applicable vulnerability or maintenance warning
+for these versions. The standard library lacks RFC 3339 parsing, and
+maintaining a custom timestamp parser or invoking JavaScript for matching
+would complicate this read-only command. Remove these edges when hosted
+measurement retires or structured timing data replaces the logs.
 
 ## Changing dependencies
 

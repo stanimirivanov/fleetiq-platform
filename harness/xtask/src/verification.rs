@@ -19,6 +19,7 @@ pub(crate) mod postgres_fixtures;
 mod pre_push;
 mod process;
 mod runner;
+pub(crate) mod rust_cache;
 pub(crate) mod sql_style;
 
 pub(crate) use catalogue::Group;
