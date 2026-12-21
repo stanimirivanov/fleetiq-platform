@@ -266,12 +266,12 @@ completion or found a vulnerability.
 ### FizzBee prerequisites and offline setup
 
 The T1 FizzBee group uses the pinned Rust toolchain and Git for the verification
-runner. The bounded models run on Linux x86-64 with Node.js 24, GNU tar and
-Python 3 on `PATH`. The pinned parser launches `python3` through
-`/usr/bin/env`. The runner checks the host and tools before starting the model
-check. The deterministic checker-output fixtures need only Node.js 24.
+runner. The bounded models run on Linux x86-64 with GNU tar and Python 3 on
+`PATH`. The external checker launches `python3` through `/usr/bin/env`. Rust
+checker-output fixtures run first and also belong to the ordinary locked
+harness tests. They need no network access or installed checker.
 
-The model check downloads `fizzbee-v0.5.4-linux_x86.tar.gz` from the official
+The model check uses curl to download `fizzbee-v0.5.4-linux_x86.tar.gz` from the official
 release into temporary storage. For offline checker use, set
 `FIZZBEE_ARCHIVE` to a local copy of that asset before running the group. In
 both cases the runner verifies the same pinned SHA-256 before extraction and
@@ -421,7 +421,7 @@ or rolling a Dependabot proposal back. Ordinary checks never repair policy.
 |:--|:--|
 | Architecture policy | Rust and Git run CI, repository, and architecture policy checks before Node 24 installs checksum-verified Gitleaks |
 | OpenAPI contract | Rust, Git, pinned pnpm, Node 24, and locked local Redocly installation |
-| FizzBee model checks | Pinned Rust, Git and Node 24 with Ubuntu GNU tar and Python 3 checked before running the checksum-verified FizzBee v0.5.4 release |
+| FizzBee model checks | Pinned Rust, Git, curl, Ubuntu GNU tar and Python 3 checked before running the checksum-verified FizzBee v0.5.4 release |
 | Supply-chain policy | Rust and the inventoried cargo-deny/cargo-machete versions; no Node or npm setup |
 | Rust static checks | `cargo xtask verify --group rust-static` runs Rust and workspace SQL formatting, SQLx metadata, Clippy and rustdoc across their existing scopes |
 | Rust application tests | `cargo xtask verify --group rust-tests` runs full Nextest and application doctests and retains the existing measurement artifacts |

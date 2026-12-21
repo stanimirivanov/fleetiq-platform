@@ -29,6 +29,7 @@ pub(super) fn probe(root: &Path, tool: Tool) -> Result<String, String> {
         Tool::Mutants => ("cargo", &["mutants", "--version"]),
         Tool::Node => ("node", &["--version"]),
         Tool::Pnpm => ("pnpm", &["--version"]),
+        Tool::Curl => ("curl", &["--disable", "--version"]),
         Tool::Tar => ("tar", &["--version"]),
         Tool::Python => ("python3", &["--version"]),
         Tool::PgFormatter => return super::super::sql_style::version(root),
@@ -65,6 +66,7 @@ fn probe_command(command: &mut Command, tool: Tool) -> Result<String, String> {
 /// subprocess diagnostics, credentials, and environment values stay out.
 fn parse_version(tool: Tool, value: &str) -> Option<&str> {
     let value = match tool {
+        Tool::Curl => value.lines().next()?.strip_prefix("curl ")?,
         Tool::Tar => value.lines().next()?.strip_prefix("tar (GNU tar) ")?,
         Tool::Python => value.lines().next()?.strip_prefix("Python ")?,
         _ => value,
@@ -84,7 +86,7 @@ fn parse_version(tool: Tool, value: &str) -> Option<&str> {
 
 fn version_matches(tool: Tool, version: &str) -> bool {
     match tool {
-        Tool::Git | Tool::Tar => true,
+        Tool::Git | Tool::Tar | Tool::Curl => true,
         Tool::Node | Tool::Python => version.split('.').next() == Some(tool.expected()),
         _ => version == tool.expected(),
     }
@@ -134,6 +136,10 @@ mod tests {
             None
         );
         assert_eq!(parse_version(Tool::Python, "Python 3.14.4"), Some("3.14.4"));
+        assert_eq!(
+            parse_version(Tool::Curl, "curl 8.19.0 (x86_64-pc-linux-gnu)"),
+            Some("8.19.0")
+        );
         assert!(version_matches(Tool::Python, "3.14.4"));
         assert!(!version_matches(Tool::Python, "2.7.18"));
     }

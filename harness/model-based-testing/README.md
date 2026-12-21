@@ -53,8 +53,8 @@ to rule out disallowed states and changes throughout that exploration.
 
 ## Run the checks and read the results
 
-Use Linux x86-64 with the repository's Rust toolchain, Git, Node.js 24, GNU
-tar and Python 3. The runner downloads the pinned FizzBee v0.5.4 archive and
+Use Linux x86-64 with the repository's Rust toolchain, Git, GNU tar and
+Python 3. The Rust runner uses curl to download the FizzBee v0.5.4 archive and
 checks its SHA-256. For offline checker use, point `FIZZBEE_ARCHIVE` at a local
 copy of the same archive.
 [Prerequisites and offline setup](../../docs/development/verification.md#fizzbee-prerequisites-and-offline-setup)
@@ -87,9 +87,10 @@ fizzbee: passed
 FizzBee v0.5.4 can return exit code zero even when it reports an unreachable
 witness. The FleetIQ runner requires explicit checker success and checks for
 failure diagnostics. It also checks the witness names in the parsed model and
-requires positive evidence for each name in the explored state graph.
-[Runner](../../scripts/check-fizzbee.mjs) and
-[evidence checks](../../scripts/fizzbee-evidence.mjs).
+requires a positive boolean at a yield node for each name. The complete graph
+must match the checker’s reported valid node and unique state counts.
+[Runner](../xtask/src/verification/fizzbee.rs) and
+[evidence checks](../xtask/src/verification/fizzbee/evidence.rs).
 
 ## Exact-version alert acknowledgement
 

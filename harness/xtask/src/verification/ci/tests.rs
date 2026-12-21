@@ -269,6 +269,11 @@ fn fizzbee_checks_run_independently_on_pull_requests() {
     assert!(job["services"].is_badvalue());
     assert!(job["permissions"].is_badvalue());
     let steps = job["steps"].as_vec().unwrap();
+    assert!(!steps.iter().any(|step| {
+        step["uses"]
+            .as_str()
+            .is_some_and(|action| action.starts_with("actions/setup-node@"))
+    }));
     let command = steps
         .iter()
         .find(|step| step["run"].as_str() == Some("cargo xtask verify --group fizzbee"))
