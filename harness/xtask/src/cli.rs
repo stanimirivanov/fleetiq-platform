@@ -20,6 +20,10 @@ pub(super) enum Command {
     SecretFixtures,
     AppIsolation,
     MeasurePostgresFixtures,
+    #[cfg(unix)]
+    PilotPostgresTemplates {
+        fail_fixture: bool,
+    },
     SqlStyle,
     VerifyList,
     VerifyPrePush,
@@ -56,6 +60,12 @@ pub(super) fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Comma
         ["secrets", "--fixtures"] => Ok(Command::SecretFixtures),
         ["sql-style"] => Ok(Command::SqlStyle),
         ["app-isolation"] => Ok(Command::AppIsolation),
+        #[cfg(unix)]
+        ["pilot-postgres-templates"] | ["pilot-postgres-templates", "--fail-fixture"] => {
+            Ok(Command::PilotPostgresTemplates {
+                fail_fixture: fields.len() == 2,
+            })
+        }
         ["measure-postgres-fixtures"] => Ok(Command::MeasurePostgresFixtures),
         ["verify", "--list"] => Ok(Command::VerifyList),
         ["verify", "--pre-push"] => Ok(Command::VerifyPrePush),

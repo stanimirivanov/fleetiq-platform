@@ -1,11 +1,19 @@
 //! Opt-in local timings, independent of the verification catalogue.
 
+#[cfg(unix)]
+pub(crate) mod pilot;
+
 const LOCAL: &str = "postgres://fleetiq:fleetiq-local-only@127.0.0.1:55432/fleetiq";
 
-pub(crate) fn run() -> Result<(), String> {
+fn require_local() -> Result<(), String> {
     if std::env::var("DATABASE_URL").as_deref() != Ok(LOCAL) {
         return Err("use the disposable local Compose database on port 55432".into());
     }
+    Ok(())
+}
+
+pub(crate) fn run() -> Result<(), String> {
+    require_local()?;
     println!("sample,target,create_us,migrate_us,setup_us,body_us,cleanup_us");
     for pass in 1..=5 {
         let output = std::process::Command::new("cargo")

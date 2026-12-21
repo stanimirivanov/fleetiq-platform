@@ -11,10 +11,87 @@ use std::{
 use sqlx::{
     ConnectOptions, Connection, PgPool, Postgres,
     migrate::Migrator,
+    postgres::{PgConnectOptions, PgPoolOptions},
     testing::{TestArgs, TestSupport},
 };
 
 type TestResult = Result<(), Box<dyn Error>>;
+
+const LOCAL: &str = "postgres://fleetiq:fleetiq-local-only@127.0.0.1:55432/fleetiq";
+
+fn require_local() -> TestResult {
+    if env::var("DATABASE_URL").as_deref() != Ok(LOCAL)
+        || env::var("PGHOSTADDR").as_deref() != Ok("127.0.0.1")
+    {
+        return Err("fixture measurement requires the disposable local Compose database".into());
+    }
+    Ok(())
+}
+
+fn pilot_options() -> Result<PgConnectOptions, Box<dyn Error>> {
+    require_local()?;
+    let name = env::var("FLEETIQ_PILOT_DATABASE")?;
+    if !name
+        .strip_prefix("pilot_")
+        .is_some_and(|id| id.len() == 32 && id.bytes().all(|byte| byte.is_ascii_hexdigit()))
+    {
+        return Err("expected a private pilot database".into());
+    }
+    Ok(LOCAL.parse::<PgConnectOptions>()?.database(&name))
+}
+
+/// Migrate a private pilot database and release its only connection before cloning.
+///
+/// # Errors
+///
+/// Rejects other targets and propagates migration or disconnect failures.
+pub fn pilot_migrate(migrator: &Migrator) -> TestResult {
+    let options = pilot_options()?;
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?
+        .block_on(async {
+            let mut connection = options.connect().await?;
+            migrator.run_direct(None, &mut connection, false).await?;
+            connection.close().await?;
+            Ok(())
+        })
+}
+
+/// Run the ordinary scenario in a private database owned by the pilot supervisor.
+///
+/// # Errors
+///
+/// Rejects other targets and propagates setup, scenario and pool closure failures.
+///
+/// # Panics
+///
+/// Propagates assertion panics after attempting pool closure.
+pub fn pilot_fixture(
+    setup: impl AsyncFnOnce(&PgPool) -> TestResult,
+    body: impl AsyncFnOnce(PgPool) -> TestResult,
+) -> TestResult {
+    let options = pilot_options()?;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    run_scenario(
+        &runtime,
+        options.get_database().unwrap_or_default(),
+        async {
+            let pool = PgPoolOptions::new()
+                .max_connections(5)
+                .idle_timeout(Duration::from_secs(1))
+                .connect_with(options.clone())
+                .await?;
+            Ok((Instant::now(), pool))
+        },
+        setup,
+        body,
+        async { Ok(()) },
+    )?;
+    Ok(())
+}
 
 /// Time a fresh database and the same setup and assertions as the ordinary test.
 ///
@@ -32,12 +109,7 @@ pub fn measure(
     setup: impl AsyncFnOnce(&PgPool) -> TestResult,
     body: impl AsyncFnOnce(PgPool) -> TestResult,
 ) -> TestResult {
-    if env::var("DATABASE_URL").as_deref()
-        != Ok("postgres://fleetiq:fleetiq-local-only@127.0.0.1:55432/fleetiq")
-        || env::var("PGHOSTADDR").as_deref() != Ok("127.0.0.1")
-    {
-        return Err("fixture measurement requires the disposable local Compose database".into());
-    }
+    require_local()?;
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;

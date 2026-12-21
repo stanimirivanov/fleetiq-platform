@@ -232,9 +232,18 @@ their own migrator and scenarios. The helper reuses locked SQLx 0.9.1
 (MIT or Apache-2.0) with the workspace PostgreSQL, migration, macros,
 BigDecimal, Tokio runtime and Rustls features, and Tokio 1.54.2 (MIT) with
 `rt` and `time`. Both follow the existing workspace update and supply-chain
-checks. Review SQLx test internals on upgrades. Retiring the
-[measurement command](../development/postgres-fixture-costs.md#fixture-phases)
+checks. Review SQLx test internals on upgrades. Retiring both
+[measurement commands](../development/postgres-fixture-costs.md#fixture-phases)
 removes the helper, two development edges and corresponding policy entries.
+
+On Unix, the template pilot in `fleetiq-xtask` uses `signal-hook` 0.3.18
+(MIT or Apache-2.0, default features disabled) to record SIGINT and SIGTERM
+in an atomic flag. The standard library lacks safe signal registration.
+The supervisor can finish a pending CREATE and clean up its databases
+without executing database operations in the signal handler. The harness
+lockfile, dependency updates and supply-chain checks cover this edge and
+`signal-hook-registry`. Remove the edge when the pilot retires or equivalent
+safe standard APIs are available.
 
 ## Changing dependencies
 

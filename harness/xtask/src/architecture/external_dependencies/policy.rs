@@ -203,6 +203,7 @@ pub(super) const PACKAGE_POLICIES: &[ExternalPackagePolicy] = &[
             "rustix",
             "serde_json",
             "sha2",
+            "signal-hook",
             "syn",
             "toml",
             "yaml-rust2",

@@ -59,6 +59,18 @@ fn measure_fixture_phases() -> Result<(), Box<dyn Error>> {
     )
 }
 
+#[test]
+#[ignore = "opt-in local template pilot"]
+fn pilot_fixture() -> Result<(), Box<dyn Error>> {
+    fleetiq_postgres_test_support::pilot_fixture(corrupt_checksum, check_health)
+}
+
+#[test]
+#[ignore = "opt-in local template pilot"]
+fn pilot_migrate() -> Result<(), Box<dyn Error>> {
+    fleetiq_postgres_test_support::pilot_migrate(&fleetiq_postgres::MIGRATOR)
+}
+
 async fn corrupt_checksum(pool: &PgPool) -> Result<(), Box<dyn Error>> {
     sqlx::query!(
         "UPDATE public._sqlx_migrations SET checksum = decode('00', 'hex') WHERE version = 1"
