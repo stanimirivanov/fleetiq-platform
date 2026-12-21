@@ -66,7 +66,7 @@ covers the duplicate-tenant control and cancellation checks.
 
 | File | Caller, class and reason | Effects, checks and exit criterion |
 |---|---|---|
-| [schemathesis-pilot.py](schemathesis-pilot.py) | Operation. HTTP maintainers run the ignored [`schemathesis_admin_pilot`](../contracts/http/README.md) test on Unix with Python ≥3.12 and locked uv dependencies for independent validation. | Rust owns disposable DB access and loopback login. Offline validator reads synthetic JSON on stdin and committed OpenAPI, with a 30-second deadline. Require the valid exchange to pass and missing `next_after` to fail. End when comparative evidence supports adopting or dropping this validator. |
+| [schemathesis-pilot.py](schemathesis-pilot.py) | Operation. HTTP maintainers run the ignored [`schemathesis_admin_pilot`](../contracts/http/README.md) test on Unix with Python ≥3.12 and locked uv dependencies for independent validation. | Rust owns disposable DB access and loopback login. Offline validator reads synthetic JSON on stdin and committed OpenAPI, with a 30-second deadline. Compare fixed captures and controls, including missing `next_after`, with Rust. [Retain while identifier validation differs](../contracts/http/README.md#validator-comparison-and-decision). |
 
 ## Qualify grants and release images
 

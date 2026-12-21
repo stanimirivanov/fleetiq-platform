@@ -244,28 +244,60 @@ cargo nextest run --locked -p fleetiq-server --lib --run-ignored only \
   --success-output immediate -E 'test(schemathesis_admin_pilot)'
 ```
 
-The pilot runs uv in locked, offline mode with the committed script lockfile.
-Schemathesis 4.32.4 validates the fixed provision request and the captured 201
-and 200 responses using the committed HTTP bundle. The validator checks the
-successful provision outcome and matches the tenant ID from the request to an
-active entry in the read-back. The local validator receives only synthetic
-JSON, response status and content type.
+### Validator comparison and decision
 
-To reproduce a schema mismatch, run the same pilot command. It also passes a
-copy of the read-back with the required `next_after` field removed to the local
-validator. The diagnostic is
+**Keep Schemathesis 4.32.4 as a locked, opt-in check.** The engines disagree
+on a referenced identifier constraint. Running only Rust would also lose an
+independent check of how an OpenAPI consumer selects response schemas and
+decodes JSON. The existing router and database tests remain the merge gate.
+Platform HTTP contract maintainers own this fixed workflow.
+
+Rust makes the altered copies once, after the real router has returned.
+Both validators use those same cases and `contracts/http/dist/openapi.json`.
+Rust follows local response references, selects the operation's
+`application/json` schema and supplies the bundle components to `jsonschema`
+for nested references. Schemathesis loads the bundle independently and checks
+the POST request body and both HTTP responses by operation. It also checks
+the provision outcome and matches the requested tenant to an active entry.
+Neither body schema alone establishes that cross-step relationship.
+
+| Input on `/api/v1/admin/tenants` | Rust | Schemathesis |
+| --- | --- | --- |
+| Original POST request, POST 201 and GET 200 | Accept all | Accept all |
+| POST request with a leading ASCII space in `tenant_id` | Reject | Reject |
+| POST request with leading U+FEFF in `tenant_id` | Reject | Accept |
+| POST 201 with unknown `outcome` | Reject | Reject |
+| GET 200 with unknown `tenants[0].state` | Reject | Reject |
+| GET 200 without `next_after` | Reject | Reject |
+
+The U+FEFF probe exercises `AdministrationIdentifier` through the request's
+`tenant_id` reference. Rust treats this character as whitespace for the
+pattern's `\s` check, while the Python validator accepts it. This describes
+the pinned engines only. No altered input reaches a handler.
+
+Rerun the command above to see each control. Rust reports the instance and
+schema paths (`#` denotes the document root). Schemathesis reports the method, case, response status when
+applicable and validity. For example, `missing_cursor` must produce
 `Negative control: GET 200 rejected after removing required next_after`.
+The pilot omits raw validation errors and sends only synthetic bodies,
+status and media type to the offline child. Writing and waiting share a
+30-second deadline.
 
-The repair verification run took 2.78 seconds for the pilot including SQLx
-setup. The workflow and validation took 1.67 seconds inside the test with Rust
-compiled and the uv packages cached locally. Writing the capture to the
-subprocess and waiting for it share a 30-second deadline.
+Three local runs after warm-up gave the following medians with Rust 1.100.1
+in the test profile, `jsonschema` 0.66.1 and cached uv dependencies.
 
-Retain Schemathesis as an opt-in evaluation. The router and database tests
-remain the merge gate. This pilot uses the tool for schema validation of
-captured exchanges in one stateful administrative workflow. The router test
-runs the workflow, and the validator checks the cross-step read-back.
-Platform HTTP contract maintainers own the pilot.
+| Elapsed time | Rust | Schemathesis |
+| --- | ---: | ---: |
+| Bundle load and schema or operation preparation | 30.16 ms | 164.26 ms |
+| Eight case checks | 0.21 ms | 2.19 ms |
+| Whole validator call | 33.88 ms | 398.96 ms |
+
+Setup starts at bundle loading. Case checks include diagnostics and any
+lazy preparation. Schemathesis also builds response objects. The whole
+Python call includes serialization, uv, interpreter startup, imports and
+process exit. The Rust call includes cleanup in the test process. The
+complete test including SQLx setup took a median 1.055 s. These measurements
+describe the cost of this workflow and set no performance threshold.
 
 ## Platform-access administration
 
