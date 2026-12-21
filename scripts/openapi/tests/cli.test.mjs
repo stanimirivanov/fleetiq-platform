@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -14,11 +14,13 @@ function invoke(root, args, env = process.env) {
   return result;
 }
 
-test('the OpenAPI CLI requires exactly one known purpose and accepts no overrides', () => {
+test('the OpenAPI CLI requires exactly one known purpose and accepts no overrides', (context) => {
+  const { root, committed } = fixture(context);
   for (const args of [[], ['unknown'], ['lint', '--skip-rule'], ['check', 'bundle'], ['bundle', '--output']]) {
-    const result = invoke(repositoryRoot, args);
+    const result = invoke(root, args);
     assert.equal(result.status, 1);
     assert.match(result.stderr, /Usage: .*lint\|check\|bundle/u);
+    assert.equal(readFileSync(committed, 'utf8'), 'stale');
   }
 });
 
@@ -87,5 +89,46 @@ test('bundle operations refuse a redirected distribution directory', (context) =
     assert.equal(result.status, 1);
     assert.match(result.stderr, /symlinks/u);
     assert.equal(readFileSync(committed, 'utf8'), 'stale');
+  }
+});
+
+test('bundle operations require a real directory at the distribution path', (context) => {
+  const { root, dist } = fixture(context);
+  rmSync(dist, { recursive: true });
+  writeFileSync(dist, 'keep');
+  for (const purpose of ['check', 'bundle']) {
+    const result = invoke(root, [purpose]);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /real directory/u);
+    assert.ok(result.stderr.includes(dist));
+    assert.equal(readFileSync(dist, 'utf8'), 'keep');
+  }
+});
+
+test('bundle operations refuse a directory in place of the published file', (context) => {
+  const { root, committed } = fixture(context);
+  rmSync(committed);
+  mkdirSync(committed);
+  for (const purpose of ['check', 'bundle']) {
+    const result = invoke(root, [purpose]);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /regular file/u);
+    assert.ok(result.stderr.includes(committed));
+    assert.deepEqual(readdirSync(committed), []);
+  }
+});
+
+test('bundle operations refuse a FIFO without reading or replacing it', { skip: process.platform === 'win32' }, (context) => {
+  const { root, committed } = fixture(context);
+  rmSync(committed);
+  const fifo = spawnSync('mkfifo', [committed], { encoding: 'utf8' });
+  assert.ifError(fifo.error);
+  assert.equal(fifo.status, 0, fifo.stderr);
+  for (const purpose of ['check', 'bundle']) {
+    const result = invoke(root, [purpose]);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /regular file/u);
+    assert.ok(result.stderr.includes(committed));
+    assert.ok(lstatSync(committed).isFIFO());
   }
 });

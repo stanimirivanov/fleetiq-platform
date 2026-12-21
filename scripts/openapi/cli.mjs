@@ -20,9 +20,21 @@ function main(args) {
 
   const committed = resolve(repositoryRoot, 'contracts/http/dist/openapi.json');
   const dist = dirname(committed);
-  if (purpose === 'bundle') mkdirSync(dist, { recursive: true });
-  if (!lstatSync(dist).isDirectory() || lstatSync(committed, { throwIfNoEntry: false })?.isSymbolicLink()) {
-    throw new Error('OpenAPI bundle paths must not use symlinks or junctions.');
+  const directory = lstatSync(dist, { throwIfNoEntry: false });
+  if (directory?.isSymbolicLink()) {
+    throw new Error(`OpenAPI bundle paths must not use symlinks or junctions: ${dist}`);
+  }
+  if (!directory && purpose === 'bundle') {
+    mkdirSync(dist);
+  } else if (!directory?.isDirectory()) {
+    throw new Error(`Expected a real directory at ${dist}.`);
+  }
+  const artifact = lstatSync(committed, { throwIfNoEntry: false });
+  if (artifact?.isSymbolicLink()) {
+    throw new Error(`OpenAPI bundle paths must not use symlinks or junctions: ${committed}`);
+  }
+  if (artifact && !artifact.isFile()) {
+    throw new Error(`Expected a regular file at ${committed}.`);
   }
   const options = { source, config, committed, run: runRedocly };
   if (purpose === 'check') return checkBundle(options);
