@@ -116,6 +116,7 @@ dependencies = [
  "proc-macro2",
  "pulldown-cmark",
  "rustix",
+ "serde",
  "serde_json",
  "sha2",
  "signal-hook",

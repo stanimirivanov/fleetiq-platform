@@ -147,12 +147,6 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install Node.js
-        uses: actions/setup-node@@action:setup-node@
-        with:
-          node-version: '@tool:node@'
-          package-manager-cache: false
-
       - name: Run authoritative FizzBee verification
         id: verify
         run: @verify:fizzbee@

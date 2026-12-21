@@ -35,6 +35,13 @@ struct Context {
     dirty: bool,
 }
 
+fn required_tools(check: &Check) -> impl Iterator<Item = &Tool> {
+    check
+        .tools
+        .iter()
+        .filter(|&&tool| tool != Tool::Curl || super::fizzbee::local_archive().is_none())
+}
+
 impl<'a> System<'a> {
     pub(super) fn new(root: &'a Path, base: Option<&str>, checks: &[&Check]) -> Self {
         let wiring = ci::check(root);
@@ -46,7 +53,7 @@ impl<'a> System<'a> {
         });
         let mut tools = BTreeMap::new();
         for check in checks {
-            for tool in check.tools {
+            for tool in required_tools(check) {
                 tools
                     .entry(tool.name())
                     .or_insert_with(|| toolchain::probe(root, *tool));
@@ -183,7 +190,7 @@ impl Executor for System<'_> {
                 "mutation pilot requires a clean checkout of the revision being measured".into(),
             );
         }
-        for tool in check.tools {
+        for tool in required_tools(check) {
             self.tools
                 .get(tool.name())
                 .ok_or_else(|| format!("no verification observation for {}", tool.name()))?
@@ -597,6 +604,17 @@ mod tests {
             arguments(external, None)
         );
     }
+    #[test]
+    fn missing_gzip_blocks_model_extraction_before_execution() {
+        let (mut system, _) = passing_acceptance_fixture();
+        let check = Group::Fizzbee.checks().find(|c| c.id == "fizzbee").unwrap();
+        for tool in required_tools(check) {
+            system.tools.insert(tool.name(), Ok("1.0".into()));
+        }
+        system.tools.insert("gzip", Err("gzip unavailable".into()));
+        assert_eq!(system.prerequisite(check), Err("gzip unavailable".into()));
+    }
+
     fn passing_acceptance_fixture() -> (System<'static>, Vec<ResultEntry>) {
         let root = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
         let mut system = System::new(root, None, &[]);

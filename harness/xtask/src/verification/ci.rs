@@ -93,7 +93,7 @@ fn render(template: &str, workflow: &str) -> Result<String, String> {
         ("machete", Tool::Machete, 1),
         ("sqlx", Tool::Sqlx, 1),
         ("pnpm", Tool::Pnpm, 1),
-        ("node", Tool::Node, 4),
+        ("node", Tool::Node, 3),
         ("nextest", Tool::Nextest, 1),
         ("llvm-cov", Tool::LlvmCov, 1),
         ("mutants", Tool::Mutants, 1),

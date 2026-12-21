@@ -41,6 +41,10 @@ fn main() -> ExitCode {
         Ok(cli::Command::PilotPostgresTemplates { fail_fixture }) => {
             verification::postgres_fixtures::pilot::run(fail_fixture)
         }
+        Ok(cli::Command::Fizzbee) => {
+            let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
+            verification_result(verification::fizzbee::run(root))
+        }
         Ok(cli::Command::AppIsolation) => {
             let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
             verification_result(verification::app_isolation(root))
@@ -182,6 +186,7 @@ fn print_usage() {
            cargo xtask secrets [--base REV]   Scan files, index, and optional incoming history\n\
            cargo xtask secrets --fixtures     Verify the pinned detector against bypasses\n\
            cargo xtask sql-style             Check PostgreSQL formatting in the retention pilot\n\
+           cargo xtask fizzbee                Check bounded models with pinned FizzBee\n\
            cargo xtask app-isolation          Build and test the application without harness/\n\
            cargo xtask measure-postgres-fixtures  Time disposable local SQLx fixtures\n\
            cargo xtask pilot-postgres-templates [--fail-fixture]  Compare private clones on Unix\n\

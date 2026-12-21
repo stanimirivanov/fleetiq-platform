@@ -40,6 +40,9 @@ installer suite.
 
 ## Check contracts and models
 
+The [bounded models](../harness/model-based-testing/README.md) run through
+`cargo xtask verify --group fizzbee` in the Rust harness.
+
 These **harness** commands run in CI and locally. The package declares
 Node ≥22.12.0. The `cargo xtask verify --group openapi` check requires
 Node 24, Git and pnpm 12.5.1. Install the native Redocly plugin dependencies
@@ -51,7 +54,6 @@ with `pnpm install --frozen-lockfile`. The check calls `pnpm check:openapi`, whi
 |---|---|---|
 | [lint-openapi-layout.mjs](lint-openapi-layout.mjs) | `pnpm lint:openapi` runs this Node wrapper on modular YAML and Redocly configuration | Lint diagnostics reject invalid layout, references and ignore policy. See layout tests below. |
 | [check-openapi.mjs](check-openapi.mjs) | `pnpm check:openapi` runs this Node wrapper on the same contract and committed bundle | Builds a temporary bundle and fails on conflicts or byte drift. See bundle tests below. |
-| [check-fizzbee.mjs](check-fizzbee.mjs) | `cargo xtask verify --group fizzbee` requires Linux x64, Node 24, GNU tar, Python 3 and [a public or offline archive](../docs/development/verification.md#fizzbee-prerequisites-and-offline-setup) | Runs the independent pinned checker on temporary copies of acknowledgement and replay fencing models. Rejects checksum errors, failed safety checks, incomplete exploration or missing witnesses. Evidence fixtures run first. |
 
 ## Measure or evaluate a change
 
@@ -92,7 +94,6 @@ context above.
 | File | Role |
 |---|---|
 | [ci-checkout.mjs](ci-checkout.mjs) | Checkout proof for cache measurements and release authorization |
-| [fizzbee-evidence.mjs](fizzbee-evidence.mjs) | Checker completion and witness validation |
 | [openapi/bundle.mjs](openapi/bundle.mjs) | Bundle comparison |
 | [openapi/ignore-policy.mjs](openapi/ignore-policy.mjs) | Exact lint exclusions |
 | [openapi/layout.mjs](openapi/layout.mjs) | Contract layout and path checks |
@@ -134,7 +135,6 @@ shown below.
 | [images/tests/publication.test.mjs](images/tests/publication.test.mjs) | `pnpm test:images` |
 | [images/tests/runtime-transfer.test.mjs](images/tests/runtime-transfer.test.mjs) | `pnpm test:images` |
 | [images/tests/scan.test.mjs](images/tests/scan.test.mjs) | `pnpm test:images` |
-| [tests/fizzbee-evidence.test.mjs](tests/fizzbee-evidence.test.mjs) | `node --test scripts/tests/fizzbee-evidence.test.mjs` |
 | [tests/measure-rust-cache.test.mjs](tests/measure-rust-cache.test.mjs) | `node --test scripts/tests/measure-rust-cache.test.mjs` |
 | [tests/openapi-bundle.test.mjs](tests/openapi-bundle.test.mjs) | `pnpm test:openapi` |
 | [tests/openapi-layout.test.mjs](tests/openapi-layout.test.mjs) | `pnpm test:openapi` |

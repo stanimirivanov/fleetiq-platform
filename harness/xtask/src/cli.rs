@@ -25,6 +25,7 @@ pub(super) enum Command {
         fail_fixture: bool,
     },
     SqlStyle,
+    Fizzbee,
     VerifyList,
     VerifyPrePush,
     VerifyCi {
@@ -59,6 +60,7 @@ pub(super) fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Comma
         }),
         ["secrets", "--fixtures"] => Ok(Command::SecretFixtures),
         ["sql-style"] => Ok(Command::SqlStyle),
+        ["fizzbee"] => Ok(Command::Fizzbee),
         ["app-isolation"] => Ok(Command::AppIsolation),
         #[cfg(unix)]
         ["pilot-postgres-templates"] | ["pilot-postgres-templates", "--fail-fixture"] => {
