@@ -9,10 +9,35 @@ and command compatibility with the documented privilege boundary. Coordinate
 any new privilege requirement with deployment and verify the scoped commands
 before the new pair is selected.
 
-The versioned platform JSON and SQL fixture below describe the earlier
-producer contract and support its existing consumers. Use the deployment
-policy for the new workload-selected upgrade.
-[Deployment provisioning](https://github.com/stanimirivanov/fleetiq-deploy/issues/120)
+## Historical consumers and deployment handoff
+
+The [#457 fixture](https://github.com/stanimirivanov/fleetiq-platform/issues/457)
+still supports manual qualification. The tracked platform CI, image publisher,
+runtime and peer repositories have no caller of its Node generator. Private
+operator scripts must switch to the pipe below. Deployment
+[#118](https://github.com/stanimirivanov/fleetiq-deploy/pull/118) checked the
+manifest path, SHA-256 and migration head. Deployment
+[#131](https://github.com/stanimirivanov/fleetiq-deploy/pull/131) replaced
+that selection with `qualifiedSqlRevision`. The historical operator baseline
+links the old instructions at `c2135d3f`.
+
+Following [platform #459](https://github.com/stanimirivanov/fleetiq-platform/issues/459)
+and [deployment #121](https://github.com/stanimirivanov/fleetiq-deploy/pull/121),
+platform publishes no grant SQL artifact. The deployment release owner
+[under #124](https://github.com/stanimirivanov/fleetiq-deploy/issues/124)
+must independently qualify the exact image and deployment SQL revision before
+selection. Keep same-attempt `publication.json` (`fleetiq-image-publication.v1`)
+and `migrations.json` (`fleetiq-migrations.v1`, SHA-384 per migration and SHA-256
+inventory digest). Verify ordinary and opt-in releases, rejection of stale,
+altered or unauthorized evidence, protected package publication and compatibility
+with earlier receipts. The fixture changes no installation or source pin.
+
+Follow the [deployment identity runbook](https://github.com/stanimirivanov/fleetiq-deploy/blob/main/docs/operations/workload-database-identities.md)
+to stage identities, fence writers, migrate, apply and verify deployment grants,
+withdraw temporary access, admit workloads and retire old access. On interruption,
+keep writers fenced, confirm the target, completed phase and ledger prefix, then
+obtain fresh approval for the same reviewed inputs. Resolve a mismatch through
+a reviewed forward fix or isolated recovery.
 
 For CloudNativePG, set `sslmode=verify-full` and point `sslrootcert` at the
 mounted database CA. Use the service DNS name covered by the server certificate.
@@ -69,7 +94,7 @@ expression-index function `analytics.semantic_evidence_id`. Keep those rights
 with the writer even when the receiving worker is stopped. Trigger failure
 rolls back the parent write. Never grant an umbrella role to bypass it.
 
-## Verify and publish
+## Verify the historical fixture
 
 Prepare an owned disposable PostgreSQL 18 database named
 `fleetiq_grant_contract_test`. Run the checked source revision’s normal `migrate`
@@ -80,9 +105,16 @@ and test ACLs. Do not point it at an existing environment.
 
 ```bash
 set -o pipefail
-node scripts/verify-postgres-runtime-grants.mjs |
+cargo xtask verify-postgres-runtime-grants |
   psql -X -q -v ON_ERROR_STOP=1 -d fleetiq_grant_contract_test -f -
 ```
+
+Require both a successful pipeline and the final pass message. The Rust
+command checks the exact [v1 manifest](../../contracts/postgresql/runtime-grants.v1.json)
+(`fleetiq-postgresql-runtime-grants.v1`, head 0059) and the complete generated
+transaction against reviewed SHA-256 pins before writing any SQL. Even
+formatting changes require review. Use the matching historical checkout when
+the schema advances. Never publish or apply the output as provisioning SQL.
 
 The fixture checks the complete successful migration ledger before ACL changes.
 It uses one transaction, denies DDL and ledger writes for each restricted role,
@@ -101,7 +133,22 @@ the exact denied object or missing ledger entry privately and compare it with th
 reviewed source. A failed schema or privilege change requires a reviewed forward
 fix or isolated recovery. Preserve successful ledger rows and retained data.
 
-Publish the backend through the existing [image publication workflow](image-publication.md).
-Select its source revision, image digest and migration inventory together with
-the exact grant manifest digest. Deployment owns that later selection as well as
-Secret provisioning, target identity checks, and authorized cluster execution.
+## Compatibility and recovery
+
+At `e0423add` the old Node command produced the same bytes as the Rust pipe.
+On disposable PostgreSQL 18.6 both passed with the complete ledger and rejected
+a wrong database, altered checksum, failed or missing migration, missing replay
+INSERT on `history.semantic_work`, and excess ledger UPDATE, schema CREATE or
+database TEMP. To requalify, repeat these controls separately on disposable
+copies, changing the emitted stream only for privilege controls. Cancel an
+active statement just before rollback and require a nonzero pipeline status.
+After every run compare roles, ACLs and rows against the initial state, then
+rerun the positive case. No fixture role, grant or row should survive disconnect.
+
+Sequence advances can survive rollback, including those for
+`history.archive_jobs`, `history.work_reservations` and
+`projection.pending_changes`. Discard the database after qualification.
+For a producer rollback use a separate checkout at `e0423add` with its original
+Node pipe and matching migrations on a fresh disposable database. This
+comparison does not qualify installed TLS, credential withdrawal, throughput,
+workload admission or a [protected image release](image-publication.md).

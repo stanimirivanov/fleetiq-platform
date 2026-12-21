@@ -42,6 +42,10 @@ fn main() -> ExitCode {
         Ok(cli::Command::MeasureRustCache(pairs)) => {
             verification_result(verification::rust_cache::run(&pairs))
         }
+        Ok(cli::Command::VerifyPostgresRuntimeGrants) => {
+            let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
+            verification_result(verification::postgres_grants::run(root))
+        }
         Ok(cli::Command::MeasurePostgresFixtures) => {
             verification_result(verification::postgres_fixtures::run())
         }
@@ -198,6 +202,7 @@ fn print_usage() {
            cargo xtask fizzbee                Check bounded models with pinned FizzBee\n\
            cargo xtask app-isolation          Build and test the application without harness/\n\
            cargo xtask measure-rust-cache RUN_ID/ATTEMPT …  Read hosted Rust CI measurements\n\
+           cargo xtask verify-postgres-runtime-grants  Emit the disposable PostgreSQL 18 fixture for psql\n\
            cargo xtask measure-postgres-fixtures  Time disposable local SQLx fixtures\n\
            cargo xtask pilot-postgres-templates [--fail-fixture]  Compare private clones on Unix\n\
            cargo xtask verify --pre-push      Verify outgoing branch tips from Git hook input\n\

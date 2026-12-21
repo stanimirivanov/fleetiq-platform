@@ -106,6 +106,22 @@ fn verify_index(
     }
 }
 
+/// Return the validated, numerically ordered local chain for offline fixtures.
+pub(crate) fn working_migrations(
+    root: &Path,
+) -> Result<BTreeMap<i64, String>, MigrationCheckError> {
+    let mut violations = Vec::new();
+    let files = current_files(root, &mut violations)?;
+    let ordered = versions(files.iter().map(String::as_str), &mut violations);
+    if !violations.is_empty() {
+        return Err(MigrationCheckError::Policy(violations));
+    }
+    Ok(ordered
+        .into_iter()
+        .map(|(version, path)| (version, path.to_owned()))
+        .collect())
+}
+
 fn current_files(
     root: &Path,
     violations: &mut Vec<String>,

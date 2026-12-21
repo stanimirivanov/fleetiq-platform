@@ -7,6 +7,8 @@
 pub(crate) mod git;
 mod inventory;
 
+pub(crate) use inventory::working_migrations;
+
 #[cfg(test)]
 mod tests;
 

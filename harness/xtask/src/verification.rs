@@ -16,6 +16,7 @@ mod nextest;
 #[cfg(target_os = "linux")]
 pub(crate) mod nightly;
 pub(crate) mod postgres_fixtures;
+pub(crate) mod postgres_grants;
 mod pre_push;
 mod process;
 mod runner;

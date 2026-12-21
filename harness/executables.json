@@ -58,8 +58,7 @@
   {"path": "scripts/openapi/opaque-types.mjs", "kind": "script", "target": "", "owner": "fleetiq-platform", "class": "harness", "purpose": "OpenAPI contract tooling for opaque types.", "disposition": "retain"},
   {"path": "scripts/openapi/redocly-plugin.mjs", "kind": "script", "target": "", "owner": "fleetiq-platform", "class": "harness", "purpose": "OpenAPI contract tooling for redocly plugin.", "disposition": "retain"},
   {"path": "scripts/openapi/tool.mjs", "kind": "script", "target": "", "owner": "fleetiq-platform", "class": "harness", "purpose": "OpenAPI contract tooling for tool.", "disposition": "retain"},
-  {"path": "scripts/openapi/traversal.mjs", "kind": "script", "target": "", "owner": "fleetiq-platform", "class": "harness", "purpose": "OpenAPI contract tooling for traversal.", "disposition": "retain"},
-  {"path": "scripts/verify-postgres-runtime-grants.mjs", "kind": "script", "target": "", "owner": "fleetiq-platform", "class": "operation", "purpose": "Run the historical command-privilege qualification fixture against disposable PostgreSQL.", "disposition": "review"}
+  {"path": "scripts/openapi/traversal.mjs", "kind": "script", "target": "", "owner": "fleetiq-platform", "class": "harness", "purpose": "OpenAPI contract tooling for traversal.", "disposition": "retain"}
 ],"registrations":[
   {"path": "scripts/openapi/cli.mjs", "kind": "script", "target": "", "owner": "fleetiq-platform", "class": "harness", "purpose": "Lint, check freshness, or regenerate the HTTP contract with pinned Redocly.", "disposition": "retain", "sensor": "openapi"},
   {"path": "scripts/openapi/tests/bundle.test.mjs", "kind": "script", "target": "", "owner": "fleetiq-platform", "class": "harness", "purpose": "Verify exact bundle bytes, checkout policies and cleanup after failures.", "disposition": "retain", "sensor": "openapi"},
