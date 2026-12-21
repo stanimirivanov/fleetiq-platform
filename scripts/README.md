@@ -48,6 +48,10 @@ with `pnpm install --frozen-lockfile`. The check calls `pnpm check:openapi`, whi
 `pnpm test:openapi` before lint and bundle verification. Only an explicit
 `pnpm bundle:openapi` regenerates the committed JSON.
 
+On Unix, `pnpm test:openapi` and `pnpm check:openapi` also require `mkfifo` on
+`PATH` for the named pipe test. Windows skips that test. The production runtime
+does not use `mkfifo`.
+
 | File | Caller and inputs | Evidence and rejection |
 |---|---|---|
 | [openapi/cli.mjs](openapi/cli.mjs) | `pnpm lint:openapi` calls `lint`, the last step of `pnpm check:openapi` calls `check`, and `pnpm bundle:openapi` calls `bundle`. Each accepts only its purpose. | Lint rejects invalid layout, references and ignore policy. Check compares temporary output byte for byte. Bundle stages a replacement beside the destination. Both reject naming conflicts. |

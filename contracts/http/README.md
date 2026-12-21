@@ -158,6 +158,11 @@ pointer and validate the published event examples against those schemas.
 
 ## Sensor regression tests
 
+On Unix, `pnpm test:openapi` and `pnpm check:openapi` require `mkfifo` on
+`PATH`. The CLI test creates a named pipe to verify that both bundle operations
+reject it without reading or replacing it. Windows skips this test. Production
+does not require `mkfifo`.
+
 `pnpm test:openapi` runs database-independent Node tests without rewriting the
 contract. The fixtures cover accepted YAML syntax, real root registration,
 reference containment and casing, parameter extraction, schema complexity,
