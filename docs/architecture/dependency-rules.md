@@ -215,13 +215,14 @@ those Rust types. The complete fixture suite remains the compatibility check
 for the associated `wat` compiler. See the
 [dependency management guide](../development/dependency-management.md).
 
-Linux nightly verification in `fleetiq-xtask` uses Bytecode Alliance's
+Linux nightly verification and the Unix template pilot in `fleetiq-xtask` use
+Bytecode Alliance's
 `rustix` 1.1.6 (MIT or Apache-2.0, optionally with LLVM exception) with
 `std`, `fs` and `process`. Safe directory-relative operations prevent
 redirected writes and process-group signals bound timed-out descendants.
 The standard library alone lacks these operations. The independent harness
 lockfile and supply-chain gate cover updates and advisories. Remove this edge
-when equivalent safe standard APIs cover both operations or the runner retires.
+when safe standard APIs cover both operations or both consumers retire.
 
 ## SQLx fixture measurements
 
@@ -232,9 +233,33 @@ their own migrator and scenarios. The helper reuses locked SQLx 0.9.1
 (MIT or Apache-2.0) with the workspace PostgreSQL, migration, macros,
 BigDecimal, Tokio runtime and Rustls features, and Tokio 1.54.2 (MIT) with
 `rt` and `time`. Both follow the existing workspace update and supply-chain
-checks. Review SQLx test internals on upgrades. Retiring the
-[measurement command](../development/postgres-fixture-costs.md#fixture-phases)
+checks. Review SQLx test internals on upgrades. Retiring both
+[measurement commands](../development/postgres-fixture-costs.md#fixture-phases)
 removes the helper, two development edges and corresponding policy entries.
+
+The Unix template pilot shares the application's `indoc` 2.0.8 pin with
+default features disabled. It keeps runtime SQL in the
+[checked multiline format](../development/harness.md#sql-formatting)
+without splitting statements across calls. Remove this harness edge when
+the pilot or the multiline requirement retires. Both `indoc` and its
+build dependency `rustversion` 1.0.23 use MIT or Apache-2.0 licensing.
+The crates.io index records releases of [indoc 2.0.9](https://crates.io/crates/indoc/2.0.9)
+in December 2026 and [rustversion 1.0.23](https://crates.io/crates/rustversion/1.0.23)
+in July 2026. Neither package had an advisory in the RustSec snapshot below.
+
+On Unix, the template pilot in `fleetiq-xtask` uses `signal-hook` 0.3.18
+(MIT or Apache-2.0, default features disabled) to record SIGINT and SIGTERM
+in an atomic flag. The standard library lacks safe signal registration.
+The supervisor can finish a pending CREATE and clean up its databases
+without executing database operations in the signal handler. The harness
+lockfile and supply-chain checks cover this edge and its transitive
+`signal-hook-registry` 1.4.8 (MIT or Apache-2.0). Both projects have
+subsequent releases in the crates.io index, [0.4.6](https://crates.io/crates/signal-hook/0.4.6)
+and [1.4.9](https://crates.io/crates/signal-hook-registry/1.4.9) respectively.
+The pilot uses the older 0.3 line, so review compatibility before upgrading.
+The [RustSec snapshot of 2026-12-17](https://github.com/RustSec/advisory-db/tree/79da0be5562ad9d0ef2455b2ec0144c376375db4/crates)
+listed no advisories for either package. Remove the edge when the pilot
+retires or equivalent safe standard APIs are available.
 
 ## Changing dependencies
 

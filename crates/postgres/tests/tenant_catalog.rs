@@ -38,6 +38,12 @@ fn measure_fixture_phases() -> Result<(), Box<dyn Error>> {
     )
 }
 
+#[test]
+#[ignore = "opt-in local template pilot"]
+fn pilot_fixture() -> Result<(), Box<dyn Error>> {
+    fleetiq_postgres_test_support::pilot_fixture(seed_pagination, check_pagination)
+}
+
 async fn seed_pagination(pool: &PgPool) -> Result<(), Box<dyn Error>> {
     seed_operator(pool).await?;
     seed_tenant(pool, "tenant-z", true).await?;

@@ -14,7 +14,9 @@ use super::*;
 // Linux nightly verification owns rustix for report descriptors and process groups.
 // Test support owns one normal Hegel edge for the shared settings constructor.
 // PostgreSQL test support owns SQLx and Tokio for the opt-in fixture lifecycle.
-const REVIEWED_EXTERNAL_EDGES: usize = 80;
+// Unix template supervision owns signal-hook to drain children before cleanup.
+// The Unix pilot also owns indoc for multiline PostgreSQL statements.
+const REVIEWED_EXTERNAL_EDGES: usize = 82;
 
 #[test]
 fn current_workspace_matches_exact_external_ownership() {

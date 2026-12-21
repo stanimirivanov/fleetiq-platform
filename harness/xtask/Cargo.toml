@@ -18,7 +18,9 @@ yaml-rust2.workspace = true
 toml.workspace = true
 syn.workspace = true
 
-[target.'cfg(target_os = "linux")'.dependencies]
+[target.'cfg(unix)'.dependencies]
+indoc.workspace = true
+signal-hook.workspace = true
 rustix.workspace = true
 
 [lints]

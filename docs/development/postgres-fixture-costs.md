@@ -25,7 +25,8 @@ sets `SQLX_OFFLINE=true` for compilation. It runs the current checkout's two
 ignored measurement tests serially, five pairs in separate worker processes.
 Each worker independently checks the URL and host address. Both ordinary
 `#[sqlx::test]` wrappers still run their shared setup and assertions against
-real PostgreSQL without the harness. The template pilot uses those wrappers.
+real PostgreSQL without the harness. The template pilot calls the same
+setup and assertion functions.
 
 The [worker](../../crates/postgres-test-support/src/lib.rs) follows SQLx
 0.9.1's `run_test_with_pool` and `setup_test_db` on current-thread Tokio.
@@ -171,22 +172,26 @@ gain. Discard the scratch override and retain the current resource policy.
 ## Migrated template pilot
 
 The [#658 pilot](https://github.com/stanimirivanov/fleetiq-platform/issues/658)
-uses the two fixtures above because migration dominated both. Use the same
-idle disposable Compose instance and exported URL, with PostgreSQL 18.6
-`psql` and `pg_dump` on PATH. From the repository root run
+uses the two fixtures above because migration dominated both. On Unix, use
+the same idle disposable Compose instance and exported URL, with PostgreSQL
+18.6 `psql` and `pg_dump` on PATH. From the repository root run
 
 ```bash
-CARGO_PROFILE_TEST_DEBUG=0 SQLX_OFFLINE=true python3 scripts/pilot-postgres-templates.py
+CARGO_PROFILE_TEST_DEBUG=0 cargo xtask pilot-postgres-templates
 ```
 
-The [pilot](../../scripts/pilot-postgres-templates.py) builds dedicated
-targets in an archive of HEAD. It replaces only the selected SQLx attributes
-with wrappers that call the original functions, including all assertions.
+The [Rust supervisor](../../harness/xtask/src/verification/postgres_fixtures/pilot.rs)
+builds the current checkout's two ordinary integration targets once with
+`--locked --all-features` and offline SQLx compilation. It invokes only the
+exact ignored pilot tests. No source is generated or rewritten. Each worker
+checks the disposable Compose URL, loopback host address and private database
+name. The supervisor clears inherited `PG*` variables for its children and
+pins both `PGHOST` and `PGHOSTADDR` to loopback.
 SQLx 0.9.1's test context creates a database itself and has no template hook.
 Both arms therefore use the same external supervisor instead of SQLx's
 name registry. Each process opens a five-connection pool with one-second
 idle timeout, without a shared parent pool. Fresh cases and the job's single
-template run the exact archived `MIGRATOR` on a direct connection and close
+template run the same embedded `MIGRATOR` on a direct connection and close
 it. No template survives for reuse across revisions. All template readers
 disconnect before cloning. Each case has a private database.
 
@@ -204,20 +209,79 @@ and one actor only in pagination, and a damaged checksum only in health.
 Both changes must disturb the corresponding snapshot. A subsequent clone
 must match the pristine fresh database.
 
-Each successful CREATE registers its own DROP in a finally block. The
-supervisor defers SIGINT and SIGTERM while children finish, drains workers
-before dropping the template and checks each exact name in `pg_database`.
-Failures propagate. No wildcard drops or SQLx-wide cleanup. After a hard kill
-or lost connection, reconcile the logged CREATE names with the disposable
+Each acknowledged CREATE owns an exact DROP, including on failure. The
+supervisor defers SIGINT and SIGTERM during CREATE and cleanup. Other
+children are cancellable. Cargo has a 30-minute deadline and each worker
+or PostgreSQL command has two minutes. On timeout or cancellation the
+supervisor kills the affected process group and reaps its leader before
+cleanup. It drains workers before dropping the template and checks each
+exact name in `pg_database`. Failures propagate. No wildcard drops or
+SQLx-wide cleanup. After a hard kill, CREATE timeout or lost connection,
+reconcile the logged CREATE names with the disposable
 server, confirm ownership and that workers have exited, then drop only
 confirmed leftovers from the maintenance database, template last.
 
 For a failure control, append `--fail-fixture` to the command. Expect a
 duplicate tenant (23505) and a nonzero exit. For cancellation, send SIGTERM
-to the Python PID when the first `from pilot_` creation line appears and
-expect exit 143. Check the names from each log against `pg_database.datname`.
+to the reported `supervisor_pid` when the first `from pilot_` creation line
+appears and expect exit 143 (SIGINT gives 130). Check the names from each
+log against `pg_database.datname`.
 
-### Timing and decision
+### Reading the report
+
+`prepare_s`, `verify_s` and `teardown_s` cover template creation and migration,
+the complete parity and isolation exercise, and final template removal.
+Each batch reports wall-clock `elapsed` and eight values per phase in case
+order (pagination then readiness, repeated four times). `provision_s` covers
+CREATE through migration disconnect or clone completion. `execute_s` includes
+worker startup, pool creation, setup, assertions and pool closure. `cleanup_s`
+covers DROP and the absence check. Concurrent case durations overlap.
+Discard partial results on failure.
+
+### Native comparison for #688
+
+On Linux with PostgreSQL 18.6, Rust 1.100.1 and 59 migrations, the
+original Python pilot ran at `7dd6a9b` first, followed by the Rust candidate
+on that base before child timeouts were added. Both passed parity and all
+96 timed executions. Each run created
+101 distinct databases and left none of those names in the catalog.
+Compilation was excluded. Sequential local runs cannot establish a speedup.
+
+| Pilot | Prepare s | Parity s | Template teardown s |
+| --- | ---: | ---: | ---: |
+| Python | 0.806 | 3.508 | 0.064 |
+| Rust | 0.680 | 3.166 | 0.071 |
+
+Each row covers three eight-case batches in the ABBAAB schedule below.
+The last three columns are medians over 24 cases, using millisecond-rounded
+samples. Python included execution and cleanup in elapsed time without
+reporting those phases separately.
+
+| Pilot | Workers | Mode | Eight-case seconds | Provision ms | Execute ms | Cleanup ms |
+| --- | ---: | --- | --- | ---: | ---: | ---: |
+| Python | 1 | Fresh | 7.874, 7.190, 6.390 | 699 | — | — |
+| Rust | 1 | Fresh | 6.847, 7.005, 6.490 | 649.5 | 70 | 78 |
+| Python | 1 | Clone | 2.027, 1.754, 1.682 | 67 | — | — |
+| Rust | 1 | Clone | 1.758, 1.930, 1.754 | 72 | 73 | 74 |
+| Python | 4 | Fresh | 2.205, 2.034, 2.053 | 856.5 | — | — |
+| Rust | 4 | Fresh | 2.376, 2.365, 2.322 | 966 | 85 | 119 |
+| Python | 4 | Clone | 0.635, 0.597, 0.693 | 137 | — | — |
+| Rust | 4 | Clone | 0.738, 0.745, 0.625 | 146.5 | 83.5 | 111.5 |
+
+Before retiring Python, the Rust pilot also rejected a duplicate tenant
+(23505), an unexpected pagination entry, changed seed data in a clone and
+a changed migration checksum on recloning. SIGINT and SIGTERM during CREATE
+returned 130 and 143 respectively. Independent catalog checks found none of
+the logged database names after each failure or interruption.
+
+A repeat with bounded child processes passed parity and all 96 timed
+executions at one and four workers. All 101 database names were absent
+afterward. Preparation took 1.257 s, verification 6.039 s and teardown
+0.210 s. Fresh batches totaled 80.814 s and cloning including those job
+costs took 24.064 s. Application isolation ran concurrently on the same
+host with a separate database. Use this repeat for correctness only.
+
+### Original #658 timing and decision
 
 Local Linux x86_64 on `7ba8d74`, Rust 1.100.1, SQLx 0.9.1, PostgreSQL
 18.6. Each batch alternates the same two fixtures four times. Run fresh

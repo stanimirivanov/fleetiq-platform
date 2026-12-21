@@ -37,6 +37,10 @@ fn main() -> ExitCode {
         Ok(cli::Command::MeasurePostgresFixtures) => {
             verification_result(verification::postgres_fixtures::run())
         }
+        #[cfg(unix)]
+        Ok(cli::Command::PilotPostgresTemplates { fail_fixture }) => {
+            verification::postgres_fixtures::pilot::run(fail_fixture)
+        }
         Ok(cli::Command::AppIsolation) => {
             let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
             verification_result(verification::app_isolation(root))
@@ -180,6 +184,7 @@ fn print_usage() {
            cargo xtask sql-style             Check PostgreSQL formatting in the retention pilot\n\
            cargo xtask app-isolation          Build and test the application without harness/\n\
            cargo xtask measure-postgres-fixtures  Time disposable local SQLx fixtures\n\
+           cargo xtask pilot-postgres-templates [--fail-fixture]  Compare private clones on Unix\n\
            cargo xtask verify --pre-push      Verify outgoing branch tips from Git hook input\n\
            cargo xtask verify --list          List commands, prerequisites, and tool pins\n\
            cargo xtask verify --stage edit --base REV  Run fast local verification\n\

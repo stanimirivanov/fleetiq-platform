@@ -629,7 +629,11 @@ The CI profile inherits the default resource groups. Both profiles disable
 retries and fail-fast; all selected tests run even after failures.
 Run `cargo xtask measure-postgres-fixtures` separately on the idle disposable
 local database for [PostgreSQL fixture timings](postgres-fixture-costs.md).
-That guide also covers the comparison with a separate group for in-memory tests.
+For the opt-in Unix comparison of fresh migrations with private clones, run
+`cargo xtask pilot-postgres-templates` under the same conditions with
+`psql` and `pg_dump` on PATH. The [pilot guide](postgres-fixture-costs.md#migrated-template-pilot)
+covers parity, failure controls and interpreting the timings. Neither command
+participates in the acceptance or PR schedule.
 
 A test prerequisite parses and checks the entire supported execution shape,
 including package classifications. Extra filters, retry rules, scripts, profiles,
