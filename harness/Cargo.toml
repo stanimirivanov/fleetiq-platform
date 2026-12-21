@@ -9,6 +9,7 @@ rust-version = "1.100.1"
 
 [workspace.dependencies]
 cargo_metadata = { version = "0.23.1", default-features = false }
+indoc = { version = "=2.0.8", default-features = false }
 percent-encoding = "2.3.2"
 proc-macro2 = { version = "1.0", default-features = false, features = ["span-locations"] }
 pulldown-cmark = { version = "0.13.6", default-features = false }

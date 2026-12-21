@@ -352,17 +352,39 @@ impl Pilot<'_> {
         let catalog = sql(
             Some(self.signal),
             name,
-            "
-            SELECT version, description, success, encode(checksum, 'hex')
-            FROM public._sqlx_migrations ORDER BY version;
-            SELECT pg_get_userbyid(datdba), datacl, encoding, datcollate, datctype, datconnlimit
-            FROM pg_database WHERE datname = current_database();
-            SELECT setrole::regrole, setconfig FROM pg_db_role_setting
-            WHERE setdatabase = (SELECT oid FROM pg_database WHERE datname = current_database())
-            ORDER BY setrole;
-            SELECT extname, extversion, extnamespace::regnamespace, extowner::regrole
-            FROM pg_extension ORDER BY extname;
-        ",
+            indoc::indoc! {r"
+                SELECT version,
+                    description,
+                    success,
+                    encode(checksum, 'hex')
+                FROM public._sqlx_migrations
+                ORDER BY version;
+
+                SELECT pg_get_userbyid(datdba),
+                    datacl,
+                    ENCODING,
+                    datcollate,
+                    datctype,
+                    datconnlimit
+                FROM pg_database
+                WHERE datname = current_database();
+
+                SELECT setrole::regrole,
+                    setconfig
+                FROM pg_db_role_setting
+                WHERE setdatabase = (
+                        SELECT oid
+                        FROM pg_database
+                        WHERE datname = current_database())
+                ORDER BY setrole;
+
+                SELECT extname,
+                    extversion,
+                    extnamespace::regnamespace,
+                    extowner::regrole
+                FROM pg_extension
+                ORDER BY extname;
+            "},
         )?;
         if dump.is_empty() || catalog.is_empty() {
             return Err("empty database snapshot".into());
@@ -383,7 +405,7 @@ impl Pilot<'_> {
                 return Err("clone differs from fresh migration".into());
             }
             if fail_fixture {
-                sql(Some(self.signal), pages, "INSERT INTO metadata.tenants (tenant_id, is_active) VALUES ('tenant-z', true)")?;
+                sql(Some(self.signal), pages, "INSERT INTO metadata.tenants ( tenant_id, is_active) VALUES ( 'tenant-z', TRUE)")?;
             }
             let [pagination, readiness] = &self.binaries;
             self.worker(pagination, pages, "pilot_fixture")?;
@@ -391,11 +413,18 @@ impl Pilot<'_> {
                 return Err("expected duplicate tenant to fail the fixture".into());
             }
             self.worker(readiness, health, "pilot_fixture")?;
-            let state = "
-                SELECT (SELECT count(*) FROM metadata.tenants),
-                       (SELECT count(*) FROM identity.actors),
-                       (SELECT checksum = decode('00', 'hex')
-                        FROM public._sqlx_migrations WHERE version = 1)";
+            let state = indoc::indoc! {r"
+                SELECT (
+                        SELECT count(*)
+                        FROM metadata.tenants),
+                    (
+                        SELECT count(*)
+                        FROM identity.actors),
+                    (
+                        SELECT checksum = decode('00', 'hex')
+                        FROM public._sqlx_migrations
+                        WHERE version = 1)
+            "};
             if sql(Some(self.signal), pages, state)?.trim() != "3|1|f" || sql(Some(self.signal), health, state)?.trim() != "0|0|t" {
                 return Err("fixture writes crossed database boundaries".into());
             }

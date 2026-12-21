@@ -15,7 +15,8 @@ use super::*;
 // Test support owns one normal Hegel edge for the shared settings constructor.
 // PostgreSQL test support owns SQLx and Tokio for the opt-in fixture lifecycle.
 // Unix template supervision owns signal-hook to drain children before cleanup.
-const REVIEWED_EXTERNAL_EDGES: usize = 81;
+// The Unix pilot also owns indoc for multiline PostgreSQL statements.
+const REVIEWED_EXTERNAL_EDGES: usize = 82;
 
 #[test]
 fn current_workspace_matches_exact_external_ownership() {

@@ -19,6 +19,7 @@ toml.workspace = true
 syn.workspace = true
 
 [target.'cfg(unix)'.dependencies]
+indoc.workspace = true
 signal-hook.workspace = true
 rustix.workspace = true
 

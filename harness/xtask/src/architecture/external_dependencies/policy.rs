@@ -197,6 +197,7 @@ pub(super) const PACKAGE_POLICIES: &[ExternalPackagePolicy] = &[
         name: "fleetiq-xtask",
         normal: &[
             "cargo_metadata",
+            "indoc",
             "percent-encoding",
             "proc-macro2",
             "pulldown-cmark",

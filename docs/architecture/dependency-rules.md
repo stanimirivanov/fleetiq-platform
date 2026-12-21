@@ -237,6 +237,16 @@ checks. Review SQLx test internals on upgrades. Retiring both
 [measurement commands](../development/postgres-fixture-costs.md#fixture-phases)
 removes the helper, two development edges and corresponding policy entries.
 
+The Unix template pilot shares the application's `indoc` 2.0.8 pin with
+default features disabled. It keeps runtime SQL in the
+[checked multiline format](../development/harness.md#sql-formatting)
+without splitting statements across calls. Remove this harness edge when
+the pilot or the multiline requirement retires. Both `indoc` and its
+build dependency `rustversion` 1.0.23 use MIT or Apache-2.0 licensing.
+The crates.io index records releases of [indoc 2.0.9](https://crates.io/crates/indoc/2.0.9)
+in December 2026 and [rustversion 1.0.23](https://crates.io/crates/rustversion/1.0.23)
+in July 2026. Neither package had an advisory in the RustSec snapshot below.
+
 On Unix, the template pilot in `fleetiq-xtask` uses `signal-hook` 0.3.18
 (MIT or Apache-2.0, default features disabled) to record SIGINT and SIGTERM
 in an atomic flag. The standard library lacks safe signal registration.
