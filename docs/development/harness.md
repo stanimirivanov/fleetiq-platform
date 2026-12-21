@@ -266,7 +266,7 @@ cargo xtask install-pgformatter
 cargo xtask verify --group sql-style
 ```
 
-The installer needs curl, GNU tar and Perl. It downloads pgFormatter 5.11
+The installer needs curl, GNU tar, gzip and Perl. It downloads pgFormatter 5.11
 over HTTPS with a 4 MiB limit, up to five HTTPS redirects and a 60-second
 timeout per attempt. It retries transient network failures twice. After
 checking the archive SHA-256, it extracts only the script and three Perl

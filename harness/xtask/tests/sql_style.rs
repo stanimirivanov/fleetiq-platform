@@ -63,12 +63,58 @@ impl Fixture {
     }
 
     fn check(&self) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_fleetiq-xtask"))
-            .arg("sql-style")
-            .current_dir(&self.0)
+        self.xtask("sql-style").output().unwrap()
+    }
+
+    fn xtask(&self, task: &str) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_fleetiq-xtask"));
+        command.arg(task).current_dir(&self.0);
+        command
+    }
+
+    #[cfg(unix)]
+    fn install_with_curl(&self, script: &str) -> Output {
+        use std::os::unix::fs::PermissionsExt;
+        fs::remove_dir_all(self.0.join("target/tools/pgformatter")).unwrap();
+        let curl = self.0.join("curl");
+        fs::write(&curl, format!("#!/bin/sh\n{script}\n")).unwrap();
+        fs::set_permissions(curl, fs::Permissions::from_mode(0o700)).unwrap();
+        self.xtask("install-pgformatter")
+            .env("PATH", &self.0)
             .output()
             .unwrap()
     }
+}
+
+#[test]
+#[cfg(unix)]
+fn reports_missing_perl_without_recommending_reinstallation() {
+    let fixture = Fixture::new();
+    let result = fixture
+        .xtask("sql-style")
+        .env("PATH", &fixture.0)
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(stderr.contains("cannot start Perl"), "{stderr}");
+    assert!(!stderr.contains("install-pgformatter"), "{stderr}");
+}
+
+#[test]
+fn reports_perl_exit_status_and_diagnostic() {
+    let fixture = Fixture::new();
+    fixture.write(
+        "target/tools/pgformatter/pg_format",
+        r#"warn "missing module\n"; exit 42;"#,
+    );
+    let result = fixture.check();
+    assert!(!result.status.success());
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(
+        stderr.contains("42") && stderr.contains("missing module"),
+        "{stderr}"
+    );
 }
 
 impl Drop for Fixture {
@@ -487,11 +533,7 @@ fn installer_refuses_redirected_tools_before_running_perl() {
     let tools = fixture.0.join("target/tools");
     fs::rename(&tools, fixture.0.join("other")).unwrap();
     std::os::unix::fs::symlink(fixture.0.join("other"), tools).unwrap();
-    let result = Command::new(env!("CARGO_BIN_EXE_fleetiq-xtask"))
-        .arg("install-pgformatter")
-        .current_dir(&fixture.0)
-        .output()
-        .unwrap();
+    let result = fixture.xtask("install-pgformatter").output().unwrap();
     assert!(!result.status.success());
     let stderr = String::from_utf8_lossy(&result.stderr);
     assert!(
@@ -503,18 +545,8 @@ fn installer_refuses_redirected_tools_before_running_perl() {
 #[test]
 #[cfg(unix)]
 fn installer_cleans_up_an_unverified_download() {
-    use std::os::unix::fs::PermissionsExt;
     let fixture = Fixture::new();
-    fs::remove_dir_all(fixture.0.join("target/tools/pgformatter")).unwrap();
-    let curl = fixture.0.join("curl");
-    fs::write(&curl, "#!/bin/sh\nprintf corrupt\n").unwrap();
-    fs::set_permissions(curl, fs::Permissions::from_mode(0o700)).unwrap();
-    let result = Command::new(env!("CARGO_BIN_EXE_fleetiq-xtask"))
-        .arg("install-pgformatter")
-        .current_dir(&fixture.0)
-        .env("PATH", &fixture.0)
-        .output()
-        .unwrap();
+    let result = fixture.install_with_curl("printf corrupt");
     assert!(!result.status.success());
     let stderr = String::from_utf8_lossy(&result.stderr);
     assert!(stderr.contains("SHA-256"), "{stderr}");
@@ -533,11 +565,7 @@ fn installer_does_not_execute_an_unverified_existing_script() {
         "target/tools/pgformatter/pg_format",
         r#"open my $f, ">", "executed"; print "pg_format version 5.11\n";"#,
     );
-    let result = Command::new(env!("CARGO_BIN_EXE_fleetiq-xtask"))
-        .arg("install-pgformatter")
-        .current_dir(&fixture.0)
-        .output()
-        .unwrap();
+    let result = fixture.xtask("install-pgformatter").output().unwrap();
     assert!(!result.status.success());
     let stderr = String::from_utf8_lossy(&result.stderr);
     assert!(
@@ -550,22 +578,8 @@ fn installer_does_not_execute_an_unverified_existing_script() {
 #[test]
 #[cfg(unix)]
 fn installer_bounds_retries_and_never_accepts_an_interrupted_transfer() {
-    use std::os::unix::fs::PermissionsExt;
     let fixture = Fixture::new();
-    fs::remove_dir_all(fixture.0.join("target/tools/pgformatter")).unwrap();
-    let curl = fixture.0.join("curl");
-    fs::write(
-        &curl,
-        "#!/bin/sh\necho \"$@\" >> attempts\nprintf partial\nexit 28\n",
-    )
-    .unwrap();
-    fs::set_permissions(curl, fs::Permissions::from_mode(0o700)).unwrap();
-    let result = Command::new(env!("CARGO_BIN_EXE_fleetiq-xtask"))
-        .arg("install-pgformatter")
-        .current_dir(&fixture.0)
-        .env("PATH", &fixture.0)
-        .output()
-        .unwrap();
+    let result = fixture.install_with_curl("echo \"$@\" >> attempts\nprintf partial\nexit 28");
     assert!(!result.status.success());
     let stderr = String::from_utf8_lossy(&result.stderr);
     assert!(stderr.contains("download failed"), "{stderr}");

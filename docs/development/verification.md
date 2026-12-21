@@ -237,6 +237,7 @@ See [SQL formatting](harness.md#sql-formatting) for prerequisites and recovery.
 
 The locked harness tests require Git and GNU tar to extract committed application
 fixtures. The coordinator probes both tools before starting `sensor-tests`.
+The pgFormatter installer tests also require gzip and Perl.
 
 For architecture or acceptance, supply a current trusted published base with
 `--base`. Fetch the latest history before using `origin/main`. CI provides the
