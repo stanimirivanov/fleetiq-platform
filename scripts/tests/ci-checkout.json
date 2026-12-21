@@ -1,0 +1,120 @@
+{
+  "run": {"id": 1, "run_attempt": 1, "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+  "job": {"id": 1, "name": "Rust application tests", "run_id": 1, "run_attempt": 1, "status": "completed", "conclusion": "success"},
+  "cases": [
+    {
+      "label": "current record wins over a title ending in another SHA",
+      "title": "PR #1 · sample at cccccccccccccccccccccccccccccccccccccccc",
+      "jobs": [{"steps": [{"name": "FleetIQ PR 1 from aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa to main at bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "status": "completed", "conclusion": "success"}]}],
+      "testedSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    {
+      "label": "historical full title",
+      "title": "FleetIQ PR 1 from aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa to main at bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "jobs": [{"steps": [{"name": "Check out source", "status": "completed", "conclusion": "success"}]}],
+      "testedSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    {
+      "label": "short historical SHA",
+      "title": "FleetIQ PR 1 at abc123",
+      "jobs": [{"steps": [{"name": "Check out source", "status": "completed", "conclusion": "success"}]}],
+      "testedSha": null
+    },
+    {
+      "label": "arbitrary title ending in a SHA",
+      "title": "PR #1 · sample at cccccccccccccccccccccccccccccccccccccccc",
+      "jobs": [{"steps": [{"name": "Check out source", "status": "completed", "conclusion": "success"}]}],
+      "testedSha": null
+    },
+    {
+      "label": "missing checkout",
+      "title": "FleetIQ PR 1 from aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa to main at bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "jobs": [{"steps": []}],
+      "testedSha": null
+    },
+    {
+      "label": "ambiguous records",
+      "title": "FleetIQ PR 1 from aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa to main at bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "jobs": [{"steps": [{"name": "Check out source", "status": "completed", "conclusion": "success"}, {"name": "FleetIQ PR 1 from aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa to main at bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "status": "completed", "conclusion": "success"}]}],
+      "testedSha": null
+    },
+    {
+      "label": "duplicate checkout",
+      "title": "FleetIQ PR 1 from aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa to main at bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "jobs": [{"steps": [{"name": "FleetIQ PR 1 from aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa to main at bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "status": "completed", "conclusion": "success"}, {"name": "FleetIQ PR 1 from aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa to main at bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "status": "completed", "conclusion": "success"}]}],
+      "testedSha": null
+    },
+    {
+      "label": "duplicate test jobs",
+      "title": "FleetIQ PR 1 from aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa to main at bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "jobs": [{"steps": [{"name": "FleetIQ PR 1 from aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa to main at bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "status": "completed", "conclusion": "success"}]}, {"steps": [{"name": "FleetIQ PR 1 from aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa to main at bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "status": "completed", "conclusion": "success"}]}],
+      "testedSha": null
+    },
+    {
+      "label": "different job",
+      "title": "FleetIQ PR 1 from aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa to main at bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "jobs": [{"steps": [{"name": "FleetIQ PR 1 from aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa to main at bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "status": "completed", "conclusion": "success"}], "name": "Rust static checks"}],
+      "testedSha": null
+    },
+    {
+      "label": "different run",
+      "title": "FleetIQ PR 1 from aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa to main at bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "jobs": [{"steps": [{"name": "FleetIQ PR 1 from aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa to main at bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "status": "completed", "conclusion": "success"}], "run_id": 2}],
+      "testedSha": null
+    },
+    {
+      "label": "different attempt",
+      "title": "FleetIQ PR 1 from aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa to main at bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "jobs": [{"steps": [{"name": "FleetIQ PR 1 from aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa to main at bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "status": "completed", "conclusion": "success"}], "run_attempt": 2}],
+      "testedSha": null
+    },
+    {
+      "label": "unfinished job",
+      "title": "FleetIQ PR 1 from aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa to main at bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "jobs": [{"steps": [{"name": "FleetIQ PR 1 from aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa to main at bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "status": "completed", "conclusion": "success"}], "status": "in_progress"}],
+      "testedSha": null
+    },
+    {
+      "label": "failed job",
+      "title": "FleetIQ PR 1 from aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa to main at bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "jobs": [{"steps": [{"name": "FleetIQ PR 1 from aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa to main at bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "status": "completed", "conclusion": "success"}], "conclusion": "failure"}],
+      "testedSha": null
+    },
+    {
+      "label": "unfinished checkout",
+      "title": "FleetIQ PR 1 from aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa to main at bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "jobs": [{"steps": [{"name": "FleetIQ PR 1 from aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa to main at bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "status": "in_progress", "conclusion": "success"}]}],
+      "testedSha": null
+    },
+    {
+      "label": "skipped checkout",
+      "title": "FleetIQ PR 1 from aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa to main at bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "jobs": [{"steps": [{"name": "FleetIQ PR 1 from aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa to main at bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "status": "completed", "conclusion": "skipped"}]}],
+      "testedSha": null
+    },
+    {
+      "label": "wrong head",
+      "title": "FleetIQ PR 1 from aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa to main at bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "jobs": [{"steps": [{"name": "FleetIQ PR 1 from bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb to main at bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "status": "completed", "conclusion": "success"}]}],
+      "testedSha": null
+    },
+    {
+      "label": "bad base",
+      "title": "FleetIQ PR 1 from aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa to main at bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "jobs": [{"steps": [{"name": "FleetIQ PR 1 from aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa to two words at bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "status": "completed", "conclusion": "success"}]}],
+      "testedSha": null
+    },
+    {
+      "label": "malformed current record cannot use historical title",
+      "title": "FleetIQ PR 1 from aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa to main at bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "jobs": [{"steps": [{"name": "FleetIQ PR 1 at abc123", "status": "completed", "conclusion": "success"}]}],
+      "testedSha": null
+    },
+    {
+      "label": "nonpositive PR number",
+      "title": "FleetIQ PR 1 from aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa to main at bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "jobs": [{"steps": [{"name": "FleetIQ PR 0 from aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa to main at bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "status": "completed", "conclusion": "success"}]}],
+      "testedSha": null
+    }
+  ]
+}

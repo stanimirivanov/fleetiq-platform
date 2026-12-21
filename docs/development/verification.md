@@ -496,14 +496,36 @@ Use hosted measurements below for CI wall time and cache transfer costs.
 
 ### Hosted Rust cache measurements
 
-Use Node and authenticated GitHub CLI with Actions read access while logs are
+Use the pinned Rust toolchain and authenticated GitHub CLI with Actions read access while logs are
 retained. This reads selected successful attempts without running workflows or
 writing their raw logs to disk.
 
 ```sh
-node --test scripts/tests/measure-rust-cache.test.mjs
-node scripts/measure-rust-cache.mjs 50147841543/1 50166548254/1 50230177845/1
+cargo xtask measure-rust-cache 50147841543/1 50166548254/1 50230177845/1
 ```
+
+Supply one or more explicit positive run/attempt pairs. The command reads
+only this repository's attempt, job and log endpoints. It prints a single
+JSON report after every attempt succeeds. Incomplete pages, duplicate jobs,
+mismatched attempts, jobs starting before the attempt, and missing or skipped
+verification fail the command. An unavailable log is a read failure, distinct
+from an `unknown` cache outcome in a readable log. Check log retention and
+Actions read permissions separately. Neither logs nor CLI error bodies are
+included in diagnostics.
+
+The JSON fields match the former JavaScript report. Each entry in `runs`
+includes `attempt`, `event`, revisions, `elapsedSeconds`, `runnerSeconds`
+and a `measured` array in tests/static order. Each job reports queue, restore,
+verification and optional post seconds, `cargoProfiles` in log order, and
+`nextest` seconds, tests, passed and skipped counts when available. The
+`result` is `exact`, `fallback`, `miss` or `unknown`. Top-level `runnerMinutes`
+sums all requested attempts. Missing post steps and summaries are null.
+
+Run the shared [checkout examples](../../scripts/tests/ci-checkout.json)
+through both readers with `cargo test --manifest-path harness/Cargo.toml --locked rust_cache`
+and `node --test scripts/images/tests/authorization.test.mjs`. Publication
+continues to validate checkout evidence independently in JavaScript and
+never authorizes a release from measurement output.
 
 The Actions list shows the PR number and title, the main cache warm with
 the workflow run number, or the requested manual pilot. These labels do

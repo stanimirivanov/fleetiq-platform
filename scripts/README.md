@@ -66,7 +66,6 @@ covers the duplicate-tenant control and cancellation checks.
 
 | File | Caller, class and reason | Effects, checks and exit criterion |
 |---|---|---|
-| [measure-rust-cache.mjs](measure-rust-cache.mjs) | Harness. Run [`node scripts/measure-rust-cache.mjs RUN_ID/ATTEMPT …`](../docs/development/verification.md#hosted-rust-cache-measurements) manually with authenticated gh for native Actions job and log reads. | Reports JSON timing, cache and tested revision evidence. Reject missing identity or job data. Retire when equivalent reporting preserves checkout verification shared with publication. |
 | [schemathesis-pilot.py](schemathesis-pilot.py) | Operation. HTTP maintainers run the ignored [`schemathesis_admin_pilot`](../contracts/http/README.md) test on Unix with Python ≥3.12 and locked uv dependencies for independent validation. | Rust owns disposable DB access and loopback login. Offline validator reads synthetic JSON on stdin and committed OpenAPI, with a 30-second deadline. Require the valid exchange to pass and missing `next_after` to fail. End when comparative evidence supports adopting or dropping this validator. |
 
 ## Qualify grants and release images
@@ -91,7 +90,7 @@ context above.
 
 | File | Role |
 |---|---|
-| [ci-checkout.mjs](ci-checkout.mjs) | Checkout proof for cache measurements and release authorization |
+| [ci-checkout.mjs](ci-checkout.mjs) | Release authorization checkout proof. [Shared examples](tests/ci-checkout.json) also exercise [Rust cache measurements](../docs/development/verification.md#hosted-rust-cache-measurements). |
 | [openapi/bundle.mjs](openapi/bundle.mjs) | Bundle comparison |
 | [openapi/ignore-policy.mjs](openapi/ignore-policy.mjs) | Exact lint exclusions |
 | [openapi/layout.mjs](openapi/layout.mjs) | Contract layout and path checks |
@@ -134,6 +133,5 @@ shown below.
 | [images/tests/runtime-transfer.test.mjs](images/tests/runtime-transfer.test.mjs) | `pnpm test:images` |
 | [images/tests/scan.test.mjs](images/tests/scan.test.mjs) | `pnpm test:images` |
 | [tests/install-gitleaks.test.mjs](tests/install-gitleaks.test.mjs) | `node --test scripts/tests/install-gitleaks.test.mjs` on Linux with tar and gzip. See [bootstrap qualification](../docs/development/harness-protection.md#why-gitleaks-installation-stays-independent). |
-| [tests/measure-rust-cache.test.mjs](tests/measure-rust-cache.test.mjs) | `node --test scripts/tests/measure-rust-cache.test.mjs` |
 | [tests/openapi-bundle.test.mjs](tests/openapi-bundle.test.mjs) | `pnpm test:openapi` |
 | [tests/openapi-layout.test.mjs](tests/openapi-layout.test.mjs) | `pnpm test:openapi` |
