@@ -35,6 +35,42 @@ handoff check. `cargo test --manifest-path harness/Cargo.toml --locked` exercise
 and policy parser fixtures; the separate `--fixtures` command exercises the
 actual pinned detector and fails if it is absent or ineffective.
 
+## Why Gitleaks installation stays independent
+
+Keep the [Node installer](../../scripts/install-gitleaks.mjs) for both local
+and hosted use. On a fresh checkout, a contributor can review that one script,
+install Gitleaks and run it directly before invoking Cargo. The script runs
+with the contributor’s permissions, uses Node built-ins without installing
+packages, and calls tar only after verifying the archive. It extracts into a
+private temporary directory, probes the executable and publishes only the
+verified binary. With no local binary, the sensor accepts an exact-version
+`gitleaks` on PATH. The full local checks still run xtask before scanning.
+
+Moving installation into [xtask](../../.cargo/config.toml) would require
+trusting checkout-controlled Cargo configuration and harness code just to
+obtain the scanner. A cold build may fetch crates and run build scripts and
+procedural macros (including those from `serde_core` and `indoc`) with the same
+user permissions. `--locked` fixes dependency resolution without isolating
+that code. A broken manifest or unavailable registry could block installation
+before any scanner-specific diagnostic. The [shared downloader](../../harness/xtask/src/verification/download.rs)
+also requires curl on PATH for bounded HTTPS downloads and SHA-256 verification.
+
+The [PR architecture job](../../.github/workflows/ci.yml) already runs
+`verify --check-ci`, `repository` and `architecture` through Cargo before
+setting up Node 24, installing Gitleaks and running the architecture group
+against the event base. It checks out full history with read-only contents
+permission and no persisted credentials. Reusing the built harness there
+would replace Node setup with a curl prerequisite and need no added grants.
+That order cannot establish equivalent trust for local installation.
+
+Run `node --test scripts/tests/install-gitleaks.test.mjs` on Linux with tar
+and gzip. The offline fixtures simulate both architecture selectors and
+intercept fetch in a child process. They substitute a synthetic archive digest
+only in a disposable installer copy for cases that need to pass verification.
+The tamper case keeps the original pins. These tests cover diagnostics and
+preservation of a prior install. They do not execute either official release
+or replace the real detector fixtures and incoming-history checks.
+
 ## Trusted base selection
 
 The base must identify the published state this change builds on, not a

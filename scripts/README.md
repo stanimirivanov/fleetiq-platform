@@ -133,6 +133,7 @@ shown below.
 | [images/tests/publication.test.mjs](images/tests/publication.test.mjs) | `pnpm test:images` |
 | [images/tests/runtime-transfer.test.mjs](images/tests/runtime-transfer.test.mjs) | `pnpm test:images` |
 | [images/tests/scan.test.mjs](images/tests/scan.test.mjs) | `pnpm test:images` |
+| [tests/install-gitleaks.test.mjs](tests/install-gitleaks.test.mjs) | `node --test scripts/tests/install-gitleaks.test.mjs` on Linux with tar and gzip. See [bootstrap qualification](../docs/development/harness-protection.md#why-gitleaks-installation-stays-independent). |
 | [tests/measure-rust-cache.test.mjs](tests/measure-rust-cache.test.mjs) | `node --test scripts/tests/measure-rust-cache.test.mjs` |
 | [tests/openapi-bundle.test.mjs](tests/openapi-bundle.test.mjs) | `pnpm test:openapi` |
 | [tests/openapi-layout.test.mjs](tests/openapi-layout.test.mjs) | `pnpm test:openapi` |
