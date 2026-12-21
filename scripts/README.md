@@ -50,8 +50,7 @@ with `pnpm install --frozen-lockfile`. The check calls `pnpm check:openapi`, whi
 
 | File | Caller and inputs | Evidence and rejection |
 |---|---|---|
-| [lint-openapi-layout.mjs](lint-openapi-layout.mjs) | `pnpm lint:openapi` runs this Node wrapper on modular YAML and Redocly configuration | Lint diagnostics reject invalid layout, references and ignore policy. See layout tests below. |
-| [check-openapi.mjs](check-openapi.mjs) | `pnpm check:openapi` runs this Node wrapper on the same contract and committed bundle | Builds a temporary bundle and fails on conflicts or byte drift. See bundle tests below. |
+| [openapi/cli.mjs](openapi/cli.mjs) | `pnpm lint:openapi` calls `lint`, the last step of `pnpm check:openapi` calls `check`, and `pnpm bundle:openapi` calls `bundle`. Each accepts only its purpose. | Lint rejects invalid layout, references and ignore policy. Check compares temporary output byte for byte. Bundle stages a replacement beside the destination. Both reject naming conflicts. |
 
 ## Measure or evaluate a change
 
@@ -91,7 +90,7 @@ context above.
 | File | Role |
 |---|---|
 | [ci-checkout.mjs](ci-checkout.mjs) | Release authorization checkout proof. [Shared examples](tests/ci-checkout.json) also exercise [Rust cache measurements](../docs/development/verification.md#hosted-rust-cache-measurements). |
-| [openapi/bundle.mjs](openapi/bundle.mjs) | Bundle comparison |
+| [openapi/bundle.mjs](openapi/bundle.mjs) | Temporary bundle generation, comparison and explicit replacement |
 | [openapi/ignore-policy.mjs](openapi/ignore-policy.mjs) | Exact lint exclusions |
 | [openapi/layout.mjs](openapi/layout.mjs) | Contract layout and path checks |
 | [openapi/opaque-types.mjs](openapi/opaque-types.mjs) | Opaque type rules |
@@ -133,5 +132,6 @@ shown below.
 | [images/tests/runtime-transfer.test.mjs](images/tests/runtime-transfer.test.mjs) | `pnpm test:images` |
 | [images/tests/scan.test.mjs](images/tests/scan.test.mjs) | `pnpm test:images` |
 | [tests/install-gitleaks.test.mjs](tests/install-gitleaks.test.mjs) | `node --test scripts/tests/install-gitleaks.test.mjs` on Linux with tar and gzip. See [bootstrap qualification](../docs/development/harness-protection.md#why-gitleaks-installation-stays-independent). |
-| [tests/openapi-bundle.test.mjs](tests/openapi-bundle.test.mjs) | `pnpm test:openapi` |
-| [tests/openapi-layout.test.mjs](tests/openapi-layout.test.mjs) | `pnpm test:openapi` |
+| [openapi/tests/bundle.test.mjs](openapi/tests/bundle.test.mjs) | `pnpm test:openapi` |
+| [openapi/tests/cli.test.mjs](openapi/tests/cli.test.mjs) | `pnpm test:openapi` |
+| [openapi/tests/layout.test.mjs](openapi/tests/layout.test.mjs) | `pnpm test:openapi` |

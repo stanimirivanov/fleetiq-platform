@@ -4,8 +4,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { checkBundle } from '../openapi/bundle.mjs';
-import { assertSuccessfulRedocly, repositoryRoot, toolEnvironment } from '../openapi/tool.mjs';
+import { checkBundle } from '../bundle.mjs';
+import { assertSuccessfulRedocly, repositoryRoot, toolEnvironment } from '../tool.mjs';
 
 function fixture(context) {
   const root = mkdtempSync(join(tmpdir(), 'fleetiq-openapi-bundle-'));
