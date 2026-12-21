@@ -1,17 +1,26 @@
 //! Extract only known classifications, profiles and numeric counts.
 
-use super::{Interval, Measurement, timestamp};
+use super::{Interval, Measurement, Reason, timestamp};
 use regex::Regex;
 use serde_json::{Value, json};
 
+#[derive(serde::Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum Outcome {
+    Exact,
+    Fallback,
+    Miss,
+    Unknown,
+}
+
 pub(super) struct Evidence {
-    pub result: &'static str,
+    pub result: Outcome,
     pub profiles: Vec<Value>,
     pub nextest: Option<Value>,
 }
 
 pub(super) fn parse(log: &str, restore: &Interval, verify: &Interval) -> Measurement<Evidence> {
-    let pattern = |expression: &str| Regex::new(expression).map_err(|_| "Invalid evidence pattern");
+    let pattern = |expression: &str| Regex::new(expression).map_err(|_| Reason::Pattern);
     let ansi = pattern(r"\x1b\[[0-?]*[ -/]*[@-~]")?;
     let hit = pattern(r#"Restored from cache key ".*" full match: (true|false)\."#)?;
     let build =
@@ -20,7 +29,7 @@ pub(super) fn parse(log: &str, restore: &Interval, verify: &Interval) -> Measure
         r"Summary[ \t]+\[[ \t]*([0-9.]+)s\] ([0-9]+) tests run: ([0-9]+) passed, ([0-9]+) skipped",
     )?;
     let mut evidence = Evidence {
-        result: "unknown",
+        result: Outcome::Unknown,
         profiles: Vec::new(),
         nextest: None,
     };
@@ -36,12 +45,12 @@ pub(super) fn parse(log: &str, restore: &Interval, verify: &Interval) -> Measure
         if (restore.start..=restore.end).contains(&time) {
             if let Some(fields) = hit.captures(text) {
                 evidence.result = if fields.get(1).is_some_and(|v| v.as_str() == "true") {
-                    "exact"
+                    Outcome::Exact
                 } else {
-                    "fallback"
+                    Outcome::Fallback
                 };
-            } else if evidence.result == "unknown" && text.contains("No cache found.") {
-                evidence.result = "miss";
+            } else if evidence.result == Outcome::Unknown && text.contains("No cache found.") {
+                evidence.result = Outcome::Miss;
             }
         }
         if !(verify.start..=verify.end).contains(&time) {
@@ -64,7 +73,7 @@ pub(super) fn parse(log: &str, restore: &Interval, verify: &Interval) -> Measure
             && let Some(fields) = summary.captures(text)
         {
             let (_, [seconds, tests, passed, skipped]) = fields.extract();
-            let count = |s: &str| s.parse::<u64>().map_err(|_| "Invalid Nextest count");
+            let count = |s: &str| s.parse::<u64>().map_err(|_| Reason::Count);
             evidence.nextest = Some(json!({"seconds":decimal(seconds)?,"tests":count(tests)?,
                 "passed":count(passed)?,"skipped":count(skipped)?}));
         }
@@ -76,5 +85,5 @@ fn decimal(s: &str) -> Measurement<f64> {
     s.parse::<f64>()
         .ok()
         .filter(|n| n.is_finite())
-        .ok_or("Invalid duration")
+        .ok_or(Reason::Duration)
 }

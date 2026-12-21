@@ -36,7 +36,7 @@ fn recording() -> (Value, Value) {
     )
 }
 
-fn recorded(run: &Value, page: &Value, cache: &str) -> Result<Value, &'static str> {
+fn recorded(run: &Value, page: &Value, cache: &str) -> Result<Value, String> {
     let log = format!(
         "{} {cache}\n{} Finished `debug` profile [debug] target(s) in 4s\n{} \x1b[32mFinished\x1b[0m `test` profile [debug] target(s) in 2m 3s\n{} Summary [ 4.12s] 12 tests run: 12 passed, 7 skipped\n{} No cache found.",
         at(5),
@@ -49,8 +49,9 @@ fn recorded(run: &Value, page: &Value, cache: &str) -> Result<Value, &'static st
         "runs/1/attempts/1" => Ok(run.to_string()),
         "runs/1/attempts/1/jobs?per_page=100" => Ok(page.to_string()),
         "jobs/1/logs" | "jobs/2/logs" => Ok(log.clone()),
-        _ => Err("unexpected API read"),
+        _ => Err(Reason::Metadata),
     })
+    .map_err(|error| error.to_string())
 }
 
 #[test]
@@ -112,7 +113,12 @@ fn agrees_with_publication_on_checkout_evidence() {
         page["total_count"] = json!(jobs.len());
         let result = recorded(&run, &page, "No cache found.");
         if case["testedSha"].is_null() {
-            assert_eq!(result, Err("Missing tested SHA"), "{}", case["label"]);
+            assert_eq!(
+                result,
+                Err("1/1 (Rust application tests): Missing tested SHA".into()),
+                "{}",
+                case["label"]
+            );
         } else {
             assert_eq!(
                 result.expect("valid checkout")["runs"][0]["testedSha"],
@@ -157,7 +163,15 @@ fn rejects_skipped_verification_on_pr_and_producer_hits() {
                 let (mut run, mut page) = recording();
                 run["event"] = json!(event);
                 page["jobs"][index]["steps"][2]["conclusion"] = json!("skipped");
-                assert_eq!(recorded(&run, &page, line), Err("Missing verification"));
+                let name = if index == 0 {
+                    "Rust application tests"
+                } else {
+                    "Rust static checks"
+                };
+                assert_eq!(
+                    recorded(&run, &page, line),
+                    Err(format!("1/1 ({name}): Missing verification"))
+                );
             }
         }
     }
@@ -190,7 +204,7 @@ fn reruns_start_at_attempt_time_and_cannot_reuse_older_jobs() {
                 "2026-12-18T05:10:24.9876543Z Finished `dev` profile [debug] target(s) in 3.25s"
                     .into(),
             ),
-            _ => Err("unexpected API read"),
+            _ => Err(Reason::Metadata),
         })
     };
     let report = replay(&run).expect("full rerun");
@@ -202,35 +216,55 @@ fn reruns_start_at_attempt_time_and_cannot_reuse_older_jobs() {
         json!([{"profile":"dev","seconds":3.25}])
     );
     run["run_started_at"] = json!(at(4));
-    assert_eq!(replay(&run), Err(INCONSISTENT));
+    assert_eq!(
+        replay(&run)
+            .expect_err("job starts before attempt")
+            .to_string(),
+        "1/2 (Rust application tests): Inconsistent run or attempt metadata"
+    );
 }
 
 #[test]
 fn rejects_partial_metadata_and_inconsistent_attempts() {
     let (run, page) = recording();
-    for (path, value) in [
-        ("/run_attempt", json!(2)),
-        ("/id", json!(9)),
-        ("/status", json!("queued")),
-        ("/head_sha", json!("private-marker")),
-        ("/event", json!("private-marker")),
+    let incomplete = "1/1: Require a successful attempt with complete job metadata";
+    let inconsistent = "1/1: Inconsistent run or attempt metadata";
+    let static_mismatch = "1/1 (Rust static checks): Inconsistent run or attempt metadata";
+    for (path, value, expected) in [
+        ("/run_attempt", json!(2), inconsistent),
+        ("/id", json!(9), inconsistent),
+        ("/status", json!("queued"), incomplete),
+        ("/head_sha", json!("private-marker"), incomplete),
+        (
+            "/event",
+            json!("private-marker"),
+            "1/1: Unsupported workflow event",
+        ),
     ] {
         let mut bad = run.clone();
         *bad.pointer_mut(path).expect("run field") = value;
-        assert!(recorded(&bad, &page, "").is_err());
+        assert_eq!(recorded(&bad, &page, ""), Err(expected.into()), "{path}");
     }
-    for (path, value) in [
-        ("/total_count", json!(5)),
-        ("/jobs/1/run_attempt", json!(2)),
-        ("/jobs/2/run_id", json!(3)),
-        ("/jobs/2/completed_at", Value::Null),
-        ("/jobs/1/id", json!(1)),
-        ("/jobs/1/steps/2/started_at", json!(at(25))),
-        ("/jobs/0/steps/1/completed_at", json!(at(31))),
-        ("/jobs/0/steps/1/status", json!("in_progress")),
+    for (path, value, expected) in [
+        ("/total_count", json!(5), incomplete),
+        ("/jobs/1/run_attempt", json!(2), static_mismatch),
+        ("/jobs/2/run_id", json!(3), inconsistent),
+        ("/jobs/2/completed_at", Value::Null, incomplete),
+        ("/jobs/1/id", json!(1), static_mismatch),
+        ("/jobs/1/steps/2/started_at", json!(at(25)), static_mismatch),
+        (
+            "/jobs/0/steps/1/completed_at",
+            json!(at(31)),
+            "1/1 (Rust application tests): Inconsistent run or attempt metadata",
+        ),
+        (
+            "/jobs/0/steps/1/status",
+            json!("in_progress"),
+            "1/1 (Rust application tests): Missing cache step",
+        ),
     ] {
         let mut bad = page.clone();
         *bad.pointer_mut(path).expect("job field") = value;
-        assert!(recorded(&run, &bad, "").is_err(), "{path}");
+        assert_eq!(recorded(&run, &bad, ""), Err(expected.into()), "{path}");
     }
 }

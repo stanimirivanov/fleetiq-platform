@@ -505,7 +505,10 @@ cargo xtask measure-rust-cache 50147841543/1 50166548254/1 50230177845/1
 ```
 
 Supply one or more explicit positive run/attempt pairs. The command reads
-only this repository's attempt, job and log endpoints. It prints a single
+only this repository's attempt, job and log endpoints. Each GitHub CLI call
+has a 60-second deadline and captures at most 64 MiB of response data and
+64 KiB of diagnostics. Failures identify the requested attempt and, when
+known, the Rust job without quoting GitHub output. The command prints a single
 JSON report after every attempt succeeds. Incomplete pages, duplicate jobs,
 mismatched attempts, jobs starting before the attempt, and missing or skipped
 verification fail the command. An unavailable log is a read failure, distinct

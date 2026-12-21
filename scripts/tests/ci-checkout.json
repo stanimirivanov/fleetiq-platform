@@ -9,6 +9,18 @@
       "testedSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
     },
     {
+      "label": "ECMAScript accepts NEXT LINE in a base",
+      "title": "PR #1 · sample at cccccccccccccccccccccccccccccccccccccccc",
+      "jobs": [{"steps": [{"name": "FleetIQ PR 1 from aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa to ma\u0085in at bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "status": "completed", "conclusion": "success"}]}],
+      "testedSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    {
+      "label": "ECMAScript rejects a byte order mark in a base",
+      "title": "PR #1 · sample at cccccccccccccccccccccccccccccccccccccccc",
+      "jobs": [{"steps": [{"name": "FleetIQ PR 1 from aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa to ma\ufeffin at bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "status": "completed", "conclusion": "success"}]}],
+      "testedSha": null
+    },
+    {
       "label": "historical full title",
       "title": "FleetIQ PR 1 from aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa to main at bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
       "jobs": [{"steps": [{"name": "Check out source", "status": "completed", "conclusion": "success"}]}],
