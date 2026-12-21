@@ -72,7 +72,11 @@ or `unsupported`. A negative requires observation over the full planned
 interval. Use `unknown` when evidence is missing. For `deletion`, record
 `retained`, `broker-puback`, `probe-receipt`, `fleet-receipt`, `other`,
 `unknown` or `unsupported`. Record the actual deletion trigger from the
-spool or independent trace. Silence alone cannot show deletion.
+spool or independent trace. Silence alone cannot show deletion. Record
+signals independently. A named deletion trigger contradicts an explicit
+`no` or `unsupported` for that same event. Reject the report even if the
+case is marked failed. A trace can identify the trigger while an independent
+signal remains `unknown`. Keep that uncertainty in the case verdict.
 
 Both revisions require these cases and cleanup.
 
@@ -88,7 +92,9 @@ Both revisions require these cases and cleanup.
 For **each** recovery case, independently require PUBACK, buffering,
 retention without either receipt, retry after recovery, identical stable
 event key and identical payload bytes. Compare against the original publish
-in private custody. MQTT packet identifiers can be reused. Probe traffic
+in private custody. A late retry can still supply comparisons even when
+the recovery deadline was missed. Use `unknown` for unavailable comparisons.
+MQTT packet identifiers can be reused. Probe traffic
 must never be reported as a FleetIQ receipt.
 
 `characterization-1` requires `"installed": "not-run"`. In a later,
@@ -152,10 +158,23 @@ opens only fixed names. Each binary must be nonempty and at most 8 MiB,
 further capped by the authorized positive `max_bytes`. Stop capture at the
 approved limit. Preserve a bounded partial bundle and record unverified
 observations as unknown. Do not decompress or execute untrusted evidence.
-Run privately with the approved pins and trusted system clock.
+Run privately with the approved pins and trusted system clock. Use an
+isolated host where only authorized operators can see process arguments.
+Disable shell tracing before setting the variables. Build from the reviewed
+checkout and run the binary directly because Cargo logs its arguments.
+This Bash example uses the default Cargo target directory and opens the
+report separately so a shell error cannot print its private path.
 
 ```bash
-cargo xtask mqtt-report "$private_dir" "$plan_pin" "$authorization_pin" < "$private_dir/report.json"
+(
+    set +x
+    cargo build --locked --manifest-path harness/Cargo.toml --bin fleetiq-xtask || exit 1
+    if ! { exec 3< "$private_dir/report.json"; } 2>/dev/null; then
+        printf '%s\n' 'Cannot open private MQTT report' >&2
+        exit 1
+    fi
+    harness/target/debug/fleetiq-xtask mqtt-report "$private_dir" "$plan_pin" "$authorization_pin" <&3
+)
 ```
 
 ## Decision and handoff

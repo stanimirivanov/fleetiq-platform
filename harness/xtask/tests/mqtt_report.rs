@@ -41,7 +41,14 @@ fn run(root: &Path, pin: &str, authorization: Option<&str>, report: &[u8]) -> Ou
     if let Err(error) = child.stdin.take().expect("stdin").write_all(report) {
         assert_eq!(error.kind(), std::io::ErrorKind::BrokenPipe);
     }
-    child.wait_with_output().expect("xtask output")
+    let output = child.wait_with_output().expect("xtask output");
+    for stream in [&output.stdout, &output.stderr] {
+        let text = String::from_utf8_lossy(stream);
+        assert!(!text.contains(root.to_string_lossy().as_ref()));
+        assert!(!text.contains(pin));
+        assert!(authorization.is_none_or(|value| !text.contains(value)));
+    }
+    output
 }
 
 fn reject(output: &Output, reason: &str) {
@@ -173,6 +180,38 @@ fn original_requires_current_external_authorization_and_retrievable_bytes() {
     reject(&bundle.check(&plan, &report, Some(&auth)), "digest");
     auth["max_bytes"] = json!(2);
     reject(&bundle.check(&plan, &report, Some(&auth)), "oversized");
+}
+
+#[test]
+fn rejects_changed_grant_bytes_and_a_pinned_grant_for_another_plan() {
+    let bundle = Bundle::new();
+    let mut plan = json_file("plan.json");
+    plan["source"] = json!({"original":{"custody":"store-1"}});
+    plan["scope"] = json!("isolated-device");
+    let plan_pin = bundle.pin("plan.json", &plan);
+    let mut report = json_file("passed.json");
+    report["scope"] = plan["scope"].clone();
+    report["plan_sha256"] = json!(plan_pin);
+    let bytes = report.to_string();
+    let check = |pin: &str| run(&bundle.0, &plan_pin, Some(pin), bytes.as_bytes());
+    let mut grant = json!({
+        "scope":"isolated-device", "custody":"store-1", "authorization_id":"review-1",
+        "issued_at":150, "expires_at":4_102_444_800_u64, "max_bytes":1024,
+        "plan_sha256":plan_pin
+    });
+    let grant_pin = bundle.pin("authorization.json", &grant);
+    let accepted = check(&grant_pin);
+    assert!(accepted.status.success());
+    assert_eq!(accepted.stderr, b"");
+
+    grant["max_bytes"] = json!(2048);
+    bundle.pin("authorization.json", &grant);
+    reject(&check(&grant_pin), "authorization pin mismatch");
+
+    grant["max_bytes"] = json!(1024);
+    grant["plan_sha256"] = json!(PLAN);
+    let unrelated_pin = bundle.pin("authorization.json", &grant);
+    reject(&check(&unrelated_pin), "outside approved scope");
 }
 
 #[test]
@@ -308,6 +347,41 @@ fn distinguishes_negative_unknown_and_unsupported_observations() {
 }
 
 #[test]
+fn rejects_impossible_deletion_triggers_even_on_failed_cases() {
+    for case in [
+        "disconnect",
+        "broker_restart",
+        "device_reboot",
+        "receipt_probe",
+    ] {
+        for (trigger, field) in [
+            ("broker-puback", "puback"),
+            ("probe-receipt", "probe_receipt"),
+            ("fleet-receipt", "fleet_receipt"),
+        ] {
+            let mut report = json_file("passed.json");
+            let mut data = report[case]["passed"].take();
+            data["deletion"] = json!(trigger);
+            report["verdict"] = json!("failed");
+            for denied in ["no", "unsupported"] {
+                data[field] = json!(denied);
+                report[case] = json!({"failed":data});
+                reject(&check_report(&report), "deletion trigger");
+            }
+            data[field] = json!("unknown");
+            let verdict = if case == "receipt_probe" && trigger == "probe-receipt" {
+                "incomplete"
+            } else {
+                "failed"
+            };
+            report[case] = json!({(verdict):data});
+            report["verdict"] = json!(verdict);
+            assert!(check_report(&report).status.success());
+        }
+    }
+}
+
+#[test]
 fn installed_scenario_requires_independent_observations() {
     let bundle = Bundle::new();
     let mut plan = json_file("plan.json");
@@ -320,6 +394,20 @@ fn installed_scenario_requires_independent_observations() {
     }});
     reject(&check_report(&report), "characterization");
     assert!(bundle.check(&plan, &report, None).status.success());
+    for (trigger, field) in [
+        ("broker-puback", "puback"),
+        ("fleet-receipt", "fleet_receipt"),
+    ] {
+        for denied in ["no", "unsupported"] {
+            let mut changed = report.clone();
+            let mut data = changed["installed"]["passed"].take();
+            data["deletion"] = json!(trigger);
+            data[field] = json!(denied);
+            changed["installed"] = json!({"failed":data});
+            changed["verdict"] = json!("failed");
+            reject(&bundle.check(&plan, &changed, None), "deletion trigger");
+        }
+    }
     for field in [
         "puback",
         "fleet_receipt",
@@ -333,6 +421,23 @@ fn installed_scenario_requires_independent_observations() {
 }
 
 #[test]
+fn locates_invalid_json_without_echoing_private_fields_or_values() {
+    for (input, reason) in [
+        (r#"{"private-marker": 1}"#, "contract mismatch"),
+        (r#"{"contract":"private-marker"}"#, "contract mismatch"),
+        (r#"{"private-marker": }"#, "syntax"),
+        (r#"{"private-marker":"#, "truncated"),
+    ] {
+        let output = run(Path::new(EXAMPLES), PLAN, None, input.as_bytes());
+        reject(&output, reason);
+        let message = String::from_utf8_lossy(&output.stderr);
+        assert!(message.contains("line 1, column "));
+        assert!(message.contains("contracts/hardware/mqtt/v1/README.md"));
+        assert!(message.len() < 256);
+    }
+}
+
+#[test]
 fn rejects_unbounded_ambiguous_and_self_approving_reports_without_echoing_input() {
     let mut report = json_file("passed.json");
     report["support"] = json!("private-marker");
@@ -340,6 +445,9 @@ fn rejects_unbounded_ambiguous_and_self_approving_reports_without_echoing_input(
     let mut report = json_file("passed.json");
     let array: Vec<_> = report.as_object().expect("report").values().collect();
     reject(&check_report(&json!(array)), "report JSON");
+    let mut positional = report.clone();
+    positional["receipt_probe"]["passed"] = json!(["yes", "yes", "no", "probe-receipt"]);
+    reject(&check_report(&positional), "named objects");
     report["verdict"] = json!({"passed":null});
     reject(&check_report(&report), "report JSON");
     let duplicate = String::from_utf8(example("passed.json"))

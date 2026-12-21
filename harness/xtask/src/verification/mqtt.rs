@@ -167,7 +167,36 @@ fn file(root: &Path, name: &str, limit: u64) -> Result<Vec<u8>, String> {
     )
 }
 
-fn parse<T: serde::de::DeserializeOwned>(bytes: &[u8], name: &str) -> Result<T, String> {
+enum ParseError {
+    Json(serde_json::Error),
+    Shape,
+}
+
+impl ParseError {
+    fn diagnostic(&self, name: &'static str) -> String {
+        use serde_json::error::Category;
+        // Serde's original message can contain private field names or values.
+        let reason = match self {
+            Self::Shape => "use named objects, strings and numbers only".into(),
+            Self::Json(error) => {
+                let category = match error.classify() {
+                    Category::Io => "read error",
+                    Category::Syntax => "syntax error",
+                    Category::Data => "contract mismatch",
+                    Category::Eof => "truncated input",
+                };
+                format!(
+                    "{category} at line {}, column {}",
+                    error.line(),
+                    error.column()
+                )
+            }
+        };
+        format!("invalid MQTT {name}: {reason}")
+    }
+}
+
+fn parse<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T, ParseError> {
     // Serde also accepts positional structs and object-wrapped unit enums.
     // Reparse the original bytes so duplicate keys are still rejected.
     fn named(value: &serde_json::Value) -> bool {
@@ -177,15 +206,19 @@ fn parse<T: serde::de::DeserializeOwned>(bytes: &[u8], name: &str) -> Result<T, 
             _ => false,
         }
     }
-    let invalid = || format!("invalid MQTT {name}");
-    let shape: serde_json::Value = serde_json::from_slice(bytes).map_err(|_| invalid())?;
+    let shape: serde_json::Value = serde_json::from_slice(bytes).map_err(ParseError::Json)?;
     if !named(&shape) {
-        return Err(invalid());
+        return Err(ParseError::Shape);
     }
-    serde_json::from_slice(bytes).map_err(|_| invalid())
+    serde_json::from_slice(bytes).map_err(ParseError::Json)
 }
 
 pub(crate) fn run(root: &Path, plan_pin: &str, authorization: Option<&str>) -> Result<(), String> {
+    check_bundle(root, plan_pin, authorization)
+        .map_err(|error| format!("{error}. See contracts/hardware/mqtt/v1/README.md"))
+}
+
+fn check_bundle(root: &Path, plan_pin: &str, authorization: Option<&str>) -> Result<(), String> {
     // Strip a trailing slash or dot before lstat, which would otherwise follow a link.
     let directory = root.components().collect::<std::path::PathBuf>();
     let root = directory.as_path();
@@ -199,9 +232,10 @@ pub(crate) fn run(root: &Path, plan_pin: &str, authorization: Option<&str>) -> R
     if super::download::verify(&bytes, plan_pin).is_err() {
         return Err("MQTT plan differs from reviewed pin".into());
     }
-    let plan: Plan = parse(&bytes, "plan.json")?;
+    let plan: Plan = parse(&bytes).map_err(|error| error.diagnostic("plan.json"))?;
     plan.check()?;
-    let report: Report = parse(&read(std::io::stdin().lock(), JSON_LIMIT)?, "report JSON")?;
+    let report: Report = parse(&read(std::io::stdin().lock(), JSON_LIMIT)?)
+        .map_err(|error| error.diagnostic("report JSON"))?;
     if report.plan_sha256 != plan_pin || report.scope != plan.scope {
         return Err("MQTT report differs from approved plan or scope".into());
     }

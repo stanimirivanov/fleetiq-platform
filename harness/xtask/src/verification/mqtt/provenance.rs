@@ -57,7 +57,8 @@ impl Plan {
         let expected = pin.ok_or("independent MQTT authorization pin required")?;
         let bytes = file(root, "authorization.json", JSON_LIMIT)?;
         verify(&bytes, expected).map_err(|_| "MQTT authorization pin mismatch")?;
-        let auth: CaptureGrant = parse(&bytes, "authorization.json")?;
+        let auth: CaptureGrant =
+            parse(&bytes).map_err(|error| error.diagnostic("authorization.json"))?;
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_err(|_| "cannot establish MQTT review time")?

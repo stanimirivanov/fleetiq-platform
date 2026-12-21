@@ -21,6 +21,16 @@ impl Verdict {
         }
     }
 
+    fn compare<T: Copy + Eq>(actual: T, expected: T, unknown: T) -> Self {
+        if actual == unknown {
+            Self::Incomplete
+        } else if actual == expected {
+            Self::Passed
+        } else {
+            Self::Failed
+        }
+    }
+
     pub(super) fn combine(results: &[Self]) -> Self {
         if results.contains(&Self::Failed) {
             Self::Failed
@@ -51,15 +61,20 @@ impl<T: Observations> Case<T> {
             Self::Incomplete(data) => (Verdict::Incomplete, data),
             Self::NotRun => return Ok(Verdict::NotRun),
         };
-        if claimed != observed.verdict() {
+        let verdict = observed.verdict().map_err(|ConflictingTrigger| {
+            format!("MQTT {case} deletion trigger contradicts its signal")
+        })?;
+        if claimed != verdict {
             return Err(format!("MQTT {case} verdict contradicts observations"));
         }
         Ok(claimed)
     }
 }
 
+pub(super) struct ConflictingTrigger;
+
 pub(super) trait Observations {
-    fn verdict(&self) -> Verdict;
+    fn verdict(&self) -> Result<Verdict, ConflictingTrigger>;
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -73,11 +88,7 @@ enum Signal {
 
 impl Signal {
     fn require(self, expected: Self) -> Verdict {
-        match self {
-            Self::Unknown => Verdict::Incomplete,
-            actual if actual == expected => Verdict::Passed,
-            _ => Verdict::Failed,
-        }
+        Verdict::compare(self, expected, Self::Unknown)
     }
 }
 
@@ -94,12 +105,23 @@ enum Deletion {
 }
 
 impl Deletion {
-    fn require(self, expected: Self) -> Verdict {
-        match self {
-            Self::Unknown => Verdict::Incomplete,
-            actual if actual == expected => Verdict::Passed,
-            _ => Verdict::Failed,
+    fn check(
+        self,
+        expected: Self,
+        puback: Signal,
+        probe_receipt: Signal,
+        fleet_receipt: Signal,
+    ) -> Result<Verdict, ConflictingTrigger> {
+        let signal = match self {
+            Self::BrokerPuback => puback,
+            Self::ProbeReceipt => probe_receipt,
+            Self::FleetReceipt => fleet_receipt,
+            Self::Retained | Self::Other | Self::Unknown | Self::Unsupported => Signal::Unknown,
+        };
+        if matches!(signal, Signal::No | Signal::Unsupported) {
+            return Err(ConflictingTrigger);
         }
+        Ok(Verdict::compare(self, expected, Self::Unknown))
     }
 }
 
@@ -117,8 +139,8 @@ pub(super) struct Connect {
 }
 
 impl Observations for Connect {
-    fn verdict(&self) -> Verdict {
-        Verdict::combine(
+    fn verdict(&self) -> Result<Verdict, ConflictingTrigger> {
+        Ok(Verdict::combine(
             &[
                 self.mqtt_matches,
                 self.tls_verified,
@@ -130,7 +152,7 @@ impl Observations for Connect {
                 self.event_identity,
             ]
             .map(|signal| signal.require(Signal::Yes)),
-        )
+        ))
     }
 }
 
@@ -148,17 +170,22 @@ pub(super) struct Recovery {
 }
 
 impl Observations for Recovery {
-    fn verdict(&self) -> Verdict {
-        Verdict::combine(&[
+    fn verdict(&self) -> Result<Verdict, ConflictingTrigger> {
+        Ok(Verdict::combine(&[
             self.puback.require(Signal::Yes),
             self.probe_receipt.require(Signal::No),
             self.fleet_receipt.require(Signal::No),
             self.buffered.require(Signal::Yes),
-            self.deletion.require(Deletion::Retained),
+            self.deletion.check(
+                Deletion::Retained,
+                self.puback,
+                self.probe_receipt,
+                self.fleet_receipt,
+            )?,
             self.retried.require(Signal::Yes),
             self.same_key.require(Signal::Yes),
             self.same_bytes.require(Signal::Yes),
-        ])
+        ]))
     }
 }
 
@@ -172,13 +199,18 @@ pub(super) struct ReceiptControl {
 }
 
 impl Observations for ReceiptControl {
-    fn verdict(&self) -> Verdict {
-        Verdict::combine(&[
+    fn verdict(&self) -> Result<Verdict, ConflictingTrigger> {
+        Ok(Verdict::combine(&[
             self.puback.require(Signal::Yes),
             self.probe_receipt.require(Signal::Yes),
             self.fleet_receipt.require(Signal::No),
-            self.deletion.require(Deletion::ProbeReceipt),
-        ])
+            self.deletion.check(
+                Deletion::ProbeReceipt,
+                self.puback,
+                self.probe_receipt,
+                self.fleet_receipt,
+            )?,
+        ]))
     }
 }
 
@@ -193,13 +225,18 @@ pub(super) struct Installed {
 }
 
 impl Observations for Installed {
-    fn verdict(&self) -> Verdict {
-        Verdict::combine(&[
+    fn verdict(&self) -> Result<Verdict, ConflictingTrigger> {
+        Ok(Verdict::combine(&[
             self.puback.require(Signal::Yes),
             self.fleet_receipt.require(Signal::Yes),
             self.durable_storage.require(Signal::Yes),
             self.downstream_visibility.require(Signal::Yes),
-            self.deletion.require(Deletion::FleetReceipt),
-        ])
+            self.deletion.check(
+                Deletion::FleetReceipt,
+                self.puback,
+                Signal::Unknown,
+                self.fleet_receipt,
+            )?,
+        ]))
     }
 }
