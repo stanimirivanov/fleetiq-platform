@@ -1,7 +1,8 @@
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
-import { hash } from "../policy.mjs";
+import { inspectLayout } from "../oci.mjs";
+import { hash, CHECKS } from "../policy.mjs";
 export function layoutFixture() {
   const directory = mkdtempSync(join(tmpdir(), "fleetiq-image-oci-"));
   const root = resolve(directory);
@@ -10,13 +11,17 @@ export function layoutFixture() {
     throw new Error("Fixture escaped its temporary parent.");
   const layout = join(root, "layout");
   mkdirSync(join(layout, "blobs", "sha256"), { recursive: true });
+  writeFileSync(join(layout, "oci-layout"), JSON.stringify({ imageLayoutVersion: "1.0.0" }));
   const revision = "a".repeat(40);
   const blob = (object) => {
     const bytes = Buffer.from(JSON.stringify(object));
     const digest = "sha256:" + hash(bytes);
     writeFileSync(join(layout, "blobs", "sha256", digest.slice(7)), bytes);
     return {
-      mediaType: "application/vnd.oci.image.manifest.v1+json",
+      mediaType: object.manifests ? "application/vnd.oci.image.index.v1+json"
+        : object.predicateType ? "application/vnd.in-toto+json"
+        : object.architecture ? "application/vnd.oci.image.config.v1+json"
+        : "application/vnd.oci.image.manifest.v1+json",
       digest,
       size: bytes.length,
     };
@@ -118,4 +123,76 @@ export function layoutFixture() {
     blob,
     cleanup: () => rmSync(root, { recursive: true }),
   };
+}
+
+export function evidenceFixture() {
+  const fixture = layoutFixture();
+  const artifact = inspectLayout(fixture.layout, fixture.revision);
+  const reports = join(fixture.directory, "reports");
+  mkdirSync(reports);
+  mkdirSync(join(fixture.directory, "migrations"));
+  const sql = "CREATE SCHEMA example;\n";
+  writeFileSync(
+    join(fixture.directory, "migrations", "0001_create_example.sql"),
+    sql,
+  );
+  const source = {
+    repository: "stanimirivanov/fleetiq-platform",
+    revision: fixture.revision,
+    dirty: false,
+    fingerprint: "sha256:" + "f".repeat(64),
+  };
+  const now = Date.parse("2026-10-18T12:00:00Z");
+  const values = {
+    migrations: {
+      format: "fleetiq-migrations.v1",
+      checksum_algorithm: "sha384",
+      migrations: [
+        {
+          version: "1",
+          description: "create example",
+          checksum: hash(sql, "sha384"),
+        },
+      ],
+    },
+    scan: {
+      SchemaVersion: 2,
+      Metadata: { ImageID: artifact.config, OS: { Family: "debian" } },
+      Results: [{ Class: "os-pkgs", Packages: [{ Name: "libc6" }] }],
+    },
+    scanner: {
+      Version: "0.76.0",
+      VulnerabilityDB: {
+        Version: 2,
+        UpdatedAt: "2026-10-18T10:00:00Z",
+        NextUpdate: "2026-10-18T16:00:00Z",
+      },
+    },
+  };
+  for (const [name, value] of Object.entries(values))
+    writeFileSync(join(reports, name + ".json"), JSON.stringify(value));
+  for (const name of ["sbom", "provenance"])
+    writeFileSync(join(reports, name + ".json"), artifact[name].bytes);
+  const digest = (name) =>
+    "sha256:" + hash(readFileSync(join(reports, name + ".json")));
+  const receipt = {
+    format: "fleetiq-image-qualification.v1",
+    outcome: "passed",
+    source,
+    platform: "linux/amd64",
+    image: {
+      digest: artifact.digest,
+      config: artifact.config,
+      manifest: artifact.manifest,
+    },
+    checks: CHECKS,
+    scan: { outcome: "passed", digest: digest("scan") },
+    inventory: { count: 1, digest: digest("migrations") },
+    sbom: { digest: digest("sbom") },
+    provenance: { digest: digest("provenance") },
+  };
+  const save = () =>
+    writeFileSync(join(reports, "qualification.json"), JSON.stringify(receipt));
+  save();
+  return { ...fixture, source, reports, receipt, values, now, save };
 }

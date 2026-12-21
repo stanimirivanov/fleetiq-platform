@@ -136,6 +136,7 @@ shown below.
 | [images/tests/privacy.test.mjs](images/tests/privacy.test.mjs) | `pnpm test:images` |
 | [images/tests/process.test.mjs](images/tests/process.test.mjs) | `pnpm test:images` |
 | [images/tests/publication.test.mjs](images/tests/publication.test.mjs) | `pnpm test:images` |
+| [images/tests/rehearsal.mjs](images/tests/rehearsal.mjs) | [Local publication comparison](../docs/operations/image-publication.md#rehearse-verification-offline) with a cached Skopeo image and Rust example |
 | [images/tests/runtime-transfer.test.mjs](images/tests/runtime-transfer.test.mjs) | `pnpm test:images` |
 | [images/tests/scan.test.mjs](images/tests/scan.test.mjs) | `pnpm test:images` |
 | [tests/install-gitleaks.test.mjs](tests/install-gitleaks.test.mjs) | `node --test scripts/tests/install-gitleaks.test.mjs` on Linux with tar and gzip. See [bootstrap qualification](../docs/development/harness-protection.md#why-gitleaks-installation-stays-independent). |

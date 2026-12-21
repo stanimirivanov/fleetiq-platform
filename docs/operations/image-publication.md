@@ -161,6 +161,53 @@ the checksummed overlay or a fixed Distroless digest. Keep package evidence
 intact and rerun full qualification. Debian's unstable fix would introduce a
 different libc release and is outside the reviewed Trixie runtime.
 
+## Rehearse verification offline
+
+For [#696](https://github.com/stanimirivanov/fleetiq-platform/issues/696),
+use Node 24, a local Linux Docker socket, the already cached transport digest
+from [tools.json](../../scripts/images/tools.json), and cached harness crates.
+From the repository root with the default Cargo target directory, run
+
+```sh
+cargo build --manifest-path harness/Cargo.toml --locked --offline --example rehearsal
+node --test scripts/images/tests/*.test.mjs
+env -i PATH=/usr/bin:/bin "$(command -v node)" scripts/images/tests/rehearsal.mjs
+```
+
+The [driver](../../scripts/images/tests/rehearsal.mjs) compares current
+validators with a [Rust example](../../harness/xtask/examples/rehearsal/main.rs)
+using the same synthetic GitHub responses, checkout, SQL and OCI files.
+Each case has an expected decision. Successful cases must match on CI and
+tree identity, image digests, inventory and detached report receipts.
+Output is JSON lines. Timings include Docker and Rust startup on the candidate
+side and exclude fixture creation and compilation. A failed tool, unexpected
+decision or evidence mismatch fails the command. No credential, remote lookup,
+login, copy, publication receipt or promotion is needed. The only Docker
+operation is a disposable, unprivileged, network-disabled Skopeo container
+with pulls forbidden and a read-only layout. It must return the original raw
+index digest even when a nested blob has changed. Rust checks those blobs.
+
+| Existing image tests | Rehearsed boundary and remaining work |
+| --- | --- |
+| authorization | Manual current main, both permissions, merged PR, latest CI, current and legacy checkout and tested tree. Live API identity, pagination and permissions remain protected. |
+| artifact, publication | Skopeo reads the index. Rust checks metadata digests, runtime, SBOM, provenance, source, ordered receipts and one known SQL migration. The fixture has no runnable layers or signatures. General inventory ordering, alternate VCS spellings and arbitrary malformed inputs remain gaps. |
+| policy, scan, privacy, process | Rust checks recorded package coverage, findings, image identity, scanner version and database age. Scanner errors and cleanup failures are incomplete receipts. Keep real Trivy execution, private diagnostics, timeouts, redaction and exit handling. |
+| context, cache, runtime-transfer | Retain source filtering, exact tool pins, cache isolation, remote preflight, registry read-back and owned resource teardown. Build, Compose, PostgreSQL TLS success and refusal, cancellation and actual cleanup still require qualification. |
+
+Keep all existing tests, mutation controls, required gates and publication
+entrypoints authoritative. Under [#464](https://github.com/stanimirivanov/fleetiq-platform/issues/464),
+close these gaps first, then compare both paths during a protected dry run.
+A separately approved manual publication must preserve the immutable image
+digest and v1 authorization, qualification, publication and migration formats,
+including archive and receipt hashes, inventory count and SHA-384 checksums.
+The [deployment release owner](https://github.com/stanimirivanov/fleetiq-deploy/issues/124)
+then checks both evidence sets against the exact run and attempt, registry
+bytes, ordinary and opt-in image, SQL and package selections, and rejection
+of stale, unauthorized and tampered inputs before retirement. On divergence
+stop, keep the current JavaScript path and selected digests, retain private
+diagnostics and seek fresh approval. Never rewrite a tag. Neither #463 nor
+historical grants depend on this rehearsal.
+
 ## Request an immutable publication
 
 After this implementation merges and the relevant PR CI passes:
