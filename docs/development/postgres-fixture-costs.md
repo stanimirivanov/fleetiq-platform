@@ -210,10 +210,14 @@ Both changes must disturb the corresponding snapshot. A subsequent clone
 must match the pristine fresh database.
 
 Each acknowledged CREATE owns an exact DROP, including on failure. The
-supervisor defers SIGINT and SIGTERM while children finish, drains workers
-before dropping the template and checks each exact name in `pg_database`.
-Failures propagate. No wildcard drops or SQLx-wide cleanup. After a hard kill
-or lost connection, reconcile the logged CREATE names with the disposable
+supervisor defers SIGINT and SIGTERM during CREATE and cleanup. Other
+children are cancellable. Cargo has a 30-minute deadline and each worker
+or PostgreSQL command has two minutes. On timeout or cancellation the
+supervisor kills the affected process group and reaps its leader before
+cleanup. It drains workers before dropping the template and checks each
+exact name in `pg_database`. Failures propagate. No wildcard drops or
+SQLx-wide cleanup. After a hard kill, CREATE timeout or lost connection,
+reconcile the logged CREATE names with the disposable
 server, confirm ownership and that workers have exited, then drop only
 confirmed leftovers from the maintenance database, template last.
 
@@ -238,7 +242,8 @@ Discard partial results on failure.
 
 On Linux with PostgreSQL 18.6, Rust 1.100.1 and 59 migrations, the
 original Python pilot ran at `7dd6a9b` first, followed by the Rust candidate
-on that base. Both passed parity and all 96 timed executions. Each run created
+on that base before child timeouts were added. Both passed parity and all
+96 timed executions. Each run created
 101 distinct databases and left none of those names in the catalog.
 Compilation was excluded. Sequential local runs cannot establish a speedup.
 
@@ -268,6 +273,13 @@ Before retiring Python, the Rust pilot also rejected a duplicate tenant
 a changed migration checksum on recloning. SIGINT and SIGTERM during CREATE
 returned 130 and 143 respectively. Independent catalog checks found none of
 the logged database names after each failure or interruption.
+
+A repeat with bounded child processes passed parity and all 96 timed
+executions at one and four workers. All 101 database names were absent
+afterward. Preparation took 1.257 s, verification 6.039 s and teardown
+0.210 s. Fresh batches totaled 80.814 s and cloning including those job
+costs took 24.064 s. Application isolation ran concurrently on the same
+host with a separate database. Use this repeat for correctness only.
 
 ### Original #658 timing and decision
 

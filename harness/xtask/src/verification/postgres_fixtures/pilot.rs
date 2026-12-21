@@ -11,9 +11,11 @@ use std::{
         Arc,
         atomic::{AtomicUsize, Ordering},
     },
-    time::Instant,
+    thread,
+    time::{Duration, Instant},
 };
 
+use rustix::process::{Pid, Signal, kill_process_group};
 use signal_hook::{
     consts::{SIGINT, SIGTERM},
     flag,
@@ -42,7 +44,7 @@ fn supervise(signal: &Arc<AtomicUsize>, fail_fixture: bool) -> Result<()> {
     writeln!(io::stdout(), "supervisor_pid={}", process::id())?;
     let pilot = Pilot {
         signal,
-        binaries: build()?,
+        binaries: build(signal)?,
         key: random_key()?,
     };
     let start = Instant::now();
@@ -88,11 +90,16 @@ fn random_key() -> Result<String> {
     Ok(format!("{:032x}", u128::from_ne_bytes(bytes)))
 }
 
-fn child(program: &str, args: &[&str]) -> Result<Vec<u8>> {
-    invoke(program, args, None)
-}
+const DATABASE_TIMEOUT: Duration = Duration::from_mins(2);
+const BUILD_TIMEOUT: Duration = Duration::from_mins(30);
 
-fn invoke(program: &str, args: &[&str], database: Option<&str>) -> Result<Vec<u8>> {
+fn invoke(
+    program: &str,
+    args: &[&str],
+    database: Option<&str>,
+    cancel: Option<&AtomicUsize>,
+    timeout: Duration,
+) -> Result<Vec<u8>> {
     let mut command = Command::new(program);
     for (name, _) in env::vars_os() {
         if name.as_bytes().starts_with(b"PG") {
@@ -103,7 +110,7 @@ fn invoke(program: &str, args: &[&str], database: Option<&str>) -> Result<Vec<u8
         command.env("FLEETIQ_PILOT_DATABASE", name);
     }
     // Isolate terminal interrupts and pin hostaddr independently of the URL and .env.
-    let output = command
+    let mut child = command
         .process_group(0)
         .env("PGHOSTADDR", "127.0.0.1")
         .env("PGHOST", "127.0.0.1")
@@ -113,19 +120,71 @@ fn invoke(program: &str, args: &[&str], database: Option<&str>) -> Result<Vec<u8
         .env("SQLX_OFFLINE", "true")
         .args(args)
         .stderr(Stdio::inherit())
-        .output()
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .spawn()
         .map_err(|error| format!("cannot start {program}: {error}"))?;
-    if !output.status.success() {
+    let (status, stdout) =
+        capture(&mut child, cancel, timeout).map_err(|error| format!("{program}: {error}"))?;
+    if !status.success() {
         if database.is_some() {
-            io::stderr().write_all(&output.stdout)?;
+            io::stderr().write_all(&stdout)?;
         }
-        return Err(format!("{program} failed: {}", output.status).into());
+        return Err(format!("{program} failed: {status}").into());
     }
-    Ok(output.stdout)
+    Ok(stdout)
 }
 
-fn build() -> Result<[String; 2]> {
-    let output = child(
+// Drain concurrently so a large dump cannot block the child. Keep the leader
+// unreaped until EOF so a descendant holding the pipe cannot outlive the deadline.
+fn capture(
+    child: &mut process::Child,
+    cancel: Option<&AtomicUsize>,
+    timeout: Duration,
+) -> Result<(process::ExitStatus, Vec<u8>)> {
+    let deadline = Instant::now() + timeout;
+    let (send, recv) = std::sync::mpsc::channel();
+    let result = (|| {
+        let mut reader = child.stdout.take().ok_or("missing child stdout")?;
+        thread::Builder::new().spawn(move || {
+            let mut bytes = Vec::new();
+            let result = reader.read_to_end(&mut bytes).map(|_| bytes);
+            drop(send.send(result));
+        })?;
+        let mut stdout = None;
+        loop {
+            if cancel.is_some_and(|flag| flag.load(Ordering::SeqCst) != 0) {
+                return Err("cancelled".into());
+            }
+            if Instant::now() >= deadline {
+                return Err(format!("timed out after {}s", timeout.as_secs()).into());
+            }
+            if let Some(bytes) = stdout.take() {
+                if let Some(status) = child.try_wait()? {
+                    return Ok((status, bytes));
+                }
+                stdout = Some(bytes);
+                thread::sleep(Duration::from_millis(1));
+            } else {
+                match recv.recv_timeout(Duration::from_millis(25)) {
+                    Ok(bytes) => stdout = Some(bytes?),
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => (),
+                    Err(error) => return Err(error.into()),
+                }
+            }
+        }
+    })();
+    if result.is_err() {
+        if kill_process_group(Pid::from_child(child), Signal::KILL).is_err() {
+            child.kill()?;
+        }
+        child.wait()?;
+    }
+    result
+}
+
+fn build(signal: &AtomicUsize) -> Result<[String; 2]> {
+    let output = invoke(
         "cargo",
         &[
             "test",
@@ -142,6 +201,9 @@ fn build() -> Result<[String; 2]> {
             "--no-run",
             "--message-format=json-render-diagnostics",
         ],
+        None,
+        Some(signal),
+        BUILD_TIMEOUT,
     )?;
     let mut artifacts = std::collections::BTreeMap::new();
     for line in std::str::from_utf8(&output)?.lines() {
@@ -170,8 +232,8 @@ fn build() -> Result<[String; 2]> {
     ])
 }
 
-fn sql(name: &str, statement: &str) -> Result<String> {
-    Ok(String::from_utf8(child(
+fn sql(cancel: Option<&AtomicUsize>, name: &str, statement: &str) -> Result<String> {
+    Ok(String::from_utf8(invoke(
         "psql",
         &[
             "-XAtq",
@@ -182,6 +244,9 @@ fn sql(name: &str, statement: &str) -> Result<String> {
             "-c",
             statement,
         ],
+        None,
+        cancel,
+        DATABASE_TIMEOUT,
     )?)?)
 }
 
@@ -204,10 +269,11 @@ impl Pilot<'_> {
         let name = format!("pilot_{}", random_key()?);
         writeln!(io::stdout(), "create {name} from {source}")?;
         sql(
+            None,
             "fleetiq",
             &format!("CREATE DATABASE {name} TEMPLATE {source}"),
         )?;
-        // Never interrupt an in-flight CREATE or drop a name whose CREATE failed.
+        // Defer cancellation through CREATE. Only an acknowledged CREATE grants ownership.
         let result = panic::catch_unwind(AssertUnwindSafe(|| {
             self.checkpoint()?;
             work(&name)
@@ -224,8 +290,9 @@ impl Pilot<'_> {
 }
 
 fn remove(name: &str) -> Result<()> {
-    sql("fleetiq", &format!("DROP DATABASE {name}"))?;
+    sql(None, "fleetiq", &format!("DROP DATABASE {name}"))?;
     if !sql(
+        None,
         "fleetiq",
         &format!("SELECT datname FROM pg_database WHERE datname = '{name}'"),
     )?
@@ -245,7 +312,13 @@ struct Snapshot {
 impl Pilot<'_> {
     fn worker(&self, binary: &str, name: &str, test: &str) -> Result<()> {
         self.checkpoint()?;
-        let output = invoke(binary, &["--ignored", "--exact", test], Some(name))?;
+        let output = invoke(
+            binary,
+            &["--ignored", "--exact", test],
+            Some(name),
+            Some(self.signal),
+            DATABASE_TIMEOUT,
+        )?;
         // A missing exact filter also exits successfully.
         if !std::str::from_utf8(&output)?
             .lines()
@@ -264,7 +337,7 @@ impl Pilot<'_> {
     fn snapshot(&self, name: &str) -> Result<Snapshot> {
         self.checkpoint()?;
         // Compare opaque dump bytes with a single per-run key. Never restore the dumps.
-        let dump = child(
+        let dump = invoke(
             "pg_dump",
             &[
                 &format!("--restrict-key={}", self.key),
@@ -272,8 +345,12 @@ impl Pilot<'_> {
                 "-d",
                 name,
             ],
+            None,
+            Some(self.signal),
+            DATABASE_TIMEOUT,
         )?;
         let catalog = sql(
+            Some(self.signal),
             name,
             "
             SELECT version, description, success, encode(checksum, 'hex')
@@ -306,7 +383,7 @@ impl Pilot<'_> {
                 return Err("clone differs from fresh migration".into());
             }
             if fail_fixture {
-                sql(pages, "INSERT INTO metadata.tenants (tenant_id, is_active) VALUES ('tenant-z', true)")?;
+                sql(Some(self.signal), pages, "INSERT INTO metadata.tenants (tenant_id, is_active) VALUES ('tenant-z', true)")?;
             }
             let [pagination, readiness] = &self.binaries;
             self.worker(pagination, pages, "pilot_fixture")?;
@@ -319,7 +396,7 @@ impl Pilot<'_> {
                        (SELECT count(*) FROM identity.actors),
                        (SELECT checksum = decode('00', 'hex')
                         FROM public._sqlx_migrations WHERE version = 1)";
-            if sql(pages, state)?.trim() != "3|1|f" || sql(health, state)?.trim() != "0|0|t" {
+            if sql(Some(self.signal), pages, state)?.trim() != "3|1|f" || sql(Some(self.signal), health, state)?.trim() != "0|0|t" {
                 return Err("fixture writes crossed database boundaries".into());
             }
             if self.snapshot(pages)?.dump == expected.dump || self.snapshot(health)?.catalog == expected.catalog {
@@ -333,6 +410,13 @@ impl Pilot<'_> {
         writeln!(io::stdout(), "parity and isolation passed")?;
         Ok(())
     }
+}
+
+struct Sample {
+    index: usize,
+    provision: Duration,
+    execute: Duration,
+    cleanup: Duration,
 }
 
 impl Pilot<'_> {
@@ -365,7 +449,12 @@ impl Pilot<'_> {
                             self.worker(binary, name, "pilot_fixture")?;
                             Ok((ready, Instant::now()))
                         })?;
-                        samples.push((index, ready - begin, finished - ready, finished.elapsed()));
+                        samples.push(Sample {
+                            index,
+                            provision: ready - begin,
+                            execute: finished - ready,
+                            cleanup: finished.elapsed(),
+                        });
                     }
                 }));
             }
@@ -377,27 +466,21 @@ impl Pilot<'_> {
         })?;
         self.checkpoint()?;
         let elapsed = start.elapsed().as_secs_f64();
-        samples.sort_by_key(|sample| sample.0);
-        let seconds = |value: std::time::Duration| format!("{:.3}", value.as_secs_f64());
+        samples.sort_by_key(|sample| sample.index);
+        let seconds = |field: fn(&Sample) -> Duration| {
+            samples
+                .iter()
+                .map(|sample| format!("{:.3}", field(sample).as_secs_f64()))
+                .collect::<Vec<_>>()
+                .join(",")
+        };
         let mode = if fresh { "fresh" } else { "clone" };
         writeln!(
             io::stdout(),
             "{mode} workers={workers} elapsed={elapsed:.3} provision_s={} execute_s={} cleanup_s={}",
-            samples
-                .iter()
-                .map(|sample| seconds(sample.1))
-                .collect::<Vec<_>>()
-                .join(","),
-            samples
-                .iter()
-                .map(|sample| seconds(sample.2))
-                .collect::<Vec<_>>()
-                .join(","),
-            samples
-                .iter()
-                .map(|sample| seconds(sample.3))
-                .collect::<Vec<_>>()
-                .join(",")
+            seconds(|sample| sample.provision),
+            seconds(|sample| sample.execute),
+            seconds(|sample| sample.cleanup),
         )?;
         Ok(())
     }

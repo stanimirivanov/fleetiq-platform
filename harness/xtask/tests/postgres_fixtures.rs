@@ -121,6 +121,8 @@ fn template_pilot_cleans_up_only_acknowledged_databases_on_failure_or_interrupt(
     install_pilot_tools(&dir);
     for (case, status, count, diagnostic) in [
         ("cancel", 143, 1, "cancelled"),
+        ("stalled", 143, 1, "cancelled"),
+        ("dump", 143, 2, "cancelled"),
         ("collision", 1, 0, "psql failed"),
         ("missing", 1, 1, "missing pilot test"),
         ("drift", 1, 2, "template differs"),
@@ -205,7 +207,12 @@ case "$statement" in
             collision) exit 1 ;;
             cancel) kill -TERM "$PPID" ;;
         esac ;;
-    "DROP DATABASE "*|"SELECT datname FROM pg_database "*) echo "$statement" >> "$LOG" ;;
+    "DROP DATABASE "*|"SELECT datname FROM pg_database "*)
+        if test -f "$LOG.pid"; then
+            read -r pid < "$LOG.pid"
+            if kill -0 "$pid" 2>/dev/null; then exit 3; fi
+        fi
+        echo "$statement" >> "$LOG" ;;
     *"INSERT INTO metadata.tenants"*) echo seeded > "$LOG.seed" ;;
     *"SELECT version,"*) echo catalog ;;
     *) exit 2 ;;
@@ -218,6 +225,12 @@ esac
 test "$1" = --ignored
 test "$2" = --exact
 test "$PGHOSTADDR" = 127.0.0.1
+if test "$CASE" = stalled; then
+    echo "$$" > "$LOG.pid"
+    kill -TERM "$PPID"
+    /bin/sleep 2
+    echo "stalled worker escaped" >> "$LOG"
+fi
 if test "$CASE" = missing; then exit 0; fi
 if test "$3" = pilot_fixture && test -f "$LOG.seed"; then
     echo '23505 duplicate tenant-z'
@@ -229,6 +242,12 @@ echo "test $3 ... ok"
     script(
         "pg_dump",
         r#"
+if test "$CASE" = dump; then
+    echo "$$" > "$LOG.pid"
+    kill -TERM "$PPID"
+    /bin/sleep 2
+    echo "stalled dump escaped" >> "$LOG"
+fi
 if test "$CASE" = drift && test -f "$LOG.dump"; then echo altered; fi
 echo baseline > "$LOG.dump"
 echo dump

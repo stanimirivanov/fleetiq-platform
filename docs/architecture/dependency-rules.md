@@ -215,13 +215,14 @@ those Rust types. The complete fixture suite remains the compatibility check
 for the associated `wat` compiler. See the
 [dependency management guide](../development/dependency-management.md).
 
-Linux nightly verification in `fleetiq-xtask` uses Bytecode Alliance's
+Linux nightly verification and the Unix template pilot in `fleetiq-xtask` use
+Bytecode Alliance's
 `rustix` 1.1.6 (MIT or Apache-2.0, optionally with LLVM exception) with
 `std`, `fs` and `process`. Safe directory-relative operations prevent
 redirected writes and process-group signals bound timed-out descendants.
 The standard library alone lacks these operations. The independent harness
 lockfile and supply-chain gate cover updates and advisories. Remove this edge
-when equivalent safe standard APIs cover both operations or the runner retires.
+when safe standard APIs cover both operations or both consumers retire.
 
 ## SQLx fixture measurements
 
@@ -241,9 +242,14 @@ On Unix, the template pilot in `fleetiq-xtask` uses `signal-hook` 0.3.18
 in an atomic flag. The standard library lacks safe signal registration.
 The supervisor can finish a pending CREATE and clean up its databases
 without executing database operations in the signal handler. The harness
-lockfile, dependency updates and supply-chain checks cover this edge and
-`signal-hook-registry`. Remove the edge when the pilot retires or equivalent
-safe standard APIs are available.
+lockfile and supply-chain checks cover this edge and its transitive
+`signal-hook-registry` 1.4.8 (MIT or Apache-2.0). Both projects have
+subsequent releases in the crates.io index, [0.4.6](https://crates.io/crates/signal-hook/0.4.6)
+and [1.4.9](https://crates.io/crates/signal-hook-registry/1.4.9) respectively.
+The pilot uses the older 0.3 line, so review compatibility before upgrading.
+The [RustSec snapshot of 2026-12-17](https://github.com/RustSec/advisory-db/tree/79da0be5562ad9d0ef2455b2ec0144c376375db4/crates)
+listed no advisories for either package. Remove the edge when the pilot
+retires or equivalent safe standard APIs are available.
 
 ## Changing dependencies
 
