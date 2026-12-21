@@ -4,9 +4,9 @@ import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, s
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
-import { assertRealSourcePath, expandedSchemaLines, inspectLayout } from '../openapi/layout.mjs';
-import { redoclyCli, repositoryRoot, toolEnvironment } from '../openapi/tool.mjs';
-import { assertReviewedIgnorePolicy } from '../openapi/ignore-policy.mjs';
+import { assertRealSourcePath, expandedSchemaLines, inspectLayout } from '../layout.mjs';
+import { redoclyCli, repositoryRoot, toolEnvironment } from '../tool.mjs';
+import { assertReviewedIgnorePolicy } from '../ignore-policy.mjs';
 
 function fixture(context) {
   const directory = mkdtempSync(join(tmpdir(), 'fleetiq-openapi-layout-'));

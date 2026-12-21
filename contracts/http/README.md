@@ -158,6 +158,11 @@ pointer and validate the published event examples against those schemas.
 
 ## Sensor regression tests
 
+On Unix, `pnpm test:openapi` and `pnpm check:openapi` require `mkfifo` on
+`PATH`. The CLI test creates a named pipe to verify that both bundle operations
+reject it without reading or replacing it. Windows skips this test. Production
+does not require `mkfifo`.
+
 `pnpm test:openapi` runs database-independent Node tests without rewriting the
 contract. The fixtures cover accepted YAML syntax, real root registration,
 reference containment and casing, parameter extraction, schema complexity,
@@ -167,9 +172,13 @@ require the `fleetiq/layout` diagnostic for layout violations, so removing or
 disabling the custom rule fails the test suite.
 
 The layout rule uses Redocly's public parsed-document visitor API rather than
-an independent YAML parser or line regular expressions. The ordinary lint and
-freshness wrappers use the pinned installed CLI, reject ambient Redocly command
-option overrides, and clean temporary generated output on success or failure.
+an independent YAML parser or line regular expressions. The
+[OpenAPI CLI](../../scripts/openapi/cli.mjs) accepts one purpose (`lint`,
+`check`, or `bundle`). All three validate the source path, use the pinned
+Redocly installation and filter ambient `REDOCLY_CLI_*` options. The `check`
+step compares fresh temporary output against the committed bytes. Only
+`bundle` stages output beside the destination and renames it into place after
+Redocly succeeds. Both clean temporary output on success and failure.
 The existing two reviewed OAuth redirect suppressions remain unchanged. Only those exact rule/path/pointer exceptions are accepted; ignore files cannot suppress structural findings.
 Failed launches, nonzero exits, missing output, and stale bundles fail the
 check and never replace the committed artifact. `pnpm check:openapi` includes
