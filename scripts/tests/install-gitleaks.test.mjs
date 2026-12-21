@@ -48,8 +48,12 @@ function install(t, { arch = 'x64', version = '8.30.1', corrupt, missingTar, tam
   assert.ifError(child.error);
   assert.deepEqual(readdirSync(scratch), []);
   assert.deepEqual(readdirSync(destination), ['gitleaks']);
-  const installed = readFileSync(join(destination, 'gitleaks'), 'utf8');
+  const executable = join(destination, 'gitleaks');
+  const installed = readFileSync(executable, 'utf8');
   assert.equal(installed, child.status === 0 ? binary : 'previous install');
+  if (child.status === 0) {
+    assert.equal(execFileSync(executable, ['version'], { encoding: 'utf8' }), '8.30.1\n');
+  }
   return child;
 }
 
