@@ -36,7 +36,7 @@ def require(condition, label):
 
 
 @contextmanager
-def broker(lab):
+def broker(lab, queue=None):
     project = "mqtt-" + uuid.uuid4().hex
     env = dict(PATH=os.environ["PATH"], LAB_UID=str(os.getuid()),
                LAB_GID=str(os.getgid()), LAB_DIR=str(lab))
@@ -46,6 +46,15 @@ def broker(lab):
                          env=env, stdout=subprocess.PIPE, timeout=10)
         if name == "mosquitto.conf":
             data = data.replace(b"max_packet_size 65536", b"max_packet_size 1024")
+            if queue:
+                count, size = queue
+                for key, original, limit in (("max_queued_messages", 32, count),
+                                             ("max_queued_bytes", 524288, size)):
+                    setting = f"{key} {original}".encode()
+                    require(data.splitlines().count(setting) == 1 and 0 < limit <= original, key)
+                    replacement = f"{key} {limit}".encode()
+                    data = data.replace(setting, replacement)
+                    require(data.splitlines().count(replacement) == 1, "effective " + key)
         (lab / name).write_bytes(data)
     (lab / "acl").write_text(
         f"user alpha\ntopic write {UP}\ntopic read {RECEIPT}\n\n"
@@ -78,7 +87,7 @@ def broker(lab):
         os.environ["OPENSSL_CONF"] = str(profile)
         issue(lab, address)
         compose("up", "-d", "--wait", "broker")
-        yield address
+        yield (address, compose) if queue else address
     finally:
         try:
             compose("down", "--volumes")
@@ -199,15 +208,15 @@ def publish(client, number, event, topic=UP):
     send(client, 0x32, field(topic) + number.to_bytes(2) + b"\0" + bytes.fromhex(event["payload"]))
 
 
-def puback(client, number, denied=False):
-    header, body = read(client)
+def puback(client, number, denied=False, *, packet=None):
+    header, body = read(client) if packet is None else packet
     require(header == 0x40 and body[:2] == number.to_bytes(2)
             and body[2:] in ((b"\x87", b"\x87\0") if denied else (b"", b"\0", b"\0\0")),
             "broker denial" if denied else "publisher PUBACK")
 
 
-def receipt(client, event):
-    header, body = read(client)
+def receipt(client, event, *, packet=None):
+    header, body = read(client) if packet is None else packet
     topic = field(RECEIPT)
     packet = body[len(topic):len(topic) + 2]
     require(header == 0x32 and len(packet) == 2 and packet != b"\0\0"
@@ -233,13 +242,19 @@ def component(lab, binaries):
 
 
 @contextmanager
-def publisher(lab, host):
+def connection(lab, host, principal):
     tls = ssl.create_default_context(cafile=str(lab / "ca.crt"))
-    tls.load_cert_chain(lab / "alpha.crt", lab / "alpha.key")
+    tls.load_cert_chain(lab / f"{principal}.crt", lab / f"{principal}.key")
     with socket.create_connection((host, 8883), 10) as raw:
         with tls.wrap_socket(raw, server_hostname=host) as client:
-            subscribe(client)
             yield client
+
+
+@contextmanager
+def publisher(lab, host):
+    with connection(lab, host, "alpha") as client:
+        subscribe(client)
+        yield client
 
 
 def drill(lab, binaries):

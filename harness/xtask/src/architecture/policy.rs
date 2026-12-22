@@ -40,7 +40,7 @@ pub(super) const PACKAGE_POLICIES: &[PackagePolicy] = &[
         name: "fleetiq-mqtt",
         role: CrateRole::Adapter,
         normal: NONE,
-        development: NONE,
+        development: &["fleetiq-test-support"],
         build: NONE,
     },
     PackagePolicy {

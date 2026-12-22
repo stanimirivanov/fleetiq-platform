@@ -72,7 +72,9 @@ retry confirms the original work. The separate worker validates the count
 and empty state under its lease and never issues transport replies.
 
 The adapter enforces a five-second exchange deadline, 1,024-byte packets
-and ten publications per second in each direction. It uses MQTT 5 with
+and ten publications per second in each direction. At exactly five seconds
+expiry takes priority over a simultaneously ready confirmation. See the
+[recovery evidence and limits](../development/mqtt-recovery.md). It uses MQTT 5 with
 Clean Start false, 3,600-second session expiry, Receive Maximum one and
 one outbound publication in flight. Alert on process exit, reconnects,
 backlog pauses and poisoned work. New MQTT events stop at 1,000 pending

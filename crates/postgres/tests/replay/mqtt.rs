@@ -130,6 +130,21 @@ impl Counts {
     }
 }
 
+async fn complete_gateway_lease(worker: &PostgresReplayRepository, lease: &ReplayLease) {
+    let effects = ReplayEffects {
+        outputs: vec![DecodedOutput::new(
+            DeviceEndpointId::new("gateway").unwrap(),
+            SourceSignalId::new("count").unwrap(),
+            DecodedMeasurement::new(DecodedValue::Integer(-7), None, ObservationQuality::Good)
+                .unwrap(),
+            None,
+        )],
+        state: vec![],
+    };
+    let (batch, state) = effects.batch(&lease.work).unwrap();
+    assert!(worker.complete(lease, &batch, &state).await.unwrap());
+}
+
 pub(super) async fn complete_once(
     pool: &PgPool,
     binding: &MqttBinding,
@@ -158,18 +173,7 @@ pub(super) async fn complete_once(
             execution: replay_fingerprint(),
         }
     );
-    let effects = ReplayEffects {
-        outputs: vec![DecodedOutput::new(
-            DeviceEndpointId::new("gateway").unwrap(),
-            SourceSignalId::new("count").unwrap(),
-            DecodedMeasurement::new(DecodedValue::Integer(-7), None, ObservationQuality::Good)
-                .unwrap(),
-            None,
-        )],
-        state: vec![],
-    };
-    let (batch, state) = effects.batch(&lease.work).unwrap();
-    assert!(worker.complete(&lease, &batch, &state).await.unwrap());
+    complete_gateway_lease(&worker, &lease).await;
     let snapshot = replay_snapshot(pool, &lease.work).await.unwrap();
     assert_eq!(snapshot.checkpoint_sequence, 1);
     assert_eq!(snapshot.completion_generation, 1);
@@ -468,3 +472,6 @@ async fn pending_age_stops_new_events_but_existing_work_can_be_confirmed(pool: P
     repo.accept_mqtt(&binding, C, later).await.unwrap().unwrap();
     assert_eq!(Counts::read(&pool).await, Counts::expected(2, 1));
 }
+
+#[path = "mqtt_recovery.rs"]
+mod recovery;

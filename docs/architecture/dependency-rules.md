@@ -427,3 +427,14 @@ as server TLS fixtures. These existing MIT or Apache-2.0 families follow
 the workspace security gate. Removing MQTT ingestion removes the composition
 edges, adapter, its policy entries and unused lock records. Requalify the
 wire behavior and replay fingerprint on any replacement.
+
+[Recovery schedules](../development/mqtt-recovery.md) add only development
+edges from this adapter. They reuse the [pinned Hegel engine](../development/model-based-testing-research.md#strict-domain-text-hegel-pilot-652),
+shared `fleetiq-test-support` settings and Tokio's test clock. The client
+requires a Flume sender for direct observation of manual ACK and publication
+requests. The normal builder hides that channel. Pin the already locked
+crates.io `flume` 0.12.0 (MIT or Apache-2.0) without default features.
+It declares no MSRV and builds with the pinned compiler. Review it with
+rumqttc upgrades and the ordinary advisory gates. Removing these tests
+removes these edges and their exact policy entries. No new package, version
+or runtime feature is required. The lockfile still changes replay identity.
