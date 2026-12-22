@@ -1,4 +1,7 @@
-use rumqttc::{PersistedSession, SessionStore, SessionStoreError, SessionStoreKey};
+use rumqttc::{
+    PersistedQoS, PersistedRequest, PersistedRetainForwardRule, PersistedSession, SessionStore,
+    SessionStoreError, SessionStoreKey,
+};
 use std::{
     fs::{self, File},
     io::{self, Read, Write},
@@ -19,10 +22,16 @@ pub(super) struct Store {
     directory: Arc<Mutex<File>>,
     path: PathBuf,
     key: SessionStoreKey,
+    uplink: String,
 }
 
 impl Store {
-    pub(super) fn open(path: &std::path::Path, scope: String, client: String) -> io::Result<Self> {
+    pub(super) fn open(
+        path: &std::path::Path,
+        scope: String,
+        client: String,
+        uplink: &str,
+    ) -> io::Result<Self> {
         let directory = File::open(path)?;
         let metadata = directory.metadata()?;
         if !metadata.is_dir() || metadata.permissions().mode() & 0o077 != 0 {
@@ -33,6 +42,7 @@ impl Store {
             directory: Arc::new(Mutex::new(directory)),
             path: path.join("checkpoint"),
             key: SessionStoreKey::new(scope, client),
+            uplink: uplink.to_owned(),
         })
     }
 
@@ -72,7 +82,22 @@ impl SessionStore for Store {
                 .strip_prefix(store.key.scope().as_bytes())
                 .and_then(|b| b.strip_prefix(&[0]))
                 .ok_or("wrong profile")?;
-            let session = PersistedSession::decode(raw)?;
+            let mut session = PersistedSession::decode(raw)?;
+            // Each connection issues one fresh SUBSCRIBE and waits for its
+            // exact grant. Supersede only that same interrupted request.
+            if let [PersistedRequest::Subscribe(sub)] = session.replay.as_slice()
+                && sub.pkid != 0
+                && sub.pkid == session.last_pkid
+                && sub.properties.is_none()
+                && let [filter] = sub.filters.as_slice()
+                && filter.path == store.uplink
+                && filter.qos == PersistedQoS::AtLeastOnce
+                && !filter.nolocal
+                && !filter.preserve_retain
+                && filter.retain_forward_rule == PersistedRetainForwardRule::OnEverySubscribe
+            {
+                session.replay.clear();
+            }
             // Automatic retransmission of even a committed receipt bypasses
             // live authorization. Stop for isolated operator reconciliation.
             if !session.replay.is_empty() || !session.incoming_qos2.is_empty() {

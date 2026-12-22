@@ -103,7 +103,7 @@ impl PostgresReplayRepository {
         .map_err(classify_database_error)?;
         let fresh = existing.is_none() && event.reserve(&mut tx).await?;
         if fresh {
-            event.check_capacity(&mut tx, received_at).await?;
+            event.check_capacity(&mut tx).await?;
         }
         if fresh && !event.insert(&mut tx, received_at).await? {
             // Never adopt a pre-existing generic raw fact or leave partial work.
@@ -218,11 +218,7 @@ impl<'a> Event<'a> {
 
     // Serialize only new MQTT admissions per tenant after resolving the
     // session race. Hash collisions cause extra waiting, never shared limits.
-    async fn check_capacity(
-        &self,
-        db: &mut PgConnection,
-        now: UnixTimeMillis,
-    ) -> Result<(), PostgresReplayError> {
+    async fn check_capacity(&self, db: &mut PgConnection) -> Result<(), PostgresReplayError> {
         let tenant = self.binding.route.route.tenant_id.as_str();
         sqlx::query!("SELECT pg_advisory_xact_lock(730, hashtext($1))", tenant)
             .execute(&mut *db)
@@ -232,7 +228,8 @@ impl<'a> Event<'a> {
             r#"
             SELECT count(*) AS "events!",
                 coalesce(sum(size), 0)::bigint AS "bytes!",
-                min(received_at_ms) AS oldest
+                min(received_at_ms) AS oldest,
+                floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint AS "now_ms!"
             FROM (
                 SELECT octet_length(m.payload) AS size,
                     m.received_at_ms
@@ -252,7 +249,7 @@ impl<'a> Event<'a> {
             || pending.bytes + size > 1_048_576
             || pending
                 .oldest
-                .is_some_and(|oldest| now.get().saturating_sub(oldest) >= 60_000)
+                .is_some_and(|oldest| pending.now_ms.saturating_sub(oldest) >= 60_000)
         {
             return Err(PostgresReplayError::Backpressure);
         }

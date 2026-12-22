@@ -21,6 +21,12 @@ from run import REVISION, issue, run_quiet
 
 UP = "fiq/v1/t/ta/c/ca/d/da/g/g1/up"
 RECEIPT = "fiq/v1/t/ta/c/ca/d/da/g/g1/receipt"
+WAITERS = """SELECT count(*) FROM pg_locks
+             WHERE database = (SELECT oid FROM pg_database WHERE datname = current_database())
+                 AND relation = '{}'::regclass
+                 AND NOT granted"""
+SCHEMA_WAITERS = WAITERS.format("public._sqlx_migrations")
+REPLAY_WAITERS = WAITERS.format("ingestion.replay_work")
 PSQL = ["psql", "-XqAtw", "-v", "ON_ERROR_STOP=1"]
 
 
@@ -150,8 +156,8 @@ def expect_line(stream, expected):
             expected.decode())
 
 
-def until(db, query, expected):
-    deadline = time.monotonic() + 10
+def until(db, query, expected, timeout=10):
+    deadline = time.monotonic() + timeout
     while sql(db, query) != expected:
         require(time.monotonic() < deadline, "database condition")
 
@@ -246,27 +252,47 @@ def drill(lab, binaries):
         puback(client, 2, denied=True)
         print("Foreign uplink denied", flush=True)
         server = binaries / "fleetiq-server"
-        with process([server, "ingest-mqtt"], dict(DATABASE_URL=url, FLEETIQ_MQTT_CONFIG=config)) as live:
-            expect_line(live.stderr, b"MQTT subscription ready")
-            exercise(db, url, server, live, client, first, examples["events"]["B"])
+        command = [server, "ingest-mqtt"]
+        env = dict(DATABASE_URL=url, FLEETIQ_MQTT_CONFIG=config)
+        with process(PSQL, db) as gate:
+            gate.stdin.write(b"BEGIN; LOCK _sqlx_migrations IN ACCESS EXCLUSIVE MODE; SELECT 1;\n")
+            expect_line(gate.stdout, b"1")
+            with process(command, env) as live:
+                until(db, SCHEMA_WAITERS, "1")
+                stop(live)
+                # A disconnected backend can finish after the process exits.
+                # Keep the gate held past its two-second lock timeout.
+                until(db, SCHEMA_WAITERS, "0", timeout=3)
+                print("Graceful SIGTERM during schema check", flush=True)
+            gate.stdin.write(b"COMMIT; BEGIN; LOCK ingestion.replay_work IN SHARE MODE; SELECT 1;\n")
+            expect_line(gate.stdout, b"1")
+            with process(command, env) as live:
+                expect_line(live.stderr, b"MQTT subscription ready")
+                publish(client, 3, first)
+                puback(client, 3)
+                blocked(db, client)
+                stop(live)
+                until(db, REPLAY_WAITERS, "0", timeout=3)
+                no_receipt(client)
+                require(sql(db, "SELECT count(*) FROM ingestion.accepted_messages") == "0", "shutdown rollback")
+                print("Graceful SIGTERM with replay lock held", flush=True)
+            with process(command, env) as live:
+                expect_line(live.stderr, b"MQTT subscription ready")
+                blocked(db, client)
+                gate.stdin.write(b"COMMIT;\n")
+                gate.stdin.close()
+                require(gate.wait(timeout=5) == 0, "release gate")
+                exercise(db, url, server, live, client, first, examples["events"]["B"])
+
+
+def blocked(db, client):
+    # Prove the original and redelivered PUBLISH both wait for the same lock.
+    until(db, REPLAY_WAITERS, "1")
+    no_receipt(client)
+    require(sql(db, "SELECT count(*) FROM ingestion.accepted_messages") == "0", "partial commit")
 
 
 def exercise(db, url, server, live, client, first, conflict):
-    # Stall the insert, not the publisher. Require actual lock contention and a
-    # round trip to the broker before allowing the acceptance transaction to finish.
-    with process(PSQL, db) as gate:
-        gate.stdin.write(b"BEGIN; LOCK ingestion.replay_work IN SHARE MODE; SELECT 1;\n")
-        expect_line(gate.stdout, b"1")
-        publish(client, 3, first)
-        puback(client, 3)
-        until(db, """SELECT count(*) FROM pg_locks
-                     WHERE database = (SELECT oid FROM pg_database WHERE datname = current_database())
-                         AND relation = 'ingestion.replay_work'::regclass AND NOT granted""", "1")
-        no_receipt(client)
-        require(sql(db, "SELECT count(*) FROM ingestion.accepted_messages") == "0", "partial commit")
-        gate.stdin.write(b"COMMIT;\n")
-        gate.stdin.close()
-        require(gate.wait(timeout=5) == 0, "release gate")
     receipt(client, first)
     frame = """SELECT tenant_id, device_asset_id, message_id, encode(payload, 'hex'), received_at_ms
                FROM ingestion.accepted_messages"""

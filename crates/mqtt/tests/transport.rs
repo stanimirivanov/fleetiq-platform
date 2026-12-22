@@ -2,7 +2,12 @@
 #![allow(clippy::unwrap_used, reason = "fixture failures abort the test")]
 
 use fleetiq_mqtt::{Config, Failure, Handler, run};
-use std::{fs, os::unix::fs::DirBuilderExt, sync::Arc, time::Duration};
+use std::{
+    fs,
+    os::unix::fs::DirBuilderExt,
+    sync::{Arc, OnceLock},
+    time::{Duration, SystemTime},
+};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::TcpListener,
@@ -26,15 +31,27 @@ enum Scenario {
     WrongGrant,
     Foreign,
     ResumeMissing,
+    InterruptedSubscribe,
 }
 
-struct Host<'a>(&'a Notify, &'a Notify, Scenario);
+struct Host<'a>(&'a Notify, &'a Notify, Scenario, &'a OnceLock<SystemTime>);
 
 impl Handler for Host<'_> {
     type Confirmation = ();
-    async fn accept(&self, topic: &str, payload: &[u8]) -> Result<(), Failure> {
+    async fn accept(
+        &self,
+        topic: &str,
+        payload: &[u8],
+        received: SystemTime,
+    ) -> Result<(), Failure> {
         assert_eq!(topic, TOPIC);
         assert_eq!(payload, [7; 23]);
+        if self.2 == Scenario::Accepted {
+            assert!(
+                received < *self.3.get().unwrap(),
+                "PUBLISH must be timed before SUBACK"
+            );
+        }
         self.0.notified().await;
         if self.2 == Scenario::Reject {
             return Err(Failure::Rejected);
@@ -97,6 +114,17 @@ async fn closed(wire: &mut (impl tokio::io::AsyncRead + Unpin)) -> bool {
     }
 }
 
+async fn subscription(wire: &mut (impl tokio::io::AsyncRead + Unpin)) -> [u8; 2] {
+    let (kind, sub) = packet(wire).await;
+    assert_eq!(kind, 0x82);
+    let (id, body) = sub.split_first_chunk::<2>().unwrap();
+    let mut expected = vec![0, 0, u8::try_from(TOPIC.len()).unwrap()];
+    expected.extend(TOPIC.as_bytes());
+    expected.push(1);
+    assert_eq!(body, expected);
+    *id
+}
+
 async fn peer(
     listener: TcpListener,
     server: TlsAcceptor,
@@ -104,6 +132,7 @@ async fn peer(
     committed: &Notify,
     authorized: &Notify,
     stop: &Notify,
+    grant: &OnceLock<SystemTime>,
 ) -> bool {
     let mut wire = server
         .accept(listener.accept().await.unwrap().0)
@@ -124,16 +153,25 @@ async fn peer(
         return closed(&mut wire).await;
     }
     wire.write_all(&[0x20, 3, 0, 0, 0]).await.unwrap();
-    let (kind, sub) = packet(&mut wire).await;
-    assert_eq!(kind, 0x82);
-    let [hi, lo, ..] = sub.as_slice() else {
-        return false;
-    };
+    if scenario == Scenario::InterruptedSubscribe {
+        subscription(&mut wire).await;
+        drop(wire);
+        wire = server
+            .accept(listener.accept().await.unwrap().0)
+            .await
+            .unwrap();
+        assert_eq!(packet(&mut wire).await.0, 0x10);
+        wire.write_all(&[0x20, 3, 1, 0, 0]).await.unwrap();
+    }
+    let [hi, lo] = subscription(&mut wire).await;
     if scenario == Scenario::WrongGrant {
-        wire.write_all(&[0x90, 4, *hi, *lo, 0, 0]).await.unwrap();
+        wire.write_all(&[0x90, 4, hi, lo, 0, 0]).await.unwrap();
         return closed(&mut wire).await;
     }
-    wire.write_all(&[0x90, 4, *hi, *lo, 0, 1]).await.unwrap();
+    let suback = [0x90, 4, hi, lo, 0, 1];
+    if scenario != Scenario::Accepted {
+        wire.write_all(&suback).await.unwrap();
+    }
     let len = u8::try_from(TOPIC.len()).unwrap();
     let mut publish = vec![0x32, len + 28, 0, len];
     publish.extend(if scenario == Scenario::Foreign {
@@ -150,6 +188,11 @@ async fn peer(
     if matches!(scenario, Scenario::Cancel | Scenario::Accepted) {
         assert_eq!(packet(&mut wire).await, (0xc0, vec![]));
         wire.write_all(&[0xd0, 0]).await.unwrap();
+    }
+    if scenario == Scenario::Accepted {
+        // A keepalive round trip separates queued delivery from the grant.
+        grant.set(SystemTime::now()).unwrap();
+        wire.write_all(&suback).await.unwrap();
     }
     if scenario == Scenario::Cancel {
         stop.notify_one();
@@ -193,12 +236,21 @@ async fn exercise(scenario: Scenario) {
     let committed = Notify::new();
     let authorized = Notify::new();
     let stop = Notify::new();
-    let peer = peer(listener, server, scenario, &committed, &authorized, &stop);
+    let grant = OnceLock::new();
+    let peer = peer(
+        listener,
+        server,
+        scenario,
+        &committed,
+        &authorized,
+        &stop,
+        &grant,
+    );
     let (result, observed) = tokio::time::timeout(Duration::from_secs(8), async {
         tokio::join!(
             Box::pin(run(
                 clone_config(),
-                Host(&committed, &authorized, scenario),
+                Host(&committed, &authorized, scenario, &grant),
                 stop.notified()
             )),
             peer
@@ -213,7 +265,7 @@ async fn exercise(scenario: Scenario) {
             // before a new connection can replay this publication.
             let restarted = run(
                 config,
-                Host(&committed, &authorized, scenario),
+                Host(&committed, &authorized, scenario, &grant),
                 std::future::pending(),
             );
             assert_eq!(
@@ -223,7 +275,7 @@ async fn exercise(scenario: Scenario) {
                 Err(Failure::Session)
             );
         }
-        Scenario::Cancel => result.unwrap(),
+        Scenario::Cancel | Scenario::InterruptedSubscribe => result.unwrap(),
         Scenario::Reject | Scenario::Revoke | Scenario::Foreign => {
             assert_eq!(result, Err(Failure::Rejected));
         }
@@ -276,9 +328,10 @@ async fn session_requires_exclusive_directory_ownership() {
     let owner = fs::File::open(&dir).unwrap();
     owner.try_lock().unwrap();
     let notify = Notify::new();
+    let grant = OnceLock::new();
     let result = run(
         config,
-        Host(&notify, &notify, Scenario::Accepted),
+        Host(&notify, &notify, Scenario::Accepted, &grant),
         std::future::pending(),
     );
     assert_eq!(
@@ -289,4 +342,9 @@ async fn session_requires_exclusive_directory_ownership() {
     );
     drop(owner);
     fs::remove_dir(dir).unwrap();
+}
+
+#[tokio::test]
+async fn interrupted_subscribe_resumes_with_one_exact_grant() {
+    exercise(Scenario::InterruptedSubscribe).await;
 }

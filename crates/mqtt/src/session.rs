@@ -4,7 +4,10 @@ use rumqttc::{
     AsyncClient, ConnectionError, Event, EventLoop, Incoming, ManualAck, MqttOptions, Outgoing,
     PubAck, PubAckReason, Publish, PublishOptions, QoS, SubscribeReasonCode,
 };
-use std::{collections::VecDeque, time::Duration};
+use std::{
+    collections::VecDeque,
+    time::{Duration, SystemTime},
+};
 use tokio::{
     sync::mpsc,
     time::{Instant, timeout, timeout_at},
@@ -36,10 +39,16 @@ fn admit(window: &mut VecDeque<Instant>) -> Result<Instant, Failure> {
     Ok(now)
 }
 
+struct Delivery {
+    arrival: Instant,
+    received: SystemTime,
+    publish: Publish,
+}
+
 struct Link {
     client: AsyncClient,
     control: mpsc::Receiver<Event>,
-    deliveries: mpsc::Receiver<(Instant, Publish)>,
+    deliveries: mpsc::Receiver<Delivery>,
 }
 
 pub(super) async fn connect(
@@ -71,12 +80,12 @@ pub(super) async fn connect(
             timeout(DEADLINE, link.subscribe(uplink)).await.map_err(|_| Unavailable)??;
             eprintln!("MQTT subscription ready");
             loop {
-                let (arrival, publish) = link.deliveries.recv().await.ok_or(Unavailable)?;
-                let deadline = arrival + DEADLINE;
+                let delivery = link.deliveries.recv().await.ok_or(Unavailable)?;
+                let deadline = delivery.arrival + DEADLINE;
                 if Instant::now() >= deadline {
                     return Err(Unavailable);
                 }
-                let exchange = link.exchange(handler, uplink, receipt, publish, receipts);
+                let exchange = link.exchange(handler, uplink, receipt, delivery, receipts);
                 timeout_at(deadline, exchange).await.map_err(|_| Unavailable)??;
                 *failures = 0;
             }
@@ -86,7 +95,7 @@ pub(super) async fn connect(
 
 async fn poll(
     mut events: EventLoop,
-    packets: mpsc::Sender<(Instant, Publish)>,
+    packets: mpsc::Sender<Delivery>,
     responses: mpsc::Sender<Event>,
     traffic: &mut VecDeque<Instant>,
     uplink: &str,
@@ -112,7 +121,11 @@ async fn poll(
                     return Err(Rejected);
                 }
                 packets
-                    .try_send((admit(traffic)?, p))
+                    .try_send(Delivery {
+                        arrival: admit(traffic)?,
+                        received: SystemTime::now(),
+                        publish: p,
+                    })
                     .map_err(|_| Rejected)?;
             }
             event => responses.try_send(event).map_err(|_| Rejected)?,
@@ -157,11 +170,13 @@ impl Link {
         handler: &impl Handler,
         uplink: &str,
         receipt: &str,
-        publish: Publish,
+        delivery: Delivery,
         traffic: &mut VecDeque<Instant>,
     ) -> Result<(), Failure> {
-        let confirmation = handler.accept(uplink, &publish.payload).await?;
-        let id = publish.pkid;
+        let confirmation = handler
+            .accept(uplink, &delivery.publish.payload, delivery.received)
+            .await?;
+        let id = delivery.publish.pkid;
         self.client
             .try_manual_ack(ManualAck::PubAck(PubAck::new(id, None)))
             .map_err(|_| Unavailable)?;

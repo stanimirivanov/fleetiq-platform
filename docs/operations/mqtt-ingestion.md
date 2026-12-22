@@ -77,14 +77,22 @@ Clean Start false, 3,600-second session expiry, Receive Maximum one and
 one outbound publication in flight. Alert on process exit, reconnects,
 backlog pauses and poisoned work. New MQTT events stop at 1,000 pending
 tenant replay records, 1 MiB of pending frames or 60 seconds of age.
+The adapter timestamps each inbound PUBLISH before waiting for a subscription
+grant. PostgreSQL evaluates age after taking the tenant admission lock.
 Drain with compatible workers before resuming. Existing events may still
 be confirmed. Inspect poison separately through protected work diagnostics.
 
-SIGINT or SIGTERM cancels the connection and callbacks, reaps live execution
-and closes the pool. Treat interrupted commits as uncertain. Keep the exact
-gateway record until a matching application receipt arrives. Retryable
+SIGINT or SIGTERM interrupts database startup or the active connection and
+callbacks. Startup and shutdown each have a five-second budget. Pool connections
+limit lock waits to two seconds and statements to four. A timeout draining
+live execution and closing the pool exits with an error. Treat interrupted
+commits as uncertain. Keep the exact gateway record until a matching
+application receipt arrives. Retryable
 failures back off with jitter for up to six attempts. A denied delivery
 isolates the route. Stop on unilateral session loss, damaged storage or an
-unresolved outgoing checkpoint. Reconcile broker queues, gateway records
-and durable history under audit before resetting either side. Never replay
+unresolved outgoing publication. The adapter replaces a single interrupted
+SUBSCRIBE matching the exact profile with a fresh request and requires its
+QoS 1 grant before delivery. Other unresolved exchanges stop the route.
+Reconcile broker queues, gateway records and durable history under audit
+before resetting either side. Never replay
 a saved receipt automatically or discard unconfirmed work to restore service.

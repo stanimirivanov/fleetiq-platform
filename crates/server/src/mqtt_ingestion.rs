@@ -13,8 +13,9 @@ use fleetiq_postgres::{
 };
 use fleetiq_protocol_sdk::DeviceIdentityClaim;
 use sha2::{Digest, Sha256};
-use sqlx::postgres::PgPoolOptions;
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use tokio::time::timeout;
 
 type Routing = ProtocolRoutingService<PostgresProtocolRoutingRepository>;
 
@@ -29,14 +30,18 @@ pub async fn run_mqtt_ingestion() -> Result<(), Failure> {
         return Err(Failure::Configuration);
     }
     let worker = installed_worker().map_err(|_| Failure::Configuration)?;
+    // Dropping a SQLx query can leave rollback queued behind the running
+    // statement. Bound the backend itself, including on replacement connections.
+    let options = database
+        .parse::<PgConnectOptions>()
+        .map_err(|_| Failure::Configuration)?
+        .options([("lock_timeout", "2s"), ("statement_timeout", "4s")]);
     let pool = PgPoolOptions::new()
         .max_connections(2)
         .acquire_timeout(Duration::from_secs(3))
-        .connect(&database)
-        .await
-        .map_err(|_| Failure::Unavailable)?;
+        .connect_lazy_with(options);
     let execution = IsolatedLive::new(pool.clone(), worker);
-    let serve = async {
+    let startup = async {
         crate::SchemaMode::Check
             .prepare(&pool)
             .await
@@ -48,16 +53,23 @@ pub async fn run_mqtt_ingestion() -> Result<(), Failure> {
             execution: execution.clone(),
             replay: PostgresReplayRepository::new(pool.clone()),
         };
-        Box::pin(fleetiq_mqtt::run(
-            config,
-            handler,
-            crate::runtime::shutdown_signal(),
-        ))
-        .await
-    }
-    .await;
-    execution.drain().await;
-    pool.close().await;
+        Ok::<_, Failure>((config, handler))
+    };
+    let serve = tokio::select! {
+        biased;
+        () = crate::runtime::shutdown_signal() => Ok(()),
+        result = async {
+            let (config, handler) = timeout(Duration::from_secs(5), startup)
+                .await.map_err(|_| Failure::Unavailable)??;
+            Box::pin(fleetiq_mqtt::run(config, handler, std::future::pending())).await
+        } => result,
+    };
+    timeout(Duration::from_secs(5), async {
+        execution.drain().await;
+        pool.close().await;
+    })
+    .await
+    .map_err(|_| Failure::Unavailable)?;
     serve
 }
 
@@ -95,8 +107,13 @@ fn authorization(error: MqttAuthorizationError) -> Failure {
 impl Handler for Subscriber {
     type Confirmation = Confirmed;
 
-    async fn accept(&self, topic: &str, payload: &[u8]) -> Result<Confirmed, Failure> {
-        let millis = SystemTime::now()
+    async fn accept(
+        &self,
+        topic: &str,
+        payload: &[u8],
+        received: SystemTime,
+    ) -> Result<Confirmed, Failure> {
+        let millis = received
             .duration_since(UNIX_EPOCH)
             .map_err(|_| Failure::Unavailable)?
             .as_millis();

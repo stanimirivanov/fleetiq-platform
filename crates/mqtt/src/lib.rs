@@ -4,7 +4,11 @@ mod session;
 mod store;
 
 use rumqttc::{AckMode, MqttOptions, Transport};
-use std::{fmt, path::PathBuf, time::Duration};
+use std::{
+    fmt,
+    path::PathBuf,
+    time::{Duration, SystemTime},
+};
 use tokio::time::sleep;
 
 /// Deployment inputs for one audited adapter binding. PEM bytes never enter diagnostics.
@@ -61,10 +65,15 @@ impl std::error::Error for Failure {}
 pub trait Handler {
     /// Private evidence of one exact committed delivery.
     type Confirmation;
-    /// Validate and commit, then reauthorize immediately before subscriber ACK.
+    /// Commit with the PUBLISH arrival time, then reauthorize immediately before subscriber ACK.
     /// # Errors
     /// Any failure suppresses both effects.
-    async fn accept(&self, topic: &str, payload: &[u8]) -> Result<Self::Confirmation, Failure>;
+    async fn accept(
+        &self,
+        topic: &str,
+        payload: &[u8],
+        received: SystemTime,
+    ) -> Result<Self::Confirmation, Failure>;
     /// Reauthorize after the subscriber ACK and construct the exact receipt.
     /// # Errors
     /// Any failure suppresses publication.
@@ -117,7 +126,7 @@ async fn serve(config: Config, handler: impl Handler) -> Result<(), Failure> {
         uplink.strip_suffix("/up").ok_or(Failure::Configuration)?
     );
     let scope = format!("{host}:{port}/{uplink}");
-    let store = store::Store::open(&session_dir, scope.clone(), client_id.clone())
+    let store = store::Store::open(&session_dir, scope.clone(), client_id.clone(), &uplink)
         .map_err(|_| Failure::Session)?;
     let mut options = MqttOptions::new(client_id, (host, port));
     options

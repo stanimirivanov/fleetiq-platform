@@ -63,8 +63,10 @@ exact contract topic pair for `alpha` and `probe`. It admits the freshly
 componentized guest through the isolated identity child before seeding
 synthetic metadata, release and route. An independent Python MQTT 5 client
 verifies a foreign-topic denial and subscribes before sending example A.
-The drill holds a database lock until the live process blocks on replay
-work, checks for premature application success, then compares the receipt
+The drill signals the subscriber during a blocked schema check and again
+during a blocked replay insert. It requires graceful exit with the locks
+still held, no premature success and broker redelivery on restart. It then
+releases the replay lock and compares the receipt
 and durable frame with the [contract vectors](../../contracts/mqtt/v1/examples.json).
 It starts a separate replay worker, verifies a single decoded count and no
 replay receipt, retries A, then requires positive denial and route isolation

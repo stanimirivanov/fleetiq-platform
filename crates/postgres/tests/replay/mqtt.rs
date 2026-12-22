@@ -445,6 +445,13 @@ async fn pending_age_stops_new_events_but_existing_work_can_be_confirmed(pool: P
         .await
         .unwrap()
         .unwrap();
+    // The second delivery also predates evaluation. Its arrival cannot
+    // make the already expired pending record appear young.
+    assert!(matches!(
+        repo.accept_mqtt(&binding, C, UnixTimeMillis::new(1001))
+            .await,
+        Err(fleetiq_postgres::PostgresReplayError::Backpressure)
+    ));
     let later = UnixTimeMillis::new(61_000);
     assert!(repo.accept_mqtt(&binding, C, later).await.is_err());
     assert_eq!(Counts::read(&pool).await, Counts::expected(1, 0));
