@@ -212,7 +212,7 @@ pub(super) const PACKAGE_POLICIES: &[ExternalPackagePolicy] = &[
             "toml",
             "yaml-rust2",
         ],
-        development: NONE,
+        development: &["rumqttc-v5-next", "tokio"],
         build: NONE,
     },
 ];

@@ -26,5 +26,9 @@ indoc.workspace = true
 signal-hook.workspace = true
 rustix.workspace = true
 
+[dev-dependencies]
+rumqttc-v5-next.workspace = true
+tokio.workspace = true
+
 [lints]
 workspace = true
