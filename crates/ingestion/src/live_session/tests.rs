@@ -81,6 +81,9 @@ enum AcceptanceMismatch {
     Context,
     Payload,
 }
+impl AcceptanceMismatch {
+    const ALL: [Self; 4] = [Self::Context, Self::Payload, Self::Identity, Self::Tenant];
+}
 #[derive(Default)]
 enum EnqueueOutcome {
     #[default]
@@ -514,12 +517,7 @@ async fn ambiguous_acceptance_never_releases_durable_reply_or_reconstructs_retry
 }
 #[tokio::test]
 async fn mismatched_acceptance_evidence_cannot_release_held_replies() {
-    for mismatch in [
-        AcceptanceMismatch::Context,
-        AcceptanceMismatch::Payload,
-        AcceptanceMismatch::Identity,
-        AcceptanceMismatch::Tenant,
-    ] {
+    for mismatch in AcceptanceMismatch::ALL {
         let (mut session, mut repo, _, _) = setup_with_behavior(Behavior::Mixed);
         repo.0.lock().unwrap().mismatch_enqueue = Some(mismatch);
         session.push(b"H0").unwrap();
@@ -780,11 +778,9 @@ impl LiveFrameDelivery for ReceiptOnly {
     }
 }
 
-async fn accept_reply_free(
-    repo: &Repository,
-) -> Result<AcceptedLiveFrame, LiveAcceptanceError<io::Error, io::Error>> {
+fn pending_live_frame() -> PendingReplayWork {
     let (_, _, routing, channel) = setup();
-    let work = PendingReplayWork {
+    PendingReplayWork {
         message: PendingAcceptedMessage::new(
             fleetiq_telemetry::AcceptedMessageId::new("host.42").unwrap(),
             channel.tenant_id,
@@ -801,10 +797,72 @@ async fn accept_reply_free(
             execution: fleetiq_protocol_sdk::replay_wire::replay_fingerprint(),
             pre_state: vec![],
         },
-    };
+    }
+}
+
+struct FailSecondWrite {
+    repo: Repository,
+}
+
+impl LiveFrameDelivery for FailSecondWrite {
+    type Error = io::Error;
+
+    fn send_leading(&mut self, bytes: &[u8]) -> impl Future<Output = io::Result<()>> + Send {
+        let mut stored = self.repo.0.lock().unwrap();
+        stored.events.push("write");
+        if stored.replies.is_empty() {
+            stored.replies.push(bytes.to_vec());
+            std::future::ready(Ok(()))
+        } else {
+            assert_eq!(bytes, b"second");
+            std::future::ready(Err(io::Error::other("second write failed")))
+        }
+    }
+
+    fn on_confirmed(
+        self,
+        _: &AcceptedMessage,
+        _: Vec<ReleasedFrameReply>,
+    ) -> impl Future<Output = io::Result<()>> + Send {
+        self.repo.0.lock().unwrap().events.push("callback");
+        std::future::ready(Ok(()))
+    }
+}
+
+#[tokio::test]
+async fn failed_second_leading_write_stops_before_enqueue_and_confirmation() {
+    let repo = Repository::default();
+    let result = accept_live_frame(
+        &repo,
+        pending_live_frame(),
+        ReplayEffects {
+            outputs: vec![],
+            state: vec![],
+        },
+        vec![
+            ProposedReply::new(b"first".as_slice(), ReplyRelease::AfterProcessing).unwrap(),
+            ProposedReply::new(b"second".as_slice(), ReplyRelease::AfterProcessing).unwrap(),
+            ProposedReply::new(b"held".as_slice(), ReplyRelease::AfterDurableAcceptance).unwrap(),
+        ],
+        FailSecondWrite { repo: repo.clone() },
+    )
+    .await;
+    assert!(matches!(
+        result,
+        Err(LiveAcceptanceError::LeadingDelivery(_))
+    ));
+    let stored = repo.0.lock().unwrap();
+    assert_eq!(stored.events, ["write", "write"]);
+    assert_eq!(stored.replies, [b"first"]);
+    assert_eq!(stored.work, [] as [ReplayWork; 0]);
+}
+
+async fn accept_reply_free(
+    repo: &Repository,
+) -> Result<AcceptedLiveFrame, LiveAcceptanceError<io::Error, io::Error>> {
     accept_live_frame(
         repo,
-        work,
+        pending_live_frame(),
         ReplayEffects {
             outputs: vec![],
             state: vec![],
@@ -837,12 +895,7 @@ async fn reply_free_delivery_failure_is_distinct_from_uncertain_enqueue() {
 
 #[tokio::test]
 async fn empty_suffix_still_requires_exact_durable_work() {
-    for mismatch in [
-        AcceptanceMismatch::Context,
-        AcceptanceMismatch::Payload,
-        AcceptanceMismatch::Identity,
-        AcceptanceMismatch::Tenant,
-    ] {
+    for mismatch in AcceptanceMismatch::ALL {
         let repo = Repository::default();
         repo.0.lock().unwrap().mismatch_enqueue = Some(mismatch);
         assert!(matches!(
