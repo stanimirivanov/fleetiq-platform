@@ -1,37 +1,13 @@
 //! Exercise the database contract independently of host-side validation.
 use super::mqtt::{A, ID_A, complete_once};
-use super::mqtt_fixture::{binding, provision};
+use super::mqtt_fixture::{binding, overlapping_bindings};
 use super::*;
 use fleetiq_ingestion::MqttBinding;
 use fleetiq_protocol_sdk::replay_wire::replay_fingerprint;
 
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
 async fn same_device_and_key_are_independent_across_authorized_tenants(pool: PgPool) {
-    let a = binding(&pool).await;
-    let artifact = ProtocolArtifact::new(b"replay-fixture-component".to_vec()).unwrap();
-    let release = ProtocolPackageRelease::new(
-        TenantId::new("tenant-b").unwrap(),
-        a.fields().route.release.package().clone(),
-        artifact.digest(),
-        artifact.size_bytes(),
-    );
-    PostgresProtocolPackageCatalog::new(pool.clone())
-        .register(&release)
-        .await
-        .unwrap();
-    let store = PostgresProtocolArtifactStore::new(pool.clone());
-    store.put(&release, &artifact).await.unwrap();
-    store
-        .record(&ProtocolAdmission {
-            release,
-            world: ProtocolAdmissionWorld::Identity,
-            policy_version: PROTOCOL_ADMISSION_POLICY,
-            actor_id: ActorId::new("operator-a").unwrap(),
-            admitted_at: UnixTimeMillis::new(1),
-        })
-        .await
-        .unwrap();
-    let b = provision(&pool, "tenant-b").await;
+    let (a, b) = overlapping_bindings(&pool).await;
     let repo = PostgresReplayRepository::new(pool);
     let first = repo
         .accept_mqtt(&a, A, UnixTimeMillis::new(100))

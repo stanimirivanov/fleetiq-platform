@@ -80,3 +80,28 @@ runtime disclosure is covered.
 
 See the [architecture](docs/architecture/README.md), [engineering standards](docs/development/engineering-standards.md),
 and [contributor workflow](CONTRIBUTING.md).
+
+## MQTT gateway trust and incident response
+
+The [provisional gateway profile](contracts/mqtt/v1/README.md) trusts the
+private broker and its administrators. A forwarded PUBLISH proves no publisher
+identity. A compromised broker, private CA, administrator or permissive ACL can
+allow impersonation, session takeover, cross-tenant delivery or forged receipts
+that cause a gateway to delete its only copy. Even a trusted broker can delay,
+reorder or lose traffic. Keep CA signing keys separate from workloads, restrict
+broker administration and deny broker access to PostgreSQL and operator secrets.
+Neither a client certificate nor a registered identifier grants management or
+command access.
+
+If exclusivity, credential custody or queue integrity is uncertain, fence the
+affected publishers and receipt writers immediately. Isolate the whole trust
+domain if the scope is unknown. Follow the [commissioning and revocation
+procedure](docs/operations/protocol-route-commissioning.md#mqtt-gateway-commissioning)
+before restoring traffic. Preserve committed history and reconcile pending work
+privately. A broker PUBACK cannot establish application acceptance.
+
+Use [private reporting](#reporting-a-vulnerability) for suspected bypasses.
+Report the affected build, a bounded reason such as `binding denied` and
+aggregate counts. Keep raw captures, payloads, topics, identifiers, connection
+details, certificates, keys and ACL exports out of routine diagnostics and
+issue attachments. Reproduce with synthetic data.

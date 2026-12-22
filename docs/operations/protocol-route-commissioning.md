@@ -102,3 +102,63 @@ No transport is enabled by these HTTP commands. Listener startup, authentication
 and shutdown integration are subsequent delivery-plan work. Preserve route tables
 in database backups; do not delete history or rewrite heads to recover service.
 See [ADR 0113](../adr/0113-activate-revisioned-device-protocol-routes.md).
+
+## MQTT gateway commissioning
+
+The [v1 profile](../../contracts/mqtt/v1/README.md#connect-and-authorize)
+adds a trusted, read-only deployment mapping to the existing route. The
+in-memory `MqttCommissioning` guard checks supplied evidence. It cannot
+inspect the broker, discover undisclosed ACLs or observe out-of-band
+revocation. Keep traffic disabled if the evidence is incomplete or stale.
+[ADR 0167](../adr/0167-authorize-mqtt-delivery-and-receipts.md) remains Proposed.
+
+1. With publishers fenced, register the communication asset and issuer-scoped
+   `gateway` identifier, admit the exact artifact and activate its
+   `identity-v1` route. Check current tenant authorization for each management
+   action. `protocol.manage` grants no credential provisioning rights.
+2. Have deployment bind the broker trust domain, unique gateway principal and
+   fixed client ID, exact uplink and receipt paths with fresh generation,
+   tenant, channel, asset, issuer, identifier, route revision and admitted
+   release including digest, world and policy. Audit changes separately from
+   secrets. Supply retired paths from durable deployment history on restart.
+3. Independently verify the effective broker policy over hostname-verified
+   mutual TLS. Supply the complete mapping and effective exclusive grants
+   together. Copying expected permissions from the mapping cannot prove
+   exclusivity. Only that gateway may publish the uplink and receive its
+   receipt. Only the distinct, fixed-ID adapter for the tenant/channel may
+   receive the uplink and publish the receipt.
+4. Test default denial at CONNECT, publish, subscribe and delivery, including
+   restored sessions. Try a second writer, client ID takeover, reversed
+   permissions, another tenant with the same identifier and a retired path.
+   Deny wildcard or shared filters, bridges, Wills, retained traffic, aliases
+   and application properties including response topics. Establish exact
+   QoS 1 subscriptions on both sides before enabling publication.
+
+### Delivery and revocation
+
+Resolve each delivery against the authenticated broker and exact uplink before
+guest execution. Verify the isolated claim resolves uniquely to the mapped
+asset in the active tenant. Recheck the current binding, route and admission
+before commit and each live effect, even on exact retries. Hold the guard's
+authorization through the operation. Derive the receipt destination solely
+from the binding. Missing proof, a suspended tenant, a mismatched or ambiguous
+claim, a retired route or a revoked credential must yield no success.
+
+On revocation, reassignment, route change or rollback, fence both directions
+at the broker and stop new work. Drain outstanding authorizations before
+replacing the mapping. Discard old callbacks and pending receipts across
+reload, cancellation and reconnect. Disconnect old sessions, audit removal of
+subscriptions and queued traffic in both directions, rotate credentials and
+retire the old generation permanently. Quarantine outstanding gateway records
+for reconciliation without rerouting them. Preserve accepted history. Restore
+only with a fresh generation and repeat the checks above. A local guard cannot
+fence another process or recover retired paths after a restart.
+
+[Platform #730](https://github.com/stanimirivanov/fleetiq-platform/issues/730)
+owns live delivery, connection fencing and receipts.
+[Deployment #213](https://github.com/stanimirivanov/fleetiq-deploy/issues/213)
+must qualify the pinned broker policy, [database grants and worker compatibility](protocol-replay.md#mqtt-first-receipt-and-rollout),
+bounded queues, restart and rollback. Verify a synthetic event reaches Inspect,
+wrong trust and tenant fail, and TCP still works. Keep publishers disabled
+until these checks pass. Follow the [security policy](../../SECURITY.md#mqtt-gateway-trust-and-incident-response)
+for suspected compromise.

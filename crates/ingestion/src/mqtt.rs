@@ -1,5 +1,10 @@
 //! Host-assigned identity for the MQTT gateway profile.
+mod commissioning;
 use crate::InvalidReplay;
+pub use commissioning::{
+    MqttAuthorization, MqttCandidate, MqttCommissioning, MqttDelivery, MqttDenied,
+    MqttExclusiveGrant,
+};
 use fleetiq_domain::{AssetId, TenantId};
 use fleetiq_telemetry::AcceptedMessageId;
 use sha2::{Digest, Sha256};
@@ -33,7 +38,7 @@ pub fn mqtt_message_id(
 }
 
 /// Unvalidated host inputs for an MQTT gateway binding.
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct MqttBindingFields {
     /// Registered device, immutable revision and exact admitted release.
     pub route: crate::ProtocolSessionRoute,
@@ -87,6 +92,10 @@ fn valid_uplink(topic: &str) -> bool {
         && parts.next().is_none()
 }
 
+fn valid_label(label: &str) -> bool {
+    !label.trim().is_empty() && label.len() <= 1024 && !label.chars().any(char::is_control)
+}
+
 impl TryFrom<MqttBindingFields> for MqttBinding {
     type Error = InvalidReplay;
 
@@ -95,9 +104,7 @@ impl TryFrom<MqttBindingFields> for MqttBinding {
         let release = &fields.route.release;
         if [&fields.broker, &fields.principal, &fields.client_id]
             .iter()
-            .any(|label| {
-                label.trim().is_empty() || label.len() > 1024 || label.chars().any(char::is_control)
-            })
+            .any(|label| !valid_label(label))
             || !valid_uplink(&fields.uplink)
             || !token(&fields.identifier, 32)
             || release.tenant_id() != &route.tenant_id

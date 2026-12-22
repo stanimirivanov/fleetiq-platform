@@ -69,5 +69,5 @@ pub use diagnostics::{
     ObservedSource, ProcessingEvidence,
 };
 
-mod mqtt;
+pub mod mqtt;
 pub use mqtt::{MqttBinding, MqttBindingFields, mqtt_message_id};
