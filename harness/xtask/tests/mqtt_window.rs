@@ -1,6 +1,7 @@
 //! Test ACK ordering, checkpoint ownership and packet bounds without a broker.
 #[path = "../examples/mqtt/window.rs"]
 mod window;
+use std::{fs, io, path::PathBuf};
 use window::Window;
 
 #[test]
@@ -36,13 +37,46 @@ fn checkpoint_limit_fails_closed_before_decode() -> std::io::Result<()> {
     Ok(())
 }
 
+struct CheckpointDir(PathBuf);
+
+impl CheckpointDir {
+    fn create() -> io::Result<Self> {
+        let builder = fs::DirBuilder::new();
+        #[cfg(unix)]
+        let builder = {
+            use std::os::unix::fs::DirBuilderExt;
+            let mut builder = builder;
+            builder.mode(0o700);
+            builder
+        };
+        for attempt in 0..100 {
+            let path =
+                std::env::temp_dir().join(format!("mqtt-store-{}-{attempt}", std::process::id()));
+            match builder.create(&path) {
+                Ok(()) => return Ok(Self(path)),
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            "no free MQTT fixture directory",
+        ))
+    }
+}
+
+impl Drop for CheckpointDir {
+    fn drop(&mut self) {
+        drop(fs::remove_dir_all(&self.0));
+    }
+}
+
 #[test]
-fn exclusive_checkpoint_rejects_corruption_and_wrong_key() -> Result<(), rumqttc::SessionStoreError>
-{
+fn exclusive_checkpoint_rejects_oversized_or_malformed_data_and_wrong_key()
+-> Result<(), rumqttc::SessionStoreError> {
     use rumqttc::{SessionStore, SessionStoreKey};
-    use std::fs;
-    let dir = std::env::temp_dir().join(format!("mqtt-store-{}", std::process::id()));
-    fs::create_dir(&dir)?;
+    let fixture = CheckpointDir::create()?;
+    let dir = &fixture.0;
     let store = store::Store::open(dir.clone())?;
     assert!(store::Store::open(dir.clone()).is_err());
     let key = SessionStoreKey::new("lab", "probe");
@@ -59,7 +93,6 @@ fn exclusive_checkpoint_rejects_corruption_and_wrong_key() -> Result<(), rumqttc
     }
     runtime.block_on(store.clear(&key))?;
     assert!(runtime.block_on(store.load(&key))?.is_none());
-    fs::remove_dir(dir)?;
     Ok(())
 }
 

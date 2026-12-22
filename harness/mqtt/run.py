@@ -11,11 +11,23 @@ import uuid
 REVISION = "54bb44e1324962f99537307d3e5025df7d17f2e0"
 
 
+def run_quiet(operation, command, **kwargs):
+    """Report only trusted operation labels and process status."""
+    try:
+        return subprocess.run(command, check=True, stderr=subprocess.DEVNULL, **kwargs).stdout
+    except subprocess.CalledProcessError as error:
+        raise SystemExit(f"MQTT {operation} failed (exit {error.returncode})") from None
+    except subprocess.TimeoutExpired as error:
+        raise SystemExit(f"MQTT {operation} timed out after {error.timeout}s") from None
+    except OSError as error:
+        raise SystemExit(f"MQTT {operation} failed ({type(error).__name__})") from None
+
+
 def issue(directory, address):
     """Issue disposable synthetic identities. Only the server mount enters Docker."""
-    def openssl(*args):
-        subprocess.run(["openssl", *args], cwd=directory, check=True, timeout=10,
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    def openssl(operation, *args):
+        run_quiet("OpenSSL " + operation, ["openssl", *args], cwd=directory,
+                  timeout=10, stdout=subprocess.DEVNULL)
 
     (directory / "server").mkdir()
     for name in ("ca", "stranger", "server/broker", "probe", "alpha"):
@@ -23,12 +35,12 @@ def issue(directory, address):
                    "ec_paramgen_curve:prime256v1", "-nodes", "-keyout", name + ".key",
                    "-subj", "/CN=" + Path(name).name]
         if name in ("ca", "stranger"):
-            openssl(*request, "-x509", "-days", "1", "-out", name + ".crt")
+            openssl("CA generation", *request, "-x509", "-days", "1", "-out", name + ".crt")
             continue
-        openssl(*request, "-out", "request.csr")
+        openssl("certificate request", *request, "-out", "request.csr")
         usage = f"serverAuth\nsubjectAltName=IP:{address}" if name.startswith("server/") else "clientAuth"
         (directory / "extensions").write_text("extendedKeyUsage=" + usage + "\n")
-        openssl("x509", "-req", "-in", "request.csr", "-CA", "ca.crt", "-CAkey",
+        openssl("certificate signing", "x509", "-req", "-in", "request.csr", "-CA", "ca.crt", "-CAkey",
                 "ca.key", "-days", "1", "-extfile", "extensions", "-out", name + ".crt")
     (directory / "ca.key").unlink()
     (directory / "stranger.key").unlink()
@@ -45,18 +57,20 @@ def qualify(directory, binary):
              f"{REVISION}:harness/mqtt/{name}"], env=env, timeout=10)
         (directory / name).write_bytes(content)
 
-    def docker(*args):
-        return subprocess.check_output(
+    def docker(operation, *args):
+        return run_quiet(
+            "Docker " + operation,
             ["docker", "--host", "unix:///var/run/docker.sock", *args],
-            env=env, cwd=directory, text=True, timeout=120, stderr=subprocess.DEVNULL).strip()
+            env=env, cwd=directory, text=True, timeout=120, stdout=subprocess.PIPE).strip()
 
-    def compose(*args):
-        return docker("compose", "--env-file", "/dev/null", "-p", project,
+    def compose(operation, *args):
+        return docker("Compose " + operation, "compose", "--env-file", "/dev/null", "-p", project,
                       "-f", "compose.yaml", *args)
 
     def require_empty():
+        label = "label=com.docker.compose.project=" + project
         for command in (("ps", "-aq"), ("network", "ls", "-q"), ("volume", "ls", "-q")):
-            if docker(*command, "--filter", "label=com.docker.compose.project=" + project):
+            if docker("project inventory " + command[0], *command, "--filter", label):
                 raise SystemExit("MQTT project inventory is not empty")
 
     def check(phase):
@@ -66,25 +80,25 @@ def qualify(directory, binary):
         if output != f"MQTT {phase} complete\n".encode():
             raise SystemExit(f"Incomplete MQTT {phase}")
 
-    if docker("compose", "version", "--short").removeprefix("v") != "5.5.1":
+    if docker("Compose version", "compose", "version", "--short").removeprefix("v") != "5.5.1":
         raise SystemExit("Expected Docker Compose 5.5.1")
     require_empty()
     try:
-        compose("up", "-d", "keeper")
+        compose("start keeper", "up", "-d", "keeper")
         address = str(ipaddress.IPv4Address(docker(
-            "inspect", "--format", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}",
-            compose("ps", "-q", "keeper"))))
+            "inspect keeper", "inspect", "--format", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}",
+            compose("find keeper", "ps", "-q", "keeper"))))
         issue(directory, address)
-        compose("up", "-d", "--wait", "broker")
+        compose("start broker", "up", "-d", "--wait", "broker")
         check("start")
-        compose("stop", "broker")
-        compose("exec", "-T", "keeper", "test", "-s", "/mosquitto/data/mosquitto.db")
-        compose("up", "-d", "--wait", "broker")
+        compose("stop broker", "stop", "broker")
+        compose("check broker persistence", "exec", "-T", "keeper", "test", "-s", "/mosquitto/data/mosquitto.db")
+        compose("restart broker", "up", "-d", "--wait", "broker")
         check("resume")
         check("lost")
     finally:
         try:
-            compose("down", "--volumes")
+            compose("cleanup", "down", "--volumes")
             require_empty()
         except BaseException:
             print(f"Cleanup incomplete for {project}", file=sys.stderr)

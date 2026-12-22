@@ -52,8 +52,10 @@ The request queue, outgoing in-flight limit and read batch are each one.
 The packet decoder rejects a 4,097-byte frame from its header alone. The
 4,096-byte limit includes framing. A private directory lock covers one
 broker and client, with one 4 KiB checkpoint and at most one equally bounded
-temporary file. Writes sync and rename on the same filesystem. Corruption,
-wrong keys, lock contention and storage errors fail closed. Local synchronous
+temporary file. Writes sync and rename on the same filesystem. Oversized or
+malformed checkpoints, wrong keys, lock contention and storage errors fail
+closed. The trial does not detect alterations that still decode as valid
+session data. Local synchronous
 tmpfs operations and the two-byte trace ID are lab-only. A 30-second async
 deadline and independent 60-second process timeout bound each phase. This
 does not qualify disk latency, power loss, multi-host fencing or failover.

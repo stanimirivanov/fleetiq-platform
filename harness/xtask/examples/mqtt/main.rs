@@ -163,63 +163,71 @@ async fn run(ip: Ipv4Addr, phase: &str) -> Result<()> {
         .set_session_store(store::Store::open(env::current_dir()?)?);
     let (client, mut events) = build(config);
     match phase {
-        "start" => {
-            connected(&mut events, false).await?;
-            client.try_subscribe(TOPIC, QOS)?;
-            if !matches!(
-                client.try_subscribe(TOPIC, QOS),
-                Err(ClientError::RequestChannelFull(_))
-            ) {
-                return Err("bounded request queue failed".into());
-            }
-            let Event::Outgoing(Outgoing::Subscribe(packet)) = events.poll().await? else {
-                return Err("missing SUBSCRIBE".into());
-            };
-            if !matches!(events.poll().await?, Event::Incoming(Incoming::SubAck(ack)) if ack.pkid == packet && ack.return_codes == [SubscribeReasonCode::Success(QOS)])
-            {
-                return Err("QoS 1 not granted".into());
-            }
-            eprintln!("queue full then drained, SUBACK QoS 1");
-            publish_burst(ip).await?;
-            let first = receive(&mut events, &mut Window::new(1), FIRST, false).await?;
-            barrier(&mut events).await?;
-            fs::write("prior-id", first.packet.to_be_bytes())?;
-        }
-        "resume" => {
-            connected(&mut events, true).await?;
-            let mut window = Window::new(2);
-            let current = receive(&mut events, &mut window, FIRST, true).await?;
-            let prior = Ticket {
-                owner: 1,
-                sequence: 1,
-                packet: u16::from_be_bytes(
-                    fs::read("prior-id")?
-                        .try_into()
-                        .map_err(|_| "invalid packet id")?,
-                ),
-            };
-            if prior.packet != current.packet || window.confirm(prior).is_ok() {
-                return Err("replaced owner was not fenced".into());
-            }
-            eprintln!("old owner rejected on reused packet id");
-            barrier(&mut events).await?;
-            release(&client, &mut events, &mut window, current).await?;
-            let second = receive(&mut events, &mut window, SECOND, false).await?;
-            release(&client, &mut events, &mut window, second).await?;
-            let third = receive(&mut events, &mut window, THIRD, false).await?;
-            release(&client, &mut events, &mut window, third).await?;
-        }
-        "lost" => {
-            fs::remove_file("checkpoint")?;
-            if !matches!(
-                events.poll().await,
-                Err(ConnectionError::SessionStateMismatch { .. })
-            ) {
-                return Err("lost local checkpoint did not stop resume".into());
-            }
-            eprintln!("broker-only resume rejected");
-        }
-        _ => return Err("unknown phase".into()),
+        "start" => start(ip, &client, &mut events).await,
+        "resume" => resume(&client, &mut events).await,
+        "lost" => lost(&mut events).await,
+        _ => Err("unknown phase".into()),
     }
+}
+
+async fn start(ip: Ipv4Addr, client: &AsyncClient, events: &mut EventLoop) -> Result<()> {
+    connected(events, false).await?;
+    client.try_subscribe(TOPIC, QOS)?;
+    if !matches!(
+        client.try_subscribe(TOPIC, QOS),
+        Err(ClientError::RequestChannelFull(_))
+    ) {
+        return Err("bounded request queue failed".into());
+    }
+    let Event::Outgoing(Outgoing::Subscribe(packet)) = events.poll().await? else {
+        return Err("missing SUBSCRIBE".into());
+    };
+    if !matches!(events.poll().await?, Event::Incoming(Incoming::SubAck(ack)) if ack.pkid == packet && ack.return_codes == [SubscribeReasonCode::Success(QOS)])
+    {
+        return Err("QoS 1 not granted".into());
+    }
+    eprintln!("queue full then drained, SUBACK QoS 1");
+    publish_burst(ip).await?;
+    let first = receive(events, &mut Window::new(1), FIRST, false).await?;
+    barrier(events).await?;
+    fs::write("prior-id", first.packet.to_be_bytes())?;
+    Ok(())
+}
+
+async fn resume(client: &AsyncClient, events: &mut EventLoop) -> Result<()> {
+    connected(events, true).await?;
+    let mut window = Window::new(2);
+    let current = receive(events, &mut window, FIRST, true).await?;
+    let prior = Ticket {
+        owner: 1,
+        sequence: 1,
+        packet: u16::from_be_bytes(
+            fs::read("prior-id")?
+                .try_into()
+                .map_err(|_| "invalid packet id")?,
+        ),
+    };
+    if prior.packet != current.packet || window.confirm(prior).is_ok() {
+        return Err("replaced owner was not fenced".into());
+    }
+    eprintln!("old owner rejected on reused packet id");
+    barrier(events).await?;
+    release(client, events, &mut window, current).await?;
+    for payload in [SECOND, THIRD] {
+        let ticket = receive(events, &mut window, payload, false).await?;
+        release(client, events, &mut window, ticket).await?;
+    }
+    Ok(())
+}
+
+async fn lost(events: &mut EventLoop) -> Result<()> {
+    fs::remove_file("checkpoint")?;
+    if !matches!(
+        events.poll().await,
+        Err(ConnectionError::SessionStateMismatch { .. })
+    ) {
+        return Err("lost local checkpoint did not stop resume".into());
+    }
+    eprintln!("broker-only resume rejected");
     Ok(())
 }
