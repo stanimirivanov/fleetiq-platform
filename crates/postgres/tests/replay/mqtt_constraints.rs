@@ -102,7 +102,8 @@ async fn insert_origin(
             $1,
             $2,
             'device-a',
-            decode('000102030405060708090a0b0c0d0e0f', 'hex'),
+            decode(
+                '000102030405060708090a0b0c0d0e0f', 'hex'),
             'lab-a',
             $3,
             'broker-a',
