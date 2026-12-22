@@ -180,3 +180,5 @@ introducing a new record.
 | [0164](0164-bind-deferred-replies-to-durable-frame-acceptance.md) | Bind deferred replies to durable frame acceptance | Proposed |
 | [0165](0165-validate-semantic-read-results.md) | Validate semantic read results | Proposed |
 | [0166](0166-align-event-time-on-semantic-history-append.md) | Align event time on semantic history append | Proposed |
+| [0167](0167-authorize-mqtt-delivery-and-receipts.md) | Authorize MQTT delivery and receipts | Proposed |
+| [0168](0168-preserve-mqtt-first-receipt.md) | Preserve MQTT first receipt | Proposed |
