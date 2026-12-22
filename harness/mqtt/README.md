@@ -80,7 +80,15 @@ PUBACK ordering is covered separately by the adapter transport tests.
 
 ## Run the recovery workload
 
-Use the ingest drill prerequisites and all three build commands above.
+First run the deterministic socket-pair regressions with Python 3.11+.
+They check both PUBACK orders, disconnect reporting, an expired offline wait
+and a discarded match completing at 10,000.1 ms.
+
+```sh
+python3 -IB -m unittest discover -s harness/mqtt -v
+```
+
+For the live run use the ingest drill prerequisites and all three build commands above.
 Use Python 3.11+ with SQLite 3.35+ and a disk-backed local `target/`.
 Run both checks from the platform root with the same private environment.
 
@@ -89,10 +97,14 @@ python3 -IBu harness/mqtt/ingest.py "${CARGO_TARGET_DIR:-target}/debug"
 python3 -IBu harness/mqtt/recovery.py "${CARGO_TARGET_DIR:-target}/debug"
 ```
 
-Require zero exits, both JSON records and the final recovery cleanup line.
+Require zero exits, three JSON records and the final recovery cleanup line.
+Records precede cleanup. A failed phase reports the exception class, sent
+but outstanding counters and IDs, and missed budgets without logging payloads.
+A failure leaves the run inconclusive even when a record looks complete.
 On failure use the same project and database cleanup rules as above.
-The recovery workload runs twice with separate databases and broker projects.
-It changes one pinned offline queue limit per run. Each uses one tenant,
+Run the unchanged queue limits first (32 messages, 524,288 bytes), then
+change only the count or only the byte limit. Each case uses a separate
+database and broker project with one tenant,
 one gateway, one subscriber, MQTT 5 over mutual TLS and six 26-byte frames.
 Keys are ASCII `trial731` followed by the eight-byte big-endian counter 1–6.
 Each count equals the counter. Each run has a fresh synthetic identity space.
@@ -103,7 +115,9 @@ Each count equals the counter. Each run has a fresh synthetic identity space.
    each broker PUBACK. This intentionally exceeds the **single active
    spool head** rule to force queue pressure. Never do this in service.
 2. Gracefully stop Mosquitto, measure its saved database and restart.
-   Require receipts 1 and 2, then use live event 5 as an ordering barrier.
+   The control requires receipts 1–4, then live event 5 as an ordering
+   barrier and exact history 1–5. It ends here. Both reduced queues must
+   restore only 1 and 2. Use the same live event 5 as a barrier.
    Consume its matching receipt at the wire boundary and discard it before
    updating the spool. Check the exact accepted set, origins and replay work.
 3. Reconnect both clients. Recover outstanding sent frames from disk with
@@ -124,26 +138,41 @@ Each count equals the counter. Each run has a fresh synthetic identity space.
 ### Observed synthetic run
 
 2026-12-22, debug server, release Wasm guest, Linux, disposable PostgreSQL
-and the pinned Mosquitto fixture. Both drills exited zero with cleanup.
+and the pinned Mosquitto fixture. The successful ingest and recovery
+runs exited zero with cleanup. The unchanged queue restored all four offline
+events in 4,566, 5,526, 6,369 and 8,330 ms from their respective publishes.
+The live barrier took 1,277 ms. Its saved broker database was 679 bytes.
+
+A separate control run during concurrent tests exited 1 in the restored
+receipts phase. Event 3 timed out after 10,002.726 ms. Events 3 and 4 were
+still outstanding. Only 3 had exceeded budget at the measurement point.
+This interrupted run cannot establish which broker copies survived.
 
 | Queue messages / bytes | Receipt ms for 1–6 | Discarded 5 ms | Spool drain ms | Replay drain ms | Adapter peak KiB |
 | --- | --- | ---: | ---: | ---: | ---: |
-| 2 / 524288 | 3626, 4200, 623, 584, 582, 652 | 576 | 2032 | 4180 | 34768 |
-| 32 / 52 | 3720, 4274, 628, 627, 591, 649 | 575 | 2102 | 5045 | 34120 |
+| 2 / 524288 | 4262, 5147, 930, 885, 1071, 980 | 853 | 3184 | 7124 | 32176 |
+| 32 / 52 | 4401, 5208, 1343, 816, 905, 998 | 1099 | 3340 | 6392 | 31828 |
 
-Receipt latency runs from the successful attempt's PUBLISH to validation
-and transport ACK. The first two include offline queuing and broker restart.
+For every expected receipt, including discarded 5, use one ten-second
+deadline from PUBLISH through validation and transport ACK. This includes
+offline queuing and broker restart. PUBACK and receipt can arrive in either
+order for live exchanges. The JSON `wire_attempts` retain nanoseconds before
+rounding. `elapsed_ns` measures a match, `observed_ns` measures time to
+establish a lost copy and `waited_ns` measures an incomplete wait.
+A late match or receipt timeout fails the run. `late_receipts` lists late
+matches and `missed_budgets` also includes receipt timeouts.
 Spool drain includes reconnect and confirmation of 3–5. Replay drain includes
 worker startup and polling through six first-generation completions. Memory
 is Linux VmHWM on the reconciling adapter only, excluding isolated children,
-broker and database. Both runs measured a 12,288-byte SQLite file on ext4
+broker and database. Both reduced queues measured a 12,288-byte SQLite file on ext4
 and a 411-byte saved Mosquitto database on tmpfs. These are logical file
 sizes, excluding temporary journals, filesystem overhead and PostgreSQL.
 This does not test host power loss or a broker crash.
 
-The accepted IDs from both runs are listed here by counter (omit the common
+The accepted IDs from both pressure runs follow by counter (omit the common
 `mqtt.v1.` prefix). The runner reports full IDs and compares the sets with
-the independent spool, including the exact payload and key.
+the independent spool, including the exact payload and key. The control
+accepted 1–5 only. It never published 6.
 
 ```text
 1 ecea8938a07b6d7fb779e9ea0d0ffebfbfff0d0232d2e631b419c81478ff9a08
@@ -154,7 +183,7 @@ the independent spool, including the exact payload and key.
 6 73e8fa972455f42aa751b75432e7990c38fceb2ac86a7bb90d2a36955102ccef
 ```
 
-Per run, the broker acknowledged all four offline sends. Copies 3 and 4
+Per reduced queue, the broker acknowledged all four offline sends. Copies 3 and 4
 were lost under pressure, session expiry discarded 6 and the injector
 discarded receipt 5. Those **four first attempts lacked usable receipts**.
 All four recovered on attempt two. Zero valid events remained lost,

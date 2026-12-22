@@ -24,11 +24,14 @@ Never rewrite a pinned fingerprint.
   records the offered traffic, accepted identities, losses, reconciliation,
   receipt latency, replay drain, sampled memory and disk usage. Its
   deliberately reduced broker ceilings force independent count and byte
-  overflow. Each run lost broker copies 3 and 4 to pressure and copy 6 to
+  overflow. At the unchanged limits all four offline messages survived the
+  same restart. Each reduced queue lost copies 3 and 4 to pressure and 6 to
   expiry. The test discarded receipt 5. All four recovered on attempt two.
   Six valid events produced six durable identities and six observations,
   with zero duplicates or residual loss. Delivered matches stayed within
-  ten seconds. These measurements do not establish pilot capacity.
+  ten seconds. A separate control under concurrent load timed out waiting
+  for 3 at 10,002.726 ms. Events 3 and 4 remained outstanding at failure.
+  These measurements do not establish pilot capacity.
 - The adapter schedules below observe requests entering rumqttc and the
   live callback order. The existing TLS loopback tests check actual packets.
   Neither test substitutes for a PostgreSQL commit or a broker restart.

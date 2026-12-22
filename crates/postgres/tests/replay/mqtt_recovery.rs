@@ -30,7 +30,7 @@ async fn hold_commit(pool: &PgPool) -> (sqlx::Transaction<'static, sqlx::Postgre
         .execute(&mut *controller)
         .await
         .unwrap();
-    let pid = sqlx::query_scalar("SELECT pg_backend_pid()")
+    let pid = sqlx::query_scalar!("SELECT pg_backend_pid() AS \"pid!\"")
         .fetch_one(&mut *controller)
         .await
         .unwrap();

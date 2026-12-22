@@ -208,15 +208,15 @@ def publish(client, number, event, topic=UP):
     send(client, 0x32, field(topic) + number.to_bytes(2) + b"\0" + bytes.fromhex(event["payload"]))
 
 
-def puback(client, number, denied=False):
-    header, body = read(client)
+def puback(client, number, denied=False, *, packet=None):
+    header, body = read(client) if packet is None else packet
     require(header == 0x40 and body[:2] == number.to_bytes(2)
             and body[2:] in ((b"\x87", b"\x87\0") if denied else (b"", b"\0", b"\0\0")),
             "broker denial" if denied else "publisher PUBACK")
 
 
-def receipt(client, event):
-    header, body = read(client)
+def receipt(client, event, *, packet=None):
+    header, body = read(client) if packet is None else packet
     topic = field(RECEIPT)
     packet = body[len(topic):len(topic) + 2]
     require(header == 0x32 and len(packet) == 2 and packet != b"\0\0"
