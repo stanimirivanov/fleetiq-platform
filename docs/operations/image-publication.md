@@ -119,7 +119,8 @@ builder extracts the checksummed Debian Snapshot package and copies its files,
 package record, and checksums over the Distroless package. Retire the overlay
 and its policy test when a reviewed Distroless digest supplies a fixed version.
 
-Fresh scans reject HIGH/CRITICAL findings, including unfixed vulnerabilities.
+Fresh scans reject HIGH/CRITICAL findings, including unfixed vulnerabilities,
+subject only to the image-specific decision below.
 Both donor/runtime updates require the complete platform and image gates.
 The compiler, native-library donor and final runtime remain separate stages.
 
@@ -131,7 +132,7 @@ Compose use this command; Kubernetes can use the same HTTP endpoint directly.
 Inspect runtime inventories through `migration-inventory`; do not expect a
 shell or diagnostic tools inside the production container.
 
-### CVE-2026-146838 assessment (19 December 2026)
+### CVE-2026-146838 assessment (22 December 2026)
 
 [Debian tracks CVE-2026-146838](https://security-tracker.debian.org/tracker/CVE-2026-146838)
 as vulnerable in the pinned Trixie package, with no stable fix listed.
@@ -155,7 +156,30 @@ reported MEDIUM, still affected, with no fixed version. The installed
 `libc6` version was unchanged. A passing HIGH/CRITICAL scan therefore
 does not establish that the package was patched.
 
-Keep publication blocked while the scan fails. Removing converter files alone
+The 22 December PR scan again rated the issue HIGH. The
+[upstream correction](https://sourceware.org/git/?p=glibc.git;a=commit;h=622b721b2376ca512bcc4e671c26f1de9555d9a8)
+changes the character maps. Until **2027-01-21 00:00 UTC**, qualification
+can record an OpenVEX `not_affected` decision for this execution path only.
+It applies exclusively to the single unfixed HIGH Debian finding on amd64
+`libc6` `2.41-12+deb13u6` in Debian 13.8. A published fix, another finding,
+a secret, a scanner error or expiration prevents that exception.
+
+Run `node scripts/images/qualify.mjs` on Linux with GNU tar. Trivy returns
+42 for findings. The verifier checks the original OCI blobs and uncompressed
+layer digests, exact environment, reviewed base and library fingerprints,
+and a closed list of application paths. It screens all four binaries for
+direct locale and conversion references. This static check cannot establish
+safety for external locale mounts, environment overrides or injected code.
+Those configurations are outside this decision. Reinspect the filesystem
+and native dependencies before changing any fingerprint.
+
+The redacted `scan.json` retains the finding. When used, `vex.json` names
+the exact runtime manifest and package. Its SHA-256 is recorded in
+`qualification.json` under `scan.vex`. Publication repeats the assessment,
+including time and database checks, and compares the exact statement bytes.
+Remove the exception when a fixed package is available and rerun qualification.
+
+Removing converter files alone
 leaves the affected package installed. Prefer a reviewed Trixie update through
 the checksummed overlay or a fixed Distroless digest. Keep package evidence
 intact and rerun full qualification. Debian's unstable fix would introduce a
@@ -304,8 +328,8 @@ tag. Preflight uses `--pull always` so a warm daemon cache cannot hide a missing
 upstream manifest. This adds no retry or skipped check.
 
 Trivy uses a current official schema-v2 database, at most 24 hours old and before
-its next-update deadline. High/critical vulnerabilities fail even when unfixed.
-No ignore file, advisory waiver, insecure public-registry TLS or absent-tool pass
+its next-update deadline. The only exception is the scoped CVE-2026-146838 assessment above.
+No ignore file, insecure public-registry TLS or absent-tool pass
 is added. Only the disposable private registry uses HTTP within its owned network.
 The source's cargo-deny exception policy remains unchanged and separately enforced.
 

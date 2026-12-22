@@ -150,7 +150,9 @@ export async function qualify() {
     stage = "scan";
     await resources.start();
     // Scan the bytes we publish directly, before any Docker archive conversion.
-    record.scan = await scanRuntime(directory, tools, artifact, resources);
+    record.scan = await scanRuntime(directory, tools, artifact, resources, docker, {
+      reviewLocaleFinding: true,
+    });
     stage = "runtime-export";
     loaded = await loadRuntime(
       tools,

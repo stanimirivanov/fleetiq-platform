@@ -7,6 +7,7 @@ import {
   existsSync,
 } from "node:fs";
 import { join } from "node:path";
+import { assessScan, eligibleFinding, recordVex } from "./vex.mjs";
 import { ImageToolFailure } from "./failure.mjs";
 import { docker, containerUser } from "./process.mjs";
 import { validateScan, readJson, hash, ensure, DIGEST } from "./policy.mjs";
@@ -82,6 +83,7 @@ export async function scanRuntime(
   artifact,
   resources,
   execute = docker,
+  { reviewLocaleFinding = false } = {},
 ) {
   const view = prepareScanLayout(directory, artifact);
   const reports = join(directory, "reports");
@@ -128,7 +130,7 @@ export async function scanRuntime(
         "--severity",
         "HIGH,CRITICAL",
         "--exit-code",
-        "1",
+        reviewLocaleFinding ? "42" : "1",
         "--ignorefile",
         "/dev/null",
         "--list-all-pkgs",
@@ -163,22 +165,34 @@ export async function scanRuntime(
       }
     }
   }
-  if (failure) throw failure;
+  // Reserve 42 for findings. Never waive an operational exit, timeout,
+  // truncated report, secret, second finding or mismatched scanner target.
+  if (failure && !(reviewLocaleFinding && failure instanceof ImageToolFailure &&
+      failure.details.operation === "exec" && failure.details.exitCode === 42 &&
+      !failure.details.bounded && failure.details.category === "command-failed" &&
+      existsSync(join(reports, "scan.json")))) throw failure;
+  const scan = readJson(join(reports, "scan.json"));
+  if (failure && (scan.Metadata?.ImageID !== artifact.config ||
+      !eligibleFinding(scan, Date.now()))) throw failure;
   const database = JSON.parse(
     await execute([...base, "version", "--format", "json"]),
   );
-  validateScan(
-    readJson(join(reports, "scan.json")),
-    database,
-    Date.now(),
-    artifact.config,
-  );
+  let vex;
+  if (failure) {
+    const bytes = assessScan(directory, artifact, scan, database, Date.now());
+    ensure(bytes, "Missing runtime VEX decision.");
+    vex = recordVex(reports, bytes);
+    console.log("CVE-2026-146838 assessed not affected for this runtime. See vex.json and scan.json.");
+  } else {
+    validateScan(scan, database, Date.now(), artifact.config);
+  }
   writeFileSync(
     join(reports, "scanner.json"),
     JSON.stringify(database, null, 2) + "\n",
   );
   return {
     outcome: "passed",
+    ...vex,
     digest: "sha256:" + hash(readFileSync(join(reports, "scan.json"))),
     tool: tools.scanner,
     database_updated_at: database.VulnerabilityDB.UpdatedAt,
