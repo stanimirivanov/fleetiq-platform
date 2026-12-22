@@ -37,6 +37,13 @@ pub(super) const PACKAGE_POLICIES: &[PackagePolicy] = &[
         build: NONE,
     },
     PackagePolicy {
+        name: "fleetiq-mqtt",
+        role: CrateRole::Adapter,
+        normal: NONE,
+        development: NONE,
+        build: NONE,
+    },
+    PackagePolicy {
         name: "fleetiq-mqtt-gateway",
         role: CrateRole::Adapter,
         normal: NONE,
@@ -188,6 +195,8 @@ pub(super) const PACKAGE_POLICIES: &[PackagePolicy] = &[
         role: CrateRole::CompositionRoot,
         normal: &[
             "fleetiq-archive",
+            "fleetiq-mqtt",
+            "fleetiq-protocol-host",
             "fleetiq-analytics",
             "fleetiq-access",
             "fleetiq-semantics",

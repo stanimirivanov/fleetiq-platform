@@ -32,6 +32,7 @@
 | `fleetiq-postgres` | Adapter | SQLx implementations of persistence and policy ports |
 | `fleetiq-protocol-wasm` | Adapter | Wasmtime component admission and invocation |
 | `fleetiq-server` | Composition root | Process configuration, inbound HTTP, and concrete wiring |
+| `fleetiq-mqtt` | Adapter | Private MQTT 5 subscriber, single-owner checkpoint and live responses |
 | `fleetiq-mqtt-gateway` | Adapter | Import-free synthetic gateway v1 payload decoder |
 | `fleetiq-teltonika` | Adapter | Bounded vendor wire parser and import-free Teltonika guest |
 | `fleetiq-custom-protocol-example` | Tooling | Import-free, source-built custom protocol guest and authoring example |
@@ -408,3 +409,21 @@ or new packages are added. Licenses are MIT OR Apache-2.0; their declared MSRVs
 analytics and fencing stays in PostgreSQL; neither depends on HTTP or the router.
 See [ADR 0134](../adr/0134-deliver-durable-alert-notifications.md). New direct
 ownership does not waive current advisory or license verification.
+
+## MQTT gateway subscriber
+
+Only `fleetiq-mqtt` owns the normal `rumqttc-v5-next` 0.35.0 edge.
+The [qualification record](../development/mqtt-client-qualification.md)
+covers its Apache-2.0 license, release, advisory snapshot, Rustls ring-only
+feature choice and rejected alternatives. Recheck both locks on upgrades.
+The harness keeps its separate development edge. Neither the guest nor an
+inner crate receives a broker dependency. The server composes this adapter
+and the existing protocol-host validation policy without linking Wasmtime.
+
+The adapter reuses workspace Tokio (runtime, macros, sync, time) and getrandom
+for bounded reconnect jitter. Its loopback tests additionally own Tokio net
+and I/O helpers, rcgen and tokio-rustls with the same ring features and pins
+as server TLS fixtures. These existing MIT or Apache-2.0 families follow
+the workspace security gate. Removing MQTT ingestion removes the composition
+edges, adapter, its policy entries and unused lock records. Requalify the
+wire behavior and replay fingerprint on any replacement.

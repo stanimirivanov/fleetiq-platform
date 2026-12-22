@@ -58,6 +58,7 @@ async fn old_fingerprint_confirms_but_only_matching_work_can_run(pool: PgPool) {
         .unwrap();
     let lease = repo.claim().await.unwrap().unwrap();
     assert_eq!(lease.work.message().id(), current.id());
+    assert!(repo.has_mqtt_origin(&lease.work).await.unwrap());
     let untouched: (i64, i32, Option<i64>) = sqlx::query_as(indoc::indoc! {r"
         SELECT generation,
             attempts,
@@ -115,6 +116,8 @@ async fn generic_fact_and_work_are_never_adopted_as_mqtt_evidence(pool: PgPool) 
         },
     };
     assert!(repo.enqueue(&work).await.unwrap().is_some());
+    let lease = repo.claim().await.unwrap().unwrap();
+    assert!(!repo.has_mqtt_origin(&lease.work).await.unwrap());
     assert!(
         repo.accept_mqtt(&b, A, UnixTimeMillis::new(1))
             .await

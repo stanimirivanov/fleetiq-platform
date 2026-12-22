@@ -9,6 +9,7 @@ members = [
     "crates/ingestion",
     "crates/live",
     "crates/metadata",
+    "crates/mqtt",
     "crates/postgres",
     "crates/postgres-test-support",
     "crates/projection",

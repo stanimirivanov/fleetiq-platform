@@ -8,6 +8,8 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+fleetiq-protocol-host = { path = "../protocol-host" }
+fleetiq-mqtt = { path = "../mqtt" }
 fleetiq-archive = { path = "../archive" }
 reqwest.workspace = true
 time.workspace = true

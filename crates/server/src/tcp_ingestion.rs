@@ -1,6 +1,6 @@
 //! Explicit TCP composition; HTTP and historical replay remain separate modes.
 mod config;
-mod executor;
+pub(crate) mod executor;
 #[cfg(test)]
 mod tests;
 mod transport;

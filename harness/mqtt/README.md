@@ -38,3 +38,40 @@ and an empty project inventory after cleanup. For a negative control substitute
 On cleanup failure use the reported project label to inspect only this run's
 containers, networks and volumes. Verify ownership before removing them.
 Never prune shared Docker state. A failed or interrupted run is inconclusive.
+
+## Run the opt-in ingest drill
+
+Use the Linux and deployment prerequisites above, the pinned Rust toolchain
+with `wasm32-unknown-unknown`, and `psql`. Set `DATABASE_URL` privately to a
+disposable local PostgreSQL cluster with permission to create databases. Use
+a TCP URL with an explicit user and loopback host, without query options.
+The build needs a fully migrated development database. The drill connects
+to the maintenance database `postgres`, migrates a fresh `mqtt_<uuid>`
+database and drops only that database on exit.
+
+```sh
+export FLEETIQ_DEPLOY=../fleetiq-deploy
+cargo build --locked -p fleetiq-mqtt-gateway --target wasm32-unknown-unknown --release --target-dir target/mqtt-guest
+cargo build --locked -p fleetiq-protocol-wasm -p fleetiq-server --bins
+cargo build --locked -p fleetiq-protocol-wasm --example componentize
+python3 -IB harness/mqtt/ingest.py "${CARGO_TARGET_DIR:-target}/debug"
+```
+
+The drill keeps the pinned image and isolated Compose topology. It lowers
+the broker packet ceiling to 1,024 bytes and replaces the lab ACL with one
+exact contract topic pair for `alpha` and `probe`. It admits the freshly
+componentized guest through the isolated identity child before seeding
+synthetic metadata, release and route. An independent Python MQTT 5 client
+verifies a foreign-topic denial and subscribes before sending example A.
+The drill holds a database lock until the live process blocks on replay
+work, checks for premature application success, then compares the receipt
+and durable frame with the [contract vectors](../../contracts/mqtt/v1/examples.json).
+It starts a separate replay worker, verifies a single decoded count and no
+replay receipt, retries A, then requires positive denial and route isolation
+for conflicting B with the original history intact.
+
+Require exit zero and the final cleanup line. On cleanup failure inspect
+only the reported database or project. This tests the synthetic path, not
+broker policy qualification, field hardware or a durable publisher spool.
+The publisher sees broker PUBACK and application receipts. Subscriber
+PUBACK ordering is covered separately by the adapter transport tests.

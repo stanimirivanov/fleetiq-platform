@@ -1,0 +1,21 @@
+[package]
+name = "fleetiq-mqtt"
+version = "0.1.0"
+description = "Bounded MQTT 5 subscriber for FleetIQ synthetic gateway ingestion"
+edition.workspace = true
+publish = false
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+getrandom.workspace = true
+rumqttc-v5-next = { version = "=0.35.0", default-features = false, features = ["use-rustls-ring"] }
+tokio = { workspace = true, features = ["rt", "macros", "sync", "time"] }
+
+[dev-dependencies]
+rcgen = { version = "=0.14.11", default-features = false, features = ["crypto", "ring", "pem"] }
+tokio-rustls = { version = "=0.26.6", default-features = false, features = ["ring", "tls12"] }
+tokio = { workspace = true, features = ["net", "io-util"] }
+
+[lints]
+workspace = true

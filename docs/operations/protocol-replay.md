@@ -104,6 +104,21 @@ to execution interpretation/limits require a policy-tag bump and explicit review
 
 ## MQTT first receipt and rollout
 
+Adding the [opt-in MQTT adapter](mqtt-ingestion.md) changes the workspace
+lockfile and therefore **every** replay fingerprint, even with MQTT disabled.
+Before updating, stop admission and drain pending TCP and MQTT work with
+the old image. Verify no stranded leases or poisoned sessions. Keep that
+image for compatible recovery. Upgrade server and sibling executors together,
+then start the matching worker before writers. Reverse the drain and verify
+ledger compatibility before rollback. Never rewrite pinned fingerprints.
+
+The worker checks the tenant and message against immutable MQTT origins
+for IDs in the reserved namespace. Grant it SELECT on that table for this
+work. A lookup failure defers the lease. A generic message with a similar
+ID keeps generic validation. Ordinary TCP IDs do not require this lookup.
+The host validates the complete stateless MQTT observation before fenced
+completion. Divergence quarantines the turn without any transport effect.
+
 The [v1 event key](../../contracts/mqtt/v1/README.md) identifies one event
 per tenant and communication asset across MQTT channels. Each event starts
 its own replay session at sequence 1 with empty state. Distinct keys preserve

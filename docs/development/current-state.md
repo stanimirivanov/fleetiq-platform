@@ -177,8 +177,9 @@ A freshly authorized exact retry recovers the original acceptance even after
 completion. [MQTT commissioning](../operations/protocol-route-commissioning.md#mqtt-gateway-commissioning)
 checks trusted deployment mappings and exclusive broker grants against
 registered identities and active routes. Deployment supplies the evidence and
-enforces broker policy. [Live server delivery and receipts](https://github.com/stanimirivanov/fleetiq-platform/issues/730)
-remain separate work. This software profile does not qualify physical devices.
+enforces broker policy. The opt-in [MQTT process](../operations/mqtt-ingestion.md)
+checks isolated proposals and durable acceptance before subscriber ACK and
+application receipt. Fenced replay validates origin-backed work independently. This software profile does not qualify physical devices.
 
 ## WebAssembly protocol components
 

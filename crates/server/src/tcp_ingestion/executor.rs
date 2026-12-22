@@ -12,12 +12,12 @@ use fleetiq_protocol_sdk::{
 use std::{path::PathBuf, sync::Arc};
 use tokio::sync::{Semaphore, oneshot};
 #[derive(Clone)]
-pub(super) struct IsolatedLive {
+pub(crate) struct IsolatedLive {
     pool: sqlx::PgPool,
     slots: Arc<Semaphore>,
     worker: PathBuf,
 }
-pub(super) fn installed_worker() -> std::io::Result<PathBuf> {
+pub(crate) fn installed_worker() -> std::io::Result<PathBuf> {
     let worker = std::env::current_exe()?.with_file_name(format!(
         "fleetiq-protocol-live{}",
         std::env::consts::EXE_SUFFIX
@@ -30,25 +30,25 @@ pub(super) fn installed_worker() -> std::io::Result<PathBuf> {
     Ok(worker)
 }
 impl IsolatedLive {
-    pub(super) fn new(pool: sqlx::PgPool, worker: PathBuf) -> Self {
+    pub(crate) fn new(pool: sqlx::PgPool, worker: PathBuf) -> Self {
         Self {
             pool,
             slots: Arc::new(Semaphore::new(1)),
             worker,
         }
     }
-    pub(super) async fn drain(&self) {
+    pub(crate) async fn drain(&self) {
         let _permit = self.slots.acquire().await;
     }
 }
-impl LiveExecutor for IsolatedLive {
-    async fn prepare(
+impl IsolatedLive {
+    pub(crate) async fn invoke(
         &self,
         release: &ProtocolPackageRelease,
         unread: &[u8],
         state: &[u8],
         identify: bool,
-    ) -> Result<Option<LivePrepared>, LiveExecutionFailure> {
+    ) -> Result<(LiveRequest, LiveResponse), LiveExecutionFailure> {
         use LiveExecutionFailure::{Rejected, Unavailable};
         if unread.is_empty() || unread.len() > 65536 || state.len() > 16384 {
             return Err(Rejected);
@@ -98,6 +98,18 @@ impl LiveExecutor for IsolatedLive {
                     fleetiq_ingestion::ReplayFailure::Rejected => Rejected,
                     fleetiq_ingestion::ReplayFailure::Unavailable => Unavailable,
                 })?;
+        Ok((request, response))
+    }
+}
+impl LiveExecutor for IsolatedLive {
+    async fn prepare(
+        &self,
+        release: &ProtocolPackageRelease,
+        unread: &[u8],
+        state: &[u8],
+        identify: bool,
+    ) -> Result<Option<LivePrepared>, LiveExecutionFailure> {
+        let (request, response) = self.invoke(release, unread, state, identify).await?;
         validate_response(response, request.execution, unread.len(), identify)
     }
 }

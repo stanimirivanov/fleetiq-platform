@@ -338,7 +338,9 @@ mod tests {
 mod replay_worker;
 pub use replay_worker::{ReplayWorkerError, run_replay_worker};
 
+mod mqtt_ingestion;
 mod protocol_process;
+pub use mqtt_ingestion::run_mqtt_ingestion;
 mod tcp_ingestion;
 pub use tcp_ingestion::{TcpIngestionConfig, TcpIngestionError, run_tcp_ingestion};
 

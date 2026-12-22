@@ -66,6 +66,8 @@ pub enum PostgresReplayError {
     Repository(PostgresRepositoryError),
     /// Conflicting or unavailable decoded-result append.
     Decoded(PostgresDecodedObservationLogError),
+    /// New MQTT events must wait for the tenant replay backlog to drain.
+    Backpressure,
     /// Invalid replay input supplied by the trusted caller.
     Invalid,
 }
@@ -89,7 +91,7 @@ impl std::error::Error for PostgresReplayError {
         match self {
             Self::Repository(e) => Some(e),
             Self::Decoded(e) => Some(e),
-            Self::Invalid => None,
+            Self::Invalid | Self::Backpressure => None,
         }
     }
 }
