@@ -1,0 +1,144 @@
+use rumqttc::{
+    PersistedQoS, PersistedRequest, PersistedRetainForwardRule, PersistedSession, SessionStore,
+    SessionStoreError, SessionStoreKey,
+};
+use std::{
+    fs::{self, File},
+    io::{self, Read, Write},
+    os::unix::fs::PermissionsExt,
+    path::PathBuf,
+    pin::Pin,
+    sync::Arc,
+};
+use tokio::sync::Mutex;
+
+type Operation<'a, T> = Pin<Box<dyn Future<Output = Result<T, SessionStoreError>> + Send + 'a>>;
+const MAX: usize = 4096;
+
+// Keep the lock across reconnects and any outstanding fsync after cancellation.
+// Serialize disk activity even if a timeout cancels a store future.
+#[derive(Clone, Debug)]
+pub(super) struct Store {
+    directory: Arc<Mutex<File>>,
+    path: PathBuf,
+    key: SessionStoreKey,
+    uplink: String,
+}
+
+impl Store {
+    pub(super) fn open(
+        path: &std::path::Path,
+        scope: String,
+        client: String,
+        uplink: &str,
+    ) -> io::Result<Self> {
+        let directory = File::open(path)?;
+        let metadata = directory.metadata()?;
+        if !metadata.is_dir() || metadata.permissions().mode() & 0o077 != 0 {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        directory.try_lock()?;
+        Ok(Self {
+            directory: Arc::new(Mutex::new(directory)),
+            path: path.join("checkpoint"),
+            key: SessionStoreKey::new(scope, client),
+            uplink: uplink.to_owned(),
+        })
+    }
+
+    fn disk<T: Send + 'static>(
+        &self,
+        key: &SessionStoreKey,
+        work: impl FnOnce(&Self, &File) -> Result<T, SessionStoreError> + Send + 'static,
+    ) -> Operation<'static, T> {
+        let store = self.clone();
+        let same = key == &self.key;
+        Box::pin(async move {
+            if !same {
+                return Err("wrong session key".into());
+            }
+            // Acquire before scheduling the blocking work. A delayed write
+            // from a cancelled connection must finish before the next load.
+            let directory = Arc::clone(&store.directory).lock_owned().await;
+            tokio::task::spawn_blocking(move || work(&store, &directory)).await?
+        })
+    }
+}
+
+impl SessionStore for Store {
+    fn load<'a>(&'a self, key: &'a SessionStoreKey) -> Operation<'a, Option<PersistedSession>> {
+        self.disk(key, |store, _| {
+            let file = match File::open(&store.path) {
+                Ok(file) => file,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+                Err(error) => return Err(error.into()),
+            };
+            let mut bytes = Vec::new();
+            file.take(MAX as u64 + 1).read_to_end(&mut bytes)?;
+            if bytes.len() > MAX {
+                return Err("oversized session".into());
+            }
+            let raw = bytes
+                .strip_prefix(store.key.scope().as_bytes())
+                .and_then(|b| b.strip_prefix(&[0]))
+                .ok_or("wrong profile")?;
+            let mut session = PersistedSession::decode(raw)?;
+            // Each connection issues one fresh SUBSCRIBE and waits for its
+            // exact grant. Supersede only that same interrupted request.
+            if let [PersistedRequest::Subscribe(sub)] = session.replay.as_slice()
+                && sub.pkid != 0
+                && sub.pkid == session.last_pkid
+                && sub.properties.is_none()
+                && let [filter] = sub.filters.as_slice()
+                && filter.path == store.uplink
+                && filter.qos == PersistedQoS::AtLeastOnce
+                && !filter.nolocal
+                && !filter.preserve_retain
+                && filter.retain_forward_rule == PersistedRetainForwardRule::OnEverySubscribe
+            {
+                session.replay.clear();
+            }
+            // Automatic retransmission of even a committed receipt bypasses
+            // live authorization. Stop for isolated operator reconciliation.
+            if !session.replay.is_empty() || !session.incoming_qos2.is_empty() {
+                return Err("unresolved protocol exchange".into());
+            }
+            Ok(Some(session))
+        })
+    }
+
+    fn save<'a>(
+        &'a self,
+        key: &'a SessionStoreKey,
+        session: &'a PersistedSession,
+    ) -> Operation<'a, ()> {
+        let encoded = session.encode();
+        self.disk(key, move |store, directory| {
+            let raw = encoded?;
+            let scope = store.key.scope().as_bytes();
+            if raw.len() + scope.len() + 1 > MAX {
+                return Err("oversized session".into());
+            }
+            let temp = store.path.with_extension("tmp");
+            let mut file = File::create(&temp)?;
+            file.write_all(scope)?;
+            file.write_all(&[0])?;
+            file.write_all(&raw)?;
+            file.sync_all()?;
+            fs::rename(temp, &store.path)?;
+            directory.sync_all()?;
+            Ok(())
+        })
+    }
+
+    fn clear<'a>(&'a self, key: &'a SessionStoreKey) -> Operation<'a, ()> {
+        self.disk(key, |store, _| {
+            // A prior local checkpoint with no broker state means session
+            // loss. Preserve evidence and keep the route offline.
+            if store.path.try_exists()? {
+                return Err("lost broker state".into());
+            }
+            Ok(())
+        })
+    }
+}

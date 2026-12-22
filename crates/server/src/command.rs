@@ -27,6 +27,8 @@ pub enum ProcessCommand {
     RebuildCurrent,
     /// Accept bounded registered-device TCP sessions without HTTP or DDL.
     IngestTcp,
+    /// Subscribe to a single commissioned MQTT gateway without HTTP or DDL.
+    IngestMqtt,
     /// Register one immutable first-party calculator declaration, then exit.
     RegisterCalculator,
     /// Execute one bounded first-party evaluation, then exit.
@@ -85,6 +87,7 @@ impl ProcessCommand {
             "project-current" => Self::ProjectionWorker,
             "rebuild-current" => Self::RebuildCurrent,
             "ingest-tcp" => Self::IngestTcp,
+            "ingest-mqtt" => Self::IngestMqtt,
             "migration-inventory" => Self::MigrationInventory,
             "healthcheck" => Self::Healthcheck,
             "bootstrap-platform-operator" => Self::BootstrapPlatformOperator,
@@ -109,7 +112,7 @@ impl ProcessCommand {
 
     /// Returns bounded command usage containing no environment values.
     pub const fn usage() -> &'static str {
-        "Usage: fleetiq-server [notification-worker|analytics-worker|archive-worker|reclaim-once|summarize-once|expire-history-once|calculate-once|register-calculator|serve [--check-schema]|migrate|migration-inventory|replay-worker|semantic-worker|project-current|rebuild-current|ingest-tcp|healthcheck|bootstrap-platform-operator [--check-schema]|help]\n\
+        "Usage: fleetiq-server [notification-worker|analytics-worker|archive-worker|reclaim-once|summarize-once|expire-history-once|calculate-once|register-calculator|serve [--check-schema]|migrate|migration-inventory|replay-worker|semantic-worker|project-current|rebuild-current|ingest-tcp|ingest-mqtt|healthcheck|bootstrap-platform-operator [--check-schema]|help]\n\
          bootstrap-platform-operator requires DATABASE_URL, \
          FLEETIQ_BOOTSTRAP_ACTOR_ID, FLEETIQ_BOOTSTRAP_AUTHORITY_ID, and \
          FLEETIQ_BOOTSTRAP_EXTERNAL_SUBJECT"
@@ -208,6 +211,7 @@ mod tests {
             (vec!["project-current"], ProcessCommand::ProjectionWorker),
             (vec!["rebuild-current"], ProcessCommand::RebuildCurrent),
             (vec!["ingest-tcp"], ProcessCommand::IngestTcp),
+            (vec!["ingest-mqtt"], ProcessCommand::IngestMqtt),
             (
                 vec!["migration-inventory"],
                 ProcessCommand::MigrationInventory,
@@ -238,6 +242,8 @@ mod tests {
             vec!["project-current", "--check-schema"],
             vec!["rebuild-current", "--check-schema"],
             vec!["ingest-tcp", "--check-schema"],
+            vec!["ingest-mqtt", "--check-schema"],
+            vec!["ingest-mqtt", "inline-secret"],
             vec!["serve", "--check-schema", "--check-schema"],
             vec!["migration-inventory", "secret"],
         ] {

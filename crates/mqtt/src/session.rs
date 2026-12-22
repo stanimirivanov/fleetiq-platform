@@ -1,0 +1,202 @@
+use crate::{Failure, Handler};
+use Failure::{Configuration, Rejected, Unavailable};
+use rumqttc::{
+    AsyncClient, ConnectionError, Event, EventLoop, Incoming, ManualAck, MqttOptions, Outgoing,
+    PubAck, PubAckReason, Publish, PublishOptions, QoS, SubscribeReasonCode,
+};
+use std::{
+    collections::VecDeque,
+    time::{Duration, SystemTime},
+};
+use tokio::{
+    sync::mpsc,
+    time::{Instant, timeout, timeout_at},
+};
+
+const QOS: QoS = QoS::AtLeastOnce;
+const DEADLINE: Duration = Duration::from_secs(5);
+
+#[derive(Default)]
+pub(super) struct Progress {
+    pub(super) failures: u8,
+    deliveries: VecDeque<Instant>,
+    receipts: VecDeque<Instant>,
+}
+
+// With a 1024-byte total packet cap, ten publications also bound bytes to 10 KiB.
+fn admit(window: &mut VecDeque<Instant>) -> Result<Instant, Failure> {
+    let now = Instant::now();
+    while window
+        .front()
+        .is_some_and(|t| now.duration_since(*t) >= Duration::from_secs(1))
+    {
+        window.pop_front();
+    }
+    if window.len() >= 10 {
+        return Err(Rejected);
+    }
+    window.push_back(now);
+    Ok(now)
+}
+
+struct Delivery {
+    arrival: Instant,
+    received: SystemTime,
+    publish: Publish,
+}
+
+struct Link {
+    client: AsyncClient,
+    control: mpsc::Receiver<Event>,
+    deliveries: mpsc::Receiver<Delivery>,
+}
+
+pub(super) async fn connect(
+    options: MqttOptions,
+    uplink: &str,
+    receipt: &str,
+    handler: &impl Handler,
+    progress: &mut Progress,
+) -> Result<(), Failure> {
+    let (client, events) = AsyncClient::builder(options).capacity(1).build();
+    let (packets, deliveries) = mpsc::channel(1);
+    let (responses, control) = mpsc::channel(2);
+    let mut link = Link {
+        client,
+        control,
+        deliveries,
+    };
+    let Progress {
+        deliveries,
+        receipts,
+        failures,
+    } = progress;
+    // Never cancel an individual poll to run a callback. Replacing the epoch
+    // drops both futures, both queues and the client together.
+    tokio::select! {
+        biased;
+        result = poll(events, packets, responses, deliveries, uplink) => result,
+        result = async {
+            timeout(DEADLINE, link.subscribe(uplink)).await.map_err(|_| Unavailable)??;
+            eprintln!("MQTT subscription ready");
+            loop {
+                let delivery = link.deliveries.recv().await.ok_or(Unavailable)?;
+                let deadline = delivery.arrival + DEADLINE;
+                if Instant::now() >= deadline {
+                    return Err(Unavailable);
+                }
+                let exchange = link.exchange(handler, uplink, receipt, delivery, receipts);
+                timeout_at(deadline, exchange).await.map_err(|_| Unavailable)??;
+                *failures = 0;
+            }
+        } => result,
+    }
+}
+
+async fn poll(
+    mut events: EventLoop,
+    packets: mpsc::Sender<Delivery>,
+    responses: mpsc::Sender<Event>,
+    traffic: &mut VecDeque<Instant>,
+    uplink: &str,
+) -> Result<(), Failure> {
+    loop {
+        match events.poll().await.map_err(|e| match e {
+            ConnectionError::SessionStateMismatch { .. }
+            | ConnectionError::SessionStore(_)
+            | ConnectionError::SessionRestore(_) => Failure::Session,
+            ConnectionError::Tls(_) | ConnectionError::ConnectionRefused(_) => Configuration,
+            _ => Unavailable,
+        })? {
+            Event::Incoming(Incoming::PingResp) | Event::Outgoing(Outgoing::PingReq) => (),
+            Event::Incoming(Incoming::Disconnect(_)) => return Err(Unavailable),
+            Event::Incoming(Incoming::Publish(p)) => {
+                if p.qos != QOS
+                    || p.retain
+                    || p.properties.is_some()
+                    || p.topic != uplink
+                    || p.pkid == 0
+                    || !(23..=54).contains(&p.payload.len())
+                {
+                    return Err(Rejected);
+                }
+                packets
+                    .try_send(Delivery {
+                        arrival: admit(traffic)?,
+                        received: SystemTime::now(),
+                        publish: p,
+                    })
+                    .map_err(|_| Rejected)?;
+            }
+            event => responses.try_send(event).map_err(|_| Rejected)?,
+        }
+    }
+}
+
+impl Link {
+    async fn subscribe(&mut self, topic: &str) -> Result<(), Failure> {
+        let Some(Event::Incoming(Incoming::ConnAck(ack))) = self.control.recv().await else {
+            return Err(Configuration);
+        };
+        // The store rejects either unilateral loss. Subscribe on every epoch
+        // and hold any queued redelivery until an exact fresh SUBACK.
+        if ack.properties.is_some_and(|p| {
+            p.session_expiry_interval.is_some_and(|n| n != 3600)
+                || p.receive_max == Some(0)
+                || p.max_qos == Some(0)
+                || p.max_packet_size.is_some_and(|n| n < 1024)
+                || p.assigned_client_identifier.is_some()
+                || p.server_keep_alive.is_some_and(|n| n != 2)
+        }) {
+            return Err(Configuration);
+        }
+        self.client
+            .try_subscribe(topic, QOS)
+            .map_err(|_| Unavailable)?;
+        let Some(Event::Outgoing(Outgoing::Subscribe(id))) = self.control.recv().await else {
+            return Err(Configuration);
+        };
+        let Some(Event::Incoming(Incoming::SubAck(grant))) = self.control.recv().await else {
+            return Err(Configuration);
+        };
+        if grant.pkid != id || grant.return_codes != [SubscribeReasonCode::Success(QOS)] {
+            return Err(Configuration);
+        }
+        Ok(())
+    }
+
+    async fn exchange(
+        &mut self,
+        handler: &impl Handler,
+        uplink: &str,
+        receipt: &str,
+        delivery: Delivery,
+        traffic: &mut VecDeque<Instant>,
+    ) -> Result<(), Failure> {
+        let confirmation = handler
+            .accept(uplink, &delivery.publish.payload, delivery.received)
+            .await?;
+        let id = delivery.publish.pkid;
+        self.client
+            .try_manual_ack(ManualAck::PubAck(PubAck::new(id, None)))
+            .map_err(|_| Unavailable)?;
+        if self.control.recv().await != Some(Event::Outgoing(Outgoing::PubAck(id))) {
+            return Err(Unavailable);
+        }
+        let payload = handler.receipt(confirmation).await?;
+        admit(traffic)?;
+        self.client
+            .try_publish(receipt, payload.as_slice(), PublishOptions::new(QOS))
+            .map_err(|_| Unavailable)?;
+        let Some(Event::Outgoing(Outgoing::Publish(packet))) = self.control.recv().await else {
+            return Err(Unavailable);
+        };
+        let Some(Event::Incoming(Incoming::PubAck(ack))) = self.control.recv().await else {
+            return Err(Unavailable);
+        };
+        if ack.pkid != packet || ack.reason != PubAckReason::Success {
+            return Err(Unavailable);
+        }
+        Ok(())
+    }
+}

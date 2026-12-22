@@ -1,0 +1,342 @@
+"""Opt-in MQTT v1 acceptance and replay drill. Run only on a disposable Linux host."""
+from contextlib import contextmanager
+import hashlib
+import ipaddress
+import json
+import os
+from pathlib import Path
+import select
+import socket
+import ssl
+import subprocess
+import sys
+import tempfile
+import time
+from urllib.parse import unquote, urlsplit
+import uuid
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))  # -I excludes even the script directory.
+from run import REVISION, issue, run_quiet
+
+UP = "fiq/v1/t/ta/c/ca/d/da/g/g1/up"
+RECEIPT = "fiq/v1/t/ta/c/ca/d/da/g/g1/receipt"
+WAITERS = """SELECT count(*) FROM pg_locks
+             WHERE database = (SELECT oid FROM pg_database WHERE datname = current_database())
+                 AND relation = '{}'::regclass
+                 AND NOT granted"""
+SCHEMA_WAITERS = WAITERS.format("public._sqlx_migrations")
+REPLAY_WAITERS = WAITERS.format("ingestion.replay_work")
+PSQL = ["psql", "-XqAtw", "-v", "ON_ERROR_STOP=1"]
+
+
+def require(condition, label):
+    if not condition:
+        raise SystemExit("MQTT drill failed: " + label)
+
+
+@contextmanager
+def broker(lab):
+    project = "mqtt-" + uuid.uuid4().hex
+    env = dict(PATH=os.environ["PATH"], LAB_UID=str(os.getuid()),
+               LAB_GID=str(os.getgid()), LAB_DIR=str(lab))
+    for name in ("compose.yaml", "mosquitto.conf"):
+        data = run_quiet("fixture", ["git", "--no-replace-objects", "-C", os.environ["FLEETIQ_DEPLOY"],
+                                     "cat-file", "blob", f"{REVISION}:harness/mqtt/{name}"],
+                         env=env, stdout=subprocess.PIPE, timeout=10)
+        if name == "mosquitto.conf":
+            data = data.replace(b"max_packet_size 65536", b"max_packet_size 1024")
+        (lab / name).write_bytes(data)
+    (lab / "acl").write_text(
+        f"user alpha\ntopic write {UP}\ntopic read {RECEIPT}\n\n"
+        f"user probe\ntopic read {UP}\ntopic write {RECEIPT}\n")
+
+    def docker(*args):
+        return run_quiet("Docker " + args[0], ["docker", "--host", "unix:///var/run/docker.sock", *args],
+                         cwd=lab, env=env, text=True, stdout=subprocess.PIPE, timeout=120).strip()
+
+    def compose(*args):
+        return docker("compose", "--env-file", "/dev/null", "-p", project, "-f", "compose.yaml", *args)
+
+    def empty():
+        for args in (("ps", "-aq"), ("network", "ls", "-q"), ("volume", "ls", "-q")):
+            require(not docker(*args, "--filter", "label=com.docker.compose.project=" + project),
+                    "nonempty Compose project")
+
+    require(docker("compose", "version", "--short").removeprefix("v") == "5.5.1", "Compose version")
+    empty()
+    try:
+        compose("up", "-d", "keeper")
+        address = str(ipaddress.IPv4Address(docker(
+            "inspect", "--format", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}",
+            compose("ps", "-q", "keeper"))))
+        # Python 3.13+ enforces strict X.509 CA key usage. Keep strict validation.
+        profile = lab / "openssl.cnf"
+        profile.write_text("[req]\ndistinguished_name=dn\nx509_extensions=ca\n[dn]\n[ca]\n"
+                           "basicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign,cRLSign\n"
+                           "subjectKeyIdentifier=hash\n")
+        os.environ["OPENSSL_CONF"] = str(profile)
+        issue(lab, address)
+        compose("up", "-d", "--wait", "broker")
+        yield address
+    finally:
+        try:
+            compose("down", "--volumes")
+            empty()
+        except BaseException:
+            print("Check disposable project " + project, file=sys.stderr)
+            raise
+
+
+def sql(env, statement):
+    return run_quiet("SQL", PSQL, input=statement, env=env, text=True,
+                     stdout=subprocess.PIPE, timeout=30).strip()
+
+
+@contextmanager
+def database(binaries, artifact):
+    url = urlsplit(os.environ["DATABASE_URL"])
+    require(url.scheme in ("postgres", "postgresql") and url.hostname in ("127.0.0.1", "localhost")
+            and url.username and not url.query and not url.fragment, "expected local PostgreSQL URL")
+    env = dict(PATH=os.environ["PATH"], PGHOST=url.hostname, PGPORT=str(url.port or 5432),
+               PGUSER=unquote(url.username), PGPASSWORD=unquote(url.password or ""), PGDATABASE="postgres")
+    name = "mqtt_" + uuid.uuid4().hex
+    database_url = url._replace(path="/" + name).geturl()
+    sql(env, f"CREATE DATABASE {name} TEMPLATE template0;")
+    try:
+        db = dict(env, PGDATABASE=name)
+        run_quiet("migrate", [binaries / "fleetiq-server", "migrate"], env={"DATABASE_URL": database_url},
+                  stdout=subprocess.PIPE, timeout=60)
+        sql(db, "\\set artifact " + artifact.hex() + "\n" + (HERE / "ingest.sql").read_text())
+        yield db, database_url
+    finally:
+        try:
+            sql(env, f"DROP DATABASE {name};")
+        except BaseException:
+            print("Check disposable database " + name, file=sys.stderr)
+            raise
+
+
+def configure(lab, address, digest):
+    (lab / "session").mkdir(mode=0o700)
+    gateway = dict(principal="alpha", client_id="alpha", uplink=UP)
+    owner = dict(broker="broker-a", adapter_principal="probe", adapter_client_id="probe")
+    config = dict(**owner, host=address, port=8883, ca_file=str(lab / "ca.crt"),
+                  certificate_file=str(lab / "probe.crt"), private_key_file=str(lab / "probe.key"),
+                  session_dir=str(lab / "session"), retired_uplinks=[],
+                  mapping=dict(**gateway, tenant_id="tenant-a", asset_id="asset-01", channel_id="lab-a",
+                               authority="lab", identifier="gw01", route_revision=1,
+                               package_id="synthetic.mqtt-gateway", package_version="1",
+                               digest=digest, world="identity-v1", policy_version=1),
+                  grant=dict(**gateway, **owner, receipt=RECEIPT, active=True))
+    path = lab / "config.json"
+    path.write_text(json.dumps(config))
+    return str(path)
+
+
+@contextmanager
+def process(command, env):
+    child = subprocess.Popen(command, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                             stderr=subprocess.PIPE, bufsize=0)
+    try:
+        yield child
+    finally:
+        if child.poll() is None:
+            child.kill()
+        child.wait()
+
+
+def stop(child):
+    child.terminate()
+    require(child.wait(timeout=10) == 0, "graceful termination")
+
+
+def expect_line(stream, expected):
+    require(select.select([stream], [], [], 15)[0] and stream.readline(256) == expected + b"\n",
+            expected.decode())
+
+
+def until(db, query, expected, timeout=10):
+    deadline = time.monotonic() + timeout
+    while sql(db, query) != expected:
+        require(time.monotonic() < deadline, "database condition")
+
+
+def field(text):
+    return len(text).to_bytes(2) + text.encode("ascii")
+
+
+def send(client, header, body):
+    # All test vectors and responses fit a single remaining-length octet.
+    require(len(body) < 128, "packet size")
+    client.sendall(bytes([header, len(body)]) + body)
+
+
+def read(client):
+    def exact(size):
+        data = bytearray()
+        while len(data) < size:
+            part = client.recv(size - len(data))
+            require(part, "broker disconnected")
+            data.extend(part)
+        return bytes(data)
+
+    header, size = exact(2)
+    require(size < 128, "unexpected long packet")
+    return header, exact(size)
+
+
+def subscribe(client):
+    # MQTT 5 Clean Start, expiry zero, Receive Maximum one.
+    send(client, 0x10, field("MQTT") + bytes.fromhex("05 02 003c 03 21 0001") + field("alpha"))
+    header, body = read(client)
+    require(header == 0x20 and body[:2] == b"\0\0", "CONNACK")
+    send(client, 0x82, b"\0\1\0" + field(RECEIPT) + b"\1")
+    require(read(client) == (0x90, b"\0\1\0\1"), "receipt SUBACK")
+
+
+def publish(client, number, event, topic=UP):
+    send(client, 0x32, field(topic) + number.to_bytes(2) + b"\0" + bytes.fromhex(event["payload"]))
+
+
+def puback(client, number, denied=False):
+    header, body = read(client)
+    require(header == 0x40 and body[:2] == number.to_bytes(2)
+            and body[2:] in ((b"\x87", b"\x87\0") if denied else (b"", b"\0", b"\0\0")),
+            "broker denial" if denied else "publisher PUBACK")
+
+
+def receipt(client, event):
+    header, body = read(client)
+    topic = field(RECEIPT)
+    packet = body[len(topic):len(topic) + 2]
+    require(header == 0x32 and len(packet) == 2 and packet != b"\0\0"
+            and body == topic + packet + b"\0" + bytes.fromhex(event["matching_receipt"]),
+            "exact application receipt")
+    send(client, 0x40, packet)
+
+
+def no_receipt(client):
+    send(client, 0xc0, b"")
+    require(read(client) == (0xd0, b""), "unexpected receipt before PINGRESP")
+
+
+def component(lab, binaries):
+    module = Path("target/mqtt-guest/wasm32-unknown-unknown/release/fleetiq_mqtt_gateway.wasm")
+    path = lab / "gateway.wasm"
+    run_quiet("componentize", [binaries / "examples/componentize", module, path],
+              env={}, stdout=subprocess.PIPE, timeout=30)
+    artifact = path.read_bytes()
+    run_quiet("admission", [binaries / "fleetiq-protocol-admission", "identity-v1"],
+              env={}, input=artifact, stdout=subprocess.PIPE, timeout=30)
+    return artifact
+
+
+@contextmanager
+def publisher(lab, host):
+    tls = ssl.create_default_context(cafile=str(lab / "ca.crt"))
+    tls.load_cert_chain(lab / "alpha.crt", lab / "alpha.key")
+    with socket.create_connection((host, 8883), 10) as raw:
+        with tls.wrap_socket(raw, server_hostname=host) as client:
+            subscribe(client)
+            yield client
+
+
+def drill(lab, binaries):
+    examples = json.loads(Path("contracts/mqtt/v1/examples.json").read_text())
+    artifact = component(lab, binaries)
+    with database(binaries, artifact) as (db, url), broker(lab) as host, publisher(lab, host) as client:
+        config = configure(lab, host, hashlib.sha256(artifact).hexdigest())
+        first = examples["events"]["A"]
+        publish(client, 2, first, examples["foreign_uplink"])
+        puback(client, 2, denied=True)
+        print("Foreign uplink denied", flush=True)
+        server = binaries / "fleetiq-server"
+        command = [server, "ingest-mqtt"]
+        env = dict(DATABASE_URL=url, FLEETIQ_MQTT_CONFIG=config)
+        with process(PSQL, db) as gate:
+            gate.stdin.write(b"BEGIN; LOCK _sqlx_migrations IN ACCESS EXCLUSIVE MODE; SELECT 1;\n")
+            expect_line(gate.stdout, b"1")
+            with process(command, env) as live:
+                until(db, SCHEMA_WAITERS, "1")
+                stop(live)
+                # A disconnected backend can finish after the process exits.
+                # Keep the gate held past its two-second lock timeout.
+                until(db, SCHEMA_WAITERS, "0", timeout=3)
+                print("Graceful SIGTERM during schema check", flush=True)
+            gate.stdin.write(b"COMMIT; BEGIN; LOCK ingestion.replay_work IN SHARE MODE; SELECT 1;\n")
+            expect_line(gate.stdout, b"1")
+            with process(command, env) as live:
+                expect_line(live.stderr, b"MQTT subscription ready")
+                publish(client, 3, first)
+                puback(client, 3)
+                blocked(db, client)
+                stop(live)
+                until(db, REPLAY_WAITERS, "0", timeout=3)
+                no_receipt(client)
+                require(sql(db, "SELECT count(*) FROM ingestion.accepted_messages") == "0", "shutdown rollback")
+                print("Graceful SIGTERM with replay lock held", flush=True)
+            with process(command, env) as live:
+                expect_line(live.stderr, b"MQTT subscription ready")
+                blocked(db, client)
+                gate.stdin.write(b"COMMIT;\n")
+                gate.stdin.close()
+                require(gate.wait(timeout=5) == 0, "release gate")
+                exercise(db, url, server, live, client, first, examples["events"]["B"])
+
+
+def blocked(db, client):
+    # Prove the original and redelivered PUBLISH both wait for the same lock.
+    until(db, REPLAY_WAITERS, "1")
+    no_receipt(client)
+    require(sql(db, "SELECT count(*) FROM ingestion.accepted_messages") == "0", "partial commit")
+
+
+def exercise(db, url, server, live, client, first, conflict):
+    receipt(client, first)
+    frame = """SELECT tenant_id, device_asset_id, message_id, encode(payload, 'hex'), received_at_ms
+               FROM ingestion.accepted_messages"""
+    winner = sql(db, frame)
+    require(winner.split("|")[:4] == ["tenant-a", "asset-01", first["message_id"], first["payload"]]
+            and winner.split("|")[-1].isdigit(), "exact accepted message")
+    work = """SELECT message_id, session_id, sequence, octet_length(pre_state), status, generation
+              FROM ingestion.replay_work"""
+    origin = """SELECT message_id, encode(event_key, 'hex'), uplink FROM ingestion.mqtt_origins"""
+    identity = first["message_id"]
+    require(sql(db, origin) == f"{identity}|{first['key']}|{UP}"
+            and sql(db, work) == f"{identity}|{identity}|1|0|pending|0", "origin and pending work")
+    print("Gated first receipt and exact committed frame verified", flush=True)
+
+    observation = """SELECT tenant_id, message_id, endpoint_id, signal_id, value_kind,
+                         value_integer, quality, source_unit IS NULL, device_recorded_at_ms IS NULL
+                     FROM ingestion.decoded_observations"""
+    expected = f"tenant-a|{identity}|gateway|count|integer|{first['integer']}|good|t|t"
+    with process([server, "replay-worker"], {"DATABASE_URL": url}) as worker:
+        until(db, observation, expected)
+        stop(worker)
+    no_receipt(client)
+    print("Fenced replay produced one observation without a receipt", flush=True)
+    publish(client, 4, first)
+    puback(client, 4)
+    receipt(client, first)
+    publish(client, 5, conflict)
+    puback(client, 5)
+    expect_line(live.stderr, b"MQTT acceptance denied")
+    require(live.wait(timeout=10) == 1, "conflict isolation")
+    no_receipt(client)
+    require(sql(db, frame) == winner and sql(db, origin) == f"{identity}|{first['key']}|{UP}"
+            and sql(db, work) == f"{identity}|{identity}|1|0|completed|1"
+            and sql(db, observation) == expected, "unchanged winner and single completion")
+    print("Exact retry confirmed and conflicting retry isolated", flush=True)
+
+
+if __name__ == "__main__":
+    require(len(sys.argv) == 2 and os.getuid() and os.environ.get("FLEETIQ_DEPLOY")
+            and os.environ.get("DATABASE_URL"), "set FLEETIQ_DEPLOY and DATABASE_URL and supply binary directory")
+    os.umask(0o077)
+    try:
+        with tempfile.TemporaryDirectory(dir="/dev/shm", prefix="mqtt-ingest-") as directory:
+            drill(Path(directory), Path(sys.argv[1]).resolve(strict=True))
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        raise SystemExit(f"MQTT drill incomplete ({type(error).__name__})") from None
+    print("Synthetic MQTT ingest, replay, conflict and cleanup passed")

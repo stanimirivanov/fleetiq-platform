@@ -41,23 +41,26 @@ async fn confirmed_retry_never_attempts_an_insert(pool: PgPool) {
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
 async fn old_fingerprint_confirms_but_only_matching_work_can_run(pool: PgPool) {
     let b = binding(&pool).await;
-    seed_previous_execution(&pool).await;
+    // Anchor the trace to the database clock so the old execution is
+    // pending but still within the admission window.
+    let base = seed_previous_execution(&pool).await;
     let repo = PostgresReplayRepository::new(pool.clone());
     let receipt = repo
-        .accept_mqtt(&b, A, UnixTimeMillis::new(200))
+        .accept_mqtt(&b, A, UnixTimeMillis::new(base + 200))
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(receipt.received_at().get(), 100);
+    assert_eq!(receipt.received_at().get() - base, 100);
     assert_eq!(receipt.execution(), &[0xab; 32]);
     assert!(repo.claim().await.unwrap().is_none());
     let current = repo
-        .accept_mqtt(&b, FRAME, UnixTimeMillis::new(300))
+        .accept_mqtt(&b, FRAME, UnixTimeMillis::new(base + 300))
         .await
         .unwrap()
         .unwrap();
     let lease = repo.claim().await.unwrap().unwrap();
     assert_eq!(lease.work.message().id(), current.id());
+    assert!(repo.has_mqtt_origin(&lease.work).await.unwrap());
     let untouched: (i64, i32, Option<i64>) = sqlx::query_as(indoc::indoc! {r"
         SELECT generation,
             attempts,
@@ -115,6 +118,8 @@ async fn generic_fact_and_work_are_never_adopted_as_mqtt_evidence(pool: PgPool) 
         },
     };
     assert!(repo.enqueue(&work).await.unwrap().is_some());
+    let lease = repo.claim().await.unwrap().unwrap();
+    assert!(!repo.has_mqtt_origin(&lease.work).await.unwrap());
     assert!(
         repo.accept_mqtt(&b, A, UnixTimeMillis::new(1))
             .await
@@ -207,7 +212,14 @@ async fn binding_conflicts_and_revocation_hide_existing_acceptance(pool: PgPool)
     assert!(repo.accept_mqtt(&b, A, t).await.unwrap().is_none());
 }
 
-async fn seed_previous_execution(pool: &PgPool) {
+async fn seed_previous_execution(pool: &PgPool) -> i64 {
+    let mut tx = pool.begin().await.unwrap();
+    let base: i64 = sqlx::query_scalar(
+        "SELECT floor(extract(epoch FROM transaction_timestamp()) * 1000)::bigint - 300",
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
     // Simulate a previous release writing an event. Keep every integrity
     // trigger enabled and never rewrite the immutable fingerprint.
     sqlx::raw_sql(indoc::indoc! { r"
@@ -248,7 +260,7 @@ async fn seed_previous_execution(pool: &PgPool) {
             device_asset_id,
             protocol_package_id,
             protocol_package_version,
-            100,
+            floor(extract(epoch FROM transaction_timestamp()) * 1000)::bigint - 200,
             decode('01000102030405060708090a0b0c0d0e0f0467773031fffffff9', 'hex')
         FROM ingestion.replay_sessions;
 
@@ -293,9 +305,11 @@ async fn seed_previous_execution(pool: &PgPool) {
             'gw01'
         FROM ingestion.replay_sessions;
         " })
-    .execute(pool)
+    .execute(&mut *tx)
     .await
     .unwrap();
+    tx.commit().await.unwrap();
+    base
 }
 
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]

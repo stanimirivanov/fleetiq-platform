@@ -163,8 +163,7 @@ for reconciliation without rerouting them. Preserve accepted history. Restore
 only with a fresh generation and repeat the checks above. A local guard cannot
 fence another process or recover retired paths after a restart.
 
-[Platform #730](https://github.com/stanimirivanov/fleetiq-platform/issues/730)
-owns live delivery, connection fencing and receipts.
+The [opt-in adapter](mqtt-ingestion.md) owns live delivery, connection fencing and receipts.
 [Deployment #213](https://github.com/stanimirivanov/fleetiq-deploy/issues/213)
 must qualify the pinned broker policy, [database grants and worker compatibility](protocol-replay.md#mqtt-first-receipt-and-rollout),
 bounded queues, restart and rollback. Verify a synthetic event reaches Inspect,

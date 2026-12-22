@@ -436,3 +436,35 @@ async fn failed_commit_leaves_no_partial_receipt_and_retry_establishes_its_time(
     complete_once(&pool, &binding, A, ID_A, 2000).await;
     assert_eq!(Counts::read(&pool).await, Counts::expected(1, 1));
 }
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn pending_age_stops_new_events_but_existing_work_can_be_confirmed(pool: PgPool) {
+    let binding = binding(&pool).await;
+    let repo = PostgresReplayRepository::new(pool.clone());
+    repo.accept_mqtt(&binding, A, UnixTimeMillis::new(1000))
+        .await
+        .unwrap()
+        .unwrap();
+    // The second delivery also predates evaluation. Its arrival cannot
+    // make the already expired pending record appear young.
+    assert!(matches!(
+        repo.accept_mqtt(&binding, C, UnixTimeMillis::new(1001))
+            .await,
+        Err(fleetiq_postgres::PostgresReplayError::Backpressure)
+    ));
+    let later = UnixTimeMillis::new(61_000);
+    assert!(repo.accept_mqtt(&binding, C, later).await.is_err());
+    assert_eq!(Counts::read(&pool).await, Counts::expected(1, 0));
+    assert_eq!(
+        repo.accept_mqtt(&binding, A, later)
+            .await
+            .unwrap()
+            .unwrap()
+            .received_at()
+            .get(),
+        1000
+    );
+    complete_once(&pool, &binding, A, ID_A, 1000).await;
+    repo.accept_mqtt(&binding, C, later).await.unwrap().unwrap();
+    assert_eq!(Counts::read(&pool).await, Counts::expected(2, 1));
+}

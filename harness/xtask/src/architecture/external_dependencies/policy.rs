@@ -69,6 +69,12 @@ pub(super) const PACKAGE_POLICIES: &[ExternalPackagePolicy] = &[
         build: NONE,
     },
     ExternalPackagePolicy {
+        name: "fleetiq-mqtt",
+        normal: &["getrandom", "rumqttc-v5-next", "tokio"],
+        development: &["rcgen", "tokio", "tokio-rustls"],
+        build: NONE,
+    },
+    ExternalPackagePolicy {
         name: "fleetiq-mqtt-gateway",
         normal: &["wit-bindgen"],
         development: NONE,

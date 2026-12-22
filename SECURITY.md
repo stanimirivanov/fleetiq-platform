@@ -93,6 +93,13 @@ broker administration and deny broker access to PostgreSQL and operator secrets.
 Neither a client certificate nor a registered identifier grants management or
 command access.
 
+The [opt-in adapter](docs/operations/mqtt-ingestion.md) trusts a read-only
+deployment snapshot and independent broker grant. Protect both against
+tampering. Restrict its private checkpoint directory to the adapter alone.
+The live child receives only bounded protocol inputs through private pipes
+with a cleared environment. Historical replay requires no TLS key or session
+access. Never let a restored outgoing packet bypass live reauthorization.
+
 If exclusivity, credential custody or queue integrity is uncertain, fence the
 affected publishers and receipt writers immediately. Isolate the whole trust
 domain if the scope is unknown. Follow the [commissioning and revocation

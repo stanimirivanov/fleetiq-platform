@@ -1,0 +1,44 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT count(*) AS \"events!\",\n                coalesce(sum(size), 0)::bigint AS \"bytes!\",\n                min(received_at_ms) AS oldest,\n                floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint AS \"now_ms!\"\n            FROM (\n                SELECT octet_length(m.payload) AS size,\n                    m.received_at_ms\n                FROM ingestion.replay_work w\n                    JOIN ingestion.accepted_messages m USING (tenant_id, message_id)\n                WHERE w.tenant_id = $1\n                    AND w.status = 'pending'\n                LIMIT 1000) backlog\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "events!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "bytes!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "oldest",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "now_ms!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "9b92f7011c58049558113a78e0db724ed1632745c7384d8768649897f5e5ea82"
+}

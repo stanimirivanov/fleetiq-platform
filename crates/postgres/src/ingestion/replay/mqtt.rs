@@ -38,6 +38,35 @@ struct Event<'a> {
 }
 
 impl PostgresReplayRepository {
+    /// Select historical validation by immutable origin, never by package
+    /// name, payload shape, or the message ID prefix alone.
+    /// # Errors
+    /// Storage failures must defer execution, never select generic validation.
+    pub async fn has_mqtt_origin(
+        &self,
+        work: &fleetiq_ingestion::ReplayWork,
+    ) -> Result<bool, PostgresReplayError> {
+        let message = work.message();
+        // Migration 0060 constrains every origin ID to this namespace.
+        if !message.id().as_str().starts_with("mqtt.v1.") {
+            return Ok(false);
+        }
+        Ok(sqlx::query_scalar!(
+            r"
+            SELECT message_id
+            FROM ingestion.mqtt_origins
+            WHERE tenant_id = $1
+                AND message_id = $2
+            ",
+            message.tenant_id().as_str(),
+            message.id().as_str()
+        )
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(classify_database_error)?
+        .is_some())
+    }
+
     /// Accept an already authorized, isolated and validated MQTT v1 delivery.
     /// The caller must fence its external mapping throughout this operation and
     /// reauthorize live effects separately. No prior binding is an authorization.
@@ -73,6 +102,9 @@ impl PostgresReplayRepository {
         .await
         .map_err(classify_database_error)?;
         let fresh = existing.is_none() && event.reserve(&mut tx).await?;
+        if fresh {
+            event.check_capacity(&mut tx).await?;
+        }
         if fresh && !event.insert(&mut tx, received_at).await? {
             // Never adopt a pre-existing generic raw fact or leave partial work.
             tx.rollback().await.map_err(classify_database_error)?;
@@ -182,6 +214,46 @@ impl<'a> Event<'a> {
         .await
         .map_err(classify_database_error)?
         .is_some())
+    }
+
+    // Serialize only new MQTT admissions per tenant after resolving the
+    // session race. Hash collisions cause extra waiting, never shared limits.
+    async fn check_capacity(&self, db: &mut PgConnection) -> Result<(), PostgresReplayError> {
+        let tenant = self.binding.route.route.tenant_id.as_str();
+        sqlx::query!("SELECT pg_advisory_xact_lock(730, hashtext($1))", tenant)
+            .execute(&mut *db)
+            .await
+            .map_err(classify_database_error)?;
+        let pending = sqlx::query!(
+            r#"
+            SELECT count(*) AS "events!",
+                coalesce(sum(size), 0)::bigint AS "bytes!",
+                min(received_at_ms) AS oldest,
+                floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint AS "now_ms!"
+            FROM (
+                SELECT octet_length(m.payload) AS size,
+                    m.received_at_ms
+                FROM ingestion.replay_work w
+                    JOIN ingestion.accepted_messages m USING (tenant_id, message_id)
+                WHERE w.tenant_id = $1
+                    AND w.status = 'pending'
+                LIMIT 1000) backlog
+            "#,
+            tenant
+        )
+        .fetch_one(db)
+        .await
+        .map_err(classify_database_error)?;
+        let size = i64::try_from(self.frame.len()).map_err(|_| PostgresReplayError::Invalid)?;
+        if pending.events >= 1000
+            || pending.bytes + size > 1_048_576
+            || pending
+                .oldest
+                .is_some_and(|oldest| pending.now_ms.saturating_sub(oldest) >= 60_000)
+        {
+            return Err(PostgresReplayError::Backpressure);
+        }
+        Ok(())
     }
 
     async fn reserve(&self, db: &mut PgConnection) -> Result<bool, PostgresReplayError> {

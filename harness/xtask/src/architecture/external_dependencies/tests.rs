@@ -20,7 +20,8 @@ use super::*;
 // Hosted CI measurements own time for timestamps and regex for fixed log patterns.
 // Synthetic MQTT qualification owns rumqttc-v5-next and Tokio as harness dev dependencies.
 // The synthetic gateway guest owns wasm32-only wit-bindgen for its generated exports.
-const REVIEWED_EXTERNAL_EDGES: usize = 88;
+// The MQTT adapter owns three normal edges and three loopback TLS test edges.
+const REVIEWED_EXTERNAL_EDGES: usize = 94;
 
 #[test]
 fn current_workspace_matches_exact_external_ownership() {
@@ -352,4 +353,17 @@ fn stream_dependency_approval_does_not_extend_to_projection_policy() {
         check(&metadata),
         "unapproved external dependency: fleetiq-projection -[normal]-> futures-util",
     );
+}
+
+#[test]
+fn broker_client_does_not_enter_ingestion_or_server() {
+    for name in ["fleetiq-ingestion", "fleetiq-server"] {
+        let mut metadata = metadata();
+        let broker = dependency_mut(&mut metadata, "fleetiq-mqtt", "rumqttc-v5-next").clone();
+        package_mut(&mut metadata, name).dependencies.push(broker);
+        assert_violation(
+            check(&metadata),
+            &format!("unapproved external dependency: {name} -[normal]-> rumqttc-v5-next"),
+        );
+    }
 }

@@ -9,6 +9,7 @@ members = [
     "crates/ingestion",
     "crates/live",
     "crates/metadata",
+    "crates/mqtt",
     "crates/postgres",
     "crates/postgres-test-support",
     "crates/projection",
@@ -31,6 +32,8 @@ repository = "https://github.com/stanimirivanov/fleetiq-platform"
 rust-version = "1.100.1"
 
 [workspace.dependencies]
+tokio-rustls = { version = "=0.26.6", default-features = false, features = ["ring", "tls12"] }
+rcgen = { version = "=0.14.11", default-features = false, features = ["crypto", "ring", "pem"] }
 async-trait = { version = "=0.1.92", default-features = false }
 indoc = { version = "=2.0.8", default-features = false }
 http-body-util = { version = "=0.1.5", default-features = false }

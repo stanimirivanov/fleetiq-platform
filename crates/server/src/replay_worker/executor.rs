@@ -92,6 +92,18 @@ impl ReplayExecutor for IsolatedReplay {
         if response.policy != 1 || response.state.len() > 16384 || response.outputs.len() > 1200 {
             return Err(ReplayFailure::Rejected);
         }
+        if fleetiq_postgres::PostgresReplayRepository::new(self.pool.clone())
+            .has_mqtt_origin(work)
+            .await
+            .map_err(|_| ReplayFailure::Unavailable)?
+        {
+            let output = fleetiq_protocol_host::mqtt_gateway::validate_replay(&request, response)
+                .map_err(|_| ReplayFailure::Rejected)?;
+            return Ok(ReplayEffects {
+                outputs: vec![output],
+                state: Vec::new(),
+            });
+        }
         let outputs = response
             .outputs
             .into_iter()
