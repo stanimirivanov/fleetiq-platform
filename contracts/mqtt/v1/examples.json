@@ -1,0 +1,286 @@
+{
+  "versions": [
+    "3.1.1",
+    "5.0"
+  ],
+  "binding": {
+    "tenant": "tenant-a",
+    "asset": "asset-01",
+    "issuer": "lab",
+    "kind": "gateway",
+    "identifier": "gw01",
+    "principal": "publisher-a",
+    "client_id": "gateway-a",
+    "channel": "lab-a",
+    "route_revision": 1,
+    "uplink": "fiq/v1/t/ta/c/ca/d/da/g/g1/up",
+    "receipt": "fiq/v1/t/ta/c/ca/d/da/g/g1/receipt"
+  },
+  "foreign_uplink": "fiq/v1/t/tb/c/cb/d/db/g/g1/up",
+  "events": {
+    "A": {
+      "key": "000102030405060708090a0b0c0d0e0f",
+      "payload": "01000102030405060708090a0b0c0d0e0f0467773031fffffff9",
+      "sha256": "5e4f6a97dd4d879c8b2bfc8e9081e1d688bd176874607bb8f1213b74498d1a92",
+      "message_id": "mqtt.v1.872dee54d9b09642cf1ac17b1a11b271c1c20b6e8f830961ada58dffdbd62492",
+      "matching_receipt": "0101000102030405060708090a0b0c0d0e0f5e4f6a97dd4d879c8b2bfc8e9081e1d688bd176874607bb8f1213b74498d1a92",
+      "integer": -7
+    },
+    "B": {
+      "key": "000102030405060708090a0b0c0d0e0f",
+      "payload": "01000102030405060708090a0b0c0d0e0f046777303100000008",
+      "sha256": "43144089962bcb2530175f49a25d52f8613806a38e870d810e7ae410959c191a",
+      "message_id": "mqtt.v1.872dee54d9b09642cf1ac17b1a11b271c1c20b6e8f830961ada58dffdbd62492",
+      "matching_receipt": "0101000102030405060708090a0b0c0d0e0f43144089962bcb2530175f49a25d52f8613806a38e870d810e7ae410959c191a",
+      "integer": 8
+    },
+    "C": {
+      "key": "000102030405060708090a0b0c0d0e10",
+      "payload": "01000102030405060708090a0b0c0d0e100467773031fffffff9",
+      "sha256": "8e65d077ab7e81ded0c751f9b02477c89c515660235c82d4ed5c68c2e13b6abd",
+      "message_id": "mqtt.v1.aa8bd4cd0f38be83b6337450ecd7502cc900995f32cb14198a0abbb5772925ae",
+      "matching_receipt": "0101000102030405060708090a0b0c0d0e108e65d077ab7e81ded0c751f9b02477c89c515660235c82d4ed5c68c2e13b6abd",
+      "integer": -7
+    }
+  },
+  "substitutions": {
+    "wrong-topic": {
+      "topic": "fiq/v1/t/tb/c/cb/d/db/g/g1/receipt",
+      "payload": "0101000102030405060708090a0b0c0d0e0f5e4f6a97dd4d879c8b2bfc8e9081e1d688bd176874607bb8f1213b74498d1a92"
+    },
+    "wrong-key": {
+      "topic": "fiq/v1/t/ta/c/ca/d/da/g/g1/receipt",
+      "payload": "0101000102030405060708090a0b0c0d0e105e4f6a97dd4d879c8b2bfc8e9081e1d688bd176874607bb8f1213b74498d1a92"
+    },
+    "wrong-digest": {
+      "topic": "fiq/v1/t/ta/c/ca/d/da/g/g1/receipt",
+      "payload": "0101000102030405060708090a0b0c0d0e0f43144089962bcb2530175f49a25d52f8613806a38e870d810e7ae410959c191a"
+    }
+  },
+  "walks": [
+    {
+      "case": "first",
+      "prior_a": false,
+      "pending": "A",
+      "fault": "none",
+      "expect": {
+        "result": "first",
+        "accepted_sets": 1,
+        "stored_time": "t2",
+        "subscriber_success": true,
+        "emit": "A",
+        "keep": false
+      }
+    },
+    {
+      "case": "duplicate",
+      "prior_a": true,
+      "pending": "A",
+      "fault": "none",
+      "expect": {
+        "result": "duplicate",
+        "accepted_sets": 1,
+        "stored_time": "t1",
+        "subscriber_success": true,
+        "emit": "A",
+        "keep": false
+      }
+    },
+    {
+      "case": "divergent",
+      "prior_a": true,
+      "pending": "B",
+      "fault": "none",
+      "expect": {
+        "result": "conflict",
+        "accepted_sets": 1,
+        "stored_time": "t1",
+        "subscriber_success": false,
+        "emit": null,
+        "keep": true
+      }
+    },
+    {
+      "case": "cross-tenant",
+      "prior_a": false,
+      "pending": "A",
+      "fault": "foreign-topic",
+      "expect": {
+        "result": "denied",
+        "accepted_sets": 0,
+        "stored_time": null,
+        "subscriber_success": false,
+        "emit": null,
+        "keep": true
+      }
+    },
+    {
+      "case": "interrupted-abort",
+      "prior_a": false,
+      "pending": "A",
+      "fault": "unknown-rollback",
+      "expect": {
+        "result": "uncertain",
+        "accepted_sets": 0,
+        "stored_time": null,
+        "subscriber_success": false,
+        "emit": null,
+        "keep": true
+      }
+    },
+    {
+      "case": "interrupted-durable",
+      "prior_a": false,
+      "pending": "A",
+      "fault": "unknown-commit",
+      "expect": {
+        "result": "uncertain",
+        "accepted_sets": 1,
+        "stored_time": "t2",
+        "subscriber_success": false,
+        "emit": null,
+        "keep": true
+      }
+    },
+    {
+      "case": "lost-receipt",
+      "prior_a": false,
+      "pending": "A",
+      "fault": "lost",
+      "expect": {
+        "result": "first",
+        "accepted_sets": 1,
+        "stored_time": "t2",
+        "subscriber_success": true,
+        "emit": "A",
+        "keep": true
+      }
+    },
+    {
+      "case": "wrong-topic",
+      "prior_a": true,
+      "pending": "A",
+      "fault": "wrong-topic",
+      "expect": {
+        "result": "duplicate",
+        "accepted_sets": 1,
+        "stored_time": "t1",
+        "subscriber_success": true,
+        "emit": "A",
+        "keep": true
+      }
+    },
+    {
+      "case": "wrong-key",
+      "prior_a": true,
+      "pending": "A",
+      "fault": "wrong-key",
+      "expect": {
+        "result": "duplicate",
+        "accepted_sets": 1,
+        "stored_time": "t1",
+        "subscriber_success": true,
+        "emit": "A",
+        "keep": true
+      }
+    },
+    {
+      "case": "wrong-digest",
+      "prior_a": true,
+      "pending": "A",
+      "fault": "wrong-digest",
+      "expect": {
+        "result": "duplicate",
+        "accepted_sets": 1,
+        "stored_time": "t1",
+        "subscriber_success": true,
+        "emit": "A",
+        "keep": true
+      }
+    },
+    {
+      "case": "reboot-before",
+      "prior_a": false,
+      "pending": "A",
+      "fault": "before-puback",
+      "expect": {
+        "result": "offline",
+        "accepted_sets": 0,
+        "stored_time": null,
+        "subscriber_success": false,
+        "emit": null,
+        "keep": true
+      }
+    },
+    {
+      "case": "reboot-after",
+      "prior_a": false,
+      "pending": "A",
+      "fault": "after-puback",
+      "expect": {
+        "result": "offline",
+        "accepted_sets": 0,
+        "stored_time": null,
+        "subscriber_success": false,
+        "emit": null,
+        "keep": true
+      }
+    },
+    {
+      "case": "cancel",
+      "prior_a": false,
+      "pending": "A",
+      "fault": "cancel",
+      "expect": {
+        "result": "offline",
+        "accepted_sets": 0,
+        "stored_time": null,
+        "subscriber_success": false,
+        "emit": null,
+        "keep": true
+      }
+    },
+    {
+      "case": "stale-binding",
+      "prior_a": true,
+      "pending": "A",
+      "fault": "revoked",
+      "expect": {
+        "result": "denied",
+        "accepted_sets": 1,
+        "stored_time": "t1",
+        "subscriber_success": false,
+        "emit": null,
+        "keep": true
+      }
+    },
+    {
+      "case": "distinct-key",
+      "prior_a": true,
+      "pending": "C",
+      "fault": "none",
+      "expect": {
+        "result": "first",
+        "accepted_sets": 2,
+        "stored_time": "t2",
+        "subscriber_success": true,
+        "emit": "C",
+        "keep": false
+      }
+    },
+    {
+      "case": "retry-after-abort",
+      "prior_a": false,
+      "pending": "A",
+      "fault": "none",
+      "expect": {
+        "result": "first",
+        "accepted_sets": 1,
+        "stored_time": "t2",
+        "subscriber_success": true,
+        "emit": "A",
+        "keep": false
+      }
+    }
+  ]
+}

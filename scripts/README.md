@@ -108,6 +108,7 @@ context above.
 | [images/compose.mjs](images/compose.mjs) | Compose qualification |
 | [images/failure.mjs](images/failure.mjs) | Image failure classification |
 | [images/inventory.mjs](images/inventory.mjs) | Image inventory checks |
+| [images/locale-proof.mjs](images/locale-proof.mjs) | Check OCI layers and runtime binaries for the glibc locale assessment |
 | [images/oci.mjs](images/oci.mjs) | OCI artifact validation |
 | [images/policy.mjs](images/policy.mjs) | Shared image policy |
 | [images/postgres-tls.mjs](images/postgres-tls.mjs) | Database TLS setup |
@@ -118,6 +119,7 @@ context above.
 | [images/scan.mjs](images/scan.mjs) | Image scan handling |
 | [images/source.mjs](images/source.mjs) | Source checks |
 | [images/transport.mjs](images/transport.mjs) | Image export and round trip |
+| [images/vex.mjs](images/vex.mjs) | Issue and verify the image-specific CVE-2026-146838 decision |
 | [images/workflow-policy.mjs](images/workflow-policy.mjs) | Release workflow checks |
 | [images/tests/fixtures.mjs](images/tests/fixtures.mjs) | Shared image test fixtures |
 
@@ -139,6 +141,7 @@ shown below.
 | [images/tests/rehearsal.mjs](images/tests/rehearsal.mjs) | [Local publication comparison](../docs/operations/image-publication.md#rehearse-verification-offline) with a cached Skopeo image and Rust example |
 | [images/tests/runtime-transfer.test.mjs](images/tests/runtime-transfer.test.mjs) | `pnpm test:images` |
 | [images/tests/scan.test.mjs](images/tests/scan.test.mjs) | `pnpm test:images` |
+| [images/tests/vex.test.mjs](images/tests/vex.test.mjs) | Exercise VEX and runtime verification with `pnpm test:images` |
 | [tests/install-gitleaks.test.mjs](tests/install-gitleaks.test.mjs) | `node --test scripts/tests/install-gitleaks.test.mjs` on Linux with tar and gzip. See [bootstrap qualification](../docs/development/harness-protection.md#why-gitleaks-installation-stays-independent). |
 | [openapi/tests/bundle.test.mjs](openapi/tests/bundle.test.mjs) | `pnpm test:openapi` |
 | [openapi/tests/cli.test.mjs](openapi/tests/cli.test.mjs) | `pnpm test:openapi` |
