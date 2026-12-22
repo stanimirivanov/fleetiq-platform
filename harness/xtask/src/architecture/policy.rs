@@ -37,6 +37,13 @@ pub(super) const PACKAGE_POLICIES: &[PackagePolicy] = &[
         build: NONE,
     },
     PackagePolicy {
+        name: "fleetiq-mqtt-gateway",
+        role: CrateRole::Adapter,
+        normal: NONE,
+        development: NONE,
+        build: NONE,
+    },
+    PackagePolicy {
         name: "fleetiq-custom-protocol-example",
         role: CrateRole::Tooling,
         normal: NONE,

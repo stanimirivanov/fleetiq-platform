@@ -169,6 +169,10 @@ raw unknown IO. Component and real TCP/PostgreSQL fixtures cover ACK and durabil
 boundaries. Field-device interoperability and channel security need deployment
 qualification.
 
+The [synthetic MQTT gateway decoder](../../packages/mqtt-gateway/README.md)
+has isolated payload qualification and trusted proposal checks only. MQTT
+transport, durable receipts and physical device admission remain separate work.
+
 ## WebAssembly protocol components
 
 The Wasmtime integration implements:

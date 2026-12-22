@@ -451,3 +451,6 @@ fn released_guest_admits_and_returns_a_complete_bounded_live_turn() {
     assert_eq!(output.stdout.as_slice(), b"");
     assert_eq!(output.stderr.as_slice(), b"");
 }
+
+#[path = "process_output/mqtt.rs"]
+mod mqtt;

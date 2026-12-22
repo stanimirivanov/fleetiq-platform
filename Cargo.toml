@@ -20,6 +20,7 @@ members = [
     "crates/telemetry",
     "crates/test-support",
     "examples/custom-protocol",
+    "packages/mqtt-gateway",
     "packages/teltonika",
 ]
 resolver = "3"

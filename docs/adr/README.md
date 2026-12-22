@@ -182,3 +182,4 @@ introducing a new record.
 | [0166](0166-align-event-time-on-semantic-history-append.md) | Align event time on semantic history append | Proposed |
 | [0167](0167-authorize-mqtt-delivery-and-receipts.md) | Authorize MQTT delivery and receipts | Proposed |
 | [0168](0168-preserve-mqtt-first-receipt.md) | Preserve MQTT first receipt | Proposed |
+| [0169](0169-isolate-synthetic-gateway-exports.md) | Isolate synthetic gateway exports | Proposed |
