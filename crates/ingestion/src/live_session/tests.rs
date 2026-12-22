@@ -76,9 +76,24 @@ enum ClaimScope {
 }
 #[derive(Clone, Copy)]
 enum AcceptanceMismatch {
+    Tenant,
+    Identity,
     Context,
     Payload,
 }
+impl AcceptanceMismatch {
+    const ALL: [Self; 4] = [Self::Context, Self::Payload, Self::Identity, Self::Tenant];
+}
+#[derive(Default)]
+enum EnqueueOutcome {
+    #[default]
+    Normal,
+    Rollback,
+    Ambiguous,
+    Conflict,
+    Stall,
+}
+
 #[derive(Default)]
 struct Stored {
     events: Vec<&'static str>,
@@ -87,7 +102,7 @@ struct Stored {
     completed_batch: Option<DecodedObservationBatch>,
     claimed_live_frame_address: Option<usize>,
     live_batch_reused_frame_buffer: Option<bool>,
-    fail_enqueue: bool,
+    enqueue_outcome: EnqueueOutcome,
     mismatch_enqueue: Option<AcceptanceMismatch>,
     fail_complete: bool,
     lost_claim: bool,
@@ -98,10 +113,7 @@ struct Stored {
 struct Repository(Arc<Mutex<Stored>>);
 impl ReplayRepository for Repository {
     type Error = io::Error;
-    fn enqueue(
-        &self,
-        work: &PendingReplayWork,
-    ) -> impl std::future::Future<Output = io::Result<Option<ReplayWork>>> + Send {
+    async fn enqueue(&self, work: &PendingReplayWork) -> io::Result<Option<ReplayWork>> {
         let result = {
             let mut s = self.0.lock().unwrap();
             s.events.push("accept");
@@ -110,8 +122,15 @@ impl ReplayRepository for Repository {
                 work.context.clone(),
             )
             .unwrap();
+            match s.enqueue_outcome {
+                EnqueueOutcome::Rollback => {
+                    return Err(io::Error::other("transaction rolled back"));
+                }
+                EnqueueOutcome::Conflict => return Ok(None),
+                EnqueueOutcome::Normal | EnqueueOutcome::Ambiguous | EnqueueOutcome::Stall => {}
+            }
             s.work.push(accepted.clone());
-            if s.fail_enqueue {
+            if matches!(s.enqueue_outcome, EnqueueOutcome::Ambiguous) {
                 Err(io::Error::other("private database diagnostic"))
             } else {
                 let returned = match s.mismatch_enqueue {
@@ -121,16 +140,28 @@ impl ReplayRepository for Repository {
                         other_context.session = "another-session".into();
                         ReplayWork::from_durable(accepted.message().clone(), other_context).unwrap()
                     }
-                    Some(AcceptanceMismatch::Payload) => {
+                    Some(mismatch) => {
                         let message = accepted.message();
                         ReplayWork::from_durable(
                             AcceptedMessage::new(
-                                message.id().clone(),
-                                message.tenant_id().clone(),
+                                if matches!(mismatch, AcceptanceMismatch::Identity) {
+                                    fleetiq_telemetry::AcceptedMessageId::new("other").unwrap()
+                                } else {
+                                    message.id().clone()
+                                },
+                                if matches!(mismatch, AcceptanceMismatch::Tenant) {
+                                    TenantId::new("tenant-b").unwrap()
+                                } else {
+                                    message.tenant_id().clone()
+                                },
                                 message.device_asset_id().clone(),
                                 message.protocol_package().clone(),
                                 message.received_at(),
-                                AcceptedPayload::new(*b"H1"),
+                                if matches!(mismatch, AcceptanceMismatch::Payload) {
+                                    AcceptedPayload::new(*b"H1")
+                                } else {
+                                    message.payload().clone()
+                                },
                             ),
                             work.context.clone(),
                         )
@@ -140,7 +171,13 @@ impl ReplayRepository for Repository {
                 Ok(Some(returned))
             }
         };
-        std::future::ready(result)
+        if matches!(
+            self.0.lock().unwrap().enqueue_outcome,
+            EnqueueOutcome::Stall
+        ) {
+            std::future::pending::<()>().await;
+        }
+        result
     }
     fn claim(&self) -> impl std::future::Future<Output = io::Result<Option<ReplayLease>>> + Send {
         let stored = self.0.lock().unwrap();
@@ -464,11 +501,12 @@ async fn ambiguous_acceptance_never_releases_durable_reply_or_reconstructs_retry
     session.step(now, &mut repo).await.unwrap();
     {
         let mut s = repo.0.lock().unwrap();
-        s.fail_enqueue = true;
+        s.enqueue_outcome = EnqueueOutcome::Ambiguous;
         s.replies.clear();
     }
     session.push(b"D1").unwrap();
     let error = session.step(now, &mut repo).await.unwrap_err();
+    assert!(matches!(error, LiveSessionError::Storage(_)));
     assert!(!format!("{error:?} {error}").contains("private"));
     assert_eq!(repo.0.lock().unwrap().replies.len(), 0);
     assert!(matches!(
@@ -479,7 +517,7 @@ async fn ambiguous_acceptance_never_releases_durable_reply_or_reconstructs_retry
 }
 #[tokio::test]
 async fn mismatched_acceptance_evidence_cannot_release_held_replies() {
-    for mismatch in [AcceptanceMismatch::Context, AcceptanceMismatch::Payload] {
+    for mismatch in AcceptanceMismatch::ALL {
         let (mut session, mut repo, _, _) = setup_with_behavior(Behavior::Mixed);
         repo.0.lock().unwrap().mismatch_enqueue = Some(mismatch);
         session.push(b"H0").unwrap();
@@ -666,4 +704,232 @@ async fn dropping_a_turn_during_a_durable_reply_leaves_exact_work_for_recovery()
         accepted.message().id().as_str(),
         "tcp.01010101010101010101010101010101.2"
     );
+}
+
+#[tokio::test]
+async fn rolled_back_enqueue_withholds_the_entire_held_suffix() {
+    let (mut session, mut repo, _, _) = setup_with_behavior(Behavior::Mixed);
+    repo.0.lock().unwrap().enqueue_outcome = EnqueueOutcome::Rollback;
+    session.push(b"H0").unwrap();
+    assert!(matches!(
+        session.step(UnixTimeMillis::new(1), &mut repo).await,
+        Err(LiveSessionError::Storage(_))
+    ));
+    assert!(session.has_input());
+    assert!(session.push(b"D1").is_err());
+    let stored = repo.0.lock().unwrap();
+    assert_eq!(stored.events, ["accept"]);
+    assert_eq!(stored.work, [] as [ReplayWork; 0]);
+    assert_eq!(stored.replies, [] as [Vec<u8>; 0]);
+}
+
+struct BrokenSink;
+
+impl LiveReplySink for BrokenSink {
+    fn send(&mut self, bytes: &[u8]) -> impl Future<Output = io::Result<()>> + Send {
+        assert_eq!(bytes, b"A");
+        std::future::ready(Err(io::Error::other("private write diagnostic")))
+    }
+}
+
+#[tokio::test]
+async fn failed_held_write_leaves_the_exact_frame_for_recovery() {
+    let (mut session, repo, _, _) = setup_with_behavior(Behavior::Mixed);
+    session.push(b"H0D1").unwrap();
+    let error = session
+        .step(UnixTimeMillis::new(1), &mut BrokenSink)
+        .await
+        .unwrap_err();
+    assert!(matches!(error, LiveSessionError::Transport(_)));
+    assert!(!format!("{error:?} {error}").contains("private"));
+    assert_eq!(session.available(), REPLAY_FRAME_LIMIT - 4);
+    assert_eq!(session.retained_checkpoint(), (&[][..], 0));
+    assert!(session.push(b"D2").is_err());
+    let stored = repo.0.lock().unwrap();
+    assert_eq!(stored.events, ["accept"]);
+    assert_eq!(stored.work.len(), 1);
+    assert_eq!(stored.work[0].message().payload().as_bytes(), b"H0");
+}
+
+struct ReceiptOnly {
+    repo: Repository,
+}
+
+impl LiveFrameDelivery for ReceiptOnly {
+    type Error = io::Error;
+
+    fn send_leading(&mut self, _: &[u8]) -> impl Future<Output = io::Result<()>> + Send {
+        std::future::ready(Err(io::Error::other("unexpected processing reply")))
+    }
+
+    fn on_confirmed(
+        self,
+        message: &AcceptedMessage,
+        held: Vec<ReleasedFrameReply>,
+    ) -> impl Future<Output = io::Result<()>> + Send {
+        assert_eq!(held, [] as [ReleasedFrameReply; 0]);
+        let mut stored = self.repo.0.lock().unwrap();
+        assert_eq!(stored.events, ["accept"]);
+        assert_eq!(stored.work[0].message(), message);
+        assert_eq!(message.id().as_str(), "host.42");
+        assert_eq!(message.tenant_id().as_str(), "tenant-a");
+        stored.events.push("callback");
+        std::future::ready(Err(io::Error::other("private delivery failure")))
+    }
+}
+
+fn pending_live_frame() -> PendingReplayWork {
+    let (_, _, routing, channel) = setup();
+    PendingReplayWork {
+        message: PendingAcceptedMessage::new(
+            fleetiq_telemetry::AcceptedMessageId::new("host.42").unwrap(),
+            channel.tenant_id,
+            routing.snapshot.route.device_asset_id,
+            channel.selection.package,
+            UnixTimeMillis::new(1),
+            AcceptedPayload::new(*b"sample"),
+        ),
+        context: ReplayContext {
+            session: "host".into(),
+            sequence: 1,
+            digest: routing.snapshot.release.artifact_digest(),
+            world: channel.selection.world,
+            execution: fleetiq_protocol_sdk::replay_wire::replay_fingerprint(),
+            pre_state: vec![],
+        },
+    }
+}
+
+struct FailSecondWrite {
+    repo: Repository,
+}
+
+impl LiveFrameDelivery for FailSecondWrite {
+    type Error = io::Error;
+
+    fn send_leading(&mut self, bytes: &[u8]) -> impl Future<Output = io::Result<()>> + Send {
+        let mut stored = self.repo.0.lock().unwrap();
+        stored.events.push("write");
+        if stored.replies.is_empty() {
+            stored.replies.push(bytes.to_vec());
+            std::future::ready(Ok(()))
+        } else {
+            assert_eq!(bytes, b"second");
+            std::future::ready(Err(io::Error::other("second write failed")))
+        }
+    }
+
+    fn on_confirmed(
+        self,
+        _: &AcceptedMessage,
+        _: Vec<ReleasedFrameReply>,
+    ) -> impl Future<Output = io::Result<()>> + Send {
+        self.repo.0.lock().unwrap().events.push("callback");
+        std::future::ready(Ok(()))
+    }
+}
+
+#[tokio::test]
+async fn failed_second_leading_write_stops_before_enqueue_and_confirmation() {
+    let repo = Repository::default();
+    let result = accept_live_frame(
+        &repo,
+        pending_live_frame(),
+        ReplayEffects {
+            outputs: vec![],
+            state: vec![],
+        },
+        vec![
+            ProposedReply::new(b"first".as_slice(), ReplyRelease::AfterProcessing).unwrap(),
+            ProposedReply::new(b"second".as_slice(), ReplyRelease::AfterProcessing).unwrap(),
+            ProposedReply::new(b"held".as_slice(), ReplyRelease::AfterDurableAcceptance).unwrap(),
+        ],
+        FailSecondWrite { repo: repo.clone() },
+    )
+    .await;
+    assert!(matches!(
+        result,
+        Err(LiveAcceptanceError::LeadingDelivery(_))
+    ));
+    let stored = repo.0.lock().unwrap();
+    assert_eq!(stored.events, ["write", "write"]);
+    assert_eq!(stored.replies, [b"first"]);
+    assert_eq!(stored.work, [] as [ReplayWork; 0]);
+}
+
+async fn accept_reply_free(
+    repo: &Repository,
+) -> Result<AcceptedLiveFrame, LiveAcceptanceError<io::Error, io::Error>> {
+    accept_live_frame(
+        repo,
+        pending_live_frame(),
+        ReplayEffects {
+            outputs: vec![],
+            state: vec![],
+        },
+        vec![],
+        ReceiptOnly { repo: repo.clone() },
+    )
+    .await
+}
+
+#[tokio::test]
+async fn reply_free_delivery_failure_is_distinct_from_uncertain_enqueue() {
+    let repo = Repository::default();
+    let result = accept_reply_free(&repo).await;
+    assert!(!format!("{result:?}").contains("private"));
+    assert!(matches!(
+        result,
+        Err(LiveAcceptanceError::CommittedDelivery(_))
+    ));
+    assert_eq!(repo.0.lock().unwrap().events, ["accept", "callback"]);
+
+    let uncertain = Repository::default();
+    uncertain.0.lock().unwrap().enqueue_outcome = EnqueueOutcome::Ambiguous;
+    assert!(matches!(
+        accept_reply_free(&uncertain).await,
+        Err(LiveAcceptanceError::Storage(_))
+    ));
+    assert_eq!(uncertain.0.lock().unwrap().events, ["accept"]);
+}
+
+#[tokio::test]
+async fn empty_suffix_still_requires_exact_durable_work() {
+    for mismatch in AcceptanceMismatch::ALL {
+        let repo = Repository::default();
+        repo.0.lock().unwrap().mismatch_enqueue = Some(mismatch);
+        assert!(matches!(
+            accept_reply_free(&repo).await,
+            Err(LiveAcceptanceError::Rejected)
+        ));
+        assert_eq!(repo.0.lock().unwrap().events, ["accept"]);
+    }
+    let repo = Repository::default();
+    repo.0.lock().unwrap().enqueue_outcome = EnqueueOutcome::Conflict;
+    assert!(matches!(
+        accept_reply_free(&repo).await,
+        Err(LiveAcceptanceError::Rejected)
+    ));
+    assert_eq!(repo.0.lock().unwrap().events, ["accept"]);
+}
+
+#[tokio::test]
+async fn dropping_before_enqueue_returns_abandons_delivery_even_if_already_stored() {
+    let (mut session, mut repo, _, _) = setup_with_behavior(Behavior::Mixed);
+    repo.0.lock().unwrap().enqueue_outcome = EnqueueOutcome::Stall;
+    session.push(b"H0").unwrap();
+    {
+        let mut future = std::pin::pin!(session.step(UnixTimeMillis::new(1), &mut repo));
+        std::future::poll_fn(|cx| {
+            assert!(future.as_mut().poll(cx).is_pending());
+            std::task::Poll::Ready(())
+        })
+        .await;
+    }
+    assert!(session.push(b"D1").is_err());
+    assert_eq!(session.retained_checkpoint(), (&[][..], 0));
+    let stored = repo.0.lock().unwrap();
+    assert_eq!(stored.events, ["accept"]);
+    assert_eq!(stored.work.len(), 1);
+    assert_eq!(stored.replies, [] as [Vec<u8>; 0]);
 }

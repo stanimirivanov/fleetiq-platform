@@ -51,6 +51,11 @@ pub use replay::{
     ReplayRepository, ReplayTick, ReplayWork, ReplayWorker,
 };
 
+mod live_acceptance;
+pub use live_acceptance::{
+    AcceptedLiveFrame, LiveAcceptanceError, LiveFrameDelivery, accept_live_frame,
+};
+
 mod live_session;
 pub use live_session::{
     LiveExecutionFailure, LiveExecutor, LivePrepared, LiveReplayRepository, LiveReplySink,
