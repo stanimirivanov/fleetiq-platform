@@ -60,6 +60,7 @@
   {"path": "scripts/openapi/tool.mjs", "kind": "script", "target": "", "owner": "fleetiq-platform", "class": "harness", "purpose": "OpenAPI contract tooling for tool.", "disposition": "retain"},
   {"path": "scripts/openapi/traversal.mjs", "kind": "script", "target": "", "owner": "fleetiq-platform", "class": "harness", "purpose": "OpenAPI contract tooling for traversal.", "disposition": "retain"}
 ],"registrations":[
+  {"path": "harness/mqtt/run.py", "kind": "script", "target": "", "owner": "fleetiq-platform", "class": "harness", "purpose": "Exercise the isolated MQTT subscriber against the pinned disposable broker.", "disposition": "retain", "sensor": "tests"},
   {"path": "scripts/images/locale-proof.mjs", "kind": "script", "target": "", "owner": "fleetiq-platform", "class": "operation", "purpose": "Check OCI layers and application binaries for the reviewed glibc locale decision.", "disposition": "retain"},
   {"path": "scripts/images/tests/vex.test.mjs", "kind": "script", "target": "", "owner": "fleetiq-platform", "class": "harness", "purpose": "Exercise VEX eligibility, runtime mutations and publication refusal.", "disposition": "retain", "sensor": "tests"},
   {"path": "scripts/images/vex.mjs", "kind": "script", "target": "", "owner": "fleetiq-platform", "class": "operation", "purpose": "Bind the time-limited CVE-2026-146838 assessment to the qualified image.", "disposition": "retain"},

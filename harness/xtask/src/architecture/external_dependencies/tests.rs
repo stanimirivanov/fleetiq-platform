@@ -18,7 +18,8 @@ use super::*;
 // The Unix pilot also owns indoc for multiline PostgreSQL statements.
 // FizzBee uses serde to reject duplicate evidence fields before conversion.
 // Hosted CI measurements own time for timestamps and regex for fixed log patterns.
-const REVIEWED_EXTERNAL_EDGES: usize = 85;
+// Synthetic MQTT qualification owns rumqttc-v5-next and Tokio as harness dev dependencies.
+const REVIEWED_EXTERNAL_EDGES: usize = 87;
 
 #[test]
 fn current_workspace_matches_exact_external_ownership() {
