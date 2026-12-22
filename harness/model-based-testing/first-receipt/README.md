@@ -1,5 +1,13 @@
 # PostgreSQL first-receipt trace pilot
 
+## TL;DR
+
+Replay the append traces to check contested first receipts. The separate
+[MQTT traces](#mqtt-first-receipts) also check retries with new arrival times
+and independent effects for identical samples with distinct producer keys.
+
+## Append schedules
+
 Two Quint traces describe a first append and one same-key retry. One retry matches
 all immutable fields. The other changes the payload and receipt time. The replay
 runs both callers through `PostgresAcceptedMessageLog::append` in a fresh migrated
@@ -109,3 +117,42 @@ Connect if wider scenario generation justifies that integration.
 The existing [FizzBee models](../README.md) continue to run through
 `cargo xtask verify --group fizzbee`. The pilot run passed both models and all
 12 reachability witnesses.
+
+## MQTT first receipts
+
+The separate [MQTT model](mqtt_first_receipt.qnt) uses the
+[v1 examples](../../../contracts/mqtt/v1/examples.json) with the test device
+`device-a`. A is the first frame. B changes the count under A's key. C
+changes the key while keeping A's count. The two contested schedules park
+the transaction after the origin insert, observe the retry's transaction-ID
+wait and check the returned first time or refusal. The third schedule
+completes A and C separately and redelivers each after completion.
+
+The SQLx driver compares all five states per schedule. Each event requires
+a fact, origin, session and replay input. Each effect requires a decoded
+marker and one observation. The driver also checks the worker's original
+frame and context. Negative controls substitute the retry clock, an extra
+observation or success on conflict. Separate tests inject a deferred commit
+failure and discard a committed response before opening a fresh pool.
+These tests run without Quint and leave the opt-in append pilot unchanged.
+
+From the repository root with the same database prerequisites, run
+
+```bash
+cargo test --locked -p fleetiq-postgres --test replay mqtt::
+```
+
+From this directory, reproduce the fixtures using Quint 0.35.0, Bash and jq.
+
+```bash
+quint typecheck mqtt_first_receipt.qnt
+scratch=$(mktemp -d)
+fixtures=../../../crates/postgres/tests/replay/fixtures
+for scenario in Exact Conflict Distinct; do
+  quint run mqtt_first_receipt.qnt --backend=typescript --init="init$scenario" \
+    --max-steps=4 --max-samples=1 --seed=728 --verbosity=0 \
+    --out-itf="$scratch/$scenario.itf.json" || exit 1
+  jq 'del(."#meta".description, ."#meta".timestamp)' "$scratch/$scenario.itf.json" \
+    | cmp "$fixtures/mqtt_${scenario,,}.itf.json" - || exit 1
+done
+```

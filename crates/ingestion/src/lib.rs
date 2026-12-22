@@ -68,3 +68,6 @@ pub use diagnostics::{
     IngestionDiagnostics, IngestionDiagnosticsRepository, IngestionDiagnosticsService,
     ObservedSource, ProcessingEvidence,
 };
+
+mod mqtt;
+pub use mqtt::{MqttBinding, MqttBindingFields, mqtt_message_id};

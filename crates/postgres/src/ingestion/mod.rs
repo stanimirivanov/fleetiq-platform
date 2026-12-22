@@ -19,7 +19,7 @@ mod protocol_routing;
 pub use protocol_routing::PostgresProtocolRoutingRepository;
 
 mod replay;
-pub use replay::{PostgresReplayError, PostgresReplayRepository};
+pub use replay::{MqttAcceptance, PostgresReplayError, PostgresReplayRepository};
 
 mod diagnostics;
 pub use diagnostics::PostgresIngestionDiagnostics;

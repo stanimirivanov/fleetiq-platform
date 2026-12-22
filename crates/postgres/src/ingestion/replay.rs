@@ -2,6 +2,8 @@
 mod claim;
 mod completion;
 mod enqueue;
+mod mqtt;
+pub use mqtt::MqttAcceptance;
 mod row;
 use crate::{PostgresDecodedObservationLogError, PostgresRepositoryError};
 use fleetiq_ingestion::{

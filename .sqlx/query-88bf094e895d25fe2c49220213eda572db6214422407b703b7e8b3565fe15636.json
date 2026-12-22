@@ -1,0 +1,56 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT (\n                    SELECT count(*)\n                    FROM ingestion.accepted_messages) AS \"facts!\",\n                (\n                    SELECT count(*)\n                    FROM ingestion.replay_sessions) AS \"sessions!\",\n                (\n                    SELECT count(*)\n                    FROM ingestion.replay_work) AS \"work!\",\n                (\n                    SELECT count(*)\n                    FROM ingestion.mqtt_origins) AS \"origins!\",\n                (\n                    SELECT count(*)\n                    FROM ingestion.decoded_message_results) AS \"markers!\",\n                (\n                    SELECT count(*)\n                    FROM ingestion.decoded_observations) AS \"observations!\"\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "facts!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "sessions!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "work!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "origins!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "markers!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "observations!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "88bf094e895d25fe2c49220213eda572db6214422407b703b7e8b3565fe15636"
+}
