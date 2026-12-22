@@ -43,6 +43,20 @@
       "integer": -7
     }
   },
+  "substitutions": {
+    "wrong-topic": {
+      "topic": "fiq/v1/t/tb/c/cb/d/db/g/g1/receipt",
+      "payload": "0101000102030405060708090a0b0c0d0e0f5e4f6a97dd4d879c8b2bfc8e9081e1d688bd176874607bb8f1213b74498d1a92"
+    },
+    "wrong-key": {
+      "topic": "fiq/v1/t/ta/c/ca/d/da/g/g1/receipt",
+      "payload": "0101000102030405060708090a0b0c0d0e105e4f6a97dd4d879c8b2bfc8e9081e1d688bd176874607bb8f1213b74498d1a92"
+    },
+    "wrong-digest": {
+      "topic": "fiq/v1/t/ta/c/ca/d/da/g/g1/receipt",
+      "payload": "0101000102030405060708090a0b0c0d0e0f43144089962bcb2530175f49a25d52f8613806a38e870d810e7ae410959c191a"
+    }
+  },
   "walks": [
     {
       "case": "first",

@@ -186,7 +186,7 @@ cargo test --manifest-path harness/Cargo.toml --locked --test mqtt_contract
 ```
 
 Expected file SHA-256 is
-`b62f59ec9c6589d5872119479485a3724479453dd4de8b1a6f0a5dcc4ea835cd`.
+`547af6474d11003a0ebf73a1cf491cf7715a9b4b456d38f53a38576f37127fb4`.
 The harness independently constructs frames, IDs and receipts and checks
 the outcome table. This verifies vectors only. Broker, crash, isolated guest
 and database behavior require implementation tests.
@@ -210,10 +210,14 @@ table is never permission to send it.
 | Interrupted commit | Interrupt before rollback or lose the commit response after durability. Neither permits success. On restart use the first path if absent, duplicate path if present, treating the original committed time as t1 for that retry. |
 | Lost receipt | Drop the emitted receipt after subscriber ACK. Reboot and repeat the duplicate walk. Only the delivered match clears A. |
 
-For wrong-topic, deliver A's receipt on the foreign receipt path (replace
-terminal `up` with `receipt` on `foreign_uplink`). For wrong-key use C's
-receipt and for wrong-digest use B's. Substitute each for the real response
-at the gateway test boundary. For reboot cases hold subscriber delivery,
+For each fault in `substitutions`, replace the emitted response at the
+gateway test boundary with the specified topic and payload. Each delivery
+differs from A's valid response in exactly one field. `wrong-topic` carries
+A's unchanged bytes on the foreign receipt path. `wrong-key` combines C's
+key with A's digest. `wrong-digest` uses B's digest with A's key. Both
+payload substitutions use the bound topic. All three leave A pending.
+
+For reboot cases hold subscriber delivery,
 disconnect immediately before or after broker PUBACK, then inspect the
 reopened spool. Cancel before publish in the cancellation case. Resume with
 the same bytes and resolve any queued copy as an exact retry.

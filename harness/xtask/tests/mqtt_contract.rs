@@ -14,7 +14,7 @@ fn examples() -> Value {
     assert!(bytes.len() <= 16_384);
     assert_eq!(
         hex(&Sha256::digest(&bytes)),
-        "b62f59ec9c6589d5872119479485a3724479453dd4de8b1a6f0a5dcc4ea835cd",
+        "547af6474d11003a0ebf73a1cf491cf7715a9b4b456d38f53a38576f37127fb4",
         "frozen v1 examples"
     );
     serde_json::from_slice(&bytes).expect("MQTT examples JSON")
@@ -81,9 +81,16 @@ fn walks_separate_commit_confirmation_from_spool_deletion() {
             "foreign-topic" | "revoked" => "denied",
             "before-puback" | "after-puback" | "cancel" => "offline",
             "unknown-rollback" | "unknown-commit" => "uncertain",
-            _ if conflict => "conflict",
-            _ if same_id => "duplicate",
-            _ => "first",
+            "none" | "lost" | "wrong-topic" | "wrong-key" | "wrong-digest" => {
+                if conflict {
+                    "conflict"
+                } else if same_id {
+                    "duplicate"
+                } else {
+                    "first"
+                }
+            }
+            _ => panic!("{name}: unrecognized fault {fault}"),
         };
         let success = matches!(result, "first" | "duplicate");
         let inserted = result == "first" || fault == "unknown-commit";
@@ -95,22 +102,53 @@ fn walks_separate_commit_confirmation_from_spool_deletion() {
             None
         };
 
+        let bound = &suite["binding"]["receipt"];
+        let expected = &event["matching_receipt"];
         let received = match fault {
-            "lost" | "wrong-topic" => None,
-            "wrong-key" => Some(&suite["events"]["C"]["matching_receipt"]),
-            "wrong-digest" => Some(&suite["events"]["B"]["matching_receipt"]),
-            _ => success.then_some(&event["matching_receipt"]),
+            "lost" => None,
+            "wrong-topic" | "wrong-key" | "wrong-digest" => {
+                let delivery = &suite["substitutions"][fault];
+                Some((&delivery["topic"], &delivery["payload"]))
+            }
+            _ => success.then_some((bound, expected)),
         };
+        let matched =
+            received.is_some_and(|(topic, payload)| topic == bound && payload == expected);
         assert_eq!(
             row["expect"],
             json!({
                 "result": result, "accepted_sets": u8::from(prior) + u8::from(inserted),
                 "stored_time": time, "subscriber_success": success,
                 "emit": success.then_some(&row["pending"]),
-                "keep": received != Some(&event["matching_receipt"])
+                "keep": !matched
             }),
             "{name}"
         );
     }
     assert_eq!(names.len(), 16);
+}
+
+#[test]
+fn substituted_receipts_change_only_the_named_field() {
+    let suite = examples();
+    let events = &suite["events"];
+    let bound = &suite["binding"]["receipt"];
+    let foreign = suite["foreign_uplink"]
+        .as_str()
+        .expect("fixture field")
+        .strip_suffix("/up")
+        .expect("fixture field");
+    let wrong_key = format!(
+        "0101{}{}",
+        events["C"]["key"].as_str().expect("fixture field"),
+        events["A"]["sha256"].as_str().expect("fixture field")
+    );
+    assert_eq!(
+        suite["substitutions"],
+        json!({
+            "wrong-topic": {"topic": format!("{foreign}/receipt"), "payload": events["A"]["matching_receipt"]},
+            "wrong-key": {"topic": bound, "payload": wrong_key},
+            "wrong-digest": {"topic": bound, "payload": events["B"]["matching_receipt"]}
+        })
+    );
 }
