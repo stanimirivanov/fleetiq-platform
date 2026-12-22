@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO ingestion.mqtt_origins (\n                tenant_id,\n                message_id,\n                device_asset_id,\n                event_key,\n                channel_id,\n                route_revision,\n                broker,\n                principal,\n                client_id,\n                uplink,\n                authority,\n                identifier)\n            VALUES (\n                $1,\n                $2,\n                $3,\n                $4,\n                $5,\n                $6,\n                $7,\n                $8,\n                $9,\n                $10,\n                $11,\n                $12)\n            ON CONFLICT\n                DO NOTHING\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Bytea",
+        "Text",
+        "Int8",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "02dc77cec0ad97241c2de86d7ef2b47676df855a74f77a8ed64568e01a67740f"
+}

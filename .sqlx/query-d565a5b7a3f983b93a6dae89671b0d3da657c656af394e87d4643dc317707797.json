@@ -1,0 +1,37 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT h.revision\n            FROM ingestion.protocol_route_heads h\n                JOIN ingestion.protocol_route_revisions r USING (tenant_id, device_asset_id, channel_id, revision)\n                JOIN metadata.asset_external_identifiers i ON i.tenant_id = h.tenant_id\n                    AND i.asset_id = h.device_asset_id\n                JOIN metadata.protocol_package_releases p ON p.tenant_id = h.tenant_id\n                    AND p.protocol_package_id = r.protocol_package_id\n                    AND p.protocol_package_version = r.protocol_package_version\n                JOIN ingestion.protocol_artifacts a ON a.tenant_id = p.tenant_id\n                    AND a.artifact_sha256 = p.artifact_sha256\n            WHERE h.tenant_id = $1\n                AND h.device_asset_id = $2\n                AND h.channel_id = $3\n                AND h.revision = $4\n                AND i.identifier_kind = 'gateway'\n                AND i.authority = $5\n                AND i.identifier_value = $6\n                AND r.protocol_package_id = $7\n                AND r.protocol_package_version = $8\n                AND r.wit_world = 'identity-v1'\n                AND r.policy_version = 1\n                AND p.artifact_sha256 = $9\n                AND p.artifact_size_bytes::bigint = $10\n                AND octet_length(a.artifact_bytes) = p.artifact_size_bytes FOR SHARE OF h,\n                i\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "revision",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.protocol_route_heads",
+            "name": "revision"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Int8",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Bytea",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "d565a5b7a3f983b93a6dae89671b0d3da657c656af394e87d4643dc317707797"
+}

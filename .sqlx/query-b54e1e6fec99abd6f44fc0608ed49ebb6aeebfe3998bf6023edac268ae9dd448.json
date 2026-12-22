@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT activity.pid AS \"pid!\"\n            FROM pg_stat_activity AS activity\n                JOIN pg_locks AS lock ON lock.pid = activity.pid\n            WHERE activity.datname = current_database()\n                AND lock.locktype = $1\n                AND NOT lock.granted\n                AND $2 = ANY (pg_blocking_pids (activity.pid))\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pid!",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "pg_stat_activity",
+            "name": "pid"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "b54e1e6fec99abd6f44fc0608ed49ebb6aeebfe3998bf6023edac268ae9dd448"
+}

@@ -170,8 +170,13 @@ boundaries. Field-device interoperability and channel security need deployment
 qualification.
 
 The [synthetic MQTT gateway decoder](../../packages/mqtt-gateway/README.md)
-has isolated payload qualification and trusted proposal checks only. MQTT
-transport, durable receipts and physical device admission remain separate work.
+has isolated payload qualification and trusted proposal checks. The
+[MQTT first-receipt store](../operations/protocol-replay.md#mqtt-first-receipt-and-rollout)
+commits the immutable origin, exact frame and stateless replay input together.
+A freshly authorized exact retry recovers the original acceptance even after
+completion. [Authenticated route commissioning](https://github.com/stanimirivanov/fleetiq-platform/issues/729)
+and [live server delivery and receipts](https://github.com/stanimirivanov/fleetiq-platform/issues/730)
+remain separate work. This software profile does not qualify physical devices.
 
 ## WebAssembly protocol components
 

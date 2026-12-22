@@ -683,3 +683,7 @@ async fn replay_work_is_visible_to_retention_protection(pool: PgPool) {
 
 #[path = "replay/lease_fencing.rs"]
 mod lease_fencing;
+#[path = "replay/mqtt.rs"]
+mod mqtt;
+#[path = "replay/mqtt_history.rs"]
+mod mqtt_history;

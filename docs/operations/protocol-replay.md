@@ -102,6 +102,43 @@ migrations, drain with the old image before applying them; retaining an image
 does not authorize running it against a newer schema or editing the ledger. Source changes
 to execution interpretation/limits require a policy-tag bump and explicit review.
 
+## MQTT first receipt and rollout
+
+The [v1 event key](../../contracts/mqtt/v1/README.md) identifies one event
+per tenant and communication asset across MQTT channels. Each event starts
+its own replay session at sequence 1 with empty state. Distinct keys preserve
+identical samples independently and may complete out of order.
+
+After an uncertain commit, authorize the delivery again. Only an exact match
+of the frame and origin, including the registered claim, broker binding,
+generation-qualified topic and route revision, can confirm the original work.
+A different arrival time or packet ID is harmless. Missing evidence or a
+conflict must fail closed. Preserve the first receipt time and pinned execution
+fingerprint even after completion. Confirmation neither claims work nor gives
+a replay worker authority to send a live receipt.
+
+1. Fence writers and drain pending sessions with matching workers before
+   changing the schema. [Migration 0060](../../migrations/0060_mqtt_origins.sql)
+   adds immutable `ingestion.mqtt_origins` and two virtual lock columns.
+   It takes DDL locks and requires no backfill of earlier traffic.
+2. Run the new image's [explicit migration](runtime-and-migrations.md)
+   and verify its exact ledger before starting checked processes. Existing
+   grants stay unchanged. The [historical v1 grant fixture](postgres-runtime-grants.md)
+   targets 0059 and cannot qualify this head.
+3. Before enabling live MQTT, have `fleetiq-deploy` qualify a dedicated
+   role against the selected image. In addition to acceptance and replay
+   access, verify `SELECT` and `INSERT` on `ingestion.mqtt_origins` and
+   column-level `UPDATE (runtime_lock_guard)` for row locks on
+   `ingestion.protocol_route_heads` and `metadata.asset_external_identifiers`.
+   Verify that configuration edits and origin mutation are denied. Keep
+   TCP privileges unchanged.
+4. On upgrade or rollback, verify both the ledger and the worker fingerprint.
+   An incompatible runtime can confirm an exact retry but cannot execute it.
+   Resume pending work with a matching worker built for the installed schema.
+   If none is available, keep writers fenced and arrange a compatible build
+   or isolated recovery. Never run a 0059 binary against 0060, remove ledger
+   rows or re-pin a session to make a rollback pass.
+
 ## Verification and exclusions
 
 Real PostgreSQL tests cover claim contention, expiry, duplicate completion,

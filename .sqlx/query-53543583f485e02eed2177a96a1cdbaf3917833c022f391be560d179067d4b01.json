@@ -1,0 +1,55 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT m.received_at_ms,\n                s.execution_sha256\n            FROM ingestion.mqtt_origins o\n                JOIN ingestion.accepted_messages m USING (tenant_id, message_id, device_asset_id)\n                JOIN ingestion.replay_work w USING (tenant_id, message_id)\n                JOIN ingestion.replay_sessions s ON s.tenant_id = w.tenant_id\n                    AND s.session_id = w.session_id\n            WHERE o.tenant_id = $1\n                AND o.message_id = $2\n                AND o.device_asset_id = $3\n                AND o.event_key = $4\n                AND o.channel_id = $5\n                AND o.route_revision = $6\n                AND o.broker = $7\n                AND o.principal = $8\n                AND o.client_id = $9\n                AND o.uplink = $10\n                AND o.authority = $11\n                AND o.identifier = $12\n                AND m.protocol_package_id = $13\n                AND m.protocol_package_version = $14\n                AND m.payload = $15\n                AND s.artifact_sha256 = $16\n                AND s.device_asset_id = o.device_asset_id\n                AND s.protocol_package_id = m.protocol_package_id\n                AND s.protocol_package_version = m.protocol_package_version\n                AND s.wit_world = 'identity-v1'\n                AND s.execution_policy = 1\n                AND s.admission_policy = 1\n                AND w.session_id = o.message_id\n                AND w.sequence = 1\n                AND octet_length(w.pre_state) = 0\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "received_at_ms",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.accepted_messages",
+            "name": "received_at_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "execution_sha256",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "ingestion.replay_sessions",
+            "name": "execution_sha256"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Bytea",
+        "Text",
+        "Int8",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Bytea",
+        "Bytea"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "53543583f485e02eed2177a96a1cdbaf3917833c022f391be560d179067d4b01"
+}
