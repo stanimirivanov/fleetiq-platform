@@ -1,69 +1,9 @@
 //! MQTT v1 first-receipt traces at the PostgreSQL acceptance and worker boundaries.
 
-use fleetiq_domain::ExternalIdentifierAuthority;
-use fleetiq_ingestion::{
-    MqttBinding, ProtocolChannelId, ProtocolRouteCommand, ProtocolRouteSelection,
-    ProtocolRouteWrite, ProtocolRoutingRepository, RegisteredIdentityChannel,
-};
-use fleetiq_postgres::PostgresProtocolRoutingRepository;
-use fleetiq_protocol_sdk::{DeviceIdentityClaim, replay_wire::replay_fingerprint};
-
+use super::mqtt_fixture::binding;
 use super::*;
-
-pub(super) async fn binding(pool: &PgPool) -> MqttBinding {
-    let work = seed(pool).await;
-    sqlx::raw_sql(indoc::indoc! { r"
-        INSERT INTO metadata.asset_external_identifiers (
-            tenant_id,
-            asset_id,
-            identifier_kind,
-            authority,
-            identifier_value)
-        VALUES (
-            'tenant-a',
-            'device-a',
-            'gateway',
-            'lab',
-            'gw01');
-        " })
-    .execute(pool)
-    .await
-    .unwrap();
-    let authority = ExternalIdentifierAuthority::new("lab").unwrap();
-    let channel = RegisteredIdentityChannel {
-        tenant_id: work.message.tenant_id().clone(),
-        channel_id: ProtocolChannelId::new("lab-a").unwrap(),
-        authority: Some(authority.clone()),
-        selection: ProtocolRouteSelection {
-            package: work.message.protocol_package().clone(),
-            world: work.context.world,
-        },
-    };
-    let routes = PostgresProtocolRoutingRepository::new(pool.clone());
-    let command = ProtocolRouteCommand {
-        tenant_id: channel.tenant_id.clone(),
-        device_asset_id: work.message.device_asset_id().clone(),
-        channel_id: channel.channel_id.clone(),
-        expected_revision: 0,
-        selection: Some(channel.selection.clone()),
-        actor_id: ActorId::new("operator-a").unwrap(),
-        recorded_at: UnixTimeMillis::new(100),
-    };
-    assert!(matches!(
-        routes.change(&command).await.unwrap(),
-        ProtocolRouteWrite::Committed(_)
-    ));
-    let claim = DeviceIdentityClaim::new("gateway".into(), "gw01".into()).unwrap();
-    MqttBinding {
-        route: routes.resolve(&channel, &claim).await.unwrap().unwrap(),
-        broker: "broker-a".into(),
-        principal: "publisher-a".into(),
-        client_id: "gateway-a".into(),
-        uplink: "fiq/v1/t/ta/c/ca/d/da/g/g1/up".into(),
-        authority,
-        identifier: "gw01".into(),
-    }
-}
+use fleetiq_ingestion::MqttBinding;
+use fleetiq_protocol_sdk::replay_wire::replay_fingerprint;
 
 // V1 examples A and C, with independently derived IDs for the replay fixture's device-a.
 pub(super) const A: &[u8] =
@@ -190,21 +130,30 @@ impl Counts {
     }
 }
 
-async fn complete_once(pool: &PgPool, binding: &MqttBinding, frame: &[u8], id: &str, first: i64) {
+pub(super) async fn complete_once(
+    pool: &PgPool,
+    binding: &MqttBinding,
+    frame: &[u8],
+    id: &str,
+    first: i64,
+) {
     let worker = PostgresReplayRepository::new(pool.clone());
     let lease = worker.claim().await.unwrap().unwrap();
     let message = lease.work.message();
     assert_eq!(message.id().as_str(), id);
     assert_eq!(message.received_at().get(), first);
     assert_eq!(message.payload().as_bytes(), frame);
-    assert_eq!(message.protocol_package(), binding.route.release.package());
+    assert_eq!(
+        message.protocol_package(),
+        binding.fields().route.release.package()
+    );
     assert_eq!(
         lease.work.context(),
         &ReplayContext {
             session: id.into(),
             sequence: 1,
             pre_state: vec![],
-            digest: binding.route.release.artifact_digest(),
+            digest: binding.fields().route.release.artifact_digest(),
             world: ProtocolAdmissionWorld::Identity,
             execution: replay_fingerprint(),
         }

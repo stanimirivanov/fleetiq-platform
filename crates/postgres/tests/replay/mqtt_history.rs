@@ -1,5 +1,6 @@
 //! Durable provenance, authorization and historical confirmation.
-use super::mqtt::{A, ID_A, binding};
+use super::mqtt::{A, ID_A};
+use super::mqtt_fixture::binding;
 use fleetiq_ingestion::{
     AcceptedMessageLog, ProtocolRouteCommand, ProtocolRouteWrite, ProtocolRoutingRepository,
 };
@@ -75,12 +76,12 @@ async fn old_fingerprint_confirms_but_only_matching_work_can_run(pool: PgPool) {
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
 async fn generic_fact_and_work_are_never_adopted_as_mqtt_evidence(pool: PgPool) {
     let b = binding(&pool).await;
-    let r = &b.route.route;
+    let r = &b.fields().route.route;
     let message = PendingAcceptedMessage::new(
         AcceptedMessageId::new(ID_A).unwrap(),
         r.tenant_id.clone(),
         r.device_asset_id.clone(),
-        b.route.release.package().clone(),
+        b.fields().route.release.package().clone(),
         UnixTimeMillis::new(1),
         AcceptedPayload::new(A),
     );
@@ -107,7 +108,7 @@ async fn generic_fact_and_work_are_never_adopted_as_mqtt_evidence(pool: PgPool) 
         context: ReplayContext {
             session: ID_A.into(),
             sequence: 1,
-            digest: b.route.release.artifact_digest(),
+            digest: b.fields().route.release.artifact_digest(),
             world: ProtocolAdmissionWorld::Identity,
             execution: fleetiq_protocol_sdk::replay_wire::replay_fingerprint(),
             pre_state: vec![],
@@ -143,7 +144,7 @@ async fn binding_conflicts_and_revocation_hide_existing_acceptance(pool: PgPool)
         "issuer",
         "tenant",
     ] {
-        let mut changed = b.clone();
+        let mut changed = b.fields().clone();
         match field {
             "broker" => changed.broker.push('2'),
             "principal" => changed.principal.push('2'),
@@ -157,14 +158,21 @@ async fn binding_conflicts_and_revocation_hide_existing_acceptance(pool: PgPool)
                 changed.route.route.tenant_id = TenantId::new("tenant-b").unwrap();
                 changed.route.release = ProtocolPackageRelease::new(
                     changed.route.route.tenant_id.clone(),
-                    b.route.release.package().clone(),
-                    b.route.release.artifact_digest(),
-                    b.route.release.artifact_size_bytes(),
+                    b.fields().route.release.package().clone(),
+                    b.fields().route.release.artifact_digest(),
+                    b.fields().route.release.artifact_size_bytes(),
                 );
             }
         }
         assert!(
-            repo.accept_mqtt(&changed, A, t).await.unwrap().is_none(),
+            repo.accept_mqtt(
+                &fleetiq_ingestion::MqttBinding::try_from(changed).unwrap(),
+                A,
+                t
+            )
+            .await
+            .unwrap()
+            .is_none(),
             "{field}"
         );
     }
@@ -179,7 +187,7 @@ async fn binding_conflicts_and_revocation_hide_existing_acceptance(pool: PgPool)
         );
     }
     assert!(repo.accept_mqtt(&b, A, t).await.unwrap().is_some());
-    let r = &b.route.route;
+    let r = &b.fields().route.route;
     let retirement = ProtocolRouteCommand {
         tenant_id: r.tenant_id.clone(),
         device_asset_id: r.device_asset_id.clone(),
@@ -306,5 +314,85 @@ async fn suspended_tenant_or_removed_identifier_cannot_recover_a_receipt(pool: P
             repo.accept_mqtt(&b, A, t).await.unwrap().is_some(),
             change.contains("TRUE")
         );
+    }
+}
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn completed_mqtt_event_rejects_an_otherwise_valid_successor(pool: PgPool) {
+    use fleetiq_postgres::{PostgresReplayError, PostgresRepositoryError};
+
+    let b = binding(&pool).await;
+    let repo = PostgresReplayRepository::new(pool.clone());
+    repo.accept_mqtt(&b, A, UnixTimeMillis::new(100))
+        .await
+        .unwrap()
+        .unwrap();
+    super::mqtt::complete_once(&pool, &b, A, ID_A, 100).await;
+    let r = &b.fields().route.route;
+    let successor = PendingReplayWork {
+        message: PendingAcceptedMessage::new(
+            AcceptedMessageId::new("second").unwrap(),
+            r.tenant_id.clone(),
+            r.device_asset_id.clone(),
+            b.fields().route.release.package().clone(),
+            UnixTimeMillis::new(101),
+            AcceptedPayload::new(FRAME),
+        ),
+        context: ReplayContext {
+            session: ID_A.into(),
+            sequence: 2,
+            digest: b.fields().route.release.artifact_digest(),
+            world: ProtocolAdmissionWorld::Identity,
+            execution: fleetiq_protocol_sdk::replay_wire::replay_fingerprint(),
+            pre_state: vec![],
+        },
+    };
+    assert!(matches!(repo.enqueue(&successor).await,
+        Err(PostgresReplayError::Repository(PostgresRepositoryError::InvariantViolation {constraint: Some(name), ..})) if name == "ck_mqtt_single_turn"
+    ));
+    assert!(repo.claim().await.unwrap().is_none());
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM ingestion.accepted_messages")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        1
+    );
+}
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn invalid_bindings_fail_before_persistence(pool: PgPool) {
+    use fleetiq_ingestion::MqttBinding;
+    let valid = binding(&pool).await;
+    for topic in [
+        "fiq/v1/t/ta/c/ca/d/da/g/g1/receipt",
+        "fiq/v1/t/ta/c/ca/d/da/g/+/up",
+        "fiq/v1/t/ta/c/ca/d/da/g/G1/up",
+        "fiq/v1/t/ta/c/ca/d/da/g//up",
+        "fiq/v1/t/ta/c/ca/d/da/g/12345678901234567/up",
+        "fiq/v1/t/ta/c/ca/d/da/g/g1/up/",
+    ] {
+        let mut fields = valid.fields().clone();
+        fields.uplink = topic.into();
+        assert!(MqttBinding::try_from(fields).is_err());
+    }
+    for field in [
+        "broker",
+        "client",
+        "principal",
+        "identifier",
+        "policy",
+        "tenant",
+    ] {
+        let mut fields = valid.fields().clone();
+        match field {
+            "broker" => fields.broker = " ".into(),
+            "client" => fields.client_id = "a".repeat(1025),
+            "principal" => fields.principal.push('\n'),
+            "identifier" => fields.identifier = "G".into(),
+            "policy" => fields.route.route.policy_version = None,
+            _ => fields.route.route.tenant_id = TenantId::new("other").unwrap(),
+        }
+        assert!(MqttBinding::try_from(fields).is_err(), "{field}");
     }
 }

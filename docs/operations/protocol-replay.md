@@ -131,13 +131,45 @@ a replay worker authority to send a live receipt.
    column-level `UPDATE (runtime_lock_guard)` for row locks on
    `ingestion.protocol_route_heads` and `metadata.asset_external_identifiers`.
    Verify that configuration edits and origin mutation are denied. Keep
-   TCP privileges unchanged.
+   TCP privileges unchanged. The origin guard uses the existing replay session
+   row-lock privilege to require an unadvanced checkpoint. Only MQTT-prefixed
+   successors need the origin lookup. A completed MQTT session cannot be extended.
 4. On upgrade or rollback, verify both the ledger and the worker fingerprint.
    An incompatible runtime can confirm an exact retry but cannot execute it.
    Resume pending work with a matching worker built for the installed schema.
    If none is available, keep writers fenced and arrange a compatible build
    or isolated recovery. Never run a 0059 binary against 0060, remove ledger
    rows or re-pin a session to make a rollback pass.
+
+### Exercise an upgrade and rollback
+
+Use disposable PostgreSQL 18.6 with database creation access and a migrated
+`DATABASE_URL`. From the clean candidate root, build a second worker in a
+temporary copy with different lockfile bytes. Keep its target directory
+separate. Both use the same schema and normal runtime fingerprint calculation.
+
+```bash
+(
+    set -eo pipefail
+    scratch=$(mktemp -d)
+    trap 'rm -rf "$scratch"' EXIT
+    git archive HEAD | tar -xf - -C "$scratch"
+    printf '\n# Synthetic incompatible replay build\n' >> "$scratch/Cargo.lock"
+    MQTT_UPGRADE_BINARY=$(
+        cd "$scratch"
+        CARGO_TARGET_DIR="$scratch/target" cargo test --locked -p fleetiq-postgres \
+            --test replay --no-run --message-format=json |
+            jq -er 'select(.target.name=="replay" and .executable!=null) | .executable'
+    )
+    export MQTT_UPGRADE_BINARY
+    cargo test --locked -p fleetiq-postgres --test replay -- \
+        --ignored --exact mqtt_rollback::rollback_resumes_the_original_event
+)
+```
+
+Expect one passing parent test. It checks that the other binary confirms
+the original event without claiming it. The original binary then completes
+that event at generation one and confirms another delivery with one observation.
 
 ## Verification and exclusions
 

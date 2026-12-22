@@ -70,4 +70,4 @@ pub use diagnostics::{
 };
 
 mod mqtt;
-pub use mqtt::{MqttBinding, mqtt_message_id};
+pub use mqtt::{MqttBinding, MqttBindingFields, mqtt_message_id};

@@ -68,12 +68,14 @@ BEGIN
             AND r.wit_world = s.wit_world AND r.policy_version = s.admission_policy
         WHERE w.tenant_id = NEW.tenant_id AND w.message_id = NEW.message_id
             AND w.session_id = NEW.message_id AND w.sequence = 1 AND octet_length(w.pre_state) = 0
+            AND s.current_sequence = 0
             AND s.device_asset_id = NEW.device_asset_id AND s.wit_world = 'identity-v1'
             AND s.admission_policy = 1 AND s.execution_policy = 1
             AND octet_length(m.payload) = 22 + octet_length(NEW.identifier)
             AND substring(m.payload FROM 1 FOR 17) = decode('01', 'hex') || NEW.event_key
             AND get_byte(m.payload, 17) = octet_length(NEW.identifier)
             AND substring(m.payload FROM 19 FOR octet_length(NEW.identifier)) = convert_to(NEW.identifier, 'UTF8')
+        FOR SHARE OF s
     ) THEN
         RAISE EXCEPTION 'Invalid MQTT origin evidence' USING ERRCODE = '23514';
     END IF;
@@ -86,3 +88,24 @@ CREATE TRIGGER mqtt_origin_guard BEFORE INSERT ON ingestion.mqtt_origins
     FOR EACH ROW EXECUTE FUNCTION ingestion.guard_mqtt_origin();
 CREATE TRIGGER mqtt_origin_immutable BEFORE UPDATE OR DELETE ON ingestion.mqtt_origins
     FOR EACH ROW EXECUTE FUNCTION ingestion.reject_protocol_artifact_mutation();
+
+-- An origin can only attach before turn one completes. Its shared lock on
+-- the checkpoint excludes advancement until that origin commits. Any valid
+-- successor must see the advanced checkpoint and therefore the origin too.
+CREATE FUNCTION ingestion.guard_mqtt_successor() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM ingestion.mqtt_origins
+        WHERE tenant_id = NEW.tenant_id AND message_id = NEW.session_id
+    ) THEN
+        RAISE EXCEPTION 'MQTT events have a single replay turn'
+            USING ERRCODE = '23514', CONSTRAINT = 'ck_mqtt_single_turn';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+COMMENT ON FUNCTION ingestion.guard_mqtt_successor() IS 'Prevent generic replay from extending a completed MQTT event.';
+-- TCP session nonces never have this prefix. Its role needs no MQTT reads.
+CREATE TRIGGER replay_work_mqtt_successor BEFORE INSERT ON ingestion.replay_work
+    FOR EACH ROW WHEN (NEW.sequence > 1 AND NEW.session_id LIKE 'mqtt.v1.%')
+    EXECUTE FUNCTION ingestion.guard_mqtt_successor();

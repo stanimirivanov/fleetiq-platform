@@ -3,9 +3,7 @@
 use super::{PostgresReplayError, PostgresReplayRepository};
 use crate::error::classify_database_error;
 use fleetiq_domain::UnixTimeMillis;
-use fleetiq_ingestion::{
-    MqttBinding, PROTOCOL_ADMISSION_POLICY, ProtocolAdmissionWorld, mqtt_message_id,
-};
+use fleetiq_ingestion::{MqttBinding, MqttBindingFields, mqtt_message_id};
 use fleetiq_protocol_sdk::replay_wire::replay_fingerprint;
 use fleetiq_telemetry::AcceptedMessageId;
 use sqlx::PgConnection;
@@ -33,7 +31,7 @@ impl MqttAcceptance {
 }
 
 struct Event<'a> {
-    binding: &'a MqttBinding,
+    binding: &'a MqttBindingFields,
     frame: &'a [u8],
     key: &'a [u8; 16],
     id: AcceptedMessageId,
@@ -68,7 +66,7 @@ impl PostgresReplayRepository {
             WHERE tenant_id = $1
                 AND session_id = $2
             ",
-            binding.route.route.tenant_id.as_str(),
+            binding.fields().route.route.tenant_id.as_str(),
             event.id.as_str()
         )
         .fetch_optional(&mut *tx)
@@ -96,28 +94,13 @@ impl PostgresReplayRepository {
 
 impl<'a> Event<'a> {
     fn new(binding: &'a MqttBinding, frame: &'a [u8]) -> Result<Self, PostgresReplayError> {
+        let binding = binding.fields();
         let route = &binding.route.route;
-        let release = &binding.route.release;
         let identifier = binding.identifier.as_bytes();
-        if [&binding.broker, &binding.principal, &binding.client_id]
-            .iter()
-            .any(|label| {
-                label.trim().is_empty() || label.len() > 1024 || label.chars().any(char::is_control)
-            })
-            || binding.uplink.len() > 1024
-            || !(1..=32).contains(&identifier.len())
-            || !identifier
-                .iter()
-                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
-            || frame.len() != 22 + identifier.len()
+        if frame.len() != 22 + identifier.len()
             || frame.first() != Some(&1)
             || frame.get(17).copied().map(usize::from) != Some(identifier.len())
             || frame.get(18..18 + identifier.len()) != Some(identifier)
-            || release.tenant_id() != &route.tenant_id
-            || route.policy_version != Some(PROTOCOL_ADMISSION_POLICY)
-            || !route.selection.as_ref().is_some_and(|s| {
-                s.world == ProtocolAdmissionWorld::Identity && &s.package == release.package()
-            })
         {
             return Err(PostgresReplayError::Invalid);
         }
