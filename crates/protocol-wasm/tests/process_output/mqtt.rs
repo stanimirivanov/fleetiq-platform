@@ -3,7 +3,7 @@ use super::{
     ADMISSION_BINARY, DECODE_BINARY, LIVE_BINARY, live_request, replay_request, run_released_worker,
 };
 use fleetiq_protocol_host::mqtt_gateway::{GatewayRejection, validate_live, validate_replay};
-use fleetiq_protocol_sdk::{DecodedValue, live_wire::LiveRequest};
+use fleetiq_protocol_sdk::{DecodedValue, live_wire::LiveRequest, replay_wire::ReplayRequest};
 use serde_json::{Value, json};
 use std::{fs, path::PathBuf, process::Command};
 use wit_component::ComponentEncoder;
@@ -82,16 +82,20 @@ fn live(request: &LiveRequest) -> Value {
     serde_json::from_slice(&result.stdout).unwrap()
 }
 
-fn qualify(request: &LiveRequest, identifier: &str, count: i64) {
-    let response = live(request);
-    let replay = replay_request(request);
+fn replay_success(request: &ReplayRequest) -> Value {
     let result = run_released_worker(
         &mut Command::new(DECODE_BINARY),
-        serde_json::to_vec(&replay).unwrap(),
+        serde_json::to_vec(request).unwrap(),
     );
     assert_eq!(result.status.code(), Some(0));
     assert_eq!(result.stderr.as_slice(), b"");
-    let recovered: Value = serde_json::from_slice(&result.stdout).unwrap();
+    serde_json::from_slice(&result.stdout).unwrap()
+}
+
+fn qualify(request: &LiveRequest, identifier: &str, count: i64) {
+    let response = live(request);
+    let replay = replay_request(request);
+    let recovered = replay_success(&replay);
     let outputs = json!([{"endpoint":"gateway","signal":"count","value":{"Integer":count},"quality":"good","unit":null,"time":null}]);
     assert_eq!(
         response,
@@ -276,12 +280,7 @@ fn forged_child_success_cannot_supply_identity_or_extra_effects() {
 #[test]
 fn replay_rejects_changed_execution_state_and_observations() {
     let request = replay_request(&request(&build(), &fixture(&examples()["events"]["A"])));
-    let output = run_released_worker(
-        &mut Command::new(DECODE_BINARY),
-        serde_json::to_vec(&request).unwrap(),
-    );
-    assert_eq!(output.status.code(), Some(0));
-    let valid: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let valid = replay_success(&request);
     for (path, replacement) in [
         ("/execution", json!(vec![0; 32])),
         ("/policy", json!(2)),
