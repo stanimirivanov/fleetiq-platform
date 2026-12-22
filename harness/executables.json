@@ -61,6 +61,7 @@
   {"path": "scripts/openapi/traversal.mjs", "kind": "script", "target": "", "owner": "fleetiq-platform", "class": "harness", "purpose": "OpenAPI contract tooling for traversal.", "disposition": "retain"}
 ],"registrations":[
   {"path": "harness/mqtt/ingest.py", "kind": "script", "target": "", "owner": "fleetiq-platform", "class": "harness", "purpose": "Verify live MQTT acceptance, fenced replay and conflicting redelivery against a disposable broker and database.", "disposition": "retain", "sensor": "tests"},
+  {"path": "harness/mqtt/recovery.py", "kind": "script", "target": "", "owner": "fleetiq-platform", "class": "harness", "purpose": "Reconcile a durable synthetic MQTT spool after broker queue pressure, restart and session expiry.", "disposition": "retain", "sensor": "tests"},
   {"path": "harness/mqtt/run.py", "kind": "script", "target": "", "owner": "fleetiq-platform", "class": "harness", "purpose": "Exercise the isolated MQTT subscriber against the pinned disposable broker.", "disposition": "retain", "sensor": "tests"},
   {"path": "scripts/images/locale-proof.mjs", "kind": "script", "target": "", "owner": "fleetiq-platform", "class": "operation", "purpose": "Check OCI layers and application binaries for the reviewed glibc locale decision.", "disposition": "retain"},
   {"path": "scripts/images/tests/vex.test.mjs", "kind": "script", "target": "", "owner": "fleetiq-platform", "class": "harness", "purpose": "Exercise VEX eligibility, runtime mutations and publication refusal.", "disposition": "retain", "sensor": "tests"},

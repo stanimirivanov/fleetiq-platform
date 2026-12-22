@@ -1258,7 +1258,10 @@ dependencies = [
 name = "fleetiq-mqtt"
 version = "0.1.0"
 dependencies = [
+ "fleetiq-test-support",
+ "flume",
  "getrandom 0.4.3",
+ "hegeltest",
  "rcgen",
  "rumqttc-v5-next",
  "tokio",

@@ -179,7 +179,10 @@ checks trusted deployment mappings and exclusive broker grants against
 registered identities and active routes. Deployment supplies the evidence and
 enforces broker policy. The opt-in [MQTT process](../operations/mqtt-ingestion.md)
 checks isolated proposals and durable acceptance before subscriber ACK and
-application receipt. Fenced replay validates origin-backed work independently. This software profile does not qualify physical devices.
+application receipt. Fenced replay validates origin-backed work independently.
+[Recovery drills](mqtt-recovery.md) cover connection ownership, durable
+retries and queue loss. Replay has no guaranteed tenant fairness bound.
+This software profile does not qualify physical devices.
 
 ## WebAssembly protocol components
 

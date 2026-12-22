@@ -21,7 +21,20 @@ use super::*;
 // Synthetic MQTT qualification owns rumqttc-v5-next and Tokio as harness dev dependencies.
 // The synthetic gateway guest owns wasm32-only wit-bindgen for its generated exports.
 // The MQTT adapter owns three normal edges and three loopback TLS test edges.
-const REVIEWED_EXTERNAL_EDGES: usize = 94;
+// Its connection schedules add development-only Hegel and Flume.
+const REVIEWED_EXTERNAL_EDGES: usize = 96;
+
+#[test]
+fn mqtt_schedule_dependencies_stay_test_only() {
+    for name in ["hegeltest", "flume"] {
+        let mut metadata = metadata();
+        dependency_mut(&mut metadata, "fleetiq-mqtt", name).kind = DependencyKind::Normal;
+        assert_violation(
+            check(&metadata),
+            &format!("unapproved external dependency: fleetiq-mqtt -[normal]-> {name}"),
+        );
+    }
+}
 
 #[test]
 fn current_workspace_matches_exact_external_ownership() {

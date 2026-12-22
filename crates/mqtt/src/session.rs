@@ -45,6 +45,17 @@ struct Delivery {
     publish: Publish,
 }
 
+impl Delivery {
+    // timeout_at polls the inner future first. A confirmation that becomes
+    // ready at the deadline must never enqueue a live effect.
+    fn require_live(&self) -> Result<(), Failure> {
+        if Instant::now() >= self.arrival + DEADLINE {
+            return Err(Unavailable);
+        }
+        Ok(())
+    }
+}
+
 struct Link {
     client: AsyncClient,
     control: mpsc::Receiver<Event>,
@@ -61,7 +72,7 @@ pub(super) async fn connect(
     let (client, events) = AsyncClient::builder(options).capacity(1).build();
     let (packets, deliveries) = mpsc::channel(1);
     let (responses, control) = mpsc::channel(2);
-    let mut link = Link {
+    let link = Link {
         client,
         control,
         deliveries,
@@ -71,25 +82,42 @@ pub(super) async fn connect(
         receipts,
         failures,
     } = progress;
-    // Never cancel an individual poll to run a callback. Replacing the epoch
-    // drops both futures, both queues and the client together.
-    tokio::select! {
-        biased;
-        result = poll(events, packets, responses, deliveries, uplink) => result,
-        result = async {
-            timeout(DEADLINE, link.subscribe(uplink)).await.map_err(|_| Unavailable)??;
-            eprintln!("MQTT subscription ready");
-            loop {
-                let delivery = link.deliveries.recv().await.ok_or(Unavailable)?;
-                let deadline = delivery.arrival + DEADLINE;
-                if Instant::now() >= deadline {
-                    return Err(Unavailable);
+    let network = std::pin::pin!(poll(events, packets, responses, deliveries, uplink));
+    link.run(network, handler, uplink, receipt, receipts, failures)
+        .await
+}
+
+#[cfg(test)]
+mod schedules;
+
+impl Link {
+    async fn run(
+        mut self,
+        network: impl Future<Output = Result<(), Failure>>,
+        handler: &impl Handler,
+        uplink: &str,
+        receipt: &str,
+        receipts: &mut VecDeque<Instant>,
+        failures: &mut u8,
+    ) -> Result<(), Failure> {
+        // Never cancel an individual poll to run a callback. Replacing the epoch
+        // drops both futures, both queues and the client together.
+        tokio::select! {
+            biased;
+            result = network => result,
+            result = async {
+                timeout(DEADLINE, self.subscribe(uplink)).await.map_err(|_| Unavailable)??;
+                eprintln!("MQTT subscription ready");
+                loop {
+                    let delivery = self.deliveries.recv().await.ok_or(Unavailable)?;
+                    let deadline = delivery.arrival + DEADLINE;
+                    delivery.require_live()?;
+                    let exchange = self.exchange(handler, uplink, receipt, delivery, receipts);
+                    timeout_at(deadline, exchange).await.map_err(|_| Unavailable)??;
+                    *failures = 0;
                 }
-                let exchange = link.exchange(handler, uplink, receipt, delivery, receipts);
-                timeout_at(deadline, exchange).await.map_err(|_| Unavailable)??;
-                *failures = 0;
-            }
-        } => result,
+            } => result,
+        }
     }
 }
 
@@ -176,6 +204,7 @@ impl Link {
         let confirmation = handler
             .accept(uplink, &delivery.publish.payload, delivery.received)
             .await?;
+        delivery.require_live()?;
         let id = delivery.publish.pkid;
         self.client
             .try_manual_ack(ManualAck::PubAck(PubAck::new(id, None)))
@@ -183,7 +212,9 @@ impl Link {
         if self.control.recv().await != Some(Event::Outgoing(Outgoing::PubAck(id))) {
             return Err(Unavailable);
         }
+        delivery.require_live()?;
         let payload = handler.receipt(confirmation).await?;
+        delivery.require_live()?;
         admit(traffic)?;
         self.client
             .try_publish(receipt, payload.as_slice(), PublishOptions::new(QOS))
@@ -194,6 +225,7 @@ impl Link {
         let Some(Event::Incoming(Incoming::PubAck(ack))) = self.control.recv().await else {
             return Err(Unavailable);
         };
+        delivery.require_live()?;
         if ack.pkid != packet || ack.reason != PubAckReason::Success {
             return Err(Unavailable);
         }

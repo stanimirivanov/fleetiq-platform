@@ -82,6 +82,23 @@ fn shared_test_support_cannot_enter_the_domain_production_graph() {
 }
 
 #[test]
+fn mqtt_schedule_settings_cannot_enter_the_adapter_production_graph() {
+    let mut graph = declared_graph();
+    graph.dependencies.insert(DependencyEdge::new(
+        "fleetiq-mqtt",
+        "fleetiq-test-support",
+        DependencyClass::Normal,
+    ));
+
+    assert_eq!(
+        policy_violations(validate_graph(&graph)),
+        vec![
+            "unapproved dependency from adapter package: fleetiq-mqtt -[normal]-> fleetiq-test-support"
+        ]
+    );
+}
+
+#[test]
 fn unapproved_development_dependency_is_rejected() {
     let mut graph = declared_graph();
     graph.dependencies.insert(DependencyEdge::new(
