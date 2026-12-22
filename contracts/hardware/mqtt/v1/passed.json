@@ -1,0 +1,71 @@
+{
+  "contract": "mqtt-hardware-v1",
+  "plan_sha256": "cc801f134ca342011f1a8cc149d3c0694b3e48aa099a734ab7e7390fcedb2d84",
+  "scope": "synthetic-fixture",
+  "verdict": "passed",
+  "evidence": {
+    "captured": {
+      "started_at": 220,
+      "ended_at": 380,
+      "sha256": "d26de6a89c58864d58f2f328cc61f2c64918a89b6b4b793c2b24b3cbdafc8f6f"
+    }
+  },
+  "connect": {
+    "passed": {
+      "mqtt_matches": "yes",
+      "tls_verified": "yes",
+      "credential_rules": "yes",
+      "topic_restrictions": "yes",
+      "framing_matches": "yes",
+      "batching_matches": "yes",
+      "qos_matches": "yes",
+      "event_identity": "yes"
+    }
+  },
+  "disconnect": {
+    "passed": {
+      "puback": "yes",
+      "probe_receipt": "no",
+      "fleet_receipt": "no",
+      "buffered": "yes",
+      "deletion": "retained",
+      "retried": "yes",
+      "same_key": "yes",
+      "same_bytes": "yes"
+    }
+  },
+  "broker_restart": {
+    "passed": {
+      "puback": "yes",
+      "probe_receipt": "no",
+      "fleet_receipt": "no",
+      "buffered": "yes",
+      "deletion": "retained",
+      "retried": "yes",
+      "same_key": "yes",
+      "same_bytes": "yes"
+    }
+  },
+  "device_reboot": {
+    "passed": {
+      "puback": "yes",
+      "probe_receipt": "no",
+      "fleet_receipt": "no",
+      "buffered": "yes",
+      "deletion": "retained",
+      "retried": "yes",
+      "same_key": "yes",
+      "same_bytes": "yes"
+    }
+  },
+  "receipt_probe": {
+    "passed": {
+      "puback": "yes",
+      "probe_receipt": "yes",
+      "fleet_receipt": "no",
+      "deletion": "probe-receipt"
+    }
+  },
+  "installed": "not-run",
+  "cleanup": "passed"
+}

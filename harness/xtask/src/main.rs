@@ -22,6 +22,15 @@ fn main() -> ExitCode {
             }
         },
         Ok(cli::Command::Repository) => run_repository_check(),
+        Ok(cli::Command::MqttReport {
+            directory,
+            plan,
+            authorization,
+        }) => verification_result(verification::mqtt::run(
+            std::path::Path::new(&directory),
+            &plan,
+            authorization.as_deref(),
+        )),
         Ok(cli::Command::Executables { base }) => {
             let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
             verification_result(executables::check(root, &base))
@@ -193,6 +202,7 @@ fn print_usage() {
          Usage:\n\
            cargo xtask architecture           Verify dependency ownership and inherited lints\n\
            cargo xtask nightly-models SEED   Run bounded property and PostgreSQL replay on Linux\n\
+           cargo xtask mqtt-report DIR PLAN_SHA256 [AUTH_SHA256]  Validate MQTT report on stdin\n\
            cargo xtask repository             Verify documentation and repository policy\n\
            cargo xtask executables --base REV  Verify executable registrations\n\
            cargo xtask migrations --base REV  Protect published migrations\n\
