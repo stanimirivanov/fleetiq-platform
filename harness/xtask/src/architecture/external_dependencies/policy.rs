@@ -69,6 +69,12 @@ pub(super) const PACKAGE_POLICIES: &[ExternalPackagePolicy] = &[
         build: NONE,
     },
     ExternalPackagePolicy {
+        name: "fleetiq-mqtt-gateway",
+        normal: &["wit-bindgen"],
+        development: NONE,
+        build: NONE,
+    },
+    ExternalPackagePolicy {
         name: "fleetiq-custom-protocol-example",
         normal: &["wit-bindgen"],
         development: NONE,

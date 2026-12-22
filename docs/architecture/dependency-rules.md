@@ -32,6 +32,7 @@
 | `fleetiq-postgres` | Adapter | SQLx implementations of persistence and policy ports |
 | `fleetiq-protocol-wasm` | Adapter | Wasmtime component admission and invocation |
 | `fleetiq-server` | Composition root | Process configuration, inbound HTTP, and concrete wiring |
+| `fleetiq-mqtt-gateway` | Adapter | Import-free synthetic gateway v1 payload decoder |
 | `fleetiq-teltonika` | Adapter | Bounded vendor wire parser and import-free Teltonika guest |
 | `fleetiq-custom-protocol-example` | Tooling | Import-free, source-built custom protocol guest and authoring example |
 | `fleetiq-postgres-test-support` | Tooling | Local SQLx fixture timing, consumed only by PostgreSQL and server development dependencies |
@@ -321,9 +322,12 @@ roles.
 
 Owner-approved issue #315 changes workspace unsafe policy from forbid to deny
 solely to permit wit-bindgen's generated canonical ABI exports. Handwritten Rust
-remains denied. Exactly two fixed out-of-line bindings modules have the owner-approved allowance:
+remains denied. The two existing fixed out-of-line bindings modules are
 `examples/custom-protocol/src/component/bindings.rs` and
-`packages/teltonika/src/component/bindings.rs` (issue #321);
+`packages/teltonika/src/component/bindings.rs` (issue #321).
+[Proposed ADR 0169](../adr/0169-isolate-synthetic-gateway-exports.md) adds only
+`packages/mqtt-gateway/src/component/bindings.rs`, subject to owner review.
+
 `cargo xtask architecture` parses Rust attributes with Syn and rejects other
 allow/expect/cfg_attr allowances. The generated file must contain only the
 reviewed generator and export invocations, preventing handwritten unsafe from

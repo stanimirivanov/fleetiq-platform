@@ -19,7 +19,8 @@ use super::*;
 // FizzBee uses serde to reject duplicate evidence fields before conversion.
 // Hosted CI measurements own time for timestamps and regex for fixed log patterns.
 // Synthetic MQTT qualification owns rumqttc-v5-next and Tokio as harness dev dependencies.
-const REVIEWED_EXTERNAL_EDGES: usize = 87;
+// The synthetic gateway guest owns wasm32-only wit-bindgen for its generated exports.
+const REVIEWED_EXTERNAL_EDGES: usize = 88;
 
 #[test]
 fn current_workspace_matches_exact_external_ownership() {

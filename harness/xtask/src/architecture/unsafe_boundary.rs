@@ -5,10 +5,15 @@ use syn::{
     visit::{self, Visit},
 };
 const OWNER: &str = "examples/custom-protocol/src/component.rs";
-const OWNERS: &[&str] = &[OWNER, "packages/teltonika/src/component.rs"];
+const OWNERS: &[&str] = &[
+    OWNER,
+    "packages/teltonika/src/component.rs",
+    "packages/mqtt-gateway/src/component.rs",
+];
 const GENERATED: &[&str] = &[
     "examples/custom-protocol/src/component/bindings.rs",
     "packages/teltonika/src/component/bindings.rs",
+    "packages/mqtt-gateway/src/component/bindings.rs",
 ];
 const GENERATED_ALLOWANCE_REASON: &str = "Generated canonical ABI exports use unsafe, allocate buffers with capacity equal to length, and transfer ownership with mem::forget";
 const GLUE: &str = r#"wit_bindgen::generate!({path:"../../crates/protocol-wasm/wit",world:"identity-protocol-package"});use super::Package;export!(Package);"#;
@@ -162,7 +167,10 @@ pub(super) fn check(root: &Path) -> Result<(), Vec<String>> {
         }
     }
     if count != OWNERS.len() {
-        violations.push("expected exactly two reviewed generated-ABI unsafe allowances".into());
+        violations.push(format!(
+            "expected exactly {} reviewed generated-ABI unsafe allowances",
+            OWNERS.len()
+        ));
     }
     for generated in GENERATED {
         if !fs::read_to_string(root.join(generated)).is_ok_and(|s| compact(&s) == compact(GLUE)) {
@@ -260,6 +268,15 @@ mod tests {
             "#[allow(unsafe_code, clippy::same_length_and_capacity)] mod bindings { unsafe fn bypass() {} }",
         );
     }
+    #[test]
+    fn gateway_allowance_is_limited_to_the_generated_module() {
+        let owner = "packages/mqtt-gateway/src/component.rs";
+        assert_eq!(inspect(owner, ALLOWANCE).unwrap(), 1);
+        assert_allowance_rejected("packages/mqtt-gateway/src/lib.rs", ALLOWANCE);
+        assert_allowance_rejected(owner, &ALLOWANCE.replace("mod bindings;", "mod decoder;"));
+        assert_allowance_rejected(owner, &format!("mod nested {{ {ALLOWANCE} }}"));
+    }
+
     #[test]
     fn generated_boundary_rejects_handwritten_code() {
         assert_eq!(compact(GLUE), compact(&format!("  {GLUE}\n")));

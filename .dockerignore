@@ -8,6 +8,11 @@
 !examples/custom-protocol/
 !examples/custom-protocol/**
 !packages/
+packages/mqtt-gateway/**
+!packages/mqtt-gateway/Cargo.toml
+!packages/mqtt-gateway/src/lib.rs
+!packages/mqtt-gateway/src/component.rs
+!packages/mqtt-gateway/src/component/bindings.rs
 !packages/teltonika/
 !packages/teltonika/**
 !migrations/

@@ -5,6 +5,7 @@
 //! contracts in `fleetiq-protocol-sdk`.
 
 mod framing;
+pub mod mqtt_gateway;
 mod processing_gate;
 mod reply_gate;
 mod session_state;

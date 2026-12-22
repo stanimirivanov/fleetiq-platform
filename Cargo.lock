@@ -1219,6 +1219,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "fleetiq-mqtt-gateway"
+version = "0.1.0"
+dependencies = [
+ "wit-bindgen",
+]
+
+[[package]]
 name = "fleetiq-postgres"
 version = "0.1.0"
 dependencies = [
