@@ -4,7 +4,7 @@ use fleetiq_domain::TenantId;
 use fleetiq_protocol_host::{DeferredReply, StagedReply};
 use fleetiq_telemetry::{AcceptedMessage, AcceptedMessageId};
 
-use crate::{frame_acceptance::ConfirmedAppend, live_session::ConfirmedEnqueue};
+use crate::{frame_acceptance::ConfirmedAppend, live_acceptance::ConfirmedEnqueue};
 
 /// A reply made eligible by ingestion after durable acceptance of a frame.
 ///

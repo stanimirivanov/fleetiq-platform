@@ -105,11 +105,22 @@ after an ambiguous storage failure so the caller can retry without
 reconstruction. Ingestion binds withheld replies to the trusted tenant and
 message identity before storage. On append, the owning operation checks the
 returned immutable content against the candidate and issues a receipt after
-confirming durability. The live turn stages output and reply validation with
+confirming durability.
+
+The trusted caller scopes each live frame to an admitted tenant and device,
+assigns its message ID and supplies a one-shot delivery bound to the originating
+connection generation. The adapter must reject stale generations and never
+redirect a delivery to a replacement connection. The ingestion-owned
+[`accept_live_frame`](../../crates/ingestion/src/live_acceptance.rs) operation
+stages output, successor state and reply validation with
 `PendingReplayWork` before sending eligible leading replies. Its enqueue port
 returns `ReplayWork` after the exact frame and session context are durable,
-including on an exact retry. The turn checks both against the pending work,
-binds accepted provenance to the staged outputs, and issues its receipt.
+including on an exact retry. The operation checks both against the pending work,
+binds accepted provenance to the staged outputs, and issues its private receipt.
+Even an empty reply suffix requires matching tenant and message identity.
+Only then does ingestion invoke the bound callback outside the transaction.
+A failed callback leaves committed work for replay. An uncertain enqueue,
+mismatch or cancellation before confirmation invokes no callback.
 
 Settlement consumes the bound replies and checks the receipt's tenant and
 message identity before returning replies in emission order. Released

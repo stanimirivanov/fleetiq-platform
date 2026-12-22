@@ -4,16 +4,13 @@ use super::{
     LiveExecutor, LiveReplayRepository, LiveReplySink, LiveRoutingRepository, LiveSessionError,
 };
 use crate::{
-    PinnedProtocolSession, ProtocolRoutingService, REPLAY_FRAME_LIMIT, REPLAY_STATE_LIMIT,
-    RegisteredIdentityChannel,
+    PinnedProtocolSession, ProtocolRoutingService, REPLAY_FRAME_LIMIT, RegisteredIdentityChannel,
+    live_acceptance::LIVE_STATE_LIMIT,
 };
 use fleetiq_domain::UnixTimeMillis;
 use fleetiq_protocol_host::SessionState;
-use std::{fmt, num::NonZeroUsize};
-pub(crate) use turn::ConfirmedEnqueue;
+use std::fmt;
 
-/// A live checkpoint must fit the durable replay state budget.
-const LIVE_STATE_LIMIT: NonZeroUsize = NonZeroUsize::new(REPLAY_STATE_LIMIT).unwrap();
 /// Maximum successfully processed frames per connection; reconnect creates new identities.
 const MAX_SESSION_TURNS: u32 = 256;
 /// One framing poll's next action.
