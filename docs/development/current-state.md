@@ -174,8 +174,10 @@ has isolated payload qualification and trusted proposal checks. The
 [MQTT first-receipt store](../operations/protocol-replay.md#mqtt-first-receipt-and-rollout)
 commits the immutable origin, exact frame and stateless replay input together.
 A freshly authorized exact retry recovers the original acceptance even after
-completion. [Authenticated route commissioning](https://github.com/stanimirivanov/fleetiq-platform/issues/729)
-and [live server delivery and receipts](https://github.com/stanimirivanov/fleetiq-platform/issues/730)
+completion. [MQTT commissioning](../operations/protocol-route-commissioning.md#mqtt-gateway-commissioning)
+checks trusted deployment mappings and exclusive broker grants against
+registered identities and active routes. Deployment supplies the evidence and
+enforces broker policy. [Live server delivery and receipts](https://github.com/stanimirivanov/fleetiq-platform/issues/730)
 remain separate work. This software profile does not qualify physical devices.
 
 ## WebAssembly protocol components

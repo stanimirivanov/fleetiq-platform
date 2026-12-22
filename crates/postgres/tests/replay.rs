@@ -685,6 +685,8 @@ async fn replay_work_is_visible_to_retention_protection(pool: PgPool) {
 mod lease_fencing;
 #[path = "replay/mqtt.rs"]
 mod mqtt;
+#[path = "replay/mqtt_commissioning.rs"]
+mod mqtt_commissioning;
 #[path = "replay/mqtt_constraints.rs"]
 mod mqtt_constraints;
 #[path = "replay/mqtt_fixture.rs"]
@@ -693,3 +695,4 @@ mod mqtt_fixture;
 mod mqtt_history;
 #[path = "replay/mqtt_rollback.rs"]
 mod mqtt_rollback;
+mod support;

@@ -193,6 +193,19 @@ async fn protected_upload_admission_and_exact_retries_preserve_identity(pool: Pg
     .await
     .unwrap();
     assert_eq!(
+        app.clone()
+            .oneshot(request(
+                "POST",
+                &format!("{ROOT}/admissions"),
+                br#"{"world":"identity-v1"}"#.to_vec(),
+                "application/json",
+            ))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
         app.oneshot(request("GET", ROOT, vec![], "application/json"))
             .await
             .unwrap()

@@ -84,3 +84,32 @@ pub(super) async fn resolve(pool: &PgPool, tenant: &str) -> MqttBinding {
     })
     .unwrap()
 }
+
+pub(super) async fn overlapping_bindings(pool: &PgPool) -> (MqttBinding, MqttBinding) {
+    let a = binding(pool).await;
+    let artifact = ProtocolArtifact::new(b"replay-fixture-component".to_vec()).unwrap();
+    let release = ProtocolPackageRelease::new(
+        TenantId::new("tenant-b").unwrap(),
+        a.fields().route.release.package().clone(),
+        artifact.digest(),
+        artifact.size_bytes(),
+    );
+    PostgresProtocolPackageCatalog::new(pool.clone())
+        .register(&release)
+        .await
+        .unwrap();
+    let store = PostgresProtocolArtifactStore::new(pool.clone());
+    store.put(&release, &artifact).await.unwrap();
+    store
+        .record(&ProtocolAdmission {
+            release,
+            world: ProtocolAdmissionWorld::Identity,
+            policy_version: PROTOCOL_ADMISSION_POLICY,
+            actor_id: ActorId::new("operator-a").unwrap(),
+            admitted_at: UnixTimeMillis::new(1),
+        })
+        .await
+        .unwrap();
+    let b = provision(pool, "tenant-b").await;
+    (a, b)
+}
