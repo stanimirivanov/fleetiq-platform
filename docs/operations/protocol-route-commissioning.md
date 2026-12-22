@@ -144,6 +144,15 @@ authorization through the operation. Derive the receipt destination solely
 from the binding. Missing proof, a suspended tenant, a mismatched or ambiguous
 claim, a retired route or a revoked credential must yield no success.
 
+Treat `MqttAuthorizationError::Unavailable` as a route repository outage.
+Withhold subscriber ACK and receipt, close and resume with the
+[v1 retry limits](../../contracts/mqtt/v1/README.md). A failed refresh
+disables all paths. After an outage, retry unchanged mappings and grants
+with fresh evidence and resolve new candidates before resuming traffic.
+`Denied` means missing or invalid authorization evidence. Isolate the route
+unless the delivery is positively classified for safe rejection. Never
+expose repository errors or identifiers in diagnostics.
+
 On revocation, reassignment, route change or rollback, fence both directions
 at the broker and stop new work. Drain outstanding authorizations before
 replacing the mapping. Discard old callbacks and pending receipts across

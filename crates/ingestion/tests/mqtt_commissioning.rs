@@ -7,18 +7,18 @@ use fleetiq_ingestion::{
     ProtocolArtifact, ProtocolChannelId, ProtocolDeviceRoute, ProtocolPackageRelease,
     ProtocolRouteCommand, ProtocolRouteSelection, ProtocolRouteWrite, ProtocolRoutingRepository,
     ProtocolRoutingService, ProtocolSessionRoute, RegisteredIdentityChannel,
-    mqtt::{MqttCommissioning, MqttDelivery, MqttExclusiveGrant},
+    mqtt::{MqttAuthorizationError, MqttCommissioning, MqttDelivery, MqttExclusiveGrant},
 };
 use fleetiq_protocol_sdk::DeviceIdentityClaim;
 use fleetiq_telemetry::{ProtocolPackageId, ProtocolPackageRef, ProtocolPackageVersion};
-use std::{convert::Infallible, future::ready};
+use std::{future::ready, io};
 
 const TOPIC: &str = "fiq/v1/t/a/c/b/d/c/g/g1/up";
 const RECEIPT: &str = "fiq/v1/t/a/c/b/d/c/g/g1/receipt";
-struct Routes(ProtocolSessionRoute);
+struct Routes(Result<Option<ProtocolSessionRoute>, &'static str>);
 
 impl ProtocolRoutingRepository for Routes {
-    type Error = Infallible;
+    type Error = io::Error;
     fn find(
         &self,
         _: &TenantId,
@@ -40,9 +40,11 @@ impl ProtocolRoutingRepository for Routes {
     ) -> impl Future<Output = Result<Option<ProtocolSessionRoute>, Self::Error>> + Send {
         assert_eq!(channel.authority.as_ref().unwrap().as_str(), "issuer");
         assert_eq!((claim.kind(), claim.value()), ("gateway", "gw01"));
-        let mut snapshot = self.0.clone();
-        snapshot.route.channel_id = channel.channel_id.clone();
-        ready(Ok(Some(snapshot)))
+        let mut result = self.0.clone().map_err(io::Error::other);
+        if let Ok(Some(snapshot)) = &mut result {
+            snapshot.route.channel_id = channel.channel_id.clone();
+        }
+        ready(result)
     }
 }
 
@@ -101,7 +103,7 @@ fn grant() -> MqttExclusiveGrant {
 #[tokio::test]
 async fn requires_independent_current_exclusive_ownership() {
     let fields = mapping();
-    let routing = ProtocolRoutingService::new(Routes(fields.route.clone()));
+    let routing = ProtocolRoutingService::new(Routes(Ok(Some(fields.route.clone()))));
     let binding = MqttBinding::try_from(fields).unwrap();
     let mut registry = MqttCommissioning::new("private".into(), vec![]).unwrap();
     assert!(
@@ -130,17 +132,107 @@ fn delivery(fields: &MqttBindingFields) -> MqttDelivery<'_> {
     }
 }
 
-#[tokio::test]
-async fn rejects_untrusted_delivery_scope_and_properties() {
+async fn commissioned() -> (
+    MqttCommissioning,
+    ProtocolRoutingService<Routes>,
+    MqttBinding,
+) {
     let fields = mapping();
-    let routing = ProtocolRoutingService::new(Routes(fields.route.clone()));
-    let binding = MqttBinding::try_from(fields.clone()).unwrap();
+    let routing = ProtocolRoutingService::new(Routes(Ok(Some(fields.route.clone()))));
+    let binding = MqttBinding::try_from(fields).unwrap();
     let mut registry = MqttCommissioning::new("private".into(), vec![]).unwrap();
     registry
         .commission(&routing, vec![binding.clone()], vec![grant()])
         .await
         .unwrap();
-    let good = delivery(&fields);
+    (registry, routing, binding)
+}
+
+#[tokio::test]
+async fn route_failure_is_distinct_from_missing_authorization() {
+    let (mut registry, routing, binding) = commissioned().await;
+    let good = delivery(binding.fields());
+    let candidate = registry.resolve(&routing, good).await.unwrap();
+    let claim = DeviceIdentityClaim::new("gateway".into(), "gw01".into()).unwrap();
+    let outage = ProtocolRoutingService::new(Routes(Err("secret-storage-detail")));
+    let absent = ProtocolRoutingService::new(Routes(Ok(None)));
+    let unavailable = registry.resolve(&outage, good).await.unwrap_err();
+    let denied = registry.resolve(&absent, good).await.unwrap_err();
+    assert_eq!(unavailable, MqttAuthorizationError::Unavailable);
+    assert_eq!(denied, MqttAuthorizationError::Denied);
+    for (service, expected) in [(&outage, unavailable), (&absent, denied)] {
+        assert_eq!(
+            registry
+                .authorize(service, &candidate, &claim)
+                .await
+                .unwrap_err(),
+            expected
+        );
+        assert!(!format!("{expected:?} {expected}").contains("secret-storage-detail"));
+    }
+    assert_eq!(
+        registry
+            .commission(&outage, vec![binding.clone()], vec![grant()])
+            .await,
+        Err(unavailable)
+    );
+    assert!(registry.resolve(&routing, good).await.is_err());
+    assert!(
+        registry
+            .authorize(&routing, &candidate, &claim)
+            .await
+            .is_err()
+    );
+    registry
+        .commission(&routing, vec![binding.clone()], vec![grant()])
+        .await
+        .unwrap();
+    assert!(
+        registry
+            .authorize(&routing, &candidate, &claim)
+            .await
+            .is_err()
+    );
+    registry.resolve(&routing, good).await.unwrap();
+    assert_eq!(
+        registry
+            .commission(&absent, vec![binding.clone()], vec![grant()])
+            .await,
+        Err(denied)
+    );
+    assert!(registry.resolve(&routing, good).await.is_err());
+    assert_eq!(
+        registry
+            .commission(&routing, vec![binding], vec![grant()])
+            .await,
+        Err(denied)
+    );
+}
+
+#[tokio::test]
+async fn revocation_during_an_outage_retires_the_suspended_path() {
+    let (mut registry, routing, binding) = commissioned().await;
+    let outage = ProtocolRoutingService::new(Routes(Err("secret-storage-detail")));
+    assert_eq!(
+        registry
+            .commission(&outage, vec![binding.clone()], vec![grant()])
+            .await,
+        Err(MqttAuthorizationError::Unavailable)
+    );
+    registry.revoke();
+    assert_eq!(
+        registry
+            .commission(&routing, vec![binding], vec![grant()])
+            .await,
+        Err(MqttAuthorizationError::Denied)
+    );
+}
+
+#[tokio::test]
+async fn rejects_untrusted_delivery_scope_and_properties() {
+    let (registry, routing, binding) = commissioned().await;
+    let fields = binding.fields();
+    let good = delivery(fields);
     let tenant = TenantId::new("other").unwrap();
     let channel = ProtocolChannelId::new("other").unwrap();
     for bad in [
@@ -189,14 +281,8 @@ async fn rejects_untrusted_delivery_scope_and_properties() {
 
 #[tokio::test]
 async fn only_current_scoped_deliveries_with_exact_claims_can_route_receipts() {
-    let fields = mapping();
-    let routing = ProtocolRoutingService::new(Routes(fields.route.clone()));
-    let binding = MqttBinding::try_from(fields.clone()).unwrap();
-    let mut registry = MqttCommissioning::new("private".into(), vec![]).unwrap();
-    registry
-        .commission(&routing, vec![binding.clone()], vec![grant()])
-        .await
-        .unwrap();
+    let (mut registry, routing, binding) = commissioned().await;
+    let fields = binding.fields().clone();
     let good = delivery(&fields);
     let candidate = registry.resolve(&routing, good).await.unwrap();
     assert_eq!(candidate.binding().fields(), &fields);
@@ -296,7 +382,7 @@ fn conflicting_grants(
 #[tokio::test]
 async fn verifies_the_entire_broker_before_selecting_an_adapter() {
     let a = mapping();
-    let routing = ProtocolRoutingService::new(Routes(a.route.clone()));
+    let routing = ProtocolRoutingService::new(Routes(Ok(Some(a.route.clone()))));
     let mut b = a.clone();
     b.route.route.channel_id = ProtocolChannelId::new("other").unwrap();
     b.uplink = "fiq/v1/t/a/c/z/d/c/g/g1/up".into();
@@ -366,7 +452,7 @@ async fn verifies_the_entire_broker_before_selecting_an_adapter() {
 #[tokio::test]
 async fn withdrawn_or_divergent_broker_evidence_disables_the_mapping() {
     let a = mapping();
-    let routing = ProtocolRoutingService::new(Routes(a.route.clone()));
+    let routing = ProtocolRoutingService::new(Routes(Ok(Some(a.route.clone()))));
     let binding = MqttBinding::try_from(a.clone()).unwrap();
     for bad in [
         MqttExclusiveGrant {
@@ -426,7 +512,7 @@ async fn withdrawn_or_divergent_broker_evidence_disables_the_mapping() {
 #[tokio::test]
 async fn matching_replacement_grants_cannot_reassign_an_existing_path() {
     let a = mapping();
-    let routing = ProtocolRoutingService::new(Routes(a.route.clone()));
+    let routing = ProtocolRoutingService::new(Routes(Ok(Some(a.route.clone()))));
     let mut registry = MqttCommissioning::new("private".into(), vec![]).unwrap();
     registry
         .commission(

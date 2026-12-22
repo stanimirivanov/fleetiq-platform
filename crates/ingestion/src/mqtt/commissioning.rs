@@ -7,16 +7,26 @@ use std::{
     sync::Arc,
 };
 
-/// Deliberately opaque even for storage failure or absent registration.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct MqttDenied;
+use MqttAuthorizationError::{Denied, Unavailable};
 
-impl fmt::Display for MqttDenied {
+/// Redacted host decision. Neither outcome permits a receipt.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MqttAuthorizationError {
+    /// Missing, stale or invalid authorization evidence.
+    Denied,
+    /// Route lookup failed. Withhold subscriber ACK, close and resume.
+    Unavailable,
+}
+
+impl fmt::Display for MqttAuthorizationError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("MQTT authorization denied")
+        f.write_str(match self {
+            Denied => "MQTT authorization denied",
+            Unavailable => "MQTT authorization unavailable",
+        })
     }
 }
-impl std::error::Error for MqttDenied {}
+impl std::error::Error for MqttAuthorizationError {}
 
 /// Independent broker administrator evidence of effective, exclusive rights.
 /// Supply all grants for the trust domain, including restored sessions. Never
@@ -57,24 +67,24 @@ impl Entry {
     async fn check<R: ProtocolRoutingRepository>(
         &self,
         routing: &ProtocolRoutingService<R>,
-    ) -> Result<(), MqttDenied> {
+    ) -> Result<(), MqttAuthorizationError> {
         let fields = self.binding.fields();
         let route = &fields.route.route;
         let channel = RegisteredIdentityChannel {
             tenant_id: route.tenant_id.clone(),
             channel_id: route.channel_id.clone(),
             authority: Some(fields.authority.clone()),
-            selection: route.selection.clone().ok_or(MqttDenied)?,
+            selection: route.selection.clone().ok_or(Denied)?,
         };
         let claim = DeviceIdentityClaim::new("gateway".into(), fields.identifier.clone())
-            .map_err(|_| MqttDenied)?;
+            .map_err(|_| Denied)?;
         let current = routing
             .resolve(channel, claim)
             .await
-            .map_err(|_| MqttDenied)?
-            .ok_or(MqttDenied)?;
+            .map_err(|_| Unavailable)?
+            .ok_or(Denied)?;
         if current.snapshot() != &fields.route {
-            return Err(MqttDenied);
+            return Err(Denied);
         }
         Ok(())
     }
@@ -87,6 +97,8 @@ pub struct MqttCommissioning {
     broker: String,
     retired: HashSet<String>,
     active: HashMap<String, Arc<Entry>>,
+    // Inactive comparison evidence only. These topics remain in retired.
+    suspended: HashMap<String, Arc<Entry>>,
 }
 
 impl fmt::Debug for MqttCommissioning {
@@ -100,20 +112,25 @@ impl MqttCommissioning {
     /// The deployment must preserve that history across process restarts.
     /// # Errors
     /// Denies malformed configuration.
-    pub fn new(broker: String, retired_uplinks: Vec<String>) -> Result<Self, MqttDenied> {
+    pub fn new(
+        broker: String,
+        retired_uplinks: Vec<String>,
+    ) -> Result<Self, MqttAuthorizationError> {
         if !valid_label(&broker) || retired_uplinks.iter().any(|topic| !valid_uplink(topic)) {
-            return Err(MqttDenied);
+            return Err(Denied);
         }
         Ok(Self {
             broker,
             retired: retired_uplinks.into_iter().collect(),
             active: HashMap::new(),
+            suspended: HashMap::new(),
         })
     }
 
     /// Disable every path. Fence publishers externally before taking exclusive
     /// access and persist the retired paths before restarting the host.
     pub fn revoke(&mut self) {
+        self.suspended.clear();
         self.retired
             .extend(self.active.drain().map(|(topic, _)| topic));
     }
@@ -122,16 +139,21 @@ impl MqttCommissioning {
     /// A failed or cancelled refresh leaves the registry disabled.
     /// # Errors
     /// Rejects missing or divergent evidence and ineligible registered routes.
+    /// Reports unavailable when route lookup fails.
     pub async fn commission<R: ProtocolRoutingRepository>(
         &mut self,
         routing: &ProtocolRoutingService<R>,
         mappings: Vec<MqttBinding>,
         evidence: Vec<MqttExclusiveGrant>,
-    ) -> Result<(), MqttDenied> {
-        let previous = std::mem::take(&mut self.active);
+    ) -> Result<(), MqttAuthorizationError> {
+        let previous = if self.active.is_empty() {
+            std::mem::take(&mut self.suspended)
+        } else {
+            std::mem::take(&mut self.active)
+        };
         self.retired.extend(previous.keys().cloned());
         if mappings.is_empty() || mappings.len() != evidence.len() {
-            return Err(MqttDenied);
+            return Err(Denied);
         }
         // The v1 pilot has one gateway and one dedicated adapter per tenant/channel.
         // Check the whole domain before filtering to any subscriber's view.
@@ -146,13 +168,13 @@ impl MqttCommissioning {
                 || !clients.insert(&grant.client_id)
                 || !clients.insert(&grant.adapter_client_id)
             {
-                return Err(MqttDenied);
+                return Err(Denied);
             }
         }
         for mapping in &mappings {
             let route = &mapping.fields().route.route;
             if !channels.insert((route.tenant_id.as_str(), route.channel_id.as_str())) {
-                return Err(MqttDenied);
+                return Err(Denied);
             }
         }
         let mut grants: HashMap<_, _> = evidence
@@ -163,26 +185,35 @@ impl MqttCommissioning {
         for binding in mappings {
             let fields = binding.fields();
             let topic = fields.uplink.clone();
-            let grant = grants.remove(&topic).ok_or(MqttDenied)?;
+            let grant = grants.remove(&topic).ok_or(Denied)?;
             if !grant.active
                 || fields.broker != self.broker
                 || grant.broker != self.broker
                 || grant.principal != fields.principal
                 || grant.client_id != fields.client_id
-                || grant.receipt
-                    != format!("{}/receipt", topic.strip_suffix("/up").ok_or(MqttDenied)?)
+                || grant.receipt != format!("{}/receipt", topic.strip_suffix("/up").ok_or(Denied)?)
                 || (self.retired.contains(&topic)
                     && !previous
                         .get(&topic)
                         .is_some_and(|old| old.binding.fields() == fields && old.grant == grant))
             {
-                return Err(MqttDenied);
+                return Err(Denied);
             }
             let entry = Entry { binding, grant };
             next.insert(topic, Arc::new(entry));
         }
         for entry in next.values() {
-            entry.check(routing).await?;
+            if let Err(error) = entry.check(routing).await {
+                // Existing topics already passed exact binding and grant equality.
+                // Preserve retry evidence only for an unchanged deployment.
+                if error == Unavailable
+                    && previous.len() == next.len()
+                    && previous.keys().all(|topic| next.contains_key(topic))
+                {
+                    self.suspended = previous;
+                }
+                return Err(error);
+            }
         }
         self.retired.retain(|topic| !next.contains_key(topic));
         self.active = next;
@@ -253,12 +284,13 @@ impl MqttCommissioning {
     /// Select a decoder only under the current broker, adapter and route scope.
     /// # Errors
     /// Denies unsupported metadata or any missing, stale or foreign evidence.
+    /// Reports unavailable when route lookup fails.
     pub async fn resolve<R: ProtocolRoutingRepository>(
         &self,
         routing: &ProtocolRoutingService<R>,
         delivery: MqttDelivery<'_>,
-    ) -> Result<MqttCandidate, MqttDenied> {
-        let entry = self.active.get(delivery.topic).ok_or(MqttDenied)?;
+    ) -> Result<MqttCandidate, MqttAuthorizationError> {
+        let entry = self.active.get(delivery.topic).ok_or(Denied)?;
         let route = &entry.binding.fields().route.route;
         if delivery.broker != self.broker
             || delivery.adapter_principal != entry.grant.adapter_principal
@@ -269,7 +301,7 @@ impl MqttCommissioning {
             || delivery.retained
             || delivery.has_properties
         {
-            return Err(MqttDenied);
+            return Err(Denied);
         }
         entry.check(routing).await?;
         Ok(MqttCandidate(Arc::clone(entry)))
@@ -279,20 +311,21 @@ impl MqttCommissioning {
     /// immediately before each live effect, including on an exact retry.
     /// # Errors
     /// Denies stale candidates, changed eligibility or mismatched claims.
+    /// Reports unavailable when route lookup fails.
     pub async fn authorize<R: ProtocolRoutingRepository>(
         &self,
         routing: &ProtocolRoutingService<R>,
         candidate: &MqttCandidate,
         claim: &DeviceIdentityClaim,
-    ) -> Result<MqttAuthorization<'_>, MqttDenied> {
+    ) -> Result<MqttAuthorization<'_>, MqttAuthorizationError> {
         let fields = candidate.binding().fields();
-        let entry = self.active.get(&fields.uplink).ok_or(MqttDenied)?;
+        let entry = self.active.get(&fields.uplink).ok_or(Denied)?;
         // Allocation identity also fences a reload of byte-identical settings.
         if !Arc::ptr_eq(entry, &candidate.0)
             || claim.kind() != "gateway"
             || claim.value() != fields.identifier
         {
-            return Err(MqttDenied);
+            return Err(Denied);
         }
         entry.check(routing).await?;
         Ok(MqttAuthorization(entry))

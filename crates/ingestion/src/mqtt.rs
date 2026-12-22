@@ -2,7 +2,7 @@
 mod commissioning;
 use crate::InvalidReplay;
 pub use commissioning::{
-    MqttAuthorization, MqttCandidate, MqttCommissioning, MqttDelivery, MqttDenied,
+    MqttAuthorization, MqttAuthorizationError, MqttCandidate, MqttCommissioning, MqttDelivery,
     MqttExclusiveGrant,
 };
 use fleetiq_domain::{AssetId, TenantId};
