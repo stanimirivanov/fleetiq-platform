@@ -45,6 +45,8 @@ impl ProcessingEvidence {
 /// Safe metadata for one accepted message. Opaque bytes and values are deliberately absent.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DiagnosticFrame {
+    /// An immutable MQTT origin accompanies this accepted message.
+    pub mqtt_origin: bool,
     /// Stable accepted-message identity within the authorized tenant.
     pub message_id: String,
     /// Exact decoder identity, not a current/floating selection.
@@ -70,9 +72,75 @@ pub struct ObservedSource {
     /// Source signal reported by the decoder.
     pub signal_id: String,
 }
+/// State observed by the commissioned adapter on its own broker connection.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MqttConnectionState {
+    /// Attempt started, without a confirmed broker connection.
+    Connecting,
+    /// Broker acknowledged the connection, without a confirmed subscription.
+    Connected,
+    /// Exact subscription granted for this connection.
+    Subscribed,
+    /// The adapter ended this attempt, including clean shutdown.
+    Disconnected,
+}
+
+/// Last subscriber observation. Neither the publisher nor a Will can supply it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct MqttConnectionEvidence {
+    generation: i64,
+    state: MqttConnectionState,
+    observed_at_ms: i64,
+    expires_at_ms: i64,
+}
+
+impl MqttConnectionEvidence {
+    /// Returns no evidence for a nonpositive generation or unrepresentable expiry.
+    #[must_use]
+    pub fn new(generation: i64, state: MqttConnectionState, observed_at_ms: i64) -> Option<Self> {
+        if generation <= 0 {
+            return None;
+        }
+        Some(Self {
+            generation,
+            state,
+            observed_at_ms,
+            expires_at_ms: observed_at_ms.checked_add(60_000)?,
+        })
+    }
+
+    /// Increasing attempt number within one tenant and communication device.
+    pub const fn generation(&self) -> i64 {
+        self.generation
+    }
+
+    /// Historical state, even if the observation has since expired.
+    pub const fn state(&self) -> MqttConnectionState {
+        self.state
+    }
+
+    /// Database observation time in Unix milliseconds.
+    pub const fn observed_at_ms(&self) -> i64 {
+        self.observed_at_ms
+    }
+
+    /// Exclusive upper freshness bound in Unix milliseconds.
+    pub const fn expires_at_ms(&self) -> i64 {
+        self.expires_at_ms
+    }
+
+    /// Rejects future observations as well as expired evidence.
+    #[must_use]
+    pub const fn is_fresh(&self, now_ms: i64) -> bool {
+        self.observed_at_ms <= now_ms && now_ms < self.expires_at_ms
+    }
+}
+
 /// Consistent bounded snapshot; truncation flags describe coverage, not health.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct IngestionDiagnostics {
+    /// Latest adapter observation for this device, independent of receipt history.
+    pub mqtt: Option<MqttConnectionEvidence>,
     /// Database transaction timestamp in Unix milliseconds.
     pub observed_at_ms: i64,
     /// Newest by receipt timestamp then message identity, at most 64 entries.
@@ -130,6 +198,19 @@ impl<R: IngestionDiagnosticsRepository> IngestionDiagnosticsService<R> {
 #[cfg(test)]
 mod tests {
     use super::ProcessingEvidence as E;
+
+    #[test]
+    fn mqtt_evidence_requires_a_positive_generation_and_representable_expiry() {
+        use super::{MqttConnectionEvidence as Evidence, MqttConnectionState::Subscribed};
+        assert_eq!(Evidence::new(0, Subscribed, 0), None);
+        assert_eq!(Evidence::new(-1, Subscribed, 0), None);
+        assert_eq!(Evidence::new(1, Subscribed, i64::MAX - 59_999), None);
+        let last = Evidence::new(1, Subscribed, i64::MAX - 60_000).unwrap();
+        assert_eq!(last.expires_at_ms(), i64::MAX);
+        assert!(last.is_fresh(i64::MAX - 1));
+        assert!(!last.is_fresh(i64::MAX));
+    }
+
     #[test]
     fn silence_is_not_failure_and_expiry_is_not_poison_or_liveness() {
         assert_eq!(E::classify(false, None, None, 100), E::Accepted);

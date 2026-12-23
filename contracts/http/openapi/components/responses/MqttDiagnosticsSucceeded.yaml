@@ -1,0 +1,31 @@
+description: Bounded ingestion evidence and a separate adapter observation for the selected device.
+headers:
+  Cache-Control:
+    $ref: ../headers/cache-control.yaml
+content:
+  application/json:
+    schema:
+      $ref: ../schemas/MqttDiagnostics.yaml
+    example:
+      adapter:
+        observer: adapter
+        scope: subscriber_to_broker
+        generation: '7'
+        state: subscribed
+        observed_at_ms: 1000
+        expires_at_ms: 61000
+        fresh: false
+      mqtt_message_ids: []
+      ingestion:
+        observed_at_ms: 61000
+        connection_liveness: not_observed
+        worker_liveness: not_observed
+        coverage:
+          frame_limit: 64
+          output_limit_per_frame: 64
+          source_limit: 128
+          frames_truncated: false
+          observations_truncated: false
+          sources_truncated: false
+        frames: []
+        sources: []

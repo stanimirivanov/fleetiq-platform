@@ -1,0 +1,21 @@
+type: object
+additionalProperties: false
+required: [ingestion, mqtt_message_ids, adapter]
+properties:
+  ingestion:
+    $ref: ./IngestionDiagnostics.yaml
+  mqtt_message_ids:
+    type: array
+    maxItems: 64
+    uniqueItems: true
+    description: >-
+      Host message IDs with durable MQTT origins, in sampled frame order.
+      Subject to ingestion.coverage.frames_truncated. An empty sample cannot establish inactivity.
+    items:
+      type: string
+      pattern: '^mqtt\.v1\.[0-9a-f]{64}$'
+  adapter:
+    description: Last adapter observation for this tenant and device, or null when absent.
+    oneOf:
+    - $ref: ./MqttAdapterObservation.yaml
+    - type: 'null'

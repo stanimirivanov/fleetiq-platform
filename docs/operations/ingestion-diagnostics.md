@@ -46,6 +46,47 @@ Neither worker heartbeat nor socket tracking is collected by this API;
 No traffic cannot distinguish idle, disconnected and never-connected devices.
 No endpoint exposes raw payload, opaque state or telemetry values.
 
+## MQTT adapter evidence
+
+For the single-gateway pilot, append `/mqtt` to the diagnostic URL. Use the same
+tenant and device with current `protocol.manage`. The `ingestion` object is the
+original all-transport snapshot. The additional fields share its database clock
+and transaction. The original route and both `not_observed` fields are unchanged.
+
+1. Check `adapter`. Null means no observation. If `fresh` is false, treat current
+   broker connectivity and readiness as unknown. Compare the database snapshot
+   time `ingestion.observed_at_ms` with the adapter observation and its exclusive
+   expiry, 60 seconds later. Future observations are also untrusted. A stored
+   response cannot establish continuing readiness after expiry.
+2. For fresh evidence, `connecting` records an attempt, `connected` records broker
+   acknowledgement and `subscribed` records the exact subscription grant.
+   `disconnected` closes the adapter attempt, including clean shutdown. A crash
+   can leave the last state in place until expiry. Compare decimal `generation`
+   values as integers within this tenant and device. A reconnect starts a new
+   attempt and requires a new subscription grant. This counter is independent
+   of route revisions and topic generations.
+3. Match `mqtt_message_ids` to `ingestion.frames[].message_id`. These host IDs
+   identify sampled durable MQTT receipts via origin records. An empty list
+   can result from truncation. Check `processing` separately. For instance, a
+   fresh subscription with an expired replay lease calls for a worker check.
+   Neither a receipt nor replay progress refreshes the adapter observation.
+
+Only the subscriber observes its own broker hop. A keepalive response on that
+hop says nothing about a gateway connection. A Last Will is publisher-controlled
+and can be delayed or absent. Neither can establish device or asset health.
+There is no trusted broker-side publisher observer in this pilot. Do not infer
+online or offline status, even after a clean adapter disconnect.
+
+Before starting the new binaries, drain checked runtimes, apply migration 0061
+and grant the HTTP reader SELECT on `ingestion.mqtt_subscriber_evidence` and
+SELECT on columns `tenant_id` and `message_id` of `ingestion.mqtt_origins`.
+Both routes share these reads. The snapshot performs one tenant/device key
+lookup and checks origins for at most 65 receipts including the truncation
+sentinel. Only sampled IDs are returned. No backfill is needed.
+Follow the [adapter rollout](mqtt-ingestion.md#install-and-authorize) for writer
+permissions. For recovery, fence writers and restore a matched application
+and schema ledger. Retain the generation counter across restarts.
+
 ## Coverage and database cost
 
 The read-only repeatable transaction binds device existence, database clock,

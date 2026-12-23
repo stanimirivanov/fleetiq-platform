@@ -140,12 +140,13 @@ impl Deployment {
             session_dir: self.session_dir,
         };
         registry
-            .commission(&routing, vec![binding], vec![self.grant.into()])
+            .commission(&routing, vec![binding.clone()], vec![self.grant.into()])
             .await
             .map_err(authorization)?;
         Ok((
             config,
             Gateway {
+                binding,
                 routing,
                 registry,
                 tenant,

@@ -98,6 +98,14 @@ const OPERATIONS: &[PublishedOperation] = &[
         snapshot: false,
     },
     PublishedOperation {
+        path: "/api/v1/tenants/{tenant_id}/assets/{asset_id}/ingestion-diagnostics/mqtt",
+        id: "getDeviceMqttDiagnostics",
+        post_id: None,
+        protected: true,
+        can_be_missing: true,
+        snapshot: false,
+    },
+    PublishedOperation {
         path: "/api/v1/me/tenants",
         id: "listOperatorTenants",
         post_id: None,

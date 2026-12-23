@@ -80,6 +80,7 @@ impl Peer {
                 requests,
             },
             Link {
+                evidence: watch::channel(None).0,
                 client,
                 control: responses,
                 deliveries,
@@ -260,4 +261,45 @@ fn only_live_confirmations_authorize_one_ack_then_one_receipt(tc: TestCase) {
             let old = epoch(cut, id, delay, None).await;
             epoch(Cut::Complete, id, delay, Some(&old)).await;
         });
+}
+
+#[tokio::test(start_paused = true)]
+async fn only_one_reply_per_ping_can_refresh_a_grant_and_refreshes_are_throttled() {
+    let (evidence, mut updates) = watch::channel(Some((Observation::Subscribed, Instant::now())));
+    let (packets, _deliveries) = mpsc::channel(1);
+    let (responses, _control) = mpsc::channel(2);
+    let (send, mut events) = mpsc::channel(1);
+    let mut traffic = VecDeque::new();
+    let mut network = std::pin::pin!(poll(
+        async || Ok(events.recv().await.unwrap()),
+        packets,
+        responses,
+        &mut traffic,
+        UP,
+        evidence
+    ));
+    let mut step = |event| {
+        send.try_send(event).unwrap();
+        assert!(
+            network
+                .as_mut()
+                .poll(&mut Context::from_waker(Waker::noop()))
+                .is_pending()
+        );
+        let changed = updates.has_changed().unwrap();
+        updates.borrow_and_update();
+        changed
+    };
+    let request = || Event::Outgoing(Outgoing::PingReq);
+    let reply = || Event::Incoming(Incoming::PingResp);
+    advance(Duration::from_secs(10)).await;
+    assert!(!step(reply()));
+    assert!(!step(request()));
+    assert!(step(reply()));
+    assert!(!step(request()));
+    assert!(!step(reply()));
+    advance(Duration::from_secs(10)).await;
+    assert!(!step(reply()));
+    assert!(!step(request()));
+    assert!(step(reply()));
 }

@@ -4,18 +4,20 @@ mod config;
 use crate::tcp_ingestion::executor::{IsolatedLive, installed_worker};
 use fleetiq_domain::{TenantId, UnixTimeMillis};
 use fleetiq_ingestion::{
-    LiveExecutionFailure, ProtocolChannelId, ProtocolRoutingService,
+    LiveExecutionFailure, MqttBinding, MqttConnectionState, ProtocolChannelId,
+    ProtocolRoutingService,
     mqtt::{MqttAuthorizationError, MqttCandidate, MqttCommissioning, MqttDelivery},
 };
-use fleetiq_mqtt::{Failure, Handler};
+use fleetiq_mqtt::{Failure, Handler, Observation};
 use fleetiq_postgres::{
-    PostgresProtocolRoutingRepository, PostgresReplayError, PostgresReplayRepository,
+    MqttConnection, PostgresIngestionDiagnostics, PostgresProtocolRoutingRepository,
+    PostgresReplayError, PostgresReplayRepository,
 };
 use fleetiq_protocol_sdk::DeviceIdentityClaim;
 use sha2::{Digest, Sha256};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use tokio::time::timeout;
+use tokio::time::{Instant, timeout, timeout_at};
 
 type Routing = ProtocolRoutingService<PostgresProtocolRoutingRepository>;
 
@@ -50,30 +52,56 @@ pub async fn run_mqtt_ingestion() -> Result<(), Failure> {
         let (config, gateway) = deployment.commission(routing).await?;
         let handler = Subscriber {
             gateway,
+            diagnostics: PostgresIngestionDiagnostics::new(pool.clone()),
+            connection: None,
             execution: execution.clone(),
             replay: PostgresReplayRepository::new(pool.clone()),
         };
         Ok::<_, Failure>((config, handler))
     };
-    let serve = tokio::select! {
-        biased;
-        () = crate::runtime::shutdown_signal() => Ok(()),
-        result = async {
-            let (config, handler) = timeout(Duration::from_secs(5), startup)
-                .await.map_err(|_| Failure::Unavailable)??;
-            Box::pin(fleetiq_mqtt::run(config, handler, std::future::pending())).await
-        } => result,
-    };
-    timeout(Duration::from_secs(5), async {
+    lifecycle(startup, crate::runtime::shutdown_signal(), async {
         execution.drain().await;
         pool.close().await;
     })
     .await
-    .map_err(|_| Failure::Unavailable)?;
+}
+
+async fn lifecycle(
+    startup: impl Future<Output = Result<(fleetiq_mqtt::Config, impl Handler), Failure>>,
+    signal: impl Future<Output = ()>,
+    cleanup: impl Future<Output = ()>,
+) -> Result<(), Failure> {
+    const BUDGET: Duration = Duration::from_secs(5);
+    // The transport records disconnect evidence before returning. Start the
+    // budget at signal delivery so that write also consumes cleanup time.
+    let mut deadline = None;
+    let serve = {
+        let mut shutdown = std::pin::pin!(async {
+            signal.await;
+            deadline = Some(Instant::now() + BUDGET);
+        });
+        let ready = tokio::select! {
+            biased;
+            () = &mut shutdown => None,
+            result = timeout(Duration::from_secs(5), startup) => Some(result),
+        };
+        match ready {
+            Some(Ok(Ok((config, handler)))) => {
+                Box::pin(fleetiq_mqtt::run(config, handler, shutdown)).await
+            }
+            Some(Ok(Err(error))) => Err(error),
+            Some(Err(_)) => Err(Failure::Unavailable),
+            None => Ok(()),
+        }
+    };
+    timeout_at(deadline.unwrap_or_else(|| Instant::now() + BUDGET), cleanup)
+        .await
+        .map_err(|_| Failure::Unavailable)?;
     serve
 }
 
 struct Gateway {
+    binding: MqttBinding,
     routing: Routing,
     registry: MqttCommissioning,
     broker: String,
@@ -84,6 +112,8 @@ struct Gateway {
 }
 
 struct Subscriber {
+    diagnostics: PostgresIngestionDiagnostics,
+    connection: Option<MqttConnection>,
     gateway: Gateway,
     execution: IsolatedLive,
     replay: PostgresReplayRepository,
@@ -106,6 +136,39 @@ fn authorization(error: MqttAuthorizationError) -> Failure {
 
 impl Handler for Subscriber {
     type Confirmation = Confirmed;
+
+    async fn begin_connection(&mut self) {
+        // A missing generation disables evidence for this attempt. Never
+        // attribute a new connection to the last successfully allocated one.
+        self.connection = None;
+        match timeout(
+            Duration::from_secs(2),
+            self.diagnostics
+                .begin_mqtt_connection(&self.gateway.binding),
+        )
+        .await
+        {
+            Ok(Ok(connection)) => self.connection = Some(connection),
+            _ => eprintln!("MQTT connection evidence unavailable"),
+        }
+    }
+
+    async fn observe(&self, event: Observation) {
+        let Some(connection) = &self.connection else {
+            return;
+        };
+        let state = match event {
+            Observation::Connected => MqttConnectionState::Connected,
+            Observation::Subscribed => MqttConnectionState::Subscribed,
+            Observation::Disconnected => MqttConnectionState::Disconnected,
+        };
+        if !matches!(
+            timeout(Duration::from_secs(2), connection.observe(state)).await,
+            Ok(Ok(()))
+        ) {
+            eprintln!("MQTT observation unavailable");
+        }
+    }
 
     async fn accept(
         &self,
@@ -202,5 +265,65 @@ impl Handler for Subscriber {
         bytes[2..18].copy_from_slice(&confirmed.key);
         bytes[18..].copy_from_slice(&confirmed.digest);
         Ok(bytes)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::time::sleep;
+
+    struct SlowDisconnect;
+
+    impl Handler for SlowDisconnect {
+        type Confirmation = ();
+
+        async fn observe(&self, event: Observation) {
+            assert_eq!(event, Observation::Disconnected);
+            sleep(Duration::from_secs(2)).await;
+        }
+
+        fn accept(
+            &self,
+            _: &str,
+            _: &[u8],
+            _: SystemTime,
+        ) -> impl Future<Output = Result<(), Failure>> {
+            std::future::ready(Err(Failure::Configuration))
+        }
+
+        fn receipt(&self, (): ()) -> impl Future<Output = Result<[u8; 50], Failure>> {
+            std::future::ready(Err(Failure::Configuration))
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn disconnect_observation_and_cleanup_share_shutdown_budget() {
+        let config = fleetiq_mqtt::Config {
+            host: String::new(),
+            port: 0,
+            client_id: String::new(),
+            uplink: String::new(),
+            ca: vec![],
+            certificate: vec![],
+            private_key: vec![],
+            session_dir: std::path::PathBuf::new(),
+        };
+        let start = Instant::now();
+        let stop = tokio::sync::Notify::new();
+        let result = lifecycle(
+            async {
+                stop.notify_one();
+                Ok((config, SlowDisconnect))
+            },
+            stop.notified(),
+            async {
+                assert_eq!(start.elapsed(), Duration::from_secs(2));
+                sleep(Duration::from_secs(4)).await;
+            },
+        )
+        .await;
+        assert_eq!(result, Err(Failure::Unavailable));
+        assert_eq!(start.elapsed(), Duration::from_secs(5));
     }
 }

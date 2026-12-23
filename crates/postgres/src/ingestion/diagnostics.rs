@@ -10,7 +10,7 @@ use sqlx::PgPool;
 /// Operational evidence adapter; independent of current device/socket liveness.
 #[derive(Clone, Debug)]
 pub struct PostgresIngestionDiagnostics {
-    pool: PgPool,
+    pub(super) pool: PgPool,
 }
 impl PostgresIngestionDiagnostics {
     /// Shares the application's bounded pool.
@@ -60,6 +60,7 @@ impl IngestionDiagnosticsRepository for PostgresIngestionDiagnostics {
             tx.commit().await.map_err(classify_database_error)?;
             return Ok(None);
         }
+        let mqtt = super::mqtt_evidence::read(&mut tx, tenant, device).await?;
         // LIMIT precedes exact-key joins. The extra receipt is only a coverage
         // sentinel and is never used for source discovery or returned to callers.
         let mut rows = sqlx::query!(
@@ -81,12 +82,14 @@ impl IngestionDiagnosticsRepository for PostgresIngestionDiagnostics {
                 m.protocol_package_id,
                 m.protocol_package_version,
                 m.received_at_ms,
+                o.message_id AS mqtt_message_id,
                 d.observation_count,
                 w.status,
                 w.lease_until_ms
             FROM recent m
                 LEFT JOIN ingestion.decoded_message_results d USING (tenant_id, message_id, protocol_package_id, protocol_package_version)
                 LEFT JOIN ingestion.replay_work w USING (tenant_id, message_id)
+                LEFT JOIN ingestion.mqtt_origins o USING (tenant_id, message_id)
             ORDER BY m.received_at_ms DESC,
                 m.message_id DESC
             ",
@@ -153,6 +156,7 @@ impl IngestionDiagnosticsRepository for PostgresIngestionDiagnostics {
         sources.truncate(DIAGNOSTIC_SOURCE_LIMIT);
         tx.commit().await.map_err(classify_database_error)?;
         Ok(Some(IngestionDiagnostics {
+            mqtt,
             observed_at_ms: scope.now,
             frames_truncated,
             observations_truncated,
@@ -160,6 +164,7 @@ impl IngestionDiagnosticsRepository for PostgresIngestionDiagnostics {
             frames: rows
                 .into_iter()
                 .map(|r| DiagnosticFrame {
+                    mqtt_origin: r.mqtt_message_id.is_some(),
                     processing: ProcessingEvidence::classify(
                         r.observation_count.is_some(),
                         r.status.as_deref(),

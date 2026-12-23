@@ -22,4 +22,6 @@ mod replay;
 pub use replay::{MqttAcceptance, PostgresReplayError, PostgresReplayRepository};
 
 mod diagnostics;
+mod mqtt_evidence;
 pub use diagnostics::PostgresIngestionDiagnostics;
+pub use mqtt_evidence::MqttConnection;

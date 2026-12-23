@@ -2,7 +2,7 @@
   "openapi": "3.1.1",
   "info": {
     "title": "FleetIQ HTTP UI baseline",
-    "version": "1.0.0-baseline.39",
+    "version": "1.0.0-baseline.40",
     "description": "Backend-owned, versioned subset of the /api/v1 HTTP surface for asset identity, semantic metadata reads, and actor administration. Other implemented routes are intentionally not yet described here. Protected routes use configured workload bearer or provider-neutral OIDC browser sessions. Modes are mutually exclusive; metadata reads check current identity and tenant metadata.read policy. Operator tenant discovery returns advisory current grants without authorizing operations. Actor administration requires exact platform identity.manage and browser mutation protection. Platform-grant administration requires exact platform.access.manage authority. Tenant grant administration requires exact tenant access.manage authority. Semantic definition publication requires exact metadata.manage; bounded catalogues require metadata.read. Asset and communication-device registration require exact metadata.manage and atomically record original actor/time evidence. Relationship and signal-binding revision commands preserve immutable temporal lineage with original actor attribution and exact retry resolution. Protocol artifact registration and isolated policy-versioned admission require separate exact protocol.manage; neither activates a device. Property history and exact interpretation provenance require separately delegated telemetry.read; baseline.16 expands the closed action vocabulary without upgrading grants. Calculator configuration reads require metadata.read and revision/activation writes require separate analytics.manage; baseline.22 expands discovery to six actions without implicit grants."
   },
   "servers": [
@@ -1745,6 +1745,49 @@
         "responses": {
           "200": {
             "$ref": "#/components/responses/IngestionDiagnosticsSucceeded"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/ProtocolPackageForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/assets/{asset_id}/ingestion-diagnostics/mqtt": {
+      "get": {
+        "operationId": "getDeviceMqttDiagnostics",
+        "summary": "Inspect subscriber observations alongside sampled device receipts and replay progress",
+        "description": "Requires current tenant protocol.manage. One database snapshot covers the last adapter attempt for this communication device and the existing bounded all-transport ingestion sample. A subscriber observation never attests publisher or asset liveness. No broker labels, gateway claims, topics, event keys, payloads or credentials are returned. All responses are no-store.",
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "cookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/protocol-tenant-id"
+          },
+          {
+            "$ref": "#/components/parameters/exact-asset-id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/MqttDiagnosticsSucceeded"
           },
           "400": {
             "$ref": "#/components/responses/InvalidRequest"
@@ -7508,6 +7551,93 @@
           }
         }
       },
+      "MqttDiagnostics": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ingestion",
+          "mqtt_message_ids",
+          "adapter"
+        ],
+        "properties": {
+          "ingestion": {
+            "$ref": "#/components/schemas/IngestionDiagnostics"
+          },
+          "mqtt_message_ids": {
+            "type": "array",
+            "maxItems": 64,
+            "uniqueItems": true,
+            "description": "Host message IDs with durable MQTT origins, in sampled frame order. Subject to ingestion.coverage.frames_truncated. An empty sample cannot establish inactivity.",
+            "items": {
+              "type": "string",
+              "pattern": "^mqtt\\.v1\\.[0-9a-f]{64}$"
+            }
+          },
+          "adapter": {
+            "description": "Last adapter observation for this tenant and device, or null when absent.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MqttAdapterObservation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "MqttAdapterObservation": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "observer",
+          "scope",
+          "generation",
+          "state",
+          "observed_at_ms",
+          "expires_at_ms",
+          "fresh"
+        ],
+        "properties": {
+          "observer": {
+            "type": "string",
+            "const": "adapter"
+          },
+          "scope": {
+            "type": "string",
+            "const": "subscriber_to_broker"
+          },
+          "generation": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,18}$",
+            "description": "Increasing adapter attempt within this tenant and device, independent of topic generation."
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "connecting",
+              "connected",
+              "subscribed",
+              "disconnected"
+            ],
+            "description": "Last observed adapter state. Only subscribed records a confirmed grant for this attempt."
+          },
+          "observed_at_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Database clock at observation in Unix milliseconds."
+          },
+          "expires_at_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Exclusive freshness limit in Unix milliseconds, 60 seconds after observation."
+          },
+          "fresh": {
+            "type": "boolean",
+            "description": "True when ingestion.observed_at_ms falls within the observation interval. Otherwise treat connectivity and readiness as unknown."
+          }
+        }
+      },
       "IngestionDiagnostics": {
         "type": "object",
         "additionalProperties": false,
@@ -12856,6 +12986,48 @@
                 "signal_id": "bus.voltage",
                 "device_recorded_at_ms": "1000",
                 "received_at_ms": "2000"
+              }
+            }
+          }
+        }
+      },
+      "MqttDiagnosticsSucceeded": {
+        "description": "Bounded ingestion evidence and a separate adapter observation for the selected device.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/cache-control"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/MqttDiagnostics"
+            },
+            "example": {
+              "adapter": {
+                "observer": "adapter",
+                "scope": "subscriber_to_broker",
+                "generation": "7",
+                "state": "subscribed",
+                "observed_at_ms": 1000,
+                "expires_at_ms": 61000,
+                "fresh": false
+              },
+              "mqtt_message_ids": [],
+              "ingestion": {
+                "observed_at_ms": 61000,
+                "connection_liveness": "not_observed",
+                "worker_liveness": "not_observed",
+                "coverage": {
+                  "frame_limit": 64,
+                  "output_limit_per_frame": 64,
+                  "source_limit": 128,
+                  "frames_truncated": false,
+                  "observations_truncated": false,
+                  "sources_truncated": false
+                },
+                "frames": [],
+                "sources": []
               }
             }
           }

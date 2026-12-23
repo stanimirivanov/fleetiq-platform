@@ -81,3 +81,53 @@ impl From<IngestionDiagnostics> for SnapshotBody {
         }
     }
 }
+
+/// Preserve the closed diagnostics schema for existing operator clients.
+#[derive(Serialize)]
+pub(super) struct MqttSnapshotBody {
+    ingestion: SnapshotBody,
+    mqtt_message_ids: Vec<String>,
+    adapter: Option<AdapterObservation>,
+}
+
+#[derive(Serialize)]
+struct AdapterObservation {
+    observer: &'static str,
+    scope: &'static str,
+    generation: String,
+    state: &'static str,
+    observed_at_ms: i64,
+    expires_at_ms: i64,
+    fresh: bool,
+}
+
+impl From<IngestionDiagnostics> for MqttSnapshotBody {
+    fn from(snapshot: IngestionDiagnostics) -> Self {
+        use fleetiq_ingestion::MqttConnectionState;
+        let adapter = snapshot.mqtt.map(|evidence| AdapterObservation {
+            observer: "adapter",
+            scope: "subscriber_to_broker",
+            generation: evidence.generation().to_string(),
+            state: match evidence.state() {
+                MqttConnectionState::Connecting => "connecting",
+                MqttConnectionState::Connected => "connected",
+                MqttConnectionState::Subscribed => "subscribed",
+                MqttConnectionState::Disconnected => "disconnected",
+            },
+            observed_at_ms: evidence.observed_at_ms(),
+            expires_at_ms: evidence.expires_at_ms(),
+            fresh: evidence.is_fresh(snapshot.observed_at_ms),
+        });
+        let mqtt_message_ids = snapshot
+            .frames
+            .iter()
+            .filter(|frame| frame.mqtt_origin)
+            .map(|frame| frame.message_id.clone())
+            .collect();
+        Self {
+            ingestion: snapshot.into(),
+            mqtt_message_ids,
+            adapter,
+        }
+    }
+}
