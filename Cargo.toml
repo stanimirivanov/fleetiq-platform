@@ -35,7 +35,7 @@ rust-version = "1.100.1"
 tokio-rustls = { version = "=0.26.6", default-features = false, features = ["ring", "tls12"] }
 rcgen = { version = "=0.14.11", default-features = false, features = ["crypto", "ring", "pem"] }
 async-trait = { version = "=0.1.92", default-features = false }
-indoc = { version = "=2.0.8", default-features = false }
+indoc = { version = "=2.0.9", default-features = false }
 http-body-util = { version = "=0.1.5", default-features = false }
 object_store = { version = "=0.14.3", default-features = false, features = ["aws-base", "ring"] }
 bytes = { version = "=1.12.2", default-features = false, features = ["std"] }
