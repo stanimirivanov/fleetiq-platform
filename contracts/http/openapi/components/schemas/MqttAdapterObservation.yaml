@@ -1,0 +1,31 @@
+type: object
+additionalProperties: false
+required: [observer, scope, generation, state, observed_at_ms, expires_at_ms, fresh]
+properties:
+  observer:
+    type: string
+    const: adapter
+  scope:
+    type: string
+    const: subscriber_to_broker
+  generation:
+    type: string
+    pattern: '^[1-9][0-9]{0,18}$'
+    description: Increasing adapter attempt within this tenant and device, independent of topic generation.
+  state:
+    type: string
+    enum: [connecting, connected, subscribed, disconnected]
+    description: Last observed adapter state. Only subscribed records a confirmed grant for this attempt.
+  observed_at_ms:
+    type: integer
+    format: int64
+    description: Database clock at observation in Unix milliseconds.
+  expires_at_ms:
+    type: integer
+    format: int64
+    description: Exclusive freshness limit in Unix milliseconds, 60 seconds after observation.
+  fresh:
+    type: boolean
+    description: >-
+      True when ingestion.observed_at_ms falls within the observation interval.
+      Otherwise treat connectivity and readiness as unknown.

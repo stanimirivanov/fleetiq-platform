@@ -26,7 +26,13 @@ pub(crate) fn router<A: RequestAuthenticator + 'static>(pool: PgPool, authentica
     Router::new()
         .route(
             "/api/v1/tenants/{tenant_id}/assets/{asset_id}/ingestion-diagnostics",
-            get(find::<A>).fallback(protected_request::resource_method_not_allowed),
+            get(find::<A, dto::SnapshotBody>)
+                .fallback(protected_request::resource_method_not_allowed),
+        )
+        .route(
+            "/api/v1/tenants/{tenant_id}/assets/{asset_id}/ingestion-diagnostics/mqtt",
+            get(find::<A, dto::MqttSnapshotBody>)
+                .fallback(protected_request::resource_method_not_allowed),
         )
         .with_state(Arc::new(Context {
             authentication,
@@ -36,7 +42,10 @@ pub(crate) fn router<A: RequestAuthenticator + 'static>(pool: PgPool, authentica
             diagnostics: IngestionDiagnosticsService::new(PostgresIngestionDiagnostics::new(pool)),
         }))
 }
-async fn find<A: RequestAuthenticator>(
+async fn find<
+    A: RequestAuthenticator,
+    B: From<fleetiq_ingestion::IngestionDiagnostics> + serde::Serialize,
+>(
     State(context): State<Arc<Context<A>>>,
     headers: HeaderMap,
     path: Result<Path<(String, String)>, axum::extract::rejection::PathRejection>,
@@ -70,7 +79,7 @@ async fn find<A: RequestAuthenticator>(
         .map_err(|_| ProtectedRequestError::Internal)?
     {
         Some(snapshot) => Ok(protected_request::no_store(
-            Json(dto::SnapshotBody::from(snapshot)).into_response(),
+            Json(B::from(snapshot)).into_response(),
         )),
         None => Ok(protected_request::problem(
             StatusCode::NOT_FOUND,

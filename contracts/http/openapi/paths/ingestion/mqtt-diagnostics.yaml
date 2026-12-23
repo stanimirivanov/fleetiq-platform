@@ -1,0 +1,27 @@
+get:
+  operationId: getDeviceMqttDiagnostics
+  summary: Inspect subscriber observations alongside sampled device receipts and replay progress
+  description: >-
+    Requires current tenant protocol.manage. One database snapshot covers the last adapter
+    attempt for this communication device and the existing bounded all-transport ingestion sample.
+    A subscriber observation never attests publisher or asset liveness. No broker labels, gateway
+    claims, topics, event keys, payloads or credentials are returned. All responses are no-store.
+  security:
+  - bearerAuth: []
+  - cookieAuth: []
+  parameters:
+  - $ref: ../../components/parameters/protocol-tenant-id.yaml
+  - $ref: ../../components/parameters/exact-asset-id.yaml
+  responses:
+    '200':
+      $ref: ../../components/responses/MqttDiagnosticsSucceeded.yaml
+    '400':
+      $ref: ../../components/responses/InvalidRequest.yaml
+    '401':
+      $ref: ../../components/responses/Unauthenticated.yaml
+    '403':
+      $ref: ../../components/responses/ProtocolPackageForbidden.yaml
+    '404':
+      $ref: ../../components/responses/NotFound.yaml
+    '500':
+      $ref: ../../components/responses/InternalError.yaml

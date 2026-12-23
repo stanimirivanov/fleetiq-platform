@@ -56,7 +56,19 @@ impl fmt::Display for Failure {
 }
 impl std::error::Error for Failure {}
 
-/// Trusted live acceptance boundary. Neither method may detach a reply task.
+/// Observations apply only to the authenticated adapter–broker hop.
+/// No publisher, Will or historical delivery establishes device liveness.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Observation {
+    /// The broker accepted the connection and negotiated limits.
+    Connected,
+    /// The exact subscription was granted, or a broker reply refreshed that grant.
+    Subscribed,
+    /// The local owner has dropped this connection and its callbacks.
+    Disconnected,
+}
+
+/// Trusted live acceptance boundary. No method may detach a reply task.
 /// Futures run inline with an independent poller and must yield during I/O.
 #[allow(
     async_fn_in_trait,
@@ -65,6 +77,10 @@ impl std::error::Error for Failure {}
 pub trait Handler {
     /// Private evidence of one exact committed delivery.
     type Confirmation;
+    /// Allocate an observation generation before each connection attempt.
+    async fn begin_connection(&mut self) {}
+    /// Record advisory evidence. Slow writes may be canceled or coalesced.
+    async fn observe(&self, _event: Observation) {}
     /// Commit with the PUBLISH arrival time, then reauthorize immediately before subscriber ACK.
     /// # Errors
     /// Any failure suppresses both effects.
@@ -87,17 +103,20 @@ pub trait Handler {
 /// ownership or six consecutive failed exchanges.
 pub async fn run(
     config: Config,
-    handler: impl Handler,
+    mut handler: impl Handler,
     shutdown: impl Future<Output = ()>,
 ) -> Result<(), Failure> {
     tokio::select! {
         biased;
-        () = shutdown => Ok(()),
-        result = serve(config, handler) => result,
+        () = shutdown => {
+            handler.observe(Observation::Disconnected).await;
+            Ok(())
+        },
+        result = serve(config, &mut handler) => result,
     }
 }
 
-async fn serve(config: Config, handler: impl Handler) -> Result<(), Failure> {
+async fn serve(config: Config, handler: &mut impl Handler) -> Result<(), Failure> {
     let Config {
         host,
         port,
@@ -144,7 +163,11 @@ async fn serve(config: Config, handler: impl Handler) -> Result<(), Failure> {
         .set_session_store(store);
     let mut progress = session::Progress::default();
     loop {
-        match session::connect(options.clone(), &uplink, &receipt, &handler, &mut progress).await {
+        handler.begin_connection().await;
+        let result =
+            session::connect(options.clone(), &uplink, &receipt, handler, &mut progress).await;
+        handler.observe(Observation::Disconnected).await;
+        match result {
             Err(Failure::Unavailable) if progress.failures < 5 => {
                 eprintln!("MQTT unavailable, retrying");
                 let half = 500_u64 << progress.failures;

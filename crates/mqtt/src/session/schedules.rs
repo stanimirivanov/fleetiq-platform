@@ -80,6 +80,7 @@ impl Peer {
                 requests,
             },
             Link {
+                evidence: watch::channel(None).0,
                 client,
                 control: responses,
                 deliveries,

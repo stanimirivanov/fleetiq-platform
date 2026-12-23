@@ -16,7 +16,10 @@ only. It makes no hardware, HA or production capacity claim.
 2. Use a dedicated database role via private `DATABASE_URL`. Grant schema usage,
    ledger read, tenant, communication device, identifier, route, release,
    admission and artifact reads. Grant SELECT and INSERT on accepted messages,
-   replay sessions, replay work and MQTT origins. Verify tenant and session
+   replay sessions, replay work and MQTT origins. Migration 0061 requires
+   SELECT, INSERT and UPDATE on `ingestion.mqtt_subscriber_evidence` for this
+   adapter. See [MQTT adapter evidence](ingestion-diagnostics.md#mqtt-adapter-evidence)
+   for the HTTP reader grants and freshness limits. Verify tenant and session
    row locking, the two [column-level lock grants](protocol-replay.md#mqtt-first-receipt-and-rollout)
    and access to PostgreSQL transaction advisory locks. Deny management,
    origin changes, decoded writes and schema changes. The separate replay

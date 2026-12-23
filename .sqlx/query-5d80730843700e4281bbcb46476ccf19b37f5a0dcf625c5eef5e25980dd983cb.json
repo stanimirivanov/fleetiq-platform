@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            UPDATE\n                ingestion.mqtt_subscriber_evidence\n            SET state = $4,\n                observed_at = statement_timestamp()\n            WHERE tenant_id = $1\n                AND device_asset_id = $2\n                AND generation = $3\n                AND state <> 'disconnected'\n                AND (state <> 'subscribed'\n                    OR $4 <> 'connected')\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5d80730843700e4281bbcb46476ccf19b37f5a0dcf625c5eef5e25980dd983cb"
+}

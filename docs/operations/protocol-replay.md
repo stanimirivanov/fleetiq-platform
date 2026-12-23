@@ -136,6 +136,10 @@ a replay worker authority to send a live receipt.
    changing the schema. [Migration 0060](../../migrations/0060_mqtt_origins.sql)
    adds immutable `ingestion.mqtt_origins` and two virtual lock columns.
    It takes DDL locks and requires no backfill of earlier traffic.
+   [Migration 0061](../../migrations/0061_mqtt_subscriber_evidence.sql)
+   adds one mutable subscriber observation per tenant and device, with a
+   brief foreign-key lock and no backfill. Keep expired rows to preserve
+   the connection generation across adapter restarts.
 2. Run the new image's [explicit migration](runtime-and-migrations.md)
    and verify its exact ledger before starting checked processes. Existing
    grants stay unchanged. The [historical v1 grant fixture](postgres-runtime-grants.md)
@@ -145,6 +149,11 @@ a replay worker authority to send a live receipt.
    access, verify `SELECT` and `INSERT` on `ingestion.mqtt_origins` and
    column-level `UPDATE (runtime_lock_guard)` for row locks on
    `ingestion.protocol_route_heads` and `metadata.asset_external_identifiers`.
+   Grant the adapter `SELECT`, `INSERT` and `UPDATE` on
+   `ingestion.mqtt_subscriber_evidence`. Before serving either diagnostic
+   view, verify the HTTP role can read that table and `tenant_id` and
+   `message_id` on `ingestion.mqtt_origins`. Check reads with a commissioned
+   subscriber and with no evidence. Keep diagnostic access read-only.
    Verify that configuration edits and origin mutation are denied. Keep
    TCP privileges unchanged. The origin guard uses the existing replay session
    row-lock privilege to require an unadvanced checkpoint. Only MQTT-prefixed
@@ -153,7 +162,7 @@ a replay worker authority to send a live receipt.
    An incompatible runtime can confirm an exact retry but cannot execute it.
    Resume pending work with a matching worker built for the installed schema.
    If none is available, keep writers fenced and arrange a compatible build
-   or isolated recovery. Never run a 0059 binary against 0060, remove ledger
+   or isolated recovery. Never run an older binary against 0061, remove ledger
    rows or re-pin a session to make a rollback pass.
 
 ### Exercise an upgrade and rollback

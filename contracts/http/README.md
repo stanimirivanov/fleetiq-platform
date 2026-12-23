@@ -342,6 +342,11 @@ retries and never roll back the head. See [route commissioning](../../docs/opera
 
 Baseline.15 adds `getDeviceIngestionDiagnostics` under exact tenant `protocol.manage`. It returns bounded durable processing evidence and sampled source identities; worker/connection liveness remain `not_observed`. See the [operator and measurement procedure](../../docs/operations/ingestion-diagnostics.md).
 
+Baseline.40 adds `getDeviceMqttDiagnostics` at the opt-in `/mqtt` child path.
+It nests the original closed snapshot unchanged and adds subscriber evidence
+and sampled MQTT receipt identities. Existing clients can keep the baseline.39
+pin. See [MQTT adapter evidence](../../docs/operations/ingestion-diagnostics.md#mqtt-adapter-evidence).
+
 ## Property history baseline
 
 Baseline.16 adds protected asset/property-version history windows and exact

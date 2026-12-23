@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO ingestion.mqtt_subscriber_evidence AS e (\n                tenant_id,\n                device_asset_id,\n                generation,\n                state,\n                observed_at)\n            VALUES (\n                $1,\n                $2,\n                1,\n                'connecting',\n                statement_timestamp())\n            ON CONFLICT (\n                tenant_id,\n                device_asset_id)\n                DO UPDATE SET\n                    generation = e.generation + 1,\n                    state = EXCLUDED.state,\n                    observed_at = EXCLUDED.observed_at\n                RETURNING generation\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "generation",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.mqtt_subscriber_evidence",
+            "name": "generation"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "0e4d995c7eda02f1a98c3b60566ad4347149be813a8acd1501bec313cba1f27d"
+}

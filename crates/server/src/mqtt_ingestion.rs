@@ -4,12 +4,14 @@ mod config;
 use crate::tcp_ingestion::executor::{IsolatedLive, installed_worker};
 use fleetiq_domain::{TenantId, UnixTimeMillis};
 use fleetiq_ingestion::{
-    LiveExecutionFailure, ProtocolChannelId, ProtocolRoutingService,
+    LiveExecutionFailure, MqttBinding, MqttConnectionState, ProtocolChannelId,
+    ProtocolRoutingService,
     mqtt::{MqttAuthorizationError, MqttCandidate, MqttCommissioning, MqttDelivery},
 };
-use fleetiq_mqtt::{Failure, Handler};
+use fleetiq_mqtt::{Failure, Handler, Observation};
 use fleetiq_postgres::{
-    PostgresProtocolRoutingRepository, PostgresReplayError, PostgresReplayRepository,
+    MqttConnection, PostgresIngestionDiagnostics, PostgresProtocolRoutingRepository,
+    PostgresReplayError, PostgresReplayRepository,
 };
 use fleetiq_protocol_sdk::DeviceIdentityClaim;
 use sha2::{Digest, Sha256};
@@ -50,19 +52,26 @@ pub async fn run_mqtt_ingestion() -> Result<(), Failure> {
         let (config, gateway) = deployment.commission(routing).await?;
         let handler = Subscriber {
             gateway,
+            diagnostics: PostgresIngestionDiagnostics::new(pool.clone()),
+            connection: None,
             execution: execution.clone(),
             replay: PostgresReplayRepository::new(pool.clone()),
         };
         Ok::<_, Failure>((config, handler))
     };
-    let serve = tokio::select! {
+    let mut shutdown = std::pin::pin!(crate::runtime::shutdown_signal());
+    let ready = tokio::select! {
         biased;
-        () = crate::runtime::shutdown_signal() => Ok(()),
-        result = async {
-            let (config, handler) = timeout(Duration::from_secs(5), startup)
-                .await.map_err(|_| Failure::Unavailable)??;
-            Box::pin(fleetiq_mqtt::run(config, handler, std::future::pending())).await
-        } => result,
+        () = &mut shutdown => None,
+        result = timeout(Duration::from_secs(5), startup) => Some(result),
+    };
+    let serve = match ready {
+        Some(Ok(Ok((config, handler)))) => {
+            Box::pin(fleetiq_mqtt::run(config, handler, shutdown)).await
+        }
+        Some(Ok(Err(error))) => Err(error),
+        Some(Err(_)) => Err(Failure::Unavailable),
+        None => Ok(()),
     };
     timeout(Duration::from_secs(5), async {
         execution.drain().await;
@@ -74,6 +83,7 @@ pub async fn run_mqtt_ingestion() -> Result<(), Failure> {
 }
 
 struct Gateway {
+    binding: MqttBinding,
     routing: Routing,
     registry: MqttCommissioning,
     broker: String,
@@ -84,6 +94,8 @@ struct Gateway {
 }
 
 struct Subscriber {
+    diagnostics: PostgresIngestionDiagnostics,
+    connection: Option<MqttConnection>,
     gateway: Gateway,
     execution: IsolatedLive,
     replay: PostgresReplayRepository,
@@ -106,6 +118,39 @@ fn authorization(error: MqttAuthorizationError) -> Failure {
 
 impl Handler for Subscriber {
     type Confirmation = Confirmed;
+
+    async fn begin_connection(&mut self) {
+        // A missing generation disables evidence for this attempt. Never
+        // attribute a new connection to the last successfully allocated one.
+        self.connection = None;
+        match timeout(
+            Duration::from_secs(2),
+            self.diagnostics
+                .begin_mqtt_connection(&self.gateway.binding),
+        )
+        .await
+        {
+            Ok(Ok(connection)) => self.connection = Some(connection),
+            _ => eprintln!("MQTT connection evidence unavailable"),
+        }
+    }
+
+    async fn observe(&self, event: Observation) {
+        let Some(connection) = &self.connection else {
+            return;
+        };
+        let state = match event {
+            Observation::Connected => MqttConnectionState::Connected,
+            Observation::Subscribed => MqttConnectionState::Subscribed,
+            Observation::Disconnected => MqttConnectionState::Disconnected,
+        };
+        if !matches!(
+            timeout(Duration::from_secs(2), connection.observe(state)).await,
+            Ok(Ok(()))
+        ) {
+            eprintln!("MQTT observation unavailable");
+        }
+    }
 
     async fn accept(
         &self,

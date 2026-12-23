@@ -1,7 +1,7 @@
 //! Exercise the public subscriber with a scripted loopback MQTT 5 peer.
 #![allow(clippy::unwrap_used, reason = "fixture failures abort the test")]
 
-use fleetiq_mqtt::{Config, Failure, Handler, run};
+use fleetiq_mqtt::{Config, Failure, Handler, Observation, run};
 use std::{
     fs,
     os::unix::fs::DirBuilderExt,
@@ -347,4 +347,150 @@ async fn session_requires_exclusive_directory_ownership() {
 #[tokio::test]
 async fn interrupted_subscribe_resumes_with_one_exact_grant() {
     exercise(Scenario::InterruptedSubscribe).await;
+}
+
+struct Observer {
+    events: tokio::sync::mpsc::Sender<(u8, Observation)>,
+    generation: u8,
+}
+
+impl Handler for Observer {
+    type Confirmation = ();
+
+    fn begin_connection(&mut self) -> impl Future<Output = ()> {
+        self.generation += 1;
+        std::future::ready(())
+    }
+
+    async fn observe(&self, event: Observation) {
+        self.events.send((self.generation, event)).await.unwrap();
+    }
+
+    // Distinguish an unexpected callback from transport rejection.
+    fn accept(
+        &self,
+        _: &str,
+        _: &[u8],
+        _: SystemTime,
+    ) -> impl Future<Output = Result<(), Failure>> {
+        std::future::ready(Err(Failure::Configuration))
+    }
+
+    fn receipt(&self, (): ()) -> impl Future<Output = Result<[u8; 50], Failure>> {
+        std::future::ready(Err(Failure::Configuration))
+    }
+}
+
+#[tokio::test]
+async fn quiet_broker_refreshes_only_the_current_grant_and_shutdown_closes_it() {
+    let (listener, server, config) = fixture().await;
+    let dir = config.session_dir.clone();
+    let (events, mut observations) = tokio::sync::mpsc::channel(4);
+    let stop = Notify::new();
+    let peer = async {
+        let mut wire = server
+            .accept(listener.accept().await.unwrap().0)
+            .await
+            .unwrap();
+        assert_eq!(packet(&mut wire).await.0, 0x10);
+        wire.write_all(&[0x20, 3, 0, 0, 0]).await.unwrap();
+        let [hi, lo] = subscription(&mut wire).await;
+        assert_eq!(observations.recv().await, Some((1, Observation::Connected)));
+        wire.write_all(&[0x90, 4, hi, lo, 0, 1]).await.unwrap();
+        assert_eq!(
+            observations.recv().await,
+            Some((1, Observation::Subscribed))
+        );
+        assert_eq!(packet(&mut wire).await, (0xc0, vec![]));
+        assert!(observations.is_empty());
+        wire.write_all(&[0xd0, 0]).await.unwrap();
+        assert_eq!(
+            observations.recv().await,
+            Some((1, Observation::Subscribed))
+        );
+        stop.notify_one();
+        assert_eq!(
+            observations.recv().await,
+            Some((1, Observation::Disconnected))
+        );
+        assert!(closed(&mut wire).await);
+    };
+    tokio::time::timeout(Duration::from_secs(8), async {
+        let (result, ()) = tokio::join!(
+            Box::pin(run(
+                config,
+                Observer {
+                    events,
+                    generation: 0
+                },
+                stop.notified()
+            )),
+            peer
+        );
+        result.unwrap();
+    })
+    .await
+    .unwrap();
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn delayed_will_after_resume_cannot_assert_device_state_or_refresh_the_grant() {
+    let (listener, server, config) = fixture().await;
+    let dir = config.session_dir.clone();
+    let (events, mut observations) = tokio::sync::mpsc::channel(4);
+    let peer = async {
+        for generation in 1..=2 {
+            let mut wire = server
+                .accept(listener.accept().await.unwrap().0)
+                .await
+                .unwrap();
+            assert_eq!(packet(&mut wire).await.0, 0x10);
+            wire.write_all(&[0x20, 3, generation - 1, 0, 0])
+                .await
+                .unwrap();
+            let [hi, lo] = subscription(&mut wire).await;
+            assert_eq!(
+                observations.recv().await,
+                Some((generation, Observation::Connected))
+            );
+            wire.write_all(&[0x90, 4, hi, lo, 0, 1]).await.unwrap();
+            assert_eq!(
+                observations.recv().await,
+                Some((generation, Observation::Subscribed))
+            );
+            if generation == 1 {
+                wire.write_all(&[0xe0, 0]).await.unwrap();
+            } else {
+                // MQTT forwards a Will as an ordinary PUBLISH. A delayed
+                // status message has no authority, even after session resume.
+                let topic = b"fiq/v1/t/a/c/b/d/c/g/d/status";
+                let len = u8::try_from(topic.len()).unwrap();
+                let mut will = vec![0x32, len + 28, 0, len];
+                will.extend(topic);
+                will.extend([0, 5, 0]);
+                will.extend(b"offline:old-generation!");
+                wire.write_all(&will).await.unwrap();
+            }
+            assert_eq!(
+                observations.recv().await,
+                Some((generation, Observation::Disconnected))
+            );
+            assert!(closed(&mut wire).await);
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(8), async {
+        let observer = Observer {
+            events,
+            generation: 0,
+        };
+        let (result, ()) = tokio::join!(
+            Box::pin(run(config, observer, std::future::pending())),
+            peer
+        );
+        assert_eq!(result, Err(Failure::Rejected));
+    })
+    .await
+    .unwrap();
+    fs::remove_dir_all(dir).unwrap();
 }

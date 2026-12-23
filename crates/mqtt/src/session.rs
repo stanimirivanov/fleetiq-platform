@@ -1,4 +1,4 @@
-use crate::{Failure, Handler};
+use crate::{Failure, Handler, Observation};
 use Failure::{Configuration, Rejected, Unavailable};
 use rumqttc::{
     AsyncClient, ConnectionError, Event, EventLoop, Incoming, ManualAck, MqttOptions, Outgoing,
@@ -9,7 +9,7 @@ use std::{
     time::{Duration, SystemTime},
 };
 use tokio::{
-    sync::mpsc,
+    sync::{mpsc, watch},
     time::{Instant, timeout, timeout_at},
 };
 
@@ -56,7 +56,10 @@ impl Delivery {
     }
 }
 
+type Evidence = watch::Sender<Option<(Observation, Instant)>>;
+
 struct Link {
+    evidence: Evidence,
     client: AsyncClient,
     control: mpsc::Receiver<Event>,
     deliveries: mpsc::Receiver<Delivery>,
@@ -72,7 +75,9 @@ pub(super) async fn connect(
     let (client, events) = AsyncClient::builder(options).capacity(1).build();
     let (packets, deliveries) = mpsc::channel(1);
     let (responses, control) = mpsc::channel(2);
+    let (evidence, mut updates) = watch::channel(None);
     let link = Link {
+        evidence: evidence.clone(),
         client,
         control,
         deliveries,
@@ -82,9 +87,23 @@ pub(super) async fn connect(
         receipts,
         failures,
     } = progress;
-    let network = std::pin::pin!(poll(events, packets, responses, deliveries, uplink));
-    link.run(network, handler, uplink, receipt, receipts, failures)
-        .await
+    let network = std::pin::pin!(poll(
+        events, packets, responses, deliveries, uplink, evidence
+    ));
+    // A single replaceable observation cannot stall the network or accumulate
+    // old heartbeats. Drop pending writes with the rest of the connection.
+    tokio::select! {
+        biased;
+        result = link.run(network, handler, uplink, receipt, receipts, failures) => result,
+        () = async {
+            while updates.changed().await.is_ok() {
+                let latest = *updates.borrow_and_update();
+                if let Some((event, at)) = latest && at.elapsed() < DEADLINE {
+                    handler.observe(event).await;
+                }
+            }
+        } => Err(Unavailable),
+    }
 }
 
 #[cfg(test)]
@@ -107,6 +126,7 @@ impl Link {
             result = network => result,
             result = async {
                 timeout(DEADLINE, self.subscribe(uplink)).await.map_err(|_| Unavailable)??;
+                self.evidence.send_replace(Some((Observation::Subscribed, Instant::now())));
                 eprintln!("MQTT subscription ready");
                 loop {
                     let delivery = self.deliveries.recv().await.ok_or(Unavailable)?;
@@ -127,6 +147,7 @@ async fn poll(
     responses: mpsc::Sender<Event>,
     traffic: &mut VecDeque<Instant>,
     uplink: &str,
+    evidence: Evidence,
 ) -> Result<(), Failure> {
     loop {
         match events.poll().await.map_err(|e| match e {
@@ -136,7 +157,16 @@ async fn poll(
             ConnectionError::Tls(_) | ConnectionError::ConnectionRefused(_) => Configuration,
             _ => Unavailable,
         })? {
-            Event::Incoming(Incoming::PingResp) | Event::Outgoing(Outgoing::PingReq) => (),
+            Event::Outgoing(Outgoing::PingReq) => (),
+            Event::Incoming(Incoming::PingResp) => {
+                evidence.send_if_modified(|latest| {
+                    if let Some((Observation::Subscribed, at)) = latest {
+                        *at = Instant::now();
+                        return true;
+                    }
+                    false
+                });
+            }
             Event::Incoming(Incoming::Disconnect(_)) => return Err(Unavailable),
             Event::Incoming(Incoming::Publish(p)) => {
                 if p.qos != QOS
@@ -178,6 +208,8 @@ impl Link {
         }) {
             return Err(Configuration);
         }
+        self.evidence
+            .send_replace(Some((Observation::Connected, Instant::now())));
         self.client
             .try_subscribe(topic, QOS)
             .map_err(|_| Unavailable)?;
@@ -229,6 +261,15 @@ impl Link {
         if ack.pkid != packet || ack.reason != PubAckReason::Success {
             return Err(Unavailable);
         }
+        self.evidence.send_if_modified(|latest| {
+            if let Some((Observation::Subscribed, at)) = latest
+                && at.elapsed() >= Duration::from_secs(10)
+            {
+                *at = Instant::now();
+                return true;
+            }
+            false
+        });
         Ok(())
     }
 }

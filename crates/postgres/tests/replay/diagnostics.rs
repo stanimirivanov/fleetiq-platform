@@ -64,6 +64,7 @@ async fn diagnostics_distinguish_pending_leased_expired_poisoned_and_empty_decod
         expected
     );
     assert_eq!(snapshot.frames[0].observation_count, Some(0));
+    assert!(snapshot.frames.iter().all(|frame| !frame.mqtt_origin));
     assert_eq!(snapshot.frames[1].observation_count, None);
     assert_eq!(snapshot.sources, []);
     let foreign = read
@@ -395,4 +396,88 @@ async fn diagnostics_do_not_hide_pending_or_poisoned_replay_behind_a_legacy_deco
         .unwrap();
     assert_eq!(poisoned.frames[0].processing, ProcessingEvidence::Poisoned);
     assert_eq!(poisoned.frames[0].observation_count, Some(0));
+}
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn mqtt_observations_are_fenced_per_device_and_expire(pool: PgPool) {
+    use fleetiq_ingestion::MqttConnectionState::{Connected, Connecting, Disconnected, Subscribed};
+    let (a, b) = mqtt_fixture::overlapping_bindings(&pool).await;
+    let read = PostgresIngestionDiagnostics::new(pool);
+    let route = &a.fields().route.route;
+    let snapshot = || read.snapshot(&route.tenant_id, &route.device_asset_id);
+    assert_eq!(snapshot().await.unwrap().unwrap().mqtt, None);
+    let first = read.begin_mqtt_connection(&a).await.unwrap();
+    let attempt = snapshot().await.unwrap().unwrap().mqtt.unwrap();
+    assert_eq!(attempt.state, Connecting);
+    first.observe(Connected).await.unwrap();
+    assert_eq!(
+        snapshot().await.unwrap().unwrap().mqtt.unwrap().state,
+        Connected
+    );
+    first.observe(Subscribed).await.unwrap();
+    let ready = snapshot().await.unwrap().unwrap().mqtt.unwrap();
+    assert_eq!(ready.generation, attempt.generation);
+    assert_eq!(ready.state, Subscribed);
+    assert!(!ready.is_fresh(ready.observed_at_ms - 1));
+    assert!(ready.is_fresh(ready.observed_at_ms));
+    assert!(ready.is_fresh(ready.observed_at_ms + 59_999));
+    assert!(!ready.is_fresh(ready.observed_at_ms + 60_000));
+    let second = read.begin_mqtt_connection(&a).await.unwrap();
+    second.observe(Connected).await.unwrap();
+    first.observe(Disconnected).await.unwrap();
+    let other = &b.fields().route.route;
+    assert_eq!(
+        read.snapshot(&other.tenant_id, &other.device_asset_id)
+            .await
+            .unwrap()
+            .unwrap()
+            .mqtt,
+        None
+    );
+    read.begin_mqtt_connection(&b).await.unwrap();
+    let resumed = snapshot().await.unwrap().unwrap().mqtt.unwrap();
+    assert_eq!(resumed.state, Connected);
+    assert!(resumed.generation > ready.generation);
+    second.observe(Disconnected).await.unwrap();
+    second.observe(Subscribed).await.unwrap();
+    assert_eq!(
+        snapshot().await.unwrap().unwrap().mqtt.unwrap().state,
+        Disconnected
+    );
+}
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn mqtt_first_receipt_and_stalled_replay_do_not_refresh_the_subscriber(pool: PgPool) {
+    use fleetiq_ingestion::MqttConnectionState::Subscribed;
+    let binding = mqtt_fixture::binding(&pool).await;
+    let route = &binding.fields().route.route;
+    let read = PostgresIngestionDiagnostics::new(pool.clone());
+    let snapshot = || read.snapshot(&route.tenant_id, &route.device_asset_id);
+    let worker = PostgresReplayRepository::new(pool.clone());
+    worker
+        .accept_mqtt(&binding, mqtt::A, UnixTimeMillis::new(1000))
+        .await
+        .unwrap()
+        .unwrap();
+    let accepted = snapshot().await.unwrap().unwrap();
+    assert_eq!(accepted.mqtt, None);
+    assert_eq!(accepted.frames.len(), 1);
+    assert!(accepted.frames[0].mqtt_origin);
+    assert_eq!(accepted.frames[0].processing, ProcessingEvidence::Queued);
+    let connection = read.begin_mqtt_connection(&binding).await.unwrap();
+    connection.observe(Subscribed).await.unwrap();
+    let ready = snapshot().await.unwrap().unwrap().mqtt.unwrap();
+    assert_eq!(ready.state, Subscribed);
+    let lease = worker.claim().await.unwrap().unwrap();
+    expire(&pool, &lease).await;
+    worker
+        .accept_mqtt(&binding, mqtt::A, UnixTimeMillis::new(2000))
+        .await
+        .unwrap()
+        .unwrap();
+    let stalled = snapshot().await.unwrap().unwrap();
+    assert_eq!(stalled.mqtt, Some(ready));
+    assert_eq!(stalled.frames.len(), 1);
+    assert_eq!(stalled.frames[0].received_at_ms, 1000);
+    assert_eq!(stalled.frames[0].processing, ProcessingEvidence::Expired);
 }
