@@ -36,7 +36,7 @@ def require(condition, label):
 
 
 @contextmanager
-def broker(lab, queue=None):
+def broker(lab, queue=None, *, simulator=False):
     project = "mqtt-" + uuid.uuid4().hex
     env = dict(PATH=os.environ["PATH"], LAB_UID=str(os.getuid()),
                LAB_GID=str(os.getgid()), LAB_DIR=str(lab))
@@ -56,8 +56,9 @@ def broker(lab, queue=None):
                     data = data.replace(setting, replacement)
                     require(data.splitlines().count(replacement) == 1, "effective " + key)
         (lab / name).write_bytes(data)
+    gateway = "publisher-a" if simulator else "alpha"
     (lab / "acl").write_text(
-        f"user alpha\ntopic write {UP}\ntopic read {RECEIPT}\n\n"
+        f"user {gateway}\ntopic write {UP}\ntopic read {RECEIPT}\n\n"
         f"user probe\ntopic read {UP}\ntopic write {RECEIPT}\n")
 
     def docker(*args):
@@ -85,7 +86,7 @@ def broker(lab, queue=None):
                            "basicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign,cRLSign\n"
                            "subjectKeyIdentifier=hash\n")
         os.environ["OPENSSL_CONF"] = str(profile)
-        issue(lab, address)
+        issue(lab, address, gateway=gateway, localhost=simulator)
         compose("up", "-d", "--wait", "broker")
         yield (address, compose) if queue else address
     finally:
@@ -126,9 +127,10 @@ def database(binaries, artifact):
             raise
 
 
-def configure(lab, address, digest):
+def configure(lab, address, digest, *, principal="alpha"):
     (lab / "session").mkdir(mode=0o700)
-    gateway = dict(principal="alpha", client_id="alpha", uplink=UP)
+    # The pinned broker forces the authenticated CN as the effective client ID.
+    gateway = dict(principal=principal, client_id=principal, uplink=UP)
     owner = dict(broker="broker-a", adapter_principal="probe", adapter_client_id="probe")
     config = dict(**owner, host=address, port=8883, ca_file=str(lab / "ca.crt"),
                   certificate_file=str(lab / "probe.crt"), private_key_file=str(lab / "probe.key"),

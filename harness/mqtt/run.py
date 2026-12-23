@@ -23,14 +23,14 @@ def run_quiet(operation, command, **kwargs):
         raise SystemExit(f"MQTT {operation} failed ({type(error).__name__})") from None
 
 
-def issue(directory, address):
+def issue(directory, address, *, gateway="alpha", localhost=False):
     """Issue disposable synthetic identities. Only the server mount enters Docker."""
     def openssl(operation, *args):
         run_quiet("OpenSSL " + operation, ["openssl", *args], cwd=directory,
                   timeout=10, stdout=subprocess.DEVNULL)
 
     (directory / "server").mkdir()
-    for name in ("ca", "stranger", "server/broker", "probe", "alpha"):
+    for name in ("ca", "stranger", "server/broker", "probe", gateway):
         request = ["req", "-new", "-newkey", "ec", "-pkeyopt",
                    "ec_paramgen_curve:prime256v1", "-nodes", "-keyout", name + ".key",
                    "-subj", "/CN=" + Path(name).name]
@@ -39,6 +39,8 @@ def issue(directory, address):
             continue
         openssl("certificate request", *request, "-out", "request.csr")
         usage = f"serverAuth\nsubjectAltName=IP:{address}" if name.startswith("server/") else "clientAuth"
+        if localhost and name.startswith("server/"):
+            usage += ",DNS:localhost"
         (directory / "extensions").write_text("extendedKeyUsage=" + usage + "\n")
         openssl("certificate signing", "x509", "-req", "-in", "request.csr", "-CA", "ca.crt", "-CAkey",
                 "ca.key", "-days", "1", "-extfile", "extensions", "-out", name + ".crt")

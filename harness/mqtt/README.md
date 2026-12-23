@@ -194,3 +194,89 @@ qualify deployment memory, disk, sustained throughput or full queue capacity.
 Keep intake fenced on session loss and retain unconfirmed records through
 reconciliation. Enforce one active head and separately establish deployment
 resource limits before enabling traffic.
+
+## Run the real simulator interoperability drill
+
+Use the [ingest prerequisites and builds](#run-the-opt-in-ingest-drill), Linux
+procfs, disk-backed writable `/var/tmp`, tar, Node 24.18.0 and pnpm 12.30.1.
+Pre-cache the locked simulator production dependencies in the local pnpm
+store on the checkout filesystem. Use a disposable cluster whose connecting
+role can terminate its own backends. Run without other workloads competing
+for the ten-second exchange budget.
+
+The runner reads [simulator #111's reviewed head](https://github.com/stanimirivanov/fleetiq-simulator/commit/22270c09200db788c60df5bb237c87bb21d9b5c1)
+and [deployment #211](https://github.com/stanimirivanov/fleetiq-deploy/commit/54bb44e1324962f99537307d3e5025df7d17f2e0)
+directly from Git. It extracts the CLI source and lockfile into a disposable
+directory under `target/`, installs offline with scripts disabled, and runs
+`node src/cli.ts mqtt` with the exact loopback port approved. It leaves the
+peer checkouts untouched. Keep the independent broker trial, ingest drill,
+recovery workload and simulator controlled-responder tests as separate checks.
+
+```sh
+export FLEETIQ_DEPLOY=../fleetiq-deploy
+export FLEETIQ_SIMULATOR=../fleetiq-simulator
+python3 -IB -m unittest discover -s harness/mqtt -v
+python3 -IBu harness/mqtt/interop.py "${CARGO_TARGET_DIR:-target}/debug"
+# Negative control, expect exit 1 and "MQTT drill failed: Inspect decoded observation".
+python3 -IBu harness/mqtt/interop.py "${CARGO_TARGET_DIR:-target}/debug" --omit-replay
+```
+
+Require exit zero and `Both MQTT simulator versions and cleanup passed` for
+the normal run. The negative control stops on the first version, deliberately
+leaving the replay worker off and applying the same Inspect assertion to the
+queued message. Any other failure is inconclusive. Both paths close children,
+drop the UUID database, remove the Compose project and verify its inventory,
+then remove the private source, TLS and sender directories. Follow the
+[cleanup guidance](#run-the-trial) for reported failures. After a hard kill
+also check ownership of residual `mqtt-spool-*` directories under `/var/tmp`.
+Never attach private files, payloads, credentials or packet captures to results.
+
+### What the drill proves
+
+Each version starts with a new spool, database, CA, broker, network and
+subscriber session. A test-only fault gate terminates loopback mTLS with a
+`localhost` SAN and pins the exact gateway certificate. It re-encrypts the
+same packets to the internal broker with that identity and verifies its IP
+SAN. No broker port is published. The simulator sends `gateway-a` on CONNECT.
+Mosquitto enforces `use_username_as_clientid`, so the commissioned effective
+ID and principal are both `publisher-a`. Only `probe` may publish receipts.
+Both grants are exact. The gate permits one reviewed QoS 1 exchange at a
+time. Four simulator publications and three independent probes per version
+stay within the profile traffic limits even if combined in one second.
+
+1. Before commit, block the replay insert and terminate only its waiting
+   PostgreSQL backend. Require publisher PUBACK, rollback, silence, subscriber
+   reconnect and redelivery against the held lock. Release it and intercept
+   the exact application receipt. Stop the subscriber after commit, close the
+   gateway connection without forwarding the receipt and kill the simulator
+   after its durable PUBACK update.
+2. Restart the subscriber and drain the isolated Wasm replay. Restart the
+   CLI against its original spool on each retry. Compare every frame to
+   [vector A](../../contracts/mqtt/v1/examples.json) and require fresh packet
+   IDs. Substitute the wrong key then wrong digest on the return hop. Each
+   must leave the durable head intact. Forward the fourth match unchanged
+   and require gateway PUBACK, successful CLI exit and an empty pending slot.
+3. Check both authenticated Inspect and MQTT diagnostics for the first
+   receipt timestamp, message ID, package, decoded count and source.
+   Inspect exposes no telemetry values. Independently require the sole
+   stored observation to be the good integer `gateway/count = -7`.
+   Require 403 for the other tenant on both endpoints. Check missing client
+   certificate denial and use a separate MQTT 5 client to require denial
+   of a foreign uplink and forged receipt, then inject conflicting B. Require
+   subscriber isolation, no success and unchanged original history.
+
+### Local evidence for deployment follow-up
+
+2026-12-23, Linux, PostgreSQL 18.6, debug platform binaries from
+`63b85b51d94881951a81342fe08fc624e19c6890`, release guest and the pins above.
+
+| Publisher | PUBACKs | Pending after attempts | Cleared | Accepted / completed / observed | Cross-tenant | Cleanup |
+| --- | ---: | --- | --- | --- | --- | --- |
+| 3.1.1 | 4 | 1, 2, 3 | 4 | 1 / 1 / 1 | 403 twice | passed |
+| 5.0 | 4 | 1, 2, 3 | 4 | 1 / 1 / 1 | 403 twice | passed |
+
+Both versions passed the rollback, restart, substitution, denial and conflict
+checks. Omitting replay failed at the expected Inspect assertion. This
+software-only result covers the specified synthetic route. Installed rollout,
+broker policy qualification, TCP/UDP changes and physical Teltonika or
+CANRover qualification remain outside this drill.
