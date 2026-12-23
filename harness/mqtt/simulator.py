@@ -80,17 +80,6 @@ class Sender:
         self.verify(event, attempt, True, "accepted")
 
 
-def check_receipt(packet, version, event):
-    header, body = packet
-    topic = field(RECEIPT)
-    number = body[len(topic):len(topic) + 2]
-    properties = b"\0" if version == "5.0" else b""
-    require(header == 0x32 and len(number) == 2 and number != b"\0\0"
-            and body == topic + number + properties + bytes.fromhex(event["matching_receipt"]),
-            "matching application receipt")
-    return number
-
-
 def check_publish(packet, version, event, attempt):
     number = (attempt + 1).to_bytes(2)
     properties = b"\0" if version == "5.0" else b""

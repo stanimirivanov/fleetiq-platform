@@ -14,10 +14,11 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))  # -I excludes even the script directory.
-from ingest import (PSQL, RECEIPT, REPLAY_WAITERS, UP, blocked, broker, component, configure, connection,
+from ingest import (FRAME, OBSERVATION, PSQL, RECEIPT, REPLAY_WAITERS, UP, blocked, broker,
+                    check_receipt, component, configure, connection,
                     database, expect_line, no_receipt, process, puback, publish, read, require,
                     send, sql, stop, subscribe, until)
-from simulator import Sender, check_receipt, exchange, simulator
+from simulator import Sender, exchange, simulator
 
 
 def http_port(child):
@@ -59,9 +60,8 @@ def inspect(server, db, url, event, received):
                     path = f"/api/v1/tenants/{tenant}/assets/asset-01/ingestion-diagnostics{suffix}"
                     client.request("GET", path, headers={"Authorization": "Bearer " + token})
                     response = client.getresponse()
-                    require(response.status == expected and response.getheader("Cache-Control") == "no-store",
-                            "authorized Inspect and cross-tenant denial")
                     body = json.loads(response.read(65536))
+                    check_response(response.status, expected, response.getheader("Cache-Control"), body)
                 finally:
                     client.close()
             if suffix:
@@ -76,6 +76,13 @@ def inspect(server, db, url, event, received):
     print("Inspect and MQTT diagnostics verified, both cross-tenant requests forbidden")
 
 
+def check_response(status, expected, cache, body):
+    require(status == expected and cache == "no-store", "authorized Inspect and cross-tenant denial")
+    if status == 403:
+        require(body == dict(type="urn:fleetiq:problem:forbidden", title="Access denied", status=403),
+                "closed forbidden problem")
+
+
 def check_inspect(snapshot, event, received):
     package = dict(package_id="synthetic.mqtt-gateway", package_version="1")
     require(snapshot["frames"] == [dict(**package, message_id=event["message_id"],
@@ -84,16 +91,11 @@ def check_inspect(snapshot, event, received):
             "Inspect decoded observation")
 
 
-FRAME = """SELECT tenant_id, device_asset_id, message_id, encode(payload, 'hex'), received_at_ms
-           FROM ingestion.accepted_messages"""
 ORIGIN = """SELECT tenant_id, message_id, encode(event_key, 'hex'), uplink, device_asset_id,
                    channel_id, route_revision, broker, principal, client_id, authority, identifier
             FROM ingestion.mqtt_origins"""
 WORK = """SELECT tenant_id, message_id, session_id, sequence, octet_length(pre_state), status, generation
           FROM ingestion.replay_work"""
-OBSERVATION = """SELECT tenant_id, message_id, endpoint_id, signal_id, value_kind,
-                        value_integer, quality, source_unit IS NULL, device_recorded_at_ms IS NULL
-                 FROM ingestion.decoded_observations"""
 
 
 def history(db, event, received=None):
@@ -114,16 +116,23 @@ def history(db, event, received=None):
 def interrupt_database(db, client, live):
     blocked(db, client)
     # Only the single replay INSERT blocked in this fresh UUID database is eligible.
-    terminate = REPLAY_WAITERS.replace("count(*)", "pg_terminate_backend(pid, 1000)") + """
+    waiter = REPLAY_WAITERS.replace("count(*)", "pid") + """
         AND mode = 'RowExclusiveLock' AND pid IN
             (SELECT pid FROM pg_stat_activity WHERE datname = current_database() AND usename = current_user)"""
+    original = sql(db, waiter)
+    require(original.isdigit(), "single replay backend")
+    terminate = f"SELECT pg_terminate_backend(pid, 1000) FROM ({waiter}) AS waiting WHERE pid = {original}"
     require(sql(db, terminate) == "t", "interrupt PostgreSQL before commit")
-    until(db, REPLAY_WAITERS, "0", timeout=3)
     no_receipt(client)
     require(not sql(db, FRAME) and not sql(db, ORIGIN), "interrupted transaction rolled back")
     expect_line(live.stderr, b"MQTT unavailable, retrying")
     expect_line(live.stderr, b"MQTT subscription ready")
     blocked(db, client)
+    # Observe rollback only after redelivery is already waiting on the gate.
+    replacement = sql(db, waiter)
+    until(db, f"SELECT count(*) FROM pg_stat_activity WHERE pid = {original}", "0", timeout=3)
+    require(replacement.isdigit() and replacement != original and sql(db, waiter) == replacement,
+            "redelivery still blocked on a different backend")
 
 
 def deny_anonymous(lab, host):

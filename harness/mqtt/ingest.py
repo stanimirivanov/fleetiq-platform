@@ -27,6 +27,11 @@ WAITERS = """SELECT count(*) FROM pg_locks
                  AND NOT granted"""
 SCHEMA_WAITERS = WAITERS.format("public._sqlx_migrations")
 REPLAY_WAITERS = WAITERS.format("ingestion.replay_work")
+FRAME = """SELECT tenant_id, device_asset_id, message_id, encode(payload, 'hex'), received_at_ms
+           FROM ingestion.accepted_messages"""
+OBSERVATION = """SELECT tenant_id, message_id, endpoint_id, signal_id, value_kind,
+                        value_integer, quality, source_unit IS NULL, device_recorded_at_ms IS NULL
+                 FROM ingestion.decoded_observations"""
 PSQL = ["psql", "-XqAtw", "-v", "ON_ERROR_STOP=1"]
 
 
@@ -217,14 +222,20 @@ def puback(client, number, denied=False, *, packet=None):
             "broker denial" if denied else "publisher PUBACK")
 
 
-def receipt(client, event, *, packet=None):
-    header, body = read(client) if packet is None else packet
+def check_receipt(packet, version, event):
+    header, body = packet
     topic = field(RECEIPT)
-    packet = body[len(topic):len(topic) + 2]
-    require(header == 0x32 and len(packet) == 2 and packet != b"\0\0"
-            and body == topic + packet + b"\0" + bytes.fromhex(event["matching_receipt"]),
-            "exact application receipt")
-    send(client, 0x40, packet)
+    number = body[len(topic):len(topic) + 2]
+    properties = b"\0" if version == "5.0" else b""
+    require(header == 0x32 and len(number) == 2 and number != b"\0\0"
+            and body == topic + number + properties + bytes.fromhex(event["matching_receipt"]),
+            "matching application receipt")
+    return number
+
+
+def receipt(client, event, *, packet=None):
+    number = check_receipt(read(client) if packet is None else packet, "5.0", event)
+    send(client, 0x40, number)
 
 
 def no_receipt(client):
@@ -311,9 +322,7 @@ def blocked(db, client):
 
 def exercise(db, url, server, live, client, first, conflict):
     receipt(client, first)
-    frame = """SELECT tenant_id, device_asset_id, message_id, encode(payload, 'hex'), received_at_ms
-               FROM ingestion.accepted_messages"""
-    winner = sql(db, frame)
+    winner = sql(db, FRAME)
     require(winner.split("|")[:4] == ["tenant-a", "asset-01", first["message_id"], first["payload"]]
             and winner.split("|")[-1].isdigit(), "exact accepted message")
     work = """SELECT message_id, session_id, sequence, octet_length(pre_state), status, generation
@@ -324,12 +333,9 @@ def exercise(db, url, server, live, client, first, conflict):
             and sql(db, work) == f"{identity}|{identity}|1|0|pending|0", "origin and pending work")
     print("Gated first receipt and exact committed frame verified", flush=True)
 
-    observation = """SELECT tenant_id, message_id, endpoint_id, signal_id, value_kind,
-                         value_integer, quality, source_unit IS NULL, device_recorded_at_ms IS NULL
-                     FROM ingestion.decoded_observations"""
     expected = f"tenant-a|{identity}|gateway|count|integer|{first['integer']}|good|t|t"
     with process([server, "replay-worker"], {"DATABASE_URL": url}) as worker:
-        until(db, observation, expected)
+        until(db, OBSERVATION, expected)
         stop(worker)
     no_receipt(client)
     print("Fenced replay produced one observation without a receipt", flush=True)
@@ -341,9 +347,9 @@ def exercise(db, url, server, live, client, first, conflict):
     expect_line(live.stderr, b"MQTT acceptance denied")
     require(live.wait(timeout=10) == 1, "conflict isolation")
     no_receipt(client)
-    require(sql(db, frame) == winner and sql(db, origin) == f"{identity}|{first['key']}|{UP}"
+    require(sql(db, FRAME) == winner and sql(db, origin) == f"{identity}|{first['key']}|{UP}"
             and sql(db, work) == f"{identity}|{identity}|1|0|completed|1"
-            and sql(db, observation) == expected, "unchanged winner and single completion")
+            and sql(db, OBSERVATION) == expected, "unchanged winner and single completion")
     print("Exact retry confirmed and conflicting retry isolated", flush=True)
 
 
