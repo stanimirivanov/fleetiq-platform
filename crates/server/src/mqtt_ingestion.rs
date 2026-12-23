@@ -283,12 +283,17 @@ mod tests {
             sleep(Duration::from_secs(2)).await;
         }
 
-        async fn accept(&self, _: &str, _: &[u8], _: SystemTime) -> Result<(), Failure> {
-            unreachable!()
+        fn accept(
+            &self,
+            _: &str,
+            _: &[u8],
+            _: SystemTime,
+        ) -> impl Future<Output = Result<(), Failure>> {
+            std::future::ready(Err(Failure::Configuration))
         }
 
-        async fn receipt(&self, (): ()) -> Result<[u8; 50], Failure> {
-            unreachable!()
+        fn receipt(&self, (): ()) -> impl Future<Output = Result<[u8; 50], Failure>> {
+            std::future::ready(Err(Failure::Configuration))
         }
     }
 
@@ -302,7 +307,7 @@ mod tests {
             ca: vec![],
             certificate: vec![],
             private_key: vec![],
-            session_dir: Default::default(),
+            session_dir: std::path::PathBuf::new(),
         };
         let start = Instant::now();
         let stop = tokio::sync::Notify::new();
