@@ -408,20 +408,20 @@ async fn mqtt_observations_are_fenced_per_device_and_expire(pool: PgPool) {
     assert_eq!(snapshot().await.unwrap().unwrap().mqtt, None);
     let first = read.begin_mqtt_connection(&a).await.unwrap();
     let attempt = snapshot().await.unwrap().unwrap().mqtt.unwrap();
-    assert_eq!(attempt.state, Connecting);
+    assert_eq!(attempt.state(), Connecting);
     first.observe(Connected).await.unwrap();
     assert_eq!(
-        snapshot().await.unwrap().unwrap().mqtt.unwrap().state,
+        snapshot().await.unwrap().unwrap().mqtt.unwrap().state(),
         Connected
     );
     first.observe(Subscribed).await.unwrap();
     let ready = snapshot().await.unwrap().unwrap().mqtt.unwrap();
-    assert_eq!(ready.generation, attempt.generation);
-    assert_eq!(ready.state, Subscribed);
-    assert!(!ready.is_fresh(ready.observed_at_ms - 1));
-    assert!(ready.is_fresh(ready.observed_at_ms));
-    assert!(ready.is_fresh(ready.observed_at_ms + 59_999));
-    assert!(!ready.is_fresh(ready.observed_at_ms + 60_000));
+    assert_eq!(ready.generation(), attempt.generation());
+    assert_eq!(ready.state(), Subscribed);
+    assert!(!ready.is_fresh(ready.observed_at_ms() - 1));
+    assert!(ready.is_fresh(ready.observed_at_ms()));
+    assert!(ready.is_fresh(ready.observed_at_ms() + 59_999));
+    assert!(!ready.is_fresh(ready.observed_at_ms() + 60_000));
     let second = read.begin_mqtt_connection(&a).await.unwrap();
     second.observe(Connected).await.unwrap();
     first.observe(Disconnected).await.unwrap();
@@ -436,12 +436,12 @@ async fn mqtt_observations_are_fenced_per_device_and_expire(pool: PgPool) {
     );
     read.begin_mqtt_connection(&b).await.unwrap();
     let resumed = snapshot().await.unwrap().unwrap().mqtt.unwrap();
-    assert_eq!(resumed.state, Connected);
-    assert!(resumed.generation > ready.generation);
+    assert_eq!(resumed.state(), Connected);
+    assert!(resumed.generation() > ready.generation());
     second.observe(Disconnected).await.unwrap();
     second.observe(Subscribed).await.unwrap();
     assert_eq!(
-        snapshot().await.unwrap().unwrap().mqtt.unwrap().state,
+        snapshot().await.unwrap().unwrap().mqtt.unwrap().state(),
         Disconnected
     );
 }
@@ -467,7 +467,7 @@ async fn mqtt_first_receipt_and_stalled_replay_do_not_refresh_the_subscriber(poo
     let connection = read.begin_mqtt_connection(&binding).await.unwrap();
     connection.observe(Subscribed).await.unwrap();
     let ready = snapshot().await.unwrap().unwrap().mqtt.unwrap();
-    assert_eq!(ready.state, Subscribed);
+    assert_eq!(ready.state(), Subscribed);
     let lease = worker.claim().await.unwrap().unwrap();
     expire(&pool, &lease).await;
     worker
@@ -480,4 +480,83 @@ async fn mqtt_first_receipt_and_stalled_replay_do_not_refresh_the_subscriber(poo
     assert_eq!(stalled.frames.len(), 1);
     assert_eq!(stalled.frames[0].received_at_ms, 1000);
     assert_eq!(stalled.frames[0].processing, ProcessingEvidence::Expired);
+}
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn mqtt_evidence_constraints_reject_invalid_or_cross_tenant_observations(pool: PgPool) {
+    seed_replay(&pool, &["tenant-a"]).await;
+    sqlx::query("INSERT INTO metadata.tenants ( tenant_id) VALUES ( 'tenant-b')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    for (tenant, generation, state, time, constraint) in [
+        (
+            "tenant-a",
+            0_i64,
+            "connected",
+            "epoch",
+            "ck_mqtt_subscriber_evidence_generation",
+        ),
+        (
+            "tenant-a",
+            -1,
+            "connected",
+            "epoch",
+            "ck_mqtt_subscriber_evidence_generation",
+        ),
+        (
+            "tenant-a",
+            1,
+            "online",
+            "epoch",
+            "ck_mqtt_subscriber_evidence_state",
+        ),
+        (
+            "tenant-a",
+            1,
+            "connected",
+            "infinity",
+            "ck_mqtt_subscriber_evidence_clock",
+        ),
+        (
+            "tenant-a",
+            1,
+            "connected",
+            "-infinity",
+            "ck_mqtt_subscriber_evidence_clock",
+        ),
+        (
+            "tenant-b",
+            1,
+            "connected",
+            "epoch",
+            "fk_mqtt_subscriber_evidence_device",
+        ),
+    ] {
+        let error = sqlx::query(indoc::indoc! { r"
+            INSERT INTO ingestion.mqtt_subscriber_evidence (
+                tenant_id,
+                device_asset_id,
+                generation,
+                state,
+                observed_at)
+            VALUES (
+                $1,
+                'device-a',
+                $2,
+                $3,
+                $4 ::text::timestamptz)
+            " })
+        .bind(tenant)
+        .bind(generation)
+        .bind(state)
+        .bind(time)
+        .execute(&pool)
+        .await
+        .unwrap_err();
+        assert_eq!(
+            error.as_database_error().unwrap().constraint(),
+            Some(constraint)
+        );
+    }
 }

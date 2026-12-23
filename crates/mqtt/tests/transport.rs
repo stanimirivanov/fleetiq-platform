@@ -404,10 +404,18 @@ async fn quiet_broker_refreshes_only_the_current_grant_and_shutdown_closes_it() 
         assert_eq!(packet(&mut wire).await, (0xc0, vec![]));
         assert!(observations.is_empty());
         wire.write_all(&[0xd0, 0]).await.unwrap();
-        assert_eq!(
-            observations.recv().await,
-            Some((1, Observation::Subscribed))
-        );
+        loop {
+            tokio::select! {
+                observation = observations.recv() => {
+                    assert_eq!(observation, Some((1, Observation::Subscribed)));
+                    break;
+                }
+                ping = packet(&mut wire) => {
+                    assert_eq!(ping, (0xc0, vec![]));
+                    wire.write_all(&[0xd0, 0]).await.unwrap();
+                }
+            }
+        }
         stop.notify_one();
         assert_eq!(
             observations.recv().await,
@@ -415,7 +423,7 @@ async fn quiet_broker_refreshes_only_the_current_grant_and_shutdown_closes_it() 
         );
         assert!(closed(&mut wire).await);
     };
-    tokio::time::timeout(Duration::from_secs(8), async {
+    tokio::time::timeout(Duration::from_secs(18), async {
         let (result, ()) = tokio::join!(
             Box::pin(run(
                 config,

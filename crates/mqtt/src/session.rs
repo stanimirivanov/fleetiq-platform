@@ -1,8 +1,8 @@
 use crate::{Failure, Handler, Observation};
 use Failure::{Configuration, Rejected, Unavailable};
 use rumqttc::{
-    AsyncClient, ConnectionError, Event, EventLoop, Incoming, ManualAck, MqttOptions, Outgoing,
-    PubAck, PubAckReason, Publish, PublishOptions, QoS, SubscribeReasonCode,
+    AsyncClient, ConnectionError, Event, Incoming, ManualAck, MqttOptions, Outgoing, PubAck,
+    PubAckReason, Publish, PublishOptions, QoS, SubscribeReasonCode,
 };
 use std::{
     collections::VecDeque,
@@ -72,7 +72,7 @@ pub(super) async fn connect(
     handler: &impl Handler,
     progress: &mut Progress,
 ) -> Result<(), Failure> {
-    let (client, events) = AsyncClient::builder(options).capacity(1).build();
+    let (client, mut events) = AsyncClient::builder(options).capacity(1).build();
     let (packets, deliveries) = mpsc::channel(1);
     let (responses, control) = mpsc::channel(2);
     let (evidence, mut updates) = watch::channel(None);
@@ -88,7 +88,12 @@ pub(super) async fn connect(
         failures,
     } = progress;
     let network = std::pin::pin!(poll(
-        events, packets, responses, deliveries, uplink, evidence
+        async || events.poll().await,
+        packets,
+        responses,
+        deliveries,
+        uplink,
+        evidence
     ));
     // A single replaceable observation cannot stall the network or accumulate
     // old heartbeats. Drop pending writes with the rest of the connection.
@@ -142,30 +147,27 @@ impl Link {
 }
 
 async fn poll(
-    mut events: EventLoop,
+    mut next: impl AsyncFnMut() -> Result<Event, ConnectionError>,
     packets: mpsc::Sender<Delivery>,
     responses: mpsc::Sender<Event>,
     traffic: &mut VecDeque<Instant>,
     uplink: &str,
     evidence: Evidence,
 ) -> Result<(), Failure> {
+    let mut ping_pending = false;
     loop {
-        match events.poll().await.map_err(|e| match e {
+        match next().await.map_err(|e| match e {
             ConnectionError::SessionStateMismatch { .. }
             | ConnectionError::SessionStore(_)
             | ConnectionError::SessionRestore(_) => Failure::Session,
             ConnectionError::Tls(_) | ConnectionError::ConnectionRefused(_) => Configuration,
             _ => Unavailable,
         })? {
-            Event::Outgoing(Outgoing::PingReq) => (),
+            Event::Outgoing(Outgoing::PingReq) => ping_pending = true,
             Event::Incoming(Incoming::PingResp) => {
-                evidence.send_if_modified(|latest| {
-                    if let Some((Observation::Subscribed, at)) = latest {
-                        *at = Instant::now();
-                        return true;
-                    }
-                    false
-                });
+                if std::mem::take(&mut ping_pending) {
+                    refresh_grant(&evidence);
+                }
             }
             Event::Incoming(Incoming::Disconnect(_)) => return Err(Unavailable),
             Event::Incoming(Incoming::Publish(p)) => {
@@ -261,15 +263,20 @@ impl Link {
         if ack.pkid != packet || ack.reason != PubAckReason::Success {
             return Err(Unavailable);
         }
-        self.evidence.send_if_modified(|latest| {
-            if let Some((Observation::Subscribed, at)) = latest
-                && at.elapsed() >= Duration::from_secs(10)
-            {
-                *at = Instant::now();
-                return true;
-            }
-            false
-        });
+        refresh_grant(&self.evidence);
         Ok(())
     }
+}
+
+// PINGRESP and successful receipt PUBACK share one observation write budget.
+fn refresh_grant(evidence: &Evidence) {
+    evidence.send_if_modified(|latest| {
+        if let Some((Observation::Subscribed, at)) = latest
+            && at.elapsed() >= Duration::from_secs(10)
+        {
+            *at = Instant::now();
+            return true;
+        }
+        false
+    });
 }

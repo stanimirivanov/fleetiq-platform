@@ -605,3 +605,121 @@ async fn mqtt_diagnostics_separate_adapter_observations_from_stalled_replay(pool
     assert_eq!(body["ingestion"]["frames"][0]["processing"], "expired");
     assert_eq!(body["mqtt_message_ids"], json!([]));
 }
+
+async fn mqtt_binding(pool: &PgPool) -> fleetiq_ingestion::MqttBinding {
+    use fleetiq_domain::ExternalIdentifierAuthority;
+    use fleetiq_ingestion::{
+        MqttBinding, MqttBindingFields, ProtocolChannelId, ProtocolRouteCommand,
+        ProtocolRouteSelection, ProtocolRouteWrite, ProtocolRoutingRepository,
+        RegisteredIdentityChannel,
+    };
+    use fleetiq_protocol_sdk::DeviceIdentityClaim;
+
+    sqlx::raw_sql(indoc::indoc! { r"
+        INSERT INTO metadata.asset_external_identifiers (
+            tenant_id,
+            asset_id,
+            identifier_kind,
+            authority,
+            identifier_value)
+        VALUES (
+            'tenant-a',
+            'device-a',
+            'gateway',
+            'lab',
+            'gw01');
+        " })
+    .execute(pool)
+    .await
+    .unwrap();
+    let channel = RegisteredIdentityChannel {
+        tenant_id: TenantId::new("tenant-a").unwrap(),
+        channel_id: ProtocolChannelId::new("lab-a").unwrap(),
+        authority: Some(ExternalIdentifierAuthority::new("lab").unwrap()),
+        selection: ProtocolRouteSelection {
+            package: ProtocolPackageRef::new(
+                ProtocolPackageId::new("custom.binary").unwrap(),
+                ProtocolPackageVersion::new("1").unwrap(),
+            ),
+            world: ProtocolAdmissionWorld::Identity,
+        },
+    };
+    let routes = fleetiq_postgres::PostgresProtocolRoutingRepository::new(pool.clone());
+    let command = ProtocolRouteCommand {
+        tenant_id: channel.tenant_id.clone(),
+        device_asset_id: AssetId::new("device-a").unwrap(),
+        channel_id: channel.channel_id.clone(),
+        expected_revision: 0,
+        selection: Some(channel.selection.clone()),
+        actor_id: ActorId::new("operator-a").unwrap(),
+        recorded_at: UnixTimeMillis::new(100),
+    };
+    assert!(matches!(
+        routes.change(&command).await.unwrap(),
+        ProtocolRouteWrite::Committed(_)
+    ));
+    let claim = DeviceIdentityClaim::new("gateway".into(), "gw01".into()).unwrap();
+    MqttBinding::try_from(MqttBindingFields {
+        route: routes.resolve(&channel, &claim).await.unwrap().unwrap(),
+        broker: "broker-a".into(),
+        principal: "publisher-a".into(),
+        client_id: "gateway-a".into(),
+        uplink: "fiq/v1/t/ta/c/ca/d/da/g/g1/up".into(),
+        authority: channel.authority.unwrap(),
+        identifier: "gw01".into(),
+    })
+    .unwrap()
+}
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn mqtt_diagnostics_list_only_durable_origins_in_frame_order(pool: PgPool) {
+    use fleetiq_ingestion::ReplayRepository;
+    let app = setup(&pool).await;
+    let binding = mqtt_binding(&pool).await;
+    let repo = fleetiq_postgres::PostgresReplayRepository::new(pool);
+    // Admit the MQTT frames before queuing the intentionally old generic fixture.
+    let now = crate::protected_request::now().unwrap().get();
+    // MQTT v1 examples A and C, with independently derived tenant-a/device-a IDs.
+    let mut frame = *b"\x01\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x0e\x0f\x04gw01\xff\xff\xff\xf9";
+    for (key, time) in [(15, now - 1), (16, now)] {
+        frame[16] = key;
+        repo.accept_mqtt(&binding, &frame, UnixTimeMillis::new(time))
+            .await
+            .unwrap()
+            .unwrap();
+    }
+    assert!(repo.enqueue(&replay_work()).await.unwrap().is_some());
+    let response = app
+        .oneshot(request(&format!("{ROOT}/mqtt"), true))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()["cache-control"], "no-store");
+    let bytes = to_bytes(response.into_body(), 65536).await.unwrap();
+    let text = std::str::from_utf8(&bytes).unwrap();
+    for private in [
+        "private-fixture-payload",
+        "gw01",
+        "publisher-a",
+        "gateway-a",
+        "fiq/v1/",
+        "broker-a",
+        "000102030405060708090a0b0c0d0e",
+    ] {
+        assert!(!text.contains(private));
+    }
+    let body: Value = serde_json::from_slice(&bytes).unwrap();
+    let contract: Value =
+        serde_json::from_str(include_str!("../../../../contracts/http/dist/openapi.json")).unwrap();
+    let schema = json!({"$schema":"https://json-schema.org/draft/2020-12/schema",
+        "components":{"schemas":contract["components"]["schemas"]},"$ref":"#/components/schemas/MqttDiagnostics"});
+    assert!(jsonschema::validator_for(&schema).unwrap().is_valid(&body));
+    assert_eq!(body["ingestion"]["frames"].as_array().unwrap().len(), 3);
+    assert_eq!(
+        body["mqtt_message_ids"],
+        json!([
+            "mqtt.v1.40e42d798896643b64e385be65eca0d0dd9891ee5b8a44c5923b185847b510e6",
+            "mqtt.v1.971dde68cb52e141afbc1a4b07d3c27aa726cd60561cdb47c099ef8c4fc09d17"
+        ])
+    );
+}

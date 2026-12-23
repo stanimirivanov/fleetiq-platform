@@ -134,10 +134,10 @@ pub(super) async fn read(
             });
         }
     };
-    Ok(Some(MqttConnectionEvidence {
-        generation: row.generation,
-        state,
-        observed_at_ms: row.observed_at_ms,
-        expires_at_ms: row.observed_at_ms.saturating_add(60_000),
-    }))
+    MqttConnectionEvidence::new(row.generation, state, row.observed_at_ms)
+        .map(Some)
+        .ok_or_else(|| PostgresRepositoryError::CorruptData {
+            field: "mqtt_subscriber_evidence",
+            message: "invalid generation or observation expiry".into(),
+        })
 }

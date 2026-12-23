@@ -17,7 +17,7 @@ use fleetiq_protocol_sdk::DeviceIdentityClaim;
 use sha2::{Digest, Sha256};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use tokio::time::timeout;
+use tokio::time::{Instant, timeout, timeout_at};
 
 type Routing = ProtocolRoutingService<PostgresProtocolRoutingRepository>;
 
@@ -59,26 +59,44 @@ pub async fn run_mqtt_ingestion() -> Result<(), Failure> {
         };
         Ok::<_, Failure>((config, handler))
     };
-    let mut shutdown = std::pin::pin!(crate::runtime::shutdown_signal());
-    let ready = tokio::select! {
-        biased;
-        () = &mut shutdown => None,
-        result = timeout(Duration::from_secs(5), startup) => Some(result),
-    };
-    let serve = match ready {
-        Some(Ok(Ok((config, handler)))) => {
-            Box::pin(fleetiq_mqtt::run(config, handler, shutdown)).await
-        }
-        Some(Ok(Err(error))) => Err(error),
-        Some(Err(_)) => Err(Failure::Unavailable),
-        None => Ok(()),
-    };
-    timeout(Duration::from_secs(5), async {
+    lifecycle(startup, crate::runtime::shutdown_signal(), async {
         execution.drain().await;
         pool.close().await;
     })
     .await
-    .map_err(|_| Failure::Unavailable)?;
+}
+
+async fn lifecycle(
+    startup: impl Future<Output = Result<(fleetiq_mqtt::Config, impl Handler), Failure>>,
+    signal: impl Future<Output = ()>,
+    cleanup: impl Future<Output = ()>,
+) -> Result<(), Failure> {
+    const BUDGET: Duration = Duration::from_secs(5);
+    // The transport records disconnect evidence before returning. Start the
+    // budget at signal delivery so that write also consumes cleanup time.
+    let mut deadline = None;
+    let serve = {
+        let mut shutdown = std::pin::pin!(async {
+            signal.await;
+            deadline = Some(Instant::now() + BUDGET);
+        });
+        let ready = tokio::select! {
+            biased;
+            () = &mut shutdown => None,
+            result = timeout(Duration::from_secs(5), startup) => Some(result),
+        };
+        match ready {
+            Some(Ok(Ok((config, handler)))) => {
+                Box::pin(fleetiq_mqtt::run(config, handler, shutdown)).await
+            }
+            Some(Ok(Err(error))) => Err(error),
+            Some(Err(_)) => Err(Failure::Unavailable),
+            None => Ok(()),
+        }
+    };
+    timeout_at(deadline.unwrap_or_else(|| Instant::now() + BUDGET), cleanup)
+        .await
+        .map_err(|_| Failure::Unavailable)?;
     serve
 }
 
@@ -247,5 +265,60 @@ impl Handler for Subscriber {
         bytes[2..18].copy_from_slice(&confirmed.key);
         bytes[18..].copy_from_slice(&confirmed.digest);
         Ok(bytes)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::time::sleep;
+
+    struct SlowDisconnect;
+
+    impl Handler for SlowDisconnect {
+        type Confirmation = ();
+
+        async fn observe(&self, event: Observation) {
+            assert_eq!(event, Observation::Disconnected);
+            sleep(Duration::from_secs(2)).await;
+        }
+
+        async fn accept(&self, _: &str, _: &[u8], _: SystemTime) -> Result<(), Failure> {
+            unreachable!()
+        }
+
+        async fn receipt(&self, (): ()) -> Result<[u8; 50], Failure> {
+            unreachable!()
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn disconnect_observation_and_cleanup_share_shutdown_budget() {
+        let config = fleetiq_mqtt::Config {
+            host: String::new(),
+            port: 0,
+            client_id: String::new(),
+            uplink: String::new(),
+            ca: vec![],
+            certificate: vec![],
+            private_key: vec![],
+            session_dir: Default::default(),
+        };
+        let start = Instant::now();
+        let stop = tokio::sync::Notify::new();
+        let result = lifecycle(
+            async {
+                stop.notify_one();
+                Ok((config, SlowDisconnect))
+            },
+            stop.notified(),
+            async {
+                assert_eq!(start.elapsed(), Duration::from_secs(2));
+                sleep(Duration::from_secs(4)).await;
+            },
+        )
+        .await;
+        assert_eq!(result, Err(Failure::Unavailable));
+        assert_eq!(start.elapsed(), Duration::from_secs(5));
     }
 }
