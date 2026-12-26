@@ -43,7 +43,7 @@ fleetiq-postgres-test-support = { path = "../postgres-test-support" }
 indoc.workspace = true
 # Signed real S3 fixture qualification only; no new runtime dependency.
 object_store.workspace = true
-jsonschema = { version = "0.66.1", default-features = false }
+jsonschema = { version = "0.67.0", default-features = false }
 tower.workspace = true
 # Real TLS fixtures generate ephemeral keys; neither dependency enters runtime.
 rcgen.workspace = true
