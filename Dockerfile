@@ -2,7 +2,7 @@
 
 # Compile with the repository-pinned Rust release. SQLx uses the committed
 # offline query descriptions so an image build never needs database access.
-FROM rust:1.100.1-slim-bookworm@sha256:e7e97f5b70b6b2ddad4aa07a235d2cf56863618ea254483aebf9e93fbac6f3bc AS builder
+FROM rust:1.100.1-slim-bookworm@sha256:47145dcd375f5f2a29b245a79009b5a341c6001cf42e9bff5f5e5ab9f4abf16a AS builder
 
 ARG BUILDKIT_SBOM_SCAN_STAGE=true
 
