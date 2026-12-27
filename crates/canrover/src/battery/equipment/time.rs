@@ -1,6 +1,7 @@
 //! Apply the host's selected boot evidence to this complete first revision.
 use super::Error;
 use crate::{BatteryEvidence, boot::UTC, cbor::Map};
+use std::num::NonZeroU32;
 
 /// Timing evidence for this batch from the authorized boot-clock snapshot.
 /// The host must match tenant, device, boot and original source milliseconds.
@@ -45,14 +46,48 @@ pub enum TimeQuality {
     },
 }
 
+// All estimated samples of a boot share one ordering origin. Their
+// individually clipped UTC times are evidence, not their within-boot order.
+#[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
+pub(super) struct Point {
+    order_ms: u64,
+    pub boot: NonZeroU32,
+    source_ms: Option<u64>,
+    pub sequence: u32,
+    frame: usize,
+    pub at_ms: u64,
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct Time {
+    pub estimate_origin: Option<u64>,
+    boot: NonZeroU32,
+    sequence: u32,
+    m0: Option<u32>,
     pub base: u64,
     pub quality: TimeQuality,
 }
 
+impl Time {
+    pub(super) fn point(self, frame: usize, offset_ms: u32) -> Point {
+        let at_ms = self.base + u64::from(offset_ms);
+        Point {
+            order_ms: self.estimate_origin.unwrap_or(at_ms),
+            boot: self.boot,
+            source_ms: self.m0.map(|m| u64::from(m) + u64::from(offset_ms)),
+            sequence: self.sequence,
+            frame,
+            at_ms,
+        }
+    }
+}
+
 impl Clock {
-    pub(super) fn resolve(self, batch: &BatteryEvidence<'_>) -> Result<Time, Error> {
+    pub(super) fn resolve(
+        self,
+        batch: &BatteryEvidence<'_>,
+        prior_origin: Option<u64>,
+    ) -> Result<Time, Error> {
         let span = batch
             .frames()
             .iter()
@@ -79,7 +114,18 @@ impl Clock {
         if !UTC.contains(&base) || !UTC.contains(&(base + span)) {
             return Err(Error::Time);
         }
-        Ok(Time { base, quality })
+        Ok(Time {
+            base,
+            quality,
+            estimate_origin: if let TimeQuality::Estimated { lo_ms, .. } = quality {
+                Some(prior_origin.unwrap_or(lo_ms))
+            } else {
+                None
+            },
+            boot: batch.identity().boot(),
+            sequence: batch.identity().sequence(),
+            m0: batch.monotonic_ms(),
+        })
     }
 }
 

@@ -576,3 +576,203 @@ fn short_or_invalid_returns_do_not_revalidate_a_stale_alarm_or_invent_loss() {
         assert_eq!(state.current(Rule::LowCharge, Some(report)), Some(expected));
     }
 }
+
+#[test]
+fn separate_backlog_batches_do_not_move_a_current_alarm_across_a_clear() {
+    let artifact = battery();
+    let host = super::super::profile(&artifact);
+    let mut state = Equipment::new(&host);
+    let live = batch(&artifact, 6, 100, &[&battery_frame(0, 39, 0)]);
+    let opened = state
+        .apply(&verified(&host, &live), Clock::Device, None)
+        .unwrap();
+    let past = historical(batch(&artifact, 4, 50, &[&battery_frame(0, 38, 0)]));
+    let pending = state
+        .apply(&history(&host, &past), Clock::Device, None)
+        .unwrap();
+    assert_eq!(pending.alarms, []);
+    let end = historical(batch(&artifact, 5, 51, &[&battery_frame(0, 44, 0)]));
+    let pair = state
+        .apply(&history(&host, &end), Clock::Device, None)
+        .unwrap();
+    assert_eq!(
+        pair.alarms
+            .iter()
+            .map(|a| (a.at_ms - BASE, a.aid, a.history, a.transition))
+            .collect::<Vec<_>>(),
+        [
+            (50, 2, true, Transition::Active),
+            (51, 2, true, Transition::Cleared),
+        ]
+    );
+    assert_eq!(
+        state.current(Rule::LowCharge, None),
+        Some(Current::Unknown(&opened.alarms[0]))
+    );
+}
+
+#[test]
+fn live_hysteresis_band_confirms_an_earlier_low_without_opening_one_by_itself() {
+    let artifact = battery();
+    let host = super::super::profile(&artifact);
+    let start = historical(batch(&artifact, 1, 0, &[&battery_frame(0, 39, 0)]));
+    let hold = batch(&artifact, 2, 100, &[&battery_frame(0, 43, 0)]);
+    let low = history(&host, &start);
+    let band = verified(&host, &hold);
+    for order in [[&low, &band], [&band, &low]] {
+        let mut state = Equipment::new(&host);
+        let [first, second] = order;
+        assert_eq!(
+            state.apply(first, Clock::Device, None).unwrap(),
+            Changes::default()
+        );
+        let next = state.apply(second, Clock::Device, None).unwrap();
+        assert_eq!(next.alarms.len(), 1);
+        let alarm = &next.alarms[0];
+        assert_eq!(
+            (alarm.at_ms, alarm.history, alarm.transition),
+            (BASE, false, Transition::Active)
+        );
+    }
+}
+
+#[test]
+fn clipped_estimates_preserve_monotonic_order_even_when_utc_reverses() {
+    let artifact = battery();
+    let host = super::super::profile(&artifact);
+    let mut state = Equipment::new(&host);
+    let clock = Clock::Estimated {
+        lo_ms: BASE,
+        hi_ms: BASE + 100,
+    };
+    for (sq, m0, frames) in [
+        (1, 120, b"\x81\x84\x19\x04\x04\x00\x41\x04\x01".as_slice()),
+        (
+            2,
+            150,
+            b"\x82\x84\x19\x04\x04\x00\x41\x03\x01\x84\x19\x03\x01\x0a\x40\x01",
+        ),
+    ] {
+        let bytes = super::super::replace(
+            &super::publication(frames),
+            b"bm0\x00",
+            &[b'b', b'm', b'0', 24, m0],
+        );
+        let raw = super::super::replace(&bytes, b"bsq\x00", &[b'b', b's', b'q', sq]);
+        let next = historical(request(&artifact, &raw));
+        let changes = state.apply(&history(&host, &next), clock, None).unwrap();
+        if sq == 1 {
+            assert_eq!(changes.alarms, []);
+        } else {
+            assert_eq!(
+                changes
+                    .alarms
+                    .iter()
+                    .map(|a| (a.at_ms - BASE, a.aid, a.history, a.transition))
+                    .collect::<Vec<_>>(),
+                [
+                    (100, 1, true, Transition::Active),
+                    (90, 1, true, Transition::Cleared),
+                ]
+            );
+        }
+    }
+}
+
+#[test]
+fn visibility_follows_latest_measurement_and_device_batch_while_loss_uses_identifier_time() {
+    let artifact = battery();
+    let host = super::super::profile(&artifact);
+    let schedule = schedule(&host);
+    let fleetiq_canrover::Snapshot::Status(report) = snapshot(&host, "hb") else {
+        panic!()
+    };
+    let mut state = Equipment::new(&host);
+    let first = batch(
+        &artifact,
+        1,
+        0,
+        &[&battery_frame(0, 39, 0), &battery_frame(10, 254, 0)],
+    );
+    let opened = state
+        .apply(&verified(&host, &first), Clock::Device, Some(&schedule))
+        .unwrap();
+    let active = &opened.alarms[0];
+    let other = b"\x84\x19\x03\x02\x00\x40\x01";
+    let overlap = batch(&artifact, 2, 5, &[&battery_frame(0, 39, 0)]);
+    let effects = state
+        .apply(&verified(&host, &overlap), Clock::Device, Some(&schedule))
+        .unwrap();
+    assert_eq!(effects, Changes::default());
+    assert_eq!(
+        state.current(Rule::LowCharge, Some(report)),
+        Some(Current::Unknown(active))
+    );
+    for (sq, at, frame) in [
+        (4, 2500, other.as_slice()),
+        (3, 2000, &battery_frame(0, 39, 0)),
+        (5, 3011, other),
+    ] {
+        let input = batch(&artifact, sq, at, &[frame]);
+        let result = state
+            .apply(&verified(&host, &input), Clock::Device, Some(&schedule))
+            .unwrap();
+        assert_eq!(result, Changes::default());
+    }
+    assert_eq!(
+        state.current(Rule::LowCharge, Some(report)),
+        Some(Current::Active(active))
+    );
+    let mut position = b"\xa7ab\x01bmtctlmbpv\x82\x01\x00bsq\x06bt0\x1b".to_vec();
+    position.extend((BASE + 5001).to_be_bytes());
+    position.extend(b"btq\xa2cage\x01csrcdgnsscpos\xa1cfix\x00");
+    let input = request(&artifact, &position);
+    let result = state
+        .apply(&verified(&host, &input), Clock::Device, Some(&schedule))
+        .unwrap();
+    assert_eq!(result, Changes::default());
+    assert_eq!(
+        state.current(Rule::LowCharge, Some(report)),
+        Some(Current::Unknown(active))
+    );
+    let absent = batch(&artifact, 7, 5002, &[other]);
+    let result = state
+        .apply(&verified(&host, &absent), Clock::Device, Some(&schedule))
+        .unwrap();
+    assert_eq!(result.lost.len(), 5);
+}
+
+#[test]
+fn sparse_loss_overflow_does_not_consume_the_loss_or_claim_the_batch() {
+    use fleetiq_canrover::battery::equipment::Error;
+    let artifact = battery();
+    let mut host = super::super::profile(&artifact);
+    host.max_payload = 16_384;
+    let schedule = schedule(&host);
+    let mut state = Equipment::new(&host);
+    let first = batch(&artifact, 1, 0, &[b"\x84\x19\x04\x04\x00\x41\x04\x01"]);
+    let open = state
+        .apply(&verified(&host, &first), Clock::Device, Some(&schedule))
+        .unwrap();
+    let mut full = batch(&artifact, 2, 30_001, &[]);
+    let mut frames = vec![0x98, 240];
+    frames.extend(battery_frame(0, 39, 3).repeat(240));
+    full.unread = super::super::replace(&full.unread, &[0x80], &frames);
+    let evidence = verified(&host, &full);
+    assert_eq!(evidence.samples().len(), 1200);
+    assert_eq!(
+        state.apply(&evidence, Clock::Device, Some(&schedule)),
+        Err(Error::Capacity)
+    );
+    assert_eq!(
+        state.current(Rule::Fault, None),
+        Some(Current::Unknown(&open.alarms[0]))
+    );
+    let fits = batch(&artifact, 2, 30_001, &[&battery_frame(0, 39, 0)]);
+    let result = state
+        .apply(&verified(&host, &fits), Clock::Device, Some(&schedule))
+        .unwrap();
+    assert_eq!(result.lost.len(), 1);
+    assert_eq!(result.lost[0].index, 10);
+    assert_eq!(result.alarms[0].aid, 2);
+}

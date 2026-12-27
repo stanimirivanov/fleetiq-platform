@@ -27,10 +27,13 @@ or a later time resolution produces no further effects.
 Follow the [decoding guide](https://github.com/dannypm/CANRover/blob/cd8a61068cdb5c573c13933947fbb4cfdf6633b9/docs/server/06-decoding.md)
 §§6.7–10. Match good samples by catalogue index. Keep a null, an absent
 measurement and an out-of-range value distinct in the decoded evidence.
-None provides positive evidence to raise or clear a condition. Order by
+None provides positive evidence to raise or clear a condition. A live
+charge in the hysteresis band can confirm a preceding low. Order by
 [frame acquisition](0179-resolve-canrover-acquisition-times.md), boot,
 original monotonic milliseconds where available, T sequence, frame ordinal
-and catalogue rule. Retain the clock basis with each transition.
+and catalogue rule. For estimates use the boot's first lower bound as
+the common ordering origin, then original monotonic time. Keep each
+individually clipped UTC estimate and clock basis on its transition.
 
 Use the newest frame of the slot to distinguish late observations from
 live evidence. Group successive activations up to the first decisive
@@ -38,7 +41,10 @@ clear. A completed episode without a live witness yields a history-only
 pair. Keep an incomplete historical run pending until a clear or live
 activation establishes its meaning. A run extending an open alarm back
 to an earlier frame emits a replacement activation with its original
-number. Preserve already published intervals against delayed interior
+number. Within one boot, wait for missing T positions between a proposed
+earlier start and the live witness. A pending batch can still contain a
+clear. A gap that telemetry alone cannot settle can delay a correction.
+Preserve already published intervals against delayed interior
 samples. A repeat of the same acquisition evidence cannot allocate a
 second number. Keep this identity independent of [device alarms](0177-reconcile-canrover-device-alarms.md).
 
@@ -50,8 +56,14 @@ template lookup with effective entry periods before inferring silence.
 A short frame can prove CAN activity while leaving a measurement stale.
 Count on-change keep-alives even when the change flag is absent. Emit one
 sparse quality 5 per index on the first absent source identifier beyond
-three periods or keep-alives. Require a new frame to rearm. No inference
-from catalogue periods, estimated clocks or a position alone.
+three periods or keep-alives. Require a new frame to rearm. Retain the
+latest acquisition separately per identifier and measurement, including
+invalid readings and delayed sparse arrivals. Use the latest device batch,
+including a position alone, to age visibility. Follow FMS §4.5.4 and §7.5
+of the [FMS guide](https://github.com/dannypm/CANRover/blob/cd8a61068cdb5c573c13933947fbb4cfdf6633b9/docs/server/07-fms-contract.md).
+Heartbeats govern device contact. Neither a heartbeat nor a position alone
+can generate quality 5. Never infer it from expected catalogue periods or
+estimated UTC.
 
 Report new identifiers once per slot, bus and catalogue revision across
 boots. Keep standard and extended namespaces separate. Group eight at

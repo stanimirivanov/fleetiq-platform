@@ -1,6 +1,9 @@
 //! An ID list describes CAN traffic. Catalogue periods and batch spacing
 //! are not evidence of the effective filter or its keep-alive.
-use super::{Error, TimeQuality, time::Time};
+use super::{
+    Error, TimeQuality,
+    time::{Point, Time},
+};
 use crate::{
     BatteryEvidence, IdList, Origin,
     battery::{BUS, LIMIT, Reading, SLOT, Value, catalogue::indexes},
@@ -111,50 +114,61 @@ impl Lost {
 }
 
 #[derive(Clone)]
-struct Last {
-    at: u64,
-    boot: NonZeroU32,
+struct Identifier {
+    at: Point,
     timing: Option<(u32, Cadence)>,
-    lost: bool,
+    lost: Option<Point>,
 }
 
-/// Only the four catalogue identifiers can enter the map.
+#[derive(Clone)]
+struct Measurement {
+    at: Point,
+    valid: bool,
+}
+
+/// Track the latest device batch, each identifier and each measurement
+/// independently. None of these clocks can stand in for the other two.
 #[derive(Clone, Default)]
 pub(super) struct Sources {
-    latest: Option<(u64, NonZeroU32, u32)>,
-    good: BTreeMap<u16, u64>,
-    last: BTreeMap<u32, Last>,
+    latest: Option<Point>,
+    measurements: BTreeMap<u16, Measurement>,
+    identifiers: BTreeMap<u32, Identifier>,
 }
 
 impl Sources {
     pub(super) fn available(&self, index: u16, boot: NonZeroU32) -> bool {
-        self.latest.is_some_and(|(_, source, _)| source == boot) && self.good.contains_key(&index)
+        self.measurements
+            .get(&index)
+            .is_some_and(|m| m.valid && m.at.boot == boot)
     }
 
-    fn measurements(&mut self, batch: &BatteryEvidence<'_>, base: u64) {
-        // A short frame still proves CAN activity but cannot refresh an
-        // absent measurement. A null or invalid value cannot confirm it.
+    fn observe_measurements(&mut self, batch: &BatteryEvidence<'_>, time: Time, latest: Point) {
         for sample in batch.samples() {
-            let at = base + u64::from(sample.offset_ms);
+            let at = time.point(sample.frame, sample.offset_ms);
             let index = sample.signal.index;
-            if self.good.get(&index).is_some_and(|&last| last > at) {
-                continue;
-            }
-            if matches!(sample.reading, Reading::Good(_)) {
-                self.good.insert(index, at);
-            } else {
-                self.good.remove(&index);
+            if self.measurements.get(&index).is_none_or(|m| m.at < at) {
+                self.measurements.insert(
+                    index,
+                    Measurement {
+                        at,
+                        valid: matches!(sample.reading, Reading::Good(_)),
+                    },
+                );
             }
         }
-        for (&id, last) in &self.last {
+        // A short frame proves CAN activity but cannot refresh absent values.
+        // Even a position-only batch advances the measurement age reference.
+        for (&id, last) in &self.identifiers {
             for index in indexes(id, false) {
-                if last.lost
-                    || self.good.get(index).is_some_and(|at| {
-                        last.timing
-                            .is_some_and(|(_, cadence)| base > at + cadence.max_age())
-                    })
-                {
-                    self.good.remove(index);
+                if let Some(m) = self.measurements.get_mut(index) {
+                    if let Some(loss) = last.lost {
+                        m.valid = false;
+                        m.at = m.at.max(loss);
+                    } else if let Some((_, cadence)) = last.timing
+                        && latest.at_ms > m.at.at_ms + cadence.max_age()
+                    {
+                        m.valid = false;
+                    }
                 }
             }
         }
@@ -166,65 +180,74 @@ impl Sources {
         time: Time,
         schedule: Option<&Schedule>,
     ) -> Result<Vec<Lost>, Error> {
-        let mut lost = Vec::new();
-        let boot = batch.identity().boot();
-        let latest = (time.base, boot, batch.identity().sequence());
-        if batch.frames().is_empty() || Some(latest) < self.latest {
-            return Ok(lost);
+        let base = time.point(0, 0);
+        let latest = self.latest.map_or(base, |prior| prior.max(base));
+        if latest.boot != base.boot {
+            return Ok(Vec::new());
         }
-        if self.latest.is_some_and(|(_, old, _)| old != boot) {
-            self.last.clear();
-            self.good.clear();
+        if self.latest.is_some_and(|old| old.boot != base.boot) {
+            self.identifiers.clear();
+            self.measurements.clear();
         }
-        let schedule = schedule
-            .filter(|s| s.boot == boot && !matches!(time.quality, TimeQuality::Estimated { .. }));
+        self.latest = Some(latest);
+        let schedule = schedule.filter(|s| {
+            s.boot == base.boot && !matches!(time.quality, TimeQuality::Estimated { .. })
+        });
         let timing = |id| {
             let s = schedule?;
             Some((s.crc, *s.entries.get(&id)?))
         };
         let mut present = BTreeMap::new();
-        for frame in batch.frames() {
+        for (frame_index, frame) in batch.frames().iter().enumerate() {
             if frame.known() {
-                let (offset, changed) = present.entry(frame.id).or_insert((0, false));
-                *offset = (*offset).max(frame.offset_ms);
+                let point = time.point(frame_index, frame.offset_ms);
+                let (at, changed) = present.entry(frame.id).or_insert((point, false));
+                *at = (*at).max(point);
                 *changed |= frame.on_change();
             }
         }
-        for (&id, last) in &mut self.last {
-            if last.boot != boot || last.timing != timing(id) {
-                last.timing = None;
-            }
-            if !last.lost
-                && !present.contains_key(&id)
-                && let Some((_, cadence)) = last.timing
-                && time.base > last.at + cadence.max_age()
-            {
-                last.lost = true;
-                lost.extend(indexes(id, false).iter().map(|&index| Lost { index }));
+        let mut lost = Vec::new();
+        if base == latest {
+            for (&id, last) in &mut self.identifiers {
+                if last.timing != timing(id) {
+                    last.timing = None;
+                }
+                if !batch.frames().is_empty()
+                    && last.lost.is_none()
+                    && !present.contains_key(&id)
+                    && let Some((_, cadence)) = last.timing
+                    && base.at_ms > last.at.at_ms + cadence.max_age()
+                {
+                    last.lost = Some(base);
+                    lost.extend(indexes(id, false).iter().map(|&index| Lost { index }));
+                }
             }
         }
         if batch.samples().len() + lost.len() > LIMIT {
             return Err(Error::Capacity);
         }
-        for (id, (offset, changed)) in present {
+        for (id, (at, changed)) in present {
             let timing =
                 timing(id).filter(|(_, c)| !changed || matches!(c, Cadence::OnChange { .. }));
-            let at = time.base + u64::from(offset);
-            if self.last.get(&id).is_some_and(|last| last.at > at) {
+            // Delayed sparse samples still advance their own identifier,
+            // but cannot undo a more recent loss report or return.
+            if self
+                .identifiers
+                .get(&id)
+                .is_some_and(|last| last.at.max(last.lost.unwrap_or(last.at)) >= at)
+            {
                 continue;
             }
-            self.last.insert(
+            self.identifiers.insert(
                 id,
-                Last {
-                    boot,
+                Identifier {
                     at,
                     timing,
-                    lost: false,
+                    lost: None,
                 },
             );
         }
-        self.measurements(batch, time.base);
-        self.latest = Some(latest);
+        self.observe_measurements(batch, time, latest);
         Ok(lost)
     }
 }

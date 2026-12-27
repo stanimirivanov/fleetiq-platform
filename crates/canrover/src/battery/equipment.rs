@@ -47,38 +47,46 @@ impl Rule {
         }
     }
 
-    fn decisions(sample: &Sample) -> &'static [(Self, Transition)] {
-        use Transition::{Active, Cleared};
-        if !matches!(sample.reading, Reading::Good(_)) {
-            return &[];
-        }
-        // The verified raw charge counts half-percent steps. Compare exactly.
-        match (sample.signal.index, sample.raw) {
-            (0, ..40) => &[(Self::LowCharge, Active)],
-            (0, 44..) => &[(Self::LowCharge, Cleared)],
-            (4, bits) => match bits & 3 {
-                0 => &[
-                    (Self::TemperatureHigh, Cleared),
-                    (Self::TemperatureCritical, Cleared),
-                ],
-                1 => &[
-                    (Self::TemperatureHigh, Active),
-                    (Self::TemperatureCritical, Cleared),
-                ],
-                2 => &[
-                    (Self::TemperatureHigh, Cleared),
-                    (Self::TemperatureCritical, Active),
-                ],
-                _ => &[
-                    (Self::TemperatureHigh, Active),
-                    (Self::TemperatureCritical, Active),
-                ],
-            },
-            (10, 4) => &[(Self::Fault, Active)],
-            (10, _) => &[(Self::Fault, Cleared)],
-            _ => &[],
+    fn index(self) -> u16 {
+        match self {
+            Self::LowCharge => 0,
+            Self::TemperatureHigh | Self::TemperatureCritical => 4,
+            Self::Fault => 10,
         }
     }
+
+    fn decisions(sample: &Sample) -> impl Iterator<Item = (Self, Decision)> {
+        use Decision::{Activate, Clear, Hold};
+        [
+            Self::LowCharge,
+            Self::TemperatureHigh,
+            Self::TemperatureCritical,
+            Self::Fault,
+        ]
+        .into_iter()
+        .filter(move |rule| {
+            rule.index() == sample.signal.index && matches!(sample.reading, Reading::Good(_))
+        })
+        .map(move |rule| {
+            // Charge counts half-percent steps. Compare exactly.
+            let decision = match rule {
+                Self::LowCharge if sample.raw < 40 => Activate,
+                Self::LowCharge if sample.raw < 44 => Hold,
+                Self::TemperatureHigh if sample.raw & 1 != 0 => Activate,
+                Self::TemperatureCritical if sample.raw & 2 != 0 => Activate,
+                Self::Fault if sample.raw == 4 => Activate,
+                _ => Clear,
+            };
+            (rule, decision)
+        })
+    }
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum Decision {
+    Activate,
+    Hold,
+    Clear,
 }
 
 /// State on the normaliser's equipment alarm topic.
@@ -205,6 +213,7 @@ pub struct Equipment<'a> {
     profile: &'a BootProfile<'a>,
     winners: BTreeMap<(NonZeroU32, u32), Vec<u8>>,
     reported: BTreeSet<CanId>,
+    estimates: BTreeMap<NonZeroU32, u64>,
     timeline: timeline::Timeline,
     sources: silence::Sources,
 }
@@ -223,6 +232,7 @@ impl<'a> Equipment<'a> {
             profile,
             winners: BTreeMap::new(),
             reported: BTreeSet::new(),
+            estimates: BTreeMap::new(),
             timeline: timeline::Timeline::default(),
             sources: silence::Sources::default(),
         }
@@ -233,16 +243,11 @@ impl<'a> Equipment<'a> {
     /// only the reported bus. No status can create or clear equipment alarms.
     #[must_use]
     pub fn current(&self, rule: Rule, reported: Option<crate::Status>) -> Option<Current<'_>> {
-        let open = self.timeline.open.get(&rule)?;
-        let index = match rule {
-            Rule::LowCharge => 0,
-            Rule::TemperatureHigh | Rule::TemperatureCritical => 4,
-            Rule::Fault => 10,
-        };
+        let (_, open) = self.timeline.open.get(&rule)?;
         if reported.is_some_and(|s| {
             s.mode() != crate::Mode::Offline
                 && s.can_faults & (1 << super::BUS) == 0
-                && self.sources.available(index, s.boot())
+                && self.sources.available(rule.index(), s.boot())
         }) {
             Some(Current::Active(open))
         } else {
@@ -296,7 +301,7 @@ impl<'a> Equipment<'a> {
         if self.winners.len() >= 4096 || self.reported.len() + fresh.len() > 65_536 {
             return Err(Error::Capacity);
         }
-        let time = clock.resolve(batch)?;
+        let time = clock.resolve(batch, self.estimates.get(&key.0).copied())?;
         let mut sources = self.sources.clone();
         let changes = Changes {
             lost: sources.observe(batch, time, schedule)?,
@@ -304,8 +309,13 @@ impl<'a> Equipment<'a> {
                 .chunks(8)
                 .map(|ids| UnknownIds { ids: ids.to_vec() })
                 .collect(),
-            alarms: self.timeline.observe(batch, time)?,
+            alarms: self.timeline.observe(batch, time, |boot, sequence| {
+                (boot, sequence) == key || self.winners.contains_key(&(boot, sequence))
+            })?,
         };
+        if let Some(origin) = time.estimate_origin {
+            self.estimates.insert(key.0, origin);
+        }
         self.sources = sources;
         self.winners.insert(key, stable.to_vec());
         self.reported.extend(fresh);

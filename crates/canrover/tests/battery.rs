@@ -180,3 +180,6 @@ fn little_endian_energy_keeps_its_own_offset_and_source_position(tc: TestCase) {
     assert_eq!(energy.raw, i64::from(counter));
     assert_eq!(evidence.layout(&[7]).unwrap_err(), Rejection::Format);
 }
+
+#[path = "battery/limits.rs"]
+mod limits;

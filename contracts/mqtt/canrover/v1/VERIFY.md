@@ -334,10 +334,14 @@ cargo nextest run --locked --all-features -p fleetiq-server --profile ci -E 'tes
   Retain the sparse additions with the revision, then alarms in order and
   data events in order. The eventual host supplies normaliser event and
   publication clocks and commits the entire result under current authority.
+  Persist a distinct event time per group for the same DID, key, slot and
+  bus, including groups from the same batch. Reuse it on retry to preserve
+  [FMS deduplication](https://github.com/dannypm/CANRover/blob/cd8a61068cdb5c573c13933947fbb4cfdf6633b9/docs/server/07-fms-contract.md#72-storing-keys-and-duplicates).
   Discard an uncommitted candidate on failure. Never resume from an empty
   state after a failure or a reboot.
 - This synthetic evaluation admits at most 4096 batches, 65536 distinct
-  unknown identifiers and a budget of 65536 rule observations, reserving
-  two per incoming sample. The 1200-sample budget includes sparse losses.
+  unknown identifiers and 65536 rule observations. Verify [capacity and
+  retry boundaries](../../../../crates/canrover/tests/battery/limits.rs)
+  with the native battery tests. The 1200-sample budget includes sparse losses.
   Stop for review on exhausted bounds or missing acquisition time. The
   evaluator alone never grants custody. Stop invoking it to roll back.
