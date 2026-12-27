@@ -1,8 +1,9 @@
 use super::{Delivery, EXPIRY, Effect, Handler, INPUTS, PACKET, Subscriber};
 use crate::Failure::{self, Configuration, Rejected, Unavailable};
 use rumqttc::{
-    AsyncClient, ConnectionError, Event, Incoming, ManualAck, Outgoing, PubAck, PubAckReason,
-    Publish, PublishOptions, QoS, RetainForwardRule, SubscribeFilter, SubscribeReasonCode,
+    AsyncClient, ConnectionError, DisconnectReasonCode, Event, Incoming, ManualAck, Outgoing,
+    PubAck, PubAckReason, Publish, PublishOptions, QoS, RetainForwardRule, StateError,
+    SubscribeFilter, SubscribeReasonCode,
 };
 use std::{
     collections::VecDeque,
@@ -86,6 +87,17 @@ struct Link {
     control: mpsc::Receiver<Event>,
 }
 
+fn disconnected(reason: DisconnectReasonCode) -> Failure {
+    match reason {
+        DisconnectReasonCode::SessionTakenOver => Failure::Session,
+        DisconnectReasonCode::NormalDisconnection
+        | DisconnectReasonCode::ServerBusy
+        | DisconnectReasonCode::ServerShuttingDown
+        | DisconnectReasonCode::KeepAliveTimeout => Unavailable,
+        _ => Rejected,
+    }
+}
+
 pub(super) async fn run(sub: &mut Subscriber, mut handler: impl Handler) -> Result<(), Failure> {
     let (client, mut events) = AsyncClient::builder(sub.options.clone())
         .capacity(1)
@@ -99,12 +111,25 @@ pub(super) async fn run(sub: &mut Subscriber, mut handler: impl Handler) -> Resu
                 ConnectionError::SessionStateMismatch { .. }
                 | ConnectionError::SessionStore(_)
                 | ConnectionError::SessionRestore(_) => Failure::Session,
-                ConnectionError::Tls(_) | ConnectionError::ConnectionRefused(_) => Configuration,
-                _ => Unavailable,
+                ConnectionError::MqttState(StateError::ServerDisconnect {
+                    reason_code, ..
+                }) => disconnected(reason_code),
+                ConnectionError::Io(_)
+                | ConnectionError::Timeout(_)
+                | ConnectionError::MqttState(
+                    StateError::Io(_)
+                    | StateError::AwaitPingResp
+                    | StateError::ConnectionAborted
+                    | StateError::CollisionTimeout,
+                ) => Unavailable,
+                ConnectionError::MqttState(_) => Rejected,
+                _ => Configuration,
             })?;
             match event {
                 Event::Incoming(Incoming::PingResp) | Event::Outgoing(Outgoing::PingReq) => {}
-                Event::Incoming(Incoming::Disconnect(_)) => return Err(Unavailable),
+                Event::Incoming(Incoming::Disconnect(d)) => {
+                    return Err(disconnected(d.reason_code));
+                }
                 Event::Incoming(Incoming::Publish(publish)) => {
                     validate(&publish, &sub.prefix, sub.max_payload)?;
                     sub.inbound.charge(publish.payload.len(), 16, 32_768)?;

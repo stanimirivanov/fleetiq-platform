@@ -19,6 +19,9 @@ const INPUTS: [&str; 8] = [
 enum Case {
     Accepted,
     PartialGrant,
+    Uncommissioned,
+    ReceiptCount,
+    ReceiptBytes,
     OverLimit,
     Foreign,
     Retained,
@@ -27,6 +30,8 @@ enum Case {
     Bytes,
     Queue,
     Interrupted,
+    Takeover,
+    AuthorizationLost,
     Denied,
     Revoked,
     LongReceipt,
@@ -36,6 +41,16 @@ struct Host<'a>(&'a Notify, Case);
 
 impl Handler for Host<'_> {
     type Confirmation = ();
+
+    fn subscribed(&mut self, resumed: bool) -> impl Future<Output = Result<(), Failure>> {
+        assert!(!resumed);
+        assert!(self.1 != Case::PartialGrant);
+        std::future::ready(if self.1 == Case::Uncommissioned {
+            Err(Failure::Rejected)
+        } else {
+            Ok(())
+        })
+    }
 
     async fn commit(&mut self, input: Delivery<'_>) -> Result<((), Option<Vec<u8>>), Failure> {
         if matches!(self.1, Case::Rate | Case::Bytes | Case::Queue) {
@@ -50,6 +65,7 @@ impl Handler for Host<'_> {
             !matches!(
                 self.1,
                 Case::PartialGrant
+                    | Case::Uncommissioned
                     | Case::OverLimit
                     | Case::Foreign
                     | Case::Retained
@@ -60,10 +76,12 @@ impl Handler for Host<'_> {
         assert_eq!(input.topic, format!("{PREFIX}evt"));
         assert_eq!(input.payload, [7; 23]);
         self.0.notified().await;
-        Ok((
-            (),
-            Some(vec![9; if self.1 == Case::LongReceipt { 513 } else { 55 }]),
-        ))
+        let size = match self.1 {
+            Case::LongReceipt => 513,
+            Case::ReceiptBytes => 512,
+            _ => 55,
+        };
+        Ok(((), Some(vec![9; size])))
     }
 
     fn authorize(
@@ -147,13 +165,78 @@ async fn grant(
     ]
 }
 
+async fn read_receipt(wire: &mut (impl tokio::io::AsyncRead + Unpin), size: usize) -> [u8; 2] {
+    assert_eq!(wire.read_u8().await.unwrap(), 0x32);
+    let topic = format!("{PREFIX}ack");
+    let len = topic.len() + 5 + size;
+    let first = wire.read_u8().await.unwrap();
+    let remaining = if first < 128 {
+        usize::from(first)
+    } else {
+        usize::from(first & 127) + 128 * usize::from(wire.read_u8().await.unwrap())
+    };
+    assert_eq!(remaining, len);
+    assert_eq!(usize::from(wire.read_u16().await.unwrap()), topic.len());
+    let mut name = vec![0; topic.len()];
+    wire.read_exact(&mut name).await.unwrap();
+    assert_eq!(name, topic.as_bytes());
+    let id = wire.read_u16().await.unwrap();
+    assert_ne!(id, 0);
+    assert_eq!(wire.read_u8().await.unwrap(), 0);
+    let mut payload = vec![0; size];
+    wire.read_exact(&mut payload).await.unwrap();
+    assert_eq!(payload, vec![9; size]);
+    id.to_be_bytes()
+}
+
+async fn receipt_limit(
+    wire: &mut (impl tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin),
+    case: Case,
+    commit: &Notify,
+    event: &str,
+) {
+    let (limit, size) = if case == Case::ReceiptCount {
+        (8, 55)
+    } else {
+        (4, 512)
+    };
+    // Fill the window, expire it exactly, fill again, then exceed one budget.
+    for window in 0..2 {
+        if window == 1 {
+            tokio::time::advance(Duration::from_secs(1)).await;
+        }
+        for _ in 0..limit {
+            wire.write_all(&publication(0x32, event, 23)).await.unwrap();
+            commit.notify_one();
+            let [high, low] = read_receipt(wire, size).await;
+            wire.write_all(&[0x40, 2, high, low]).await.unwrap();
+            assert_eq!(packet(wire).await, (0x40, vec![0, 5]));
+        }
+    }
+    wire.write_all(&publication(0x32, event, 23)).await.unwrap();
+    commit.notify_one();
+    assert!(closed(wire).await);
+}
+
 async fn exchange(
     wire: &mut (impl tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin),
     case: Case,
     commit: &Notify,
 ) {
     let grant = grant(wire, case).await;
+    if matches!(case, Case::Takeover | Case::AuthorizationLost) {
+        wire.write_all(&grant).await.unwrap();
+        let reason = if case == Case::Takeover { 0x8e } else { 0x87 };
+        wire.write_all(&[0xe0, 2, reason, 0]).await.unwrap();
+        assert!(closed(wire).await);
+        return;
+    }
     let event = format!("{PREFIX}evt");
+    if matches!(case, Case::ReceiptCount | Case::ReceiptBytes) {
+        wire.write_all(&grant).await.unwrap();
+        receipt_limit(wire, case, commit, &event).await;
+        return;
+    }
     let (header, topic, size) = match case {
         Case::OverLimit => (0x32, event.as_str(), 1401),
         Case::Foreign => (0x32, "fms/v1/demo/dev/XYZ/evt", 23),
@@ -184,7 +267,12 @@ async fn exchange(
     wire.write_all(&batch).await.unwrap();
     if matches!(
         case,
-        Case::PartialGrant | Case::OverLimit | Case::Foreign | Case::Retained | Case::WrongQos
+        Case::PartialGrant
+            | Case::Uncommissioned
+            | Case::OverLimit
+            | Case::Foreign
+            | Case::Retained
+            | Case::WrongQos
     ) {
         assert!(closed(wire).await);
         return;
@@ -201,26 +289,16 @@ async fn exchange(
         wire.write_all(&[0xd0, 0]).await.unwrap();
         commit.notify_one();
     }
-    let (kind, receipt) = packet(wire).await;
-    assert_eq!(kind, 0x32);
-    let topic = format!("{PREFIX}ack");
-    assert_eq!(receipt.get(2..2 + topic.len()).unwrap(), topic.as_bytes());
-    let ([high, low, properties], payload) = receipt
-        .get(2 + topic.len()..)
-        .unwrap()
-        .split_first_chunk::<3>()
-        .unwrap();
-    assert_eq!(*properties, 0);
-    assert_eq!(payload, [9; 55]);
+    let [high, low] = read_receipt(wire, 55).await;
     if case == Case::Interrupted {
         wire.write_all(&[0xe0, 0]).await.unwrap();
         assert!(closed(wire).await);
         return;
     }
     let reply = if case == Case::Denied {
-        vec![0x40, 3, *high, *low, 0x87]
+        vec![0x40, 3, high, low, 0x87]
     } else {
-        vec![0x40, 2, *high, *low]
+        vec![0x40, 2, high, low]
     };
     wire.write_all(&reply).await.unwrap();
     if matches!(case, Case::Denied | Case::Revoked) {
@@ -262,6 +340,7 @@ async fn exercise(case: Case) {
             result,
             Err(match case {
                 Case::PartialGrant => Failure::Configuration,
+                Case::Takeover => Failure::Session,
                 Case::Accepted | Case::Interrupted => Failure::Unavailable,
                 _ => Failure::Rejected,
             })
@@ -300,6 +379,7 @@ async fn failed_receipt_or_revocation_prevents_manual_ack() {
 async fn deny_partial_grant_and_illegal_publications_before_commit() {
     for case in [
         Case::PartialGrant,
+        Case::Uncommissioned,
         Case::OverLimit,
         Case::Foreign,
         Case::Retained,
@@ -309,9 +389,27 @@ async fn deny_partial_grant_and_illegal_publications_before_commit() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn bound_live_copy_rate_bytes_and_pending_work() {
-    for case in [Case::Rate, Case::Bytes, Case::Queue] {
+    for case in [
+        Case::Rate,
+        Case::Bytes,
+        Case::Queue,
+        Case::ReceiptCount,
+        Case::ReceiptBytes,
+    ] {
+        // Tokio auto-advances a paused clock while waiting for socket I/O.
+        // Keep one blocking task active until the peer finishes or times out.
+        let (done, wait) = std::sync::mpsc::channel();
+        let guard = tokio::task::spawn_blocking(move || wait.recv_timeout(Duration::from_secs(8)));
         exercise(case).await;
+        done.send(()).unwrap();
+        guard.await.unwrap().unwrap();
     }
+}
+
+#[tokio::test]
+async fn ownership_loss_and_broker_denial_are_terminal() {
+    exercise(Case::Takeover).await;
+    exercise(Case::AuthorizationLost).await;
 }

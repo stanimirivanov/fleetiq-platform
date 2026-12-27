@@ -76,9 +76,7 @@ pub trait Handler {
     /// Finish commissioning after all eight fresh grants.
     /// # Errors
     /// Fail closed on any mismatch with independent authority.
-    async fn subscribed(&mut self, _resumed: bool) -> Result<(), Failure> {
-        Ok(())
-    }
+    async fn subscribed(&mut self, resumed: bool) -> Result<(), Failure>;
 
     /// Resolve and commit this input. Return a deterministic CBOR receipt
     /// only for an eligible terminal outcome. The transport treats it as opaque.
