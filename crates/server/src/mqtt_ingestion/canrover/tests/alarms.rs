@@ -460,7 +460,13 @@ async fn equipment_authority_and_guest_rejection_cannot_claim_a_device_alarm(poo
         .position(|k| k == b"can.bus_off")
         .unwrap();
     reserved[at..at + 11].copy_from_slice(b"data.future");
+    let mut partial = reserved.clone();
+    let version = partial.windows(3).position(|k| k == b"bpv").unwrap();
+    partial.drain(version..version + 6);
+    partial[0] -= 1;
     for (topic, bytes) in [
+        (RECOVER, wrap_activation(&partial)),
+        (RECOVER, wrap_activation(&reserved[..reserved.len() - 1])),
         (ALARM, reserved.clone()),
         (RECOVER, wrap_activation(&reserved)),
         (ALARM, equip.clone()),

@@ -444,12 +444,16 @@ before resuming.
 Follow [ADR 0177](../adr/0177-reconcile-canrover-device-alarms.md).
 Stop ingestion and consumption before 0068. Budget exclusive validation
 scans of the event, quarantine, result and snapshot tables and a new
-snapshot index. Retain all prior evidence. Use a fresh synthetic assignment
-and newly admitted application component. Start with a current non-Will
-status before relying on the active set. Earlier status rows lack this
-projection. The handoff view appends `device_alarm` for direct and recovered
-alarms. Older inputs default to false. Keep the existing transport rights
-and worker grants. The result guard reads only the handoff view.
+snapshot index. Retain all prior evidence. Commission a fresh synthetic
+device asset and DID with no prior snapshots and admit a matching application
+component. Re-admitting the same route can leave an older status that fails
+the new alarm validation. Start with a current non-Will status before
+relying on the active set. Earlier status rows lack this projection.
+
+The handoff view appends `device_alarm` for direct and recovered alarms.
+Older inputs default to false. Keep the existing transport rights and worker
+grants. The result guard reads only the handoff view. The trusted worker
+revalidates the original stable bytes to derive the alarm ID, key and bus.
 
 For authorized internal reads, grant SELECT only on the following views
 to a trusted, tenant-filtering reader. Keep underlying evidence private.

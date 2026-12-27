@@ -191,6 +191,11 @@ impl EventIdentity<'_> {
         {
             return Err(Damage::Identity);
         }
+        // Even a truncated E record can expose the normaliser's namespace.
+        // Check readable authority before granting unreadable quarantine.
+        if self.ring == QueueRing::Event && map.text("k").is_some_and(|k| k.starts_with("data.")) {
+            return Err(Damage::Identity);
+        }
         let kind = map.text("mt");
         match (self.ring, kind) {
             (QueueRing::Event, Some("evt")) => {
