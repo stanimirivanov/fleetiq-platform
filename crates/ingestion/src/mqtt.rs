@@ -1,4 +1,4 @@
-//! Host-assigned identity for the MQTT gateway profile.
+//! Host-owned routing for the provisional MQTT gateway and opt-in `CANRover` profile.
 pub mod canrover;
 mod commissioning;
 use crate::InvalidReplay;

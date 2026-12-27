@@ -19,7 +19,11 @@ impl fmt::Debug for PostgresCanroverCommit {
 
 impl PostgresCanroverCommit {
     /// Transfer the staged delivery transaction from the trusted store.
-    /// Use the same database as the commissioning repository.
+    /// Use an outer READ COMMITTED transaction on the commissioning database.
+    /// Stage only this input's work before transfer. The commit check locks the
+    /// tenant first, then the route head and identifier, through commit. Keep
+    /// other lock acquisition consistent with that order. On cancellation
+    /// during commit, confirm the outcome on a newly authorized retry.
     pub const fn new(transaction: Transaction<'static, Postgres>) -> Self {
         Self(transaction)
     }

@@ -219,7 +219,9 @@ impl CommitAuthority<'_> {
 }
 
 /// The trusted store must compare the complete pinned route under lock and
-/// commit only the staged work for this input. Dropping it must abort the work.
+/// commit only the staged work for this input. Drop before commit must roll
+/// back. Cancellation during commit leaves an uncertain outcome. Withhold
+/// live effects and confirm the exact work on a newly authorized retry.
 pub trait RouteCommit: Send {
     /// # Errors
     /// Deny stale authority. Report unavailable on failed or uncertain commit.

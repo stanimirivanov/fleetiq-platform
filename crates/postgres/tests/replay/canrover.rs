@@ -1,6 +1,7 @@
 //! One synthetic FMS route with independent broker and PostgreSQL evidence.
 use super::*;
 use fleetiq_domain::ExternalIdentifierAuthority;
+use fleetiq_ingestion::mqtt::MqttAuthorizationError::{Denied, Unavailable};
 use fleetiq_ingestion::{
     ProtocolChannelId, ProtocolRouteCommand, ProtocolRouteSelection, ProtocolRouteWrite,
     ProtocolRoutingRepository, ProtocolRoutingService, ProtocolSessionRoute,
@@ -187,6 +188,16 @@ async fn connected(routing: &Routing, mapping: &Mapping) -> (Commissioning, Sess
     (host, session)
 }
 
+async fn install_effects(pool: &PgPool) {
+    sqlx::query(indoc::indoc! { r"
+        CREATE TABLE lab_effects (
+            id bigint)
+        " })
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
 async fn staged(pool: &PgPool) -> PostgresCanroverCommit {
     let mut tx = pool.begin().await.unwrap();
     sqlx::query(indoc::indoc! { r"
@@ -228,13 +239,7 @@ async fn retire(pool: &PgPool, mapping: &Mapping) {
 async fn retirement_rolls_back_pending_writes_and_blocks_queued_effects_without_changing_history(
     pool: PgPool,
 ) {
-    sqlx::query(indoc::indoc! { r"
-        CREATE TABLE lab_effects (
-            id bigint)
-        " })
-    .execute(&pool)
-    .await
-    .unwrap();
+    install_effects(&pool).await;
     let (routing, mapping) = provision(&pool).await;
     let (mut host, session) = connected(&routing, &mapping).await;
     let first = host.resolve(&routing, &session, event()).await.unwrap();
@@ -519,7 +524,7 @@ async fn reconnect_and_broker_revocation_fence_callbacks_commits_and_queued_repl
         };
         assert!(host.resolve(&routing, &session, event()).await.is_err());
         let tx = PostgresCanroverCommit::new(pool.begin().await.unwrap());
-        assert!(host.commit(pending, None, tx).await.is_err());
+        assert_eq!(host.commit(pending, None, tx).await.unwrap_err(), Denied);
         assert!(
             host.authorize(&routing, &queued, Effect::Receipt)
                 .await
@@ -543,14 +548,9 @@ async fn reconnect_and_broker_revocation_fence_callbacks_commits_and_queued_repl
 }
 
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
-async fn suspension_and_identifier_removal_are_checked_inside_commit_and_before_reply(
-    pool: PgPool,
-) {
+async fn suspension_and_identifier_removal_at_commit_fence_the_session(pool: PgPool) {
     let (routing, mapping) = provision(&pool).await;
-    for change in [
-        "UPDATE metadata.tenants SET is_active = FALSE WHERE tenant_id = 'tenant-a'",
-        "DELETE FROM metadata.asset_external_identifiers WHERE tenant_id = 'tenant-a'",
-    ] {
+    for change in [SUSPEND, UNREGISTER] {
         let (mut host, session) = connected(&routing, &mapping).await;
         let pending = host.resolve(&routing, &session, event()).await.unwrap();
         let candidate = host.resolve(&routing, &session, event()).await.unwrap();
@@ -558,7 +558,7 @@ async fn suspension_and_identifier_removal_are_checked_inside_commit_and_before_
         let queued = host.commit(candidate, None, tx).await.unwrap();
         sqlx::query(change).execute(&pool).await.unwrap();
         let tx = PostgresCanroverCommit::new(pool.begin().await.unwrap());
-        assert!(host.commit(pending, None, tx).await.is_err());
+        assert_eq!(host.commit(pending, None, tx).await.unwrap_err(), Denied);
         assert!(
             host.authorize(&routing, &queued, Effect::Receipt)
                 .await
@@ -611,4 +611,101 @@ async fn failed_policy_refresh_fences_a_queued_reply_even_while_the_database_rou
             .is_err()
     );
     assert!(host.resolve(&routing, &session, event()).await.is_err());
+}
+
+const SUSPEND: &str = "UPDATE metadata.tenants SET is_active = FALSE WHERE tenant_id = 'tenant-a'";
+const UNREGISTER: &str =
+    "DELETE FROM metadata.asset_external_identifiers WHERE tenant_id = 'tenant-a'";
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn reply_rechecks_current_tenant_and_registration_without_an_intervening_commit(
+    pool: PgPool,
+) {
+    let (routing, mapping) = provision(&pool).await;
+    for change in [SUSPEND, UNREGISTER] {
+        let (mut host, session) = connected(&routing, &mapping).await;
+        let candidate = host.resolve(&routing, &session, event()).await.unwrap();
+        let tx = PostgresCanroverCommit::new(pool.begin().await.unwrap());
+        let queued = host.commit(candidate, None, tx).await.unwrap();
+        sqlx::query(change).execute(&pool).await.unwrap();
+        assert_eq!(
+            host.authorize(&routing, &queued, Effect::Receipt)
+                .await
+                .unwrap_err(),
+            Denied
+        );
+        sqlx::query("UPDATE metadata.tenants SET is_active = TRUE WHERE tenant_id = 'tenant-a'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert!(host.resolve(&routing, &session, event()).await.is_err());
+    }
+}
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn commit_waits_for_each_mutable_authority_and_rolls_back_after_losing_registration(
+    pool: PgPool,
+) {
+    install_effects(&pool).await;
+    let (routing, mapping) = provision(&pool).await;
+    let (mut host, session) = connected(&routing, &mapping).await;
+    for change in [
+        SUSPEND,
+        "SELECT revision FROM ingestion.protocol_route_heads FOR UPDATE",
+        UNREGISTER,
+    ] {
+        let candidate = host.resolve(&routing, &session, event()).await.unwrap();
+        let tx = staged(&pool).await;
+        let mut controller = pool.begin().await.unwrap();
+        let pid = sqlx::query_scalar!("SELECT pg_backend_pid() AS \"pid!\"")
+            .fetch_one(&mut *controller)
+            .await
+            .unwrap();
+        sqlx::query(change).execute(&mut *controller).await.unwrap();
+        let observe = async {
+            super::mqtt::blocked_backend(&pool, pid, "transactionid").await;
+            if change == UNREGISTER {
+                controller.commit().await.unwrap();
+            } else {
+                controller.rollback().await.unwrap();
+            }
+        };
+        let ((), result) = tokio::time::timeout(std::time::Duration::from_secs(20), async {
+            tokio::join!(observe, host.commit(candidate, None, tx))
+        })
+        .await
+        .expect("route commit did not wait for the authority writer");
+        if change == UNREGISTER {
+            assert_eq!(result.unwrap_err(), Denied);
+        } else {
+            result.unwrap();
+        }
+    }
+    assert_eq!(count(&pool).await, 2);
+}
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn unavailable_lookup_fences_the_connection_until_a_fresh_commission(pool: PgPool) {
+    let (routing, mapping) = provision(&pool).await;
+    let (mut host, session) = connected(&routing, &mapping).await;
+    let unavailable = PgPool::connect_lazy_with((*pool.connect_options()).clone());
+    unavailable.close().await;
+    let offline = Routing::new(PostgresProtocolRoutingRepository::new(unavailable));
+    assert_eq!(
+        host.resolve(&offline, &session, event()).await.unwrap_err(),
+        Unavailable
+    );
+    assert_eq!(
+        host.resolve(&routing, &session, event()).await.unwrap_err(),
+        Denied
+    );
+    let next = host
+        .commission(&routing, mapping.clone(), &policy(), subscriber(&mapping))
+        .await
+        .unwrap();
+    host.resolve(&routing, &next, event()).await.unwrap();
+    assert_eq!(
+        host.resolve(&routing, &session, event()).await.unwrap_err(),
+        Denied
+    );
 }

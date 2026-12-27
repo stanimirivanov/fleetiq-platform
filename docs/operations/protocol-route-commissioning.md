@@ -184,6 +184,10 @@ cannot prove who sent it. See [ADR 0170](../adr/0170-fence-canrover-route-author
    under kind `canrover` and an explicit issuer. Admit the selected release
    and activate its channel with the usual protected commissioning commands.
    Pin the full route snapshot. Never infer a tenant from the organisation.
+   Alongside lookup access, verify column-level `UPDATE (runtime_lock_guard)`
+   for row locks on `metadata.tenants`, `ingestion.protocol_route_heads` and
+   `metadata.asset_external_identifiers` under migrations 0059 and 0060.
+   A successful read alone cannot establish commit authority.
 2. Start `Commissioning` with the verified broker trust domain and complete
    retired DID list. Configure the organisation, unique device principal with
    DID as client ID, distinct normaliser principal and fixed client ID, issuer,

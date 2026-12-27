@@ -4,7 +4,7 @@ use crate::{ProtocolChannelId, ProtocolSessionRoute};
 use fleetiq_domain::{ExternalIdentifierAuthority, TenantId};
 use std::{collections::BTreeSet, fmt};
 
-/// One authenticated identity and the sole effective client ID it may use.
+/// Unchecked configuration for one principal and its fixed client ID.
 #[derive(Clone, Eq, PartialEq)]
 pub struct Peer {
     /// Broker principal label, never a secret.
@@ -64,7 +64,8 @@ impl Norm {
     }
 }
 
-/// Trusted expected assignment. The organisation is a topic segment only.
+/// Unvalidated host inputs, checked together by [`super::Commissioning::commission`].
+/// The organisation is a topic segment only.
 /// Tenant and admitted content come from the pinned platform route.
 #[derive(Clone, Eq, PartialEq)]
 pub struct Mapping {
