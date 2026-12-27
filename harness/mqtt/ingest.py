@@ -42,6 +42,30 @@ def require(condition, label):
 
 @contextmanager
 def broker(lab, queue=None, *, simulator=False):
+    gateway = "publisher-a" if simulator else "alpha"
+    with laboratory(lab, gateway, localhost=simulator) as (address, compose):
+        data = (lab / "mosquitto.conf").read_bytes()
+        data = data.replace(b"max_packet_size 65536", b"max_packet_size 1024")
+        if queue:
+            count, size = queue
+            for key, original, limit in (("max_queued_messages", 32, count),
+                                         ("max_queued_bytes", 524288, size)):
+                setting = f"{key} {original}".encode()
+                require(data.splitlines().count(setting) == 1 and 0 < limit <= original, key)
+                replacement = f"{key} {limit}".encode()
+                data = data.replace(setting, replacement)
+                require(data.splitlines().count(replacement) == 1, "effective " + key)
+        (lab / "mosquitto.conf").write_bytes(data)
+        (lab / "acl").write_text(
+            f"user {gateway}\ntopic write {UP}\ntopic read {RECEIPT}\n\n"
+            f"user probe\ntopic read {UP}\ntopic write {RECEIPT}\n")
+        compose("up", "-d", "--wait", "broker")
+        yield (address, compose) if queue else address
+
+
+@contextmanager
+def laboratory(lab, gateway, *, localhost=False):
+    """Start only the keeper. The caller owns the temporary broker profile."""
     project = "mqtt-" + uuid.uuid4().hex
     env = dict(PATH=os.environ["PATH"], LAB_UID=str(os.getuid()),
                LAB_GID=str(os.getgid()), LAB_DIR=str(lab))
@@ -49,22 +73,7 @@ def broker(lab, queue=None, *, simulator=False):
         data = run_quiet("fixture", ["git", "--no-replace-objects", "-C", os.environ["FLEETIQ_DEPLOY"],
                                      "cat-file", "blob", f"{REVISION}:harness/mqtt/{name}"],
                          env=env, stdout=subprocess.PIPE, timeout=10)
-        if name == "mosquitto.conf":
-            data = data.replace(b"max_packet_size 65536", b"max_packet_size 1024")
-            if queue:
-                count, size = queue
-                for key, original, limit in (("max_queued_messages", 32, count),
-                                             ("max_queued_bytes", 524288, size)):
-                    setting = f"{key} {original}".encode()
-                    require(data.splitlines().count(setting) == 1 and 0 < limit <= original, key)
-                    replacement = f"{key} {limit}".encode()
-                    data = data.replace(setting, replacement)
-                    require(data.splitlines().count(replacement) == 1, "effective " + key)
         (lab / name).write_bytes(data)
-    gateway = "publisher-a" if simulator else "alpha"
-    (lab / "acl").write_text(
-        f"user {gateway}\ntopic write {UP}\ntopic read {RECEIPT}\n\n"
-        f"user probe\ntopic read {UP}\ntopic write {RECEIPT}\n")
 
     def docker(*args):
         return run_quiet("Docker " + args[0], ["docker", "--host", "unix:///var/run/docker.sock", *args],
@@ -91,9 +100,8 @@ def broker(lab, queue=None, *, simulator=False):
                            "basicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign,cRLSign\n"
                            "subjectKeyIdentifier=hash\n")
         os.environ["OPENSSL_CONF"] = str(profile)
-        issue(lab, address, gateway=gateway, localhost=simulator)
-        compose("up", "-d", "--wait", "broker")
-        yield (address, compose) if queue else address
+        issue(lab, address, gateway=gateway, localhost=localhost)
+        yield address, compose
     finally:
         try:
             compose("down", "--volumes")

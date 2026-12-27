@@ -1,7 +1,7 @@
 [package]
 name = "fleetiq-mqtt"
 version = "0.1.0"
-description = "Bounded MQTT 5 subscriber for FleetIQ synthetic gateway ingestion"
+description = "Bounded MQTT 5 subscribers for the synthetic gateway and CANRover FMS"
 edition.workspace = true
 publish = false
 repository.workspace = true

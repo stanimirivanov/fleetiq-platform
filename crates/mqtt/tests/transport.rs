@@ -502,3 +502,6 @@ async fn delayed_will_after_resume_cannot_assert_device_state_or_refresh_the_gra
     .unwrap();
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[path = "transport/canrover.rs"]
+mod canrover;

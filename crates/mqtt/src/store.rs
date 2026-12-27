@@ -22,7 +22,7 @@ pub(super) struct Store {
     directory: Arc<Mutex<File>>,
     path: PathBuf,
     key: SessionStoreKey,
-    uplink: String,
+    gateway_uplink: Option<String>,
 }
 
 impl Store {
@@ -30,7 +30,7 @@ impl Store {
         path: &std::path::Path,
         scope: String,
         client: String,
-        uplink: &str,
+        gateway_uplink: Option<&str>,
     ) -> io::Result<Self> {
         let directory = File::open(path)?;
         let metadata = directory.metadata()?;
@@ -42,7 +42,7 @@ impl Store {
             directory: Arc::new(Mutex::new(directory)),
             path: path.join("checkpoint"),
             key: SessionStoreKey::new(scope, client),
-            uplink: uplink.to_owned(),
+            gateway_uplink: gateway_uplink.map(str::to_owned),
         })
     }
 
@@ -83,14 +83,14 @@ impl SessionStore for Store {
                 .and_then(|b| b.strip_prefix(&[0]))
                 .ok_or("wrong profile")?;
             let mut session = PersistedSession::decode(raw)?;
-            // Each connection issues one fresh SUBSCRIBE and waits for its
+            // Each gateway connection issues one fresh SUBSCRIBE and waits for its
             // exact grant. Supersede only that same interrupted request.
             if let [PersistedRequest::Subscribe(sub)] = session.replay.as_slice()
                 && sub.pkid != 0
                 && sub.pkid == session.last_pkid
                 && sub.properties.is_none()
                 && let [filter] = sub.filters.as_slice()
-                && filter.path == store.uplink
+                && store.gateway_uplink.as_ref() == Some(&filter.path)
                 && filter.qos == PersistedQoS::AtLeastOnce
                 && !filter.nolocal
                 && !filter.preserve_retain
