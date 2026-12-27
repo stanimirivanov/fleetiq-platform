@@ -44,6 +44,17 @@ ALTER TABLE ingestion.canrover_quarantine
         AND (boot IS NULL OR boot BETWEEN 1 AND 4294967295)
         AND (ring_sequence IS NULL OR ring_sequence BETWEEN 0 AND 4294967295));
 
+-- Keep compatible device keys generic. A bus is optional only outside
+-- can.*. Device inputs cannot claim the normaliser's data.* namespace.
+CREATE FUNCTION ingestion.valid_canrover_alarm(alarm_key text, bus smallint)
+    RETURNS boolean LANGUAGE sql IMMUTABLE
+    RETURN alarm_key IS NOT NULL AND octet_length(alarm_key) <= 64
+        AND alarm_key COLLATE "C" ~ '^[a-z][a-z0-9_]*([.][a-z0-9_]+)*$'
+        AND alarm_key NOT LIKE 'data.%'
+        AND (bus IS NOT NULL OR alarm_key NOT LIKE 'can.%')
+        AND (bus IS NULL OR bus BETWEEN 0 AND 15);
+COMMENT ON FUNCTION ingestion.valid_canrover_alarm(text, smallint) IS 'Structural device key and optional bus checks shared by reports and transitions.';
+
 -- Results remain immutable and subject to the reciprocal progress references.
 -- An alarm is neither an event nor a diagnostic. Only the device registry
 -- can populate this projection. Leave normaliser alarms entirely separate.
@@ -64,13 +75,35 @@ ALTER TABLE ingestion.canrover_application_results
                 AND (dropped IS NULL OR dropped BETWEEN 0 AND 18446744073709551615)
                 AND (quarantined IS NULL OR quarantined BETWEEN 0 AND 18446744073709551615))))
         OR (alarm_id IS NOT NULL AND alarm_id BETWEEN 0 AND 4294967295
-            AND alarm_bus IS NOT NULL AND alarm_bus BETWEEN 0 AND 15
-            AND alarm_key IS NOT NULL AND severity IS NOT NULL
-            AND ((alarm_key IN ('can.bus_off', 'can.open_failed') AND severity = 3)
-                OR (alarm_key IN ('can.error_passive', 'can.no_frames') AND severity = 2))
+            AND ingestion.valid_canrover_alarm(alarm_key, alarm_bus)
+            AND severity IS NOT NULL AND severity BETWEEN 0 AND 4
+            AND CASE
+                WHEN alarm_key IN ('can.bus_off', 'can.open_failed') THEN severity = 3
+                WHEN alarm_key IN ('can.error_passive', 'can.no_frames') THEN severity = 2
+                ELSE TRUE
+            END
             AND event_key IS NULL AND source_slot IS NOT DISTINCT FROM 'dev'
             AND uptime_seconds IS NULL AND dropped IS NULL AND quarantined IS NULL));
 COMMENT ON COLUMN ingestion.canrover_application_results.alarm_id IS 'Sequence of the activation in this device boot. Independent of equipment alarm numbers.';
+
+-- The input is immutable. Check its coordinates using the same view that
+-- grants the application worker access to a claimed publication.
+CREATE FUNCTION ingestion.guard_canrover_alarm_result() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM ingestion.canrover_application_inputs i
+        WHERE i.tenant_id = NEW.tenant_id AND i.message_id = NEW.message_id
+            AND i.ring = 'e' AND i.ring_sequence >= NEW.alarm_id
+            AND (i.topic LIKE '%/alm' OR i.topic LIKE '%/recover')
+    ) THEN
+        RAISE EXCEPTION 'invalid device alarm input' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+COMMENT ON FUNCTION ingestion.guard_canrover_alarm_result() IS 'Require an E alarm or recovery with an activation at or before this transition.';
+CREATE TRIGGER canrover_alarm_result_guard BEFORE INSERT ON ingestion.canrover_application_results
+    FOR EACH ROW WHEN (NEW.alarm_id IS NOT NULL) EXECUTE FUNCTION ingestion.guard_canrover_alarm_result();
 
 -- Keep the first delivery provenance, even when a newer status has already
 -- reconciled the condition. Only the activation itself has sq = aid.
@@ -82,6 +115,18 @@ FROM ingestion.canrover_application_inputs i
     JOIN ingestion.canrover_application_results r USING (tenant_id, message_id)
 WHERE i.ring = 'e' AND r.alarm_id IS NOT NULL;
 COMMENT ON VIEW ingestion.canrover_device_alarm_history IS 'One applied transition per accepted device alarm. Order by boot and E sequence within a device, independent of delivery or completion order.';
+
+-- PostgreSQL CHECK expressions cannot directly unnest the paired arrays.
+CREATE FUNCTION ingestion.valid_canrover_alarm_list(ids bigint[], keys text[], buses smallint[])
+    RETURNS boolean LANGUAGE sql IMMUTABLE
+    AS $$
+        SELECT cardinality(ids) = (SELECT count(DISTINCT id) FROM unnest(ids) AS numbers(id))
+            AND NOT EXISTS (
+                SELECT 1 FROM unnest(keys, buses) AS a(k, bus)
+                WHERE NOT ingestion.valid_canrover_alarm(a.k, a.bus)
+            );
+    $$;
+COMMENT ON FUNCTION ingestion.valid_canrover_alarm_list(bigint[], text[], smallint[]) IS 'Validate each reported condition with its original bus, preserving absence.';
 
 -- Non-Will status is a complete replacement set, including the empty set.
 -- Store the bounded list atomically with the report. Earlier assignments,
@@ -102,11 +147,8 @@ ALTER TABLE ingestion.canrover_snapshots
             AND cardinality(alarm_ids) = cardinality(alarm_keys)
             AND cardinality(alarm_ids) = cardinality(alarm_buses)
             AND array_position(alarm_ids, NULL) IS NULL
-            AND array_position(alarm_keys, NULL) IS NULL
-            AND array_position(alarm_buses, NULL) IS NULL
             AND 0 <= ALL (alarm_ids) AND event_next > ALL (alarm_ids)
-            AND alarm_keys <@ ARRAY['can.bus_off', 'can.open_failed', 'can.error_passive', 'can.no_frames']
-            AND 0 <= ALL (alarm_buses) AND 15 >= ALL (alarm_buses)));
+            AND ingestion.valid_canrover_alarm_list(alarm_ids, alarm_keys, alarm_buses)));
 COMMENT ON COLUMN ingestion.canrover_snapshots.event_next IS 'First E sequence outside this status. NULL means no alarm resynchronization.';
 COMMENT ON COLUMN ingestion.canrover_snapshots.alarm_ids IS 'Active device aids paired positionally with alarm_keys and alarm_buses. Empty explicitly reconciles all prior alarms.';
 

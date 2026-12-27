@@ -740,6 +740,11 @@ fn application_guest_checks_diagnostics_and_future_events_without_effects() {
         &active,
         &hex(&alarm["digest_input_hex"]),
         &clear,
+        &replace(
+            &replace(&active, b"bpv\x82\x01\x00", b"bpv\x82\x01\x01"),
+            b"kcan.bus_off",
+            b"lfuture.alarm",
+        ),
         &event,
         &report.to_vec(),
     ] {

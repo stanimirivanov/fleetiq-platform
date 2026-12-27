@@ -4,7 +4,7 @@ pub(crate) mod executor;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
-pub(crate) use tests::seed_guest;
+pub(crate) use tests::{register_guest, seed_guest};
 mod transport;
 pub use config::TcpIngestionConfig;
 use fleetiq_ingestion::ProtocolRoutingService;

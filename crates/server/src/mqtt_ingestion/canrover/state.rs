@@ -307,8 +307,9 @@ impl<E: BootTurn, S> Connection<'_, E, S> {
             Snapshot::Metadata { .. } => &mut self.seen.metadata,
             Snapshot::Status(_) => &mut self.seen.status,
         };
-        let report =
-            alarms.map(|a| fleetiq_postgres::CanroverAlarmReport::new(a.boot, a.next, a.listed));
+        let report = alarms.map(|a| {
+            fleetiq_postgres::CanroverAlarmReport::new(a.boot(), a.next_sequence(), a.entries())
+        });
         let tx = CanroverSnapshots::stage_with_alarms(
             &self.pool,
             &candidate,

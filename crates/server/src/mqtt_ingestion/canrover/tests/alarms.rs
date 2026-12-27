@@ -90,7 +90,13 @@ async fn restart_preserves_each_transition_once_even_when_clear_arrives_first(po
         assert!(live.commit(alarm(bytes)).await.unwrap().1.is_some());
     }
     assert!(!restart(&pool).await.consume_one().await.unwrap());
-    let timeline = sqlx::query!(
+    assert_eq!(timeline(&pool).await, TRANSITIONS);
+}
+
+const TRANSITIONS: [(i64, bool, i64); 2] = [(1131, true, 1_798_106_430_100), (1132, false, 1024)];
+
+async fn timeline(pool: &PgPool) -> Vec<(i64, bool, i64)> {
+    sqlx::query!(
         r#"
         SELECT ring_sequence AS "sq!",
             active AS "active!",
@@ -106,16 +112,12 @@ async fn restart_preserves_each_transition_once_even_when_clear_arrives_first(po
         ORDER BY ring_sequence
     "#
     )
-    .fetch_all(&pool)
+    .fetch_all(pool)
     .await
-    .unwrap();
-    assert_eq!(
-        timeline
-            .into_iter()
-            .map(|r| (r.sq, r.active, r.ms))
-            .collect::<Vec<_>>(),
-        [(1131, true, 1_798_106_430_100), (1132, false, 1024)]
-    );
+    .unwrap()
+    .into_iter()
+    .map(|r| (r.sq, r.active, r.ms))
+    .collect()
 }
 
 const STATUS: &str = "fms/v1/demo/dev/CR1-000017/status";
@@ -170,6 +172,15 @@ async fn current(pool: &PgPool) -> Vec<(String, i64, i64)> {
 
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
 async fn newer_status_closes_during_outage_and_fences_old_deliveries_in_both_orders(pool: PgPool) {
+    outage(pool, false).await;
+}
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn newer_status_still_wins_when_the_clear_completes_first(pool: PgPool) {
+    outage(pool, true).await;
+}
+
+async fn outage(pool: PgPool, clear_first: bool) {
     let (mapping, policy) = provision(&pool).await;
     let mut host = Commissioning::new("lab".into(), vec![]).unwrap();
     let mut live = connection(&pool, &mut host, &mapping, &policy);
@@ -191,15 +202,42 @@ async fn newer_status_closes_during_outage_and_fences_old_deliveries_in_both_ord
         None
     );
     assert_eq!(current(&pool).await, []);
-    let app = restart(&pool).await;
     for order in [[&active[..], CLEAR], [CLEAR, &active]] {
         for bytes in order {
             assert!(live.commit(alarm(bytes)).await.unwrap().1.is_some());
         }
         live.commit(status(&listed)).await.unwrap();
-        assert!(app.consume_one().await.unwrap());
         assert_eq!(current(&pool).await, []);
+        assert_eq!(timeline(&pool).await, []);
     }
+
+    // Hold the other lease to force each completion order independently,
+    // including on hosts with coarse database clocks.
+    let first = usize::from(clear_first);
+    let mut held = pool.begin().await.unwrap();
+    sqlx::query!(
+        r"
+        SELECT p.message_id
+        FROM ingestion.canrover_application_progress p
+            JOIN ingestion.canrover_application_inputs i USING (tenant_id, message_id)
+        WHERE tenant_id = 'tenant-a'
+            AND i.ring_sequence = $1
+        FOR UPDATE
+            OF p
+        ",
+        TRANSITIONS[1 - first].0
+    )
+    .fetch_one(&mut *held)
+    .await
+    .unwrap();
+    let app = restart(&pool).await;
+    assert!(app.consume_one().await.unwrap());
+    assert_eq!(timeline(&pool).await, [TRANSITIONS[first]]);
+    assert_eq!(current(&pool).await, []);
+    held.rollback().await.unwrap();
+    assert!(app.consume_one().await.unwrap());
+    assert_eq!(timeline(&pool).await, TRANSITIONS);
+    assert_eq!(current(&pool).await, []);
     assert!(!app.consume_one().await.unwrap());
     assert_eq!(counts(&pool).await, (2, 2, 2, 0));
 }
@@ -446,4 +484,58 @@ async fn equipment_authority_and_guest_rejection_cannot_claim_a_device_alarm(poo
     assert_eq!(counts(&pool).await, (1, 1, 1, 0));
     assert!(restart(&pool).await.consume_one().await.unwrap());
     assert_eq!(current(&pool).await, [("CR1-000017".into(), 412, 1131)]);
+}
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn an_older_publication_and_a_different_bus_cannot_clear_a_condition(pool: PgPool) {
+    let (mapping, policy) = provision(&pool).await;
+    let mut host = Commissioning::new("lab".into(), vec![]).unwrap();
+    let mut live = connection(&pool, &mut host, &mapping, &policy);
+    live.records = Records::Application;
+    live.stage_snapshot = None;
+    live.subscribed(false).await.unwrap();
+    for (next, listed, time) in [
+        (1132, true, 1_798_106_430_300_u64),
+        (1133, false, 1_798_106_430_200),
+    ] {
+        let mut bytes = heartbeat(3, next, listed);
+        let at = bytes.windows(3).position(|k| k == b"bup").unwrap();
+        bytes[0] += 1;
+        bytes.splice(at..at, b"btp\x1b".iter().copied().chain(time.to_be_bytes()));
+        live.commit(status(&bytes)).await.unwrap();
+        assert_eq!(current(&pool).await, [("CR1-000017".into(), 412, 1131)]);
+    }
+    let mut clear = CLEAR.to_vec();
+    let at = clear.windows(4).position(|k| k == b"cbus").unwrap();
+    clear[at + 4] = 1;
+    assert!(live.commit(alarm(&clear)).await.unwrap().1.is_some());
+    assert!(restart(&pool).await.consume_one().await.unwrap());
+    assert_eq!(current(&pool).await, [("CR1-000017".into(), 412, 1131)]);
+}
+
+mod durability;
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn a_new_minor_alarm_can_replace_a_known_one_without_inventing_a_bus(pool: PgPool) {
+    let (mapping, policy) = provision(&pool).await;
+    let mut host = Commissioning::new("lab".into(), vec![]).unwrap();
+    let mut live = connection(&pool, &mut host, &mapping, &policy);
+    live.records = Records::Application;
+    live.stage_snapshot = None;
+    live.subscribed(false).await.unwrap();
+    live.commit(status(&heartbeat(2, 1132, true)))
+        .await
+        .unwrap();
+    let mut changed = heartbeat(3, 1134, true);
+    let at = changed.windows(4).position(|k| k == b"bpv\x82").unwrap();
+    changed[at + 5] = 1;
+    let at = changed.windows(5).position(|k| k == b"calm\x81").unwrap();
+    changed.splice(at + 5..at + 5 + 21, *b"\x84lfuture.alarmcdev\x19\x04m\xf6");
+    live.commit(status(&changed)).await.unwrap();
+    assert_eq!(current(&pool).await, [("CR1-000017".into(), 412, 1133)]);
+    let future = b"\xacab\x19\x01\x9caklfuture.alarmam\x19\x04\x00bbyfdevicebmtcalmbpv\x82\x01\x01bsq\x19\x04mbstfactivebtq\xa1csrcdnonecaid\x19\x04mcsev\x01csrccdev";
+    let (_, receipt) = live.commit(alarm(future)).await.unwrap();
+    assert!(receipt.unwrap().windows(8).any(|s| s == b"accepted"));
+    assert!(restart(&pool).await.consume_one().await.unwrap());
+    assert_eq!(current(&pool).await, [("CR1-000017".into(), 412, 1133)]);
 }

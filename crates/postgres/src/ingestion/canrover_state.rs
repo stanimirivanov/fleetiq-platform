@@ -72,7 +72,7 @@ pub struct CanroverAlarmReport<'a> {
     next: i64,
     ids: Vec<i64>,
     keys: Vec<&'a str>,
-    buses: Vec<i16>,
+    buses: Vec<Option<i16>>,
 }
 
 impl<'a> CanroverAlarmReport<'a> {
@@ -81,7 +81,7 @@ impl<'a> CanroverAlarmReport<'a> {
     pub fn new(
         boot: std::num::NonZeroU32,
         next: u32,
-        listed: std::collections::BTreeMap<u32, (&'a str, u8)>,
+        listed: impl Iterator<Item = (u32, &'a str, Option<u8>)>,
     ) -> Self {
         let mut report = Self {
             boot: i64::from(boot.get()),
@@ -90,10 +90,10 @@ impl<'a> CanroverAlarmReport<'a> {
             keys: Vec::new(),
             buses: Vec::new(),
         };
-        for (id, (key, bus)) in listed {
+        for (id, key, bus) in listed {
             report.ids.push(i64::from(id));
             report.keys.push(key);
-            report.buses.push(i16::from(bus));
+            report.buses.push(bus.map(i16::from));
         }
         report
     }
@@ -331,7 +331,7 @@ impl CanroverSnapshots {
             alarms.map(|a| a.next),
             alarms.map(|a| a.ids.as_slice()),
             alarms.map(|a| a.keys.as_slice()) as Option<&[&str]>,
-            alarms.map(|a| a.buses.as_slice())
+            alarms.map(|a| a.buses.as_slice()) as Option<&[Option<i16>]>
         )
         .fetch_one(db)
         .await

@@ -39,8 +39,12 @@ pub(super) fn device_source(map: &Map<'_>) -> bool {
 
 fn alarm(map: &Map<'_>) -> Option<()> {
     device_source(map).then_some(())?;
-    let severity = state::alarm_severity(map.text("k")?, map.number("bus")?)?;
-    (map.number("sev")? == severity).then_some(())?;
+    let bus = if map.get("bus").is_some() {
+        Some(map.number("bus")?)
+    } else {
+        None
+    };
+    state::check_alarm(map.text("k")?, bus, Some(map.number("sev")?))?;
     if let Some([first, ..]) = map.get("v")
         && !matches!(first, 0..=0x3b | 0x60..=0x7b | 0xf4..=0xf6 | 0xf9..=0xfb)
     {

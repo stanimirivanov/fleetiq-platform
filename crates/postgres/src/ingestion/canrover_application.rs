@@ -61,12 +61,12 @@ pub enum CanroverEffect<'a> {
     /// Device alarm transition on E. The creating boot and device scope
     /// the activation sequence. A later sequence for that ID is a clear.
     DeviceAlarm {
-        /// Pinned alarm key.
+        /// Original device alarm key, including minor additions.
         key: &'a str,
         /// Activation sequence in the original boot.
         id: u32,
-        /// CAN bus number.
-        bus: u8,
+        /// CAN bus number when applicable.
+        bus: Option<u8>,
         /// Registry severity.
         severity: u8,
     },
@@ -353,7 +353,7 @@ impl<'a> ResultColumns<'a> {
             ) if id <= input.sequence => Ok(Self {
                 alarm_key: Some(key),
                 alarm_id: Some(i64::from(id)),
-                alarm_bus: Some(i16::from(bus)),
+                alarm_bus: bus.map(i16::from),
                 slot: Some("dev"),
                 severity: Some(i16::from(severity)),
                 ..Self::default()

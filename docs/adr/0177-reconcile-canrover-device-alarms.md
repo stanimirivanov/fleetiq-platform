@@ -17,22 +17,26 @@ before either transition. A Will carries no list.
 ## Decision
 
 Use the [application handoff](0176-consume-canrover-application-work.md)
-for the four pinned device alarm keys. Require the device topic or a
-verified normal recovery, device authority, device slot, bus, registry
-severity, timing and an effect-free isolated turn. The activation has
+for device alarms. Require the device topic or a verified normal recovery,
+device authority, device slot, timing and an effect-free isolated turn.
+Enforce registry severity for the four pinned alarm keys and require a
+bus for every `can.*` key. Preserve compatible additions generically,
+including a missing bus. The activation has
 `sq = aid`. The clear has a later sequence. Compare the entire stable
 record against the original E winner, including across event and alarm
 topics. Keep the existing custody and lease transactions.
 
 [Migration 0068](../../migrations/0068_canrover_device_alarms.sql)
-projects immutable results as device alarm history. Within the tenant,
+checks the E input and activation sequence before projecting immutable
+results as device alarm history. Within the tenant,
 registered device and commissioned org and DID, pair by boot and aid.
 Require matching key and bus so a contradictory clear cannot dismiss a
 different condition. Device input never creates an equipment alarm.
 
-Append the active set and exclusive E boundary in the same row as the
-[ordered status](0175-reconcile-canrover-state.md). In one uptime second,
-advancing E can distinguish two updates. A Will, metadata or loss of
+Append the active set with unique activation IDs and the exclusive E
+boundary in the same row as the [ordered status](0175-reconcile-canrover-state.md).
+Within one uptime second prefer comparable publication times. Advancing
+E can distinguish otherwise unordered updates. A Will, metadata or loss of
 contact supplies no replacement. Use the highest E boundary of the
 newest applicable reporting boot, breaking ties by serialized status
 order. A later boot can reset E. Read that set together with completed

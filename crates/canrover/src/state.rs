@@ -54,15 +54,37 @@ pub struct Status {
     event_next: Option<u32>,
 }
 
-/// Device alarm resynchronization from a complete, non-Will status.
-#[derive(Debug, Eq, PartialEq)]
+/// A complete non-Will status set. Keys name device conditions only.
+#[derive(Eq, PartialEq)]
 pub struct AlarmSnapshot<'a> {
+    boot: NonZeroU32,
+    next: u32,
+    listed: std::collections::BTreeMap<u32, (&'a str, Option<u8>)>,
+}
+
+impl std::fmt::Debug for AlarmSnapshot<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AlarmSnapshot").finish_non_exhaustive()
+    }
+}
+
+impl<'a> AlarmSnapshot<'a> {
     /// Creating boot, including after an E ring reset.
-    pub boot: NonZeroU32,
+    #[must_use]
+    pub const fn boot(&self) -> NonZeroU32 {
+        self.boot
+    }
+
     /// First sequence outside this snapshot.
-    pub next: u32,
-    /// Activation sequences mapped to the pinned key and bus.
-    pub listed: std::collections::BTreeMap<u32, (&'a str, u8)>,
+    #[must_use]
+    pub const fn next_sequence(&self) -> u32 {
+        self.next
+    }
+
+    /// Unique activation sequences with the reported key and optional bus.
+    pub fn entries(&self) -> impl Iterator<Item = (u32, &'a str, Option<u8>)> {
+        self.listed.iter().map(|(&id, &(key, bus))| (id, key, bus))
+    }
 }
 
 /// Bounded, non-secret projection of a retained publication.
@@ -129,15 +151,28 @@ pub(super) fn slot(value: &str) -> Option<()> {
     matches!(value.as_bytes(), b"dev" | [b'a', b'1'..=b'9']).then_some(())
 }
 
-// Only the four pinned device keys have device alarm authority (§4.3.5).
-// New fields on these keys remain in the stable CBOR.
-pub(super) fn alarm_severity(key: &str, bus: u32) -> Option<u32> {
-    (bus <= 15).then_some(())?;
-    match key {
-        "can.bus_off" | "can.open_failed" => Some(3),
-        "can.error_passive" | "can.no_frames" => Some(2),
-        _ => None,
+// One registry covers events, alarms and status reasons (§4.3.5).
+// A compatible addition has no key-specific semantics on this host.
+pub(super) fn check_alarm(name: &str, bus: Option<u32>, severity: Option<u32>) -> Option<()> {
+    key(name)?;
+    if name.starts_with("data.")
+        || (name.starts_with("can.") && bus.is_none())
+        || bus.is_some_and(|n| n > 15)
+        || severity.is_some_and(|n| n > 4)
+    {
+        return None;
     }
+    let expected = match name {
+        "can.bus_off" | "can.open_failed" => 3,
+        "can.error_passive" | "can.no_frames" => 2,
+        "device.boot" | "device.shutdown" | "can.id_lost" | "queue.dropped" | "queue.reset"
+        | "queue.error" | "clock.step" | "clock.anchor" | "modem.recovery" | "fota.state"
+        | "cfg.changed" | "cfg.reverted" | "sec.auth_fail" | "sec.cmd_reject" | "sec.tls_fail"
+        | "clock.unsynced" | "queue.full" | "queue.stuck" | "device.error" | "fota.running"
+        | "service.unlocked" | "power.loss" => return None,
+        _ => return Some(()),
+    };
+    severity.is_none_or(|value| value == expected).then_some(())
 }
 
 fn status<'a>(map: &Map<'a>, boot: NonZeroU32) -> Option<(Snapshot, Option<AlarmSnapshot<'a>>)> {
@@ -226,13 +261,15 @@ fn queues_and_alarms<'a>(map: &Map<'a>, boot: NonZeroU32) -> Option<AlarmSnapsho
             return None;
         };
         let key = text(reason)?;
-        let bus = number(bus)?;
-        alarm_severity(key, bus)?;
+        let bus = if *bus == [0xf6] {
+            None
+        } else {
+            Some(number(bus)?)
+        };
+        check_alarm(key, bus, None)?;
+        let bus = bus.map(u8::try_from).transpose().ok()?;
         let id = number(aid)?;
-        if text(source)? != "dev"
-            || id >= next
-            || listed.insert(id, (key, u8::try_from(bus).ok()?)).is_some()
-        {
+        if text(source)? != "dev" || id >= next || listed.insert(id, (key, bus)).is_some() {
             return None;
         }
     }
@@ -281,9 +318,9 @@ impl Status {
     }
 
     /// FMS 4.5.3 and 4.9.5. A terminal report closes its connection.
-    /// Within one uptime second prefer advancing E, then a later publication
-    /// timestamp. With no ordering clock, use the serialized broker stream
-    /// for distinct changes to mode, queue alert or heartbeat period.
+    /// Within one uptime second prefer a comparable publication
+    /// timestamp. Otherwise use the ordered broker stream for advancing
+    /// E or distinct changes to mode, queue alert or heartbeat period.
     #[must_use]
     pub fn supersedes(self, old: Self) -> bool {
         let connection = (self.boot, self.connection);
@@ -305,11 +342,6 @@ impl Status {
                 if matches!(old.report, Report::Birth(_)) {
                     return true;
                 }
-                // In one uptime second, an advancing E frontier also
-                // orders resynchronizations without a publication clock.
-                if self.event_next != old.event_next {
-                    return self.event_next > old.event_next;
-                }
                 // A larger separation inside one uptime second signals a
                 // clock discontinuity, not reversed publication order.
                 if let (Some(new), Some(prior)) = (self.published, old.published)
@@ -317,7 +349,11 @@ impl Status {
                 {
                     return new > prior;
                 }
-                (self.mode, self.stuck, self.heartbeat) != (old.mode, old.stuck, old.heartbeat)
+                // In one uptime second, an advancing E frontier also
+                // orders resynchronizations without a publication clock.
+                self.event_next > old.event_next
+                    || (self.mode, self.stuck, self.heartbeat)
+                        != (old.mode, old.stuck, old.heartbeat)
             }
             Report::Birth(_) => false,
         }

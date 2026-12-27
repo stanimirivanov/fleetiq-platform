@@ -28,12 +28,12 @@ pub enum ApplicationKind<'a> {
     /// Device alarm transition on E. The creating boot and device scope
     /// the activation sequence. A later sequence for that ID is a clear.
     DeviceAlarm {
-        /// Pinned alarm key.
+        /// Original device alarm key, including minor additions.
         key: &'a str,
         /// Activation sequence in the original boot.
         id: u32,
-        /// CAN bus number.
-        bus: u8,
+        /// CAN bus number when applicable.
+        bus: Option<u8>,
         /// Registry severity.
         severity: u8,
     },
@@ -82,7 +82,11 @@ impl<'a> ApplicationRecord<'a> {
             (QueueRing::Event, Some("alm")) => ApplicationKind::DeviceAlarm {
                 key: map.text("k").ok_or(Format)?,
                 id: map.number("aid").ok_or(Format)?,
-                bus: u8::try_from(map.number("bus").ok_or(Format)?).map_err(|_| Format)?,
+                bus: map
+                    .number("bus")
+                    .map(u8::try_from)
+                    .transpose()
+                    .map_err(|_| Format)?,
                 severity: u8::try_from(map.number("sev").ok_or(Format)?).map_err(|_| Format)?,
             },
             (QueueRing::Telemetry, Some("diag")) => {

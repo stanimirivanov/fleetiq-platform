@@ -168,7 +168,9 @@ delivery. Leave the consumer stopped across active and cleared transitions.
 Apply newer status, then replay both orders and inspect the projections
 after each completion. Check the E boundary, stale reports, Will, expiry,
 equipment rejection, a conflicting copy and overlapping IDs across devices
-and reboots. Expect one result per original transition and no reopening.
+and reboots. Check identical coordinates in independent tenants. Reject
+duplicate reported IDs and impossible result coordinates in PostgreSQL.
+Expect one result per original transition and no reopening.
 
 Use the [application drill](../../../../harness/mqtt/application.py) for the
 joint check. Follow the [MQTT laboratory prerequisites](../../../../harness/mqtt/README.md)
@@ -189,7 +191,13 @@ inputs and no running application. Check the original and duplicate boot,
 two diagnostics and the unknown event. After broker and subscriber shutdown,
 run a separate process twice under the temporary handoff role. Verify its
 private table access is denied and the four results still match the source
-list after the second start. Check cleanup of the role, database and lab.
+list after the second start.
+
+In a fresh lab per version, check E2 and a synthetic clear. Observe the
+active list and its replacement while both records remain pending. Expect
+four more receipts for backlog in both orders. Restart the restricted
+consumer twice after broker shutdown. Check exactly two original
+transitions and no current alarm. Check cleanup of the role, database and lab.
 
 Follow the
 [commissioning procedure](../../../../docs/operations/protocol-route-commissioning.md#application-catch-up)
