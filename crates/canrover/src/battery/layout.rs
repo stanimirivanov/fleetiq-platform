@@ -5,7 +5,6 @@ use crate::{BatteryEvidence, Rejection, Rejection::Format};
 use std::collections::BTreeMap;
 
 /// Dense rows and exact-time sparse samples for the same source batch.
-#[derive(Debug)]
 pub struct Layout<'a> {
     /// Rows in source time order. Only rows with dense samples are present.
     pub rows: Vec<DenseRow<'a>>,
@@ -14,7 +13,6 @@ pub struct Layout<'a> {
 }
 
 /// A row's column numbers refer to the supplied header, never catalogue order.
-#[derive(Debug)]
 pub struct DenseRow<'a> {
     /// First frame's offset, even when subsequent frames arrived later.
     pub offset_ms: u32,
@@ -47,7 +45,7 @@ impl BatteryEvidence<'_> {
                 continue;
             };
             let frame = self.frames().get(sample.frame).ok_or(Format)?;
-            if frame.flags.unwrap_or_default() & 4 != 0 {
+            if frame.on_change() {
                 return Err(Format);
             }
             if current != Some(sample.row) {

@@ -17,13 +17,17 @@ fn details(bytes: &[u8]) -> Option<()> {
 
 // Pinned FMS schema's utcms interval. An acquisition before clock
 // synchronization stays monotonic even if publication has a UTC clock.
+pub(super) const UTC: std::ops::RangeInclusive<u64> = 1_577_836_800_000..=4_102_444_800_000;
+
 pub(super) fn utc(map: &Map<'_>, name: &str) -> Option<()> {
-    (1_577_836_800_000..=4_102_444_800_000)
-        .contains(&map.unsigned(name)?)
-        .then_some(())
+    UTC.contains(&map.unsigned(name)?).then_some(())
 }
 
 pub(super) fn timing(map: &Map<'_>) -> Option<()> {
+    acquisition(map, "t", "m")
+}
+
+pub(super) fn acquisition(map: &Map<'_>, absolute: &str, monotonic: &str) -> Option<()> {
     if map.get("tp").is_some() {
         utc(map, "tp")?;
     }
@@ -32,12 +36,12 @@ pub(super) fn timing(map: &Map<'_>) -> Option<()> {
         // Estimated intervals belong only to the normaliser.
         return None;
     }
-    match (quality.text("src")?, map.get("t"), map.get("m")) {
+    match (quality.text("src")?, map.get(absolute), map.get(monotonic)) {
         ("none", None, Some(_)) if quality.get("age").is_none() => {
-            map.number("m")?;
+            map.number(monotonic)?;
         }
         ("gnss" | "ntp", Some(_), None) => {
-            utc(map, "t")?;
+            utc(map, absolute)?;
             quality.number("age")?;
         }
         _ => return None,

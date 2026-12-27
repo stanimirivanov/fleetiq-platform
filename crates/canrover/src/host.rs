@@ -399,6 +399,8 @@ macro_rules! redacted {
     )+};
 }
 redacted!(
+    crate::battery::Layout<'_>,
+    crate::battery::DenseRow<'_>,
     BatteryEvidence<'_>,
     ApplicationKind<'_>,
     ApplicationRecord<'_>,

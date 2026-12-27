@@ -226,9 +226,17 @@ pub(super) fn single_body(bytes: &[u8]) -> bool {
 // These are subspans of an already checked, deterministic publication.
 // Never reserve capacity from a wire count.
 pub(super) fn array(bytes: &[u8]) -> Option<Vec<&[u8]>> {
+    bounded_array(bytes, bytes.len())
+}
+
+pub(super) fn bounded_array(bytes: &[u8], limit: usize) -> Option<Vec<&[u8]>> {
     let mut input = Cursor(bytes);
+    let count = usize::try_from(input.head(4)?).ok()?;
+    if count > limit || count > input.0.len() {
+        return None;
+    }
     let mut items = Vec::new();
-    for _ in 0..input.head(4)? {
+    for _ in 0..count {
         let start = input.0;
         input.value(0)?;
         items.push(start.get(..start.len() - input.0.len())?);

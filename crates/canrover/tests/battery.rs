@@ -175,7 +175,7 @@ fn little_endian_energy_keeps_its_own_offset_and_source_position(tc: TestCase) {
     let energy = layout.sparse[2];
     assert_eq!(
         (energy.frame, energy.offset_ms, energy.row_offset_ms),
-        (0, u32::from(offset), 0)
+        (0, u32::from(offset), u32::from(offset))
     );
     assert_eq!(energy.raw, i64::from(counter));
     assert_eq!(evidence.layout(&[7]).unwrap_err(), Rejection::Format);

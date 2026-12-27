@@ -286,6 +286,10 @@ PY
   including the quality exception at row 1, column 2. Reordering the
   header moves that exception with the catalogue index. Short frames
   leave unpopulated cells. Unknown IDs and extended aliases stay raw.
+  Match [the pinned row algorithm](https://github.com/dannypm/CANRover/blob/cd8a61068cdb5c573c13933947fbb4cfdf6633b9/tools/protocol_check.py#L258-L276)
+  by starting a row when the numeric ID repeats. Include the extended
+  flag in signal lookup. Require an oldest offset of zero or, for a
+  position alone with a current fix, a UTC base equal to that fix time.
 - Compare all eleven sparse samples with `layout(&[])` at 0, 2, 4 and 6 ms.
   Original `m0=18500` and `tq.src=none` survive. The estimated UTC in
   the decoded example belongs to later host clock resolution. Select

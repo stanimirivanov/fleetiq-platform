@@ -47,7 +47,8 @@ fn isolated_battery_guest_replays_the_worked_example_without_effects() {
             outputs[i],
             json!({
                 "endpoint":"a1","signal":key,"value":{"Decimal":value},"unit":unit,
-                "quality":"good","time":if i == 7 {1_798_106_400_002_i64} else {1_798_106_400_000_i64}
+                "quality":"good",
+                "time":if i == 7 {1_798_106_400_002_i64} else {1_798_106_400_000_i64}
             })
         );
     }
@@ -480,4 +481,96 @@ fn a_position_only_batch_preserves_the_no_fix_map_and_emits_nothing() {
     assert_eq!(evidence.position(), Some(b"\xa1cfix\x00".as_slice()));
     assert!(evidence.frames().is_empty());
     assert_eq!(evidence.observations(), []);
+}
+
+#[test]
+fn raw_times_must_start_at_the_oldest_frame_or_the_only_current_fix() {
+    use super::{LIVE_BINARY, replace};
+    use fleetiq_canrover::Rejection;
+    let artifact = battery();
+    let host = super::profile(&artifact);
+    let raw = hex(&json!(fixture!("tlm-battery-raw.hex").trim()));
+    let point = b"\xa4at\x1b\x00\x00\x01\xa2\xa7\x7e\x45\x00cfix\x02clat\x00clon\x00";
+    let position = [
+        b"\xa7ab\x01bmtctlmbpv\x82\x01\x00bsq\x00bt0".as_slice(),
+        b"\x1b\x00\x00\x01\xa2\xa7\x7e\x45\x00btq\xa2cage\x01csrcdgnsscpos",
+        point,
+    ]
+    .concat();
+    let stale = replace(
+        &position,
+        b"at\x1b\x00\x00\x01\xa2\xa7\x7e\x45\x00",
+        b"at\x1b\x00\x00\x01\xa2\xa7\x7e\x45\x01",
+    );
+    for valid in [position, replace(&stale, b"cfix\x02", b"cfix\x00")] {
+        let input = request(&artifact, &valid);
+        let evidence = host
+            .validate_battery(
+                LIVE,
+                1,
+                false,
+                &input,
+                serde_json::from_value(live(&input)).unwrap(),
+            )
+            .unwrap();
+        assert_eq!(evidence.observations(), []);
+    }
+    let unsynced = b"\xa7ab\x01bm0\x00bmtctlmbpv\x82\x01\x00bsq\x00btq\xa1csrcdnonecpos";
+    for invalid in [
+        replace(&raw, b"\x19\x03\x01\x00", b"\x19\x03\x01\x01"),
+        stale,
+        [unsynced.as_slice(), point].concat(),
+        [unsynced.as_slice(), b"\xa2cfix\x00csat\x03"].concat(),
+    ] {
+        let input = request(&artifact, &invalid);
+        let forged = json!({
+            "execution":input.execution,
+            "turn":{
+                "consumed":invalid.len(),"state":[],"identity":null,"replies":[],"outputs":[]
+            }
+        });
+        assert_eq!(
+            host.validate_battery(
+                LIVE,
+                1,
+                false,
+                &input,
+                serde_json::from_value(forged).unwrap()
+            )
+            .unwrap_err(),
+            Rejection::Format
+        );
+        let rejected = run_released_worker(
+            &mut Command::new(LIVE_BINARY),
+            serde_json::to_vec(&input).unwrap(),
+        );
+        assert_eq!(rejected.status.code(), Some(2));
+        assert!(rejected.stdout.is_empty() && rejected.stderr.is_empty());
+    }
+}
+
+#[test]
+fn the_reference_starts_a_new_row_for_a_repeated_number_even_across_widths() {
+    let artifact = battery();
+    let host = super::profile(&artifact);
+    let raw = publication(
+        b"\x82\x85\x19\x03\x02\x00\x42\x00\x01\x01\x01\x84\x19\x03\x02\x19\x10\x92\x42\x00\x02\x01",
+    );
+    let input = request(&artifact, &raw);
+    let evidence = host
+        .validate_battery(
+            LIVE,
+            1,
+            false,
+            &input,
+            serde_json::from_value(live(&input)).unwrap(),
+        )
+        .unwrap();
+    let layout = evidence.layout(&[5]).unwrap();
+    assert_eq!(layout.rows.len(), 1);
+    assert_eq!(layout.rows[0].offset_ms, 4242);
+    assert_eq!(evidence.samples().len(), 1);
+    assert_eq!(evidence.samples()[0].frame, 1);
+    assert!(!format!("{layout:?}").contains("4242"));
+    assert!(!format!("{:?}", layout.rows[0]).contains("4242"));
 }

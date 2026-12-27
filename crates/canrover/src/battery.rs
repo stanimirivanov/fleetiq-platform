@@ -5,7 +5,7 @@ mod catalogue;
 mod layout;
 use crate::{
     boot,
-    cbor::{Map, array, binary, coordinate, number},
+    cbor::{Map, binary, bounded_array, coordinate, number},
 };
 pub use catalogue::{Reading, Signal, Value};
 #[cfg(not(target_arch = "wasm32"))]
@@ -25,6 +25,9 @@ pub const HASH: &str = "778f39368af46d84";
 
 // Bound work even for unknown frames and explicit nulls that emit nothing.
 const LIMIT: usize = 1_200;
+const EXTENDED: u8 = 1;
+const CAN_FD: u8 = 2;
+const ON_CHANGE: u8 = 4;
 
 /// Original frame in wire order, including identifiers outside the catalogue.
 pub struct Frame<'a> {
@@ -44,7 +47,7 @@ pub struct Frame<'a> {
 
 impl<'a> Frame<'a> {
     fn parse(bytes: &'a [u8], utc: Option<u64>) -> Option<Self> {
-        let fields = array(bytes)?;
+        let fields = bounded_array(bytes, 5)?;
         let [id, dt, data, count, tail @ ..] = fields.as_slice() else {
             return None;
         };
@@ -56,16 +59,19 @@ impl<'a> Frame<'a> {
         let bits = flags.unwrap_or_default();
         let data = binary(data)?;
         let id = number(id)?;
-        if bits & !7 != 0
-            || id > if bits & 1 == 0 { 0x7ff } else { 0x1fff_ffff }
-            || data.len() > if bits & 2 == 0 { 8 } else { 64 }
-        {
+        let max_id = if bits & EXTENDED == 0 {
+            0x7ff
+        } else {
+            0x1fff_ffff
+        };
+        let max_data = if bits & CAN_FD == 0 { 8 } else { 64 };
+        if bits & !(EXTENDED | CAN_FD | ON_CHANGE) != 0 || id > max_id || data.len() > max_data {
             return None;
         }
         let offset_ms = number(dt)?;
         let recorded_at_ms = if let Some(base) = utc {
             let time = base.checked_add(u64::from(offset_ms))?;
-            (time <= 4_102_444_800_000).then_some(())?;
+            boot::UTC.contains(&time).then_some(())?;
             Some(i64::try_from(time).ok()?)
         } else {
             None
@@ -81,7 +87,12 @@ impl<'a> Frame<'a> {
     }
 
     fn extended(&self) -> bool {
-        self.flags.unwrap_or_default() & 1 != 0
+        self.flags.unwrap_or_default() & EXTENDED != 0
+    }
+
+    /// Whether the device reported sending this frame because its data changed.
+    pub fn on_change(&self) -> bool {
+        self.flags.unwrap_or_default() & ON_CHANGE != 0
     }
 
     /// Whether this identifier has a definition, even for a short frame.
@@ -131,7 +142,7 @@ fn frames<'a>(map: &Map<'a>) -> Option<Vec<Frame<'a>>> {
         map.get("pos")?;
         return Some(Vec::new());
     };
-    let parts = array(parts)?;
+    let parts = bounded_array(parts, 1)?;
     let [part] = parts.as_slice() else {
         return None;
     };
@@ -144,8 +155,8 @@ fn frames<'a>(map: &Map<'a>) -> Option<Vec<Frame<'a>>> {
     {
         return None;
     }
-    let frames = array(part.get("f")?)?;
-    if frames.is_empty() || frames.len() > LIMIT {
+    let frames = bounded_array(part.get("f")?, LIMIT)?;
+    if frames.is_empty() {
         return None;
     }
     let utc = map.unsigned("t0");
@@ -155,17 +166,24 @@ fn frames<'a>(map: &Map<'a>) -> Option<Vec<Frame<'a>>> {
         .collect()
 }
 
-fn position(bytes: &[u8]) -> Option<()> {
-    let pos = Map::parse(bytes)?;
-    match (
-        pos.number("fix")?,
-        pos.get("t"),
-        pos.get("lat"),
-        pos.get("lon"),
-    ) {
-        (0, None, None, None) => {}
+fn position(map: &Map<'_>) -> Option<()> {
+    let pos = Map::parse(map.get("pos")?)?;
+    let fix = pos.number("fix")?;
+    match (fix, pos.get("t"), pos.get("lat"), pos.get("lon")) {
+        (0, None, None, None) => {
+            // Before the first fix there is no position to qualify.
+            if ["alt", "spd", "cog", "sat", "hdop"]
+                .iter()
+                .any(|key| pos.get(key).is_some())
+            {
+                return None;
+            }
+        }
         (0 | 2 | 3, Some(_), Some(lat), Some(lon)) => {
             boot::utc(&pos, "t")?;
+            if fix != 0 && map.get("p").is_none() && map.unsigned("t0")? != pos.unsigned("t")? {
+                return None;
+            }
             if coordinate(lat)?.abs() > 90.0 || coordinate(lon)?.abs() > 180.0 {
                 return None;
             }
@@ -204,27 +222,10 @@ fn validate(map: &Map<'_>) -> Option<()> {
             map.text(key)?;
         }
     }
-    if map.get("tp").is_some() {
-        boot::utc(map, "tp")?;
+    if map.get("pos").is_some() {
+        position(map)?;
     }
-    if let Some(bytes) = map.get("pos") {
-        position(bytes)?;
-    }
-    let tq = Map::parse(map.get("tq")?)?;
-    if tq.get("lo").is_some() || tq.get("hi").is_some() {
-        return None;
-    }
-    match (tq.text("src")?, map.get("t0"), map.get("m0")) {
-        ("none", None, Some(_)) if tq.get("age").is_none() => {
-            map.number("m0")?;
-        }
-        ("gnss" | "ntp", Some(_), None) => {
-            boot::utc(map, "t0")?;
-            tq.number("age")?;
-        }
-        _ => return None,
-    }
-    Some(())
+    boot::acquisition(map, "t0", "m0")
 }
 
 pub(crate) fn decode<'a>(map: &Map<'a>) -> Option<Batch<'a>> {
@@ -232,21 +233,29 @@ pub(crate) fn decode<'a>(map: &Map<'a>) -> Option<Batch<'a>> {
     let frames = frames(map)?;
     let mut ordered: Vec<_> = frames.iter().enumerate().collect();
     ordered.sort_by_key(|(_, frame)| frame.offset_ms);
+    // The base is the reception time of the oldest frame, in any wire order.
+    if ordered
+        .first()
+        .is_some_and(|(_, frame)| frame.offset_ms != 0)
+    {
+        return None;
+    }
     let mut seen = BTreeSet::new();
     let mut row = 0;
     let mut row_offset_ms = 0;
     let mut samples = Vec::new();
     for (ordinal, frame) in ordered {
         let offset_ms = frame.offset_ms;
-        let key = (frame.id, frame.extended());
-        if seen.contains(&key) {
+        // The pinned decode_frames groups by numeric ID. Signal lookup
+        // separately distinguishes the extended identifier namespace.
+        if seen.contains(&frame.id) {
             seen.clear();
             row += 1;
         }
         if seen.is_empty() {
             row_offset_ms = offset_ms;
         }
-        seen.insert(key);
+        seen.insert(frame.id);
         for &index in catalogue::indexes(frame.id, frame.extended()) {
             let Some((raw, reading)) = catalogue::extract(index, frame.data) else {
                 continue;
