@@ -117,7 +117,7 @@ def sql(env, statement):
 
 
 @contextmanager
-def database(binaries, artifact):
+def database(binaries, artifact, *, canrover=False):
     url = urlsplit(os.environ["DATABASE_URL"])
     require(url.scheme in ("postgres", "postgresql") and url.hostname in ("127.0.0.1", "localhost")
             and url.username and not url.query and not url.fragment, "expected local PostgreSQL URL")
@@ -130,7 +130,10 @@ def database(binaries, artifact):
         db = dict(env, PGDATABASE=name)
         run_quiet("migrate", [binaries / "fleetiq-server", "migrate"], env={"DATABASE_URL": database_url},
                   stdout=subprocess.PIPE, timeout=60)
-        sql(db, "\\set artifact " + artifact.hex() + "\n" + (HERE / "ingest.sql").read_text())
+        package, kind, device = (("canrover.fms", "canrover", "CR1-000017") if canrover
+                                 else ("synthetic.mqtt-gateway", "gateway", "gw01"))
+        sql(db, f"\\set package {package}\n\\set kind {kind}\n\\set device {device}\n"
+            + "\\set artifact " + artifact.hex() + "\n" + (HERE / "ingest.sql").read_text())
         yield db, database_url
     finally:
         try:
@@ -159,8 +162,8 @@ def configure(lab, address, digest, *, principal="alpha"):
 
 
 @contextmanager
-def process(command, env):
-    child = subprocess.Popen(command, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+def process(command, env, *, cwd=None):
+    child = subprocess.Popen(command, env=env, cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                              stderr=subprocess.PIPE, bufsize=0)
     try:
         yield child
@@ -251,9 +254,10 @@ def no_receipt(client):
     require(read(client) == (0xd0, b""), "unexpected receipt before PINGRESP")
 
 
-def component(lab, binaries):
-    module = Path("target/mqtt-guest/wasm32-unknown-unknown/release/fleetiq_mqtt_gateway.wasm")
-    path = lab / "gateway.wasm"
+def component(lab, binaries, *, canrover=False):
+    name = "fleetiq_canrover.wasm" if canrover else "fleetiq_mqtt_gateway.wasm"
+    module = Path("target/mqtt-guest/wasm32-unknown-unknown/release") / name
+    path = lab / name
     run_quiet("componentize", [binaries / "examples/componentize", module, path],
               env={}, stdout=subprocess.PIPE, timeout=30)
     artifact = path.read_bytes()

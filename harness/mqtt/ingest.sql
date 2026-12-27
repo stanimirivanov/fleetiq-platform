@@ -10,14 +10,14 @@ INSERT INTO metadata.communication_devices (tenant_id, device_asset_id)
 VALUES ('tenant-a', 'asset-01');
 INSERT INTO metadata.asset_external_identifiers
     (tenant_id, asset_id, identifier_kind, authority, identifier_value)
-VALUES ('tenant-a', 'asset-01', 'gateway', 'lab', 'gw01');
+VALUES ('tenant-a', 'asset-01', :'kind', 'lab', :'device');
 
 INSERT INTO ingestion.protocol_artifacts (tenant_id, artifact_sha256, artifact_bytes)
 SELECT 'tenant-a', sha256(bytes), bytes
 FROM (SELECT decode(:'artifact', 'hex') AS bytes) AS component;
 INSERT INTO metadata.protocol_package_releases
     (tenant_id, protocol_package_id, protocol_package_version, artifact_sha256, artifact_size_bytes)
-SELECT tenant_id, 'synthetic.mqtt-gateway', '1', artifact_sha256, octet_length(artifact_bytes)
+SELECT tenant_id, :'package', '1', artifact_sha256, octet_length(artifact_bytes)
 FROM ingestion.protocol_artifacts;
 INSERT INTO ingestion.protocol_admissions
     (tenant_id, protocol_package_id, protocol_package_version, artifact_sha256,
@@ -33,6 +33,6 @@ WHERE tenant_id = 'tenant-a' AND device_asset_id = 'asset-01' AND channel_id = '
 INSERT INTO ingestion.protocol_route_revisions
     (tenant_id, device_asset_id, channel_id, revision, protocol_package_id,
         protocol_package_version, wit_world, policy_version, actor_id, recorded_at_ms)
-VALUES ('tenant-a', 'asset-01', 'lab-a', 1, 'synthetic.mqtt-gateway',
+VALUES ('tenant-a', 'asset-01', 'lab-a', 1, :'package',
     '1', 'identity-v1', 1, 'operator-a', 2);
 COMMIT;

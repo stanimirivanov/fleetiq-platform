@@ -167,8 +167,23 @@ fn connection<'a>(
     host: &'a mut Commissioning,
     mapping: &'a Mapping,
     policy: &'a BrokerPolicy,
-) -> Connection<'a, EmptyTurn> {
+) -> Connection<
+    'a,
+    EmptyTurn,
+    impl AsyncFnMut(&mut PgConnection, Delivery<'_>) -> Result<(), Failure>,
+> {
+    with_snapshots(pool, host, mapping, policy, reject_snapshot)
+}
+
+fn with_snapshots<'a, S>(
+    pool: &PgPool,
+    host: &'a mut Commissioning,
+    mapping: &'a Mapping,
+    policy: &'a BrokerPolicy,
+    stage_snapshot: S,
+) -> Connection<'a, EmptyTurn, S> {
     Connection {
+        stage_snapshot,
         pool: pool.clone(),
         routing: Routing::new(PostgresProtocolRoutingRepository::new(pool.clone())),
         host,
@@ -745,4 +760,74 @@ async fn database_requires_a_scoped_identity_admitted_route_and_matching_work(po
         }
     }
     assert_eq!(counts(&pool).await, (1, 0, 0, 0));
+}
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn retained_snapshots_require_a_committed_disposition_and_never_earn_receipts(pool: PgPool) {
+    let (mapping, policy) = provision(&pool).await;
+    let mut host = Commissioning::new("lab".into(), vec![]).unwrap();
+    let mut live = connection(&pool, &mut host, &mapping, &policy);
+    live.subscribed(false).await.unwrap();
+    let input = Delivery {
+        topic: "fms/v1/demo/dev/CR1-000017/meta",
+        retained: true,
+        ..delivery(b"opaque", 100)
+    };
+    assert_eq!(live.commit(input).await.unwrap_err(), Rejected);
+    drop(live);
+
+    sqlx::query("CREATE TABLE snapshots ( topic text)")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let mut live = with_snapshots(
+        &pool,
+        &mut host,
+        &mapping,
+        &policy,
+        async |db: &mut PgConnection, input: Delivery<'_>| {
+            sqlx::query("INSERT INTO snapshots VALUES ( $1)")
+                .bind(input.topic)
+                .execute(db)
+                .await
+                .unwrap();
+            if input.payload == b"fail" {
+                return Err(Unavailable);
+            }
+            Ok(())
+        },
+    );
+    live.subscribed(true).await.unwrap();
+    for suffix in ["meta", "status"] {
+        let topic = format!("fms/v1/demo/dev/CR1-000017/{suffix}");
+        let input = Delivery {
+            topic: &topic,
+            retained: true,
+            ..delivery(b"opaque", 100)
+        };
+        let (proof, receipt) = live.commit(input).await.unwrap();
+        assert_eq!(receipt, None);
+        assert!(live.authorize(&proof, Effect::Receipt(ACK)).await.is_err());
+        live.authorize(&proof, Effect::Settle(&topic))
+            .await
+            .unwrap();
+    }
+    assert_eq!(counts(&pool).await, (0, 0, 0, 0));
+    let failed = Delivery {
+        topic: "fms/v1/demo/dev/CR1-000017/status",
+        retained: true,
+        ..delivery(b"fail", 200)
+    };
+    assert_eq!(live.commit(failed).await.unwrap_err(), Unavailable);
+    let topics: Vec<String> = sqlx::query_scalar("SELECT topic FROM snapshots ORDER BY topic")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        topics,
+        [
+            "fms/v1/demo/dev/CR1-000017/meta",
+            "fms/v1/demo/dev/CR1-000017/status"
+        ]
+    );
 }

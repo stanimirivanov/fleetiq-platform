@@ -17,10 +17,12 @@ use fleetiq_mqtt::{
     Failure::{self, Configuration, Rejected, Unavailable},
     canrover::{Config, Delivery, Effect, Handler, Subscriber},
 };
-use fleetiq_postgres::{BootPublication, PostgresProtocolRoutingRepository};
+use fleetiq_postgres::{
+    BootPublication, PostgresCanroverCommit, PostgresProtocolRoutingRepository,
+};
 use fleetiq_protocol_sdk::live_wire::{LiveRequest, LiveResponse};
 use sqlx::{
-    PgPool,
+    PgConnection, PgPool,
     postgres::{PgConnectOptions, PgPoolOptions},
 };
 use std::{
@@ -104,6 +106,23 @@ impl<'a> CanroverSubscriber<'a> {
     /// Only unavailability permits a bounded retry with fresh authority.
     /// Other traffic or conflicting evidence requires reconciliation.
     pub async fn serve(&mut self, policy: &BrokerPolicy) -> Result<(), Failure> {
+        self.serve_with_snapshots(policy, reject_snapshot).await
+    }
+
+    /// Run the same boot service with a trusted disposition for retained
+    /// metadata and status in the isolated lab. Stage only this snapshot on
+    /// the supplied transaction. Never commit it, interpret it as liveness,
+    /// or perform external effects. The host rechecks ownership at commit and
+    /// before settlement. Snapshots cannot produce application receipts.
+    ///
+    /// # Errors
+    /// Staging failure stops the connection without settlement. All other
+    /// errors and cancellation have the same semantics as [`Self::serve`].
+    pub async fn serve_with_snapshots(
+        &mut self,
+        policy: &BrokerPolicy,
+        stage_snapshot: impl AsyncFnMut(&mut PgConnection, Delivery<'_>) -> Result<(), Failure>,
+    ) -> Result<(), Failure> {
         let routing = Routing::new(PostgresProtocolRoutingRepository::new(self.pool.clone()));
         // CONNECT can resume queued traffic. Check the original assignment
         // before broker I/O, then mint a new epoch after fresh SUBACK.
@@ -126,6 +145,7 @@ impl<'a> CanroverSubscriber<'a> {
                 max_payload: self.max_payload,
                 execution: &self.execution,
                 session: None,
+                stage_snapshot,
             })
             .await
     }
@@ -168,7 +188,12 @@ impl BootTurn for IsolatedLive {
     }
 }
 
-struct Connection<'a, E> {
+async fn reject_snapshot(_: &mut PgConnection, _: Delivery<'_>) -> Result<(), Failure> {
+    Err(Rejected)
+}
+
+struct Connection<'a, E, S> {
+    stage_snapshot: S,
     host: &'a mut Commissioning,
     pool: PgPool,
     routing: Routing,
@@ -180,13 +205,16 @@ struct Connection<'a, E> {
     session: Option<Session>,
 }
 
-impl<E> Drop for Connection<'_, E> {
+impl<E, S> Drop for Connection<'_, E, S> {
     fn drop(&mut self) {
         self.host.disconnect();
     }
 }
 
-impl<E: BootTurn> Handler for Connection<'_, E> {
+impl<E: BootTurn, S> Handler for Connection<'_, E, S>
+where
+    S: AsyncFnMut(&mut PgConnection, Delivery<'_>) -> Result<(), Failure>,
+{
     type Confirmation = Committed;
 
     async fn subscribed(&mut self, _resumed: bool) -> Result<(), Failure> {
@@ -208,7 +236,7 @@ impl<E: BootTurn> Handler for Connection<'_, E> {
         &mut self,
         input: Delivery<'_>,
     ) -> Result<(Committed, Option<Vec<u8>>), Failure> {
-        if !input.topic.ends_with("/evt")
+        if (!input.retained && !input.topic.ends_with("/evt"))
             || input.payload.is_empty()
             || input.payload.len() > self.max_payload
         {
@@ -228,6 +256,18 @@ impl<E: BootTurn> Handler for Connection<'_, E> {
             )
             .await
             .map_err(authorization)?;
+        // Resolve permits retention only on the commissioned QoS 1 meta
+        // and status topics. Keep them out of the boot guest and journal.
+        if input.retained {
+            let mut tx = self.pool.begin().await.map_err(|_| Unavailable)?;
+            (self.stage_snapshot)(&mut tx, input).await?;
+            let proof = self
+                .host
+                .commit(candidate, None, PostgresCanroverCommit::new(tx))
+                .await
+                .map_err(authorization)?;
+            return Ok((proof, None));
+        }
         let mapping = self.mapping;
         let route = &mapping.route.route;
         let release = &mapping.route.release;

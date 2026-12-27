@@ -15,13 +15,13 @@ REVISION = "22270c09200db788c60df5bb237c87bb21d9b5c1"
 
 
 @contextmanager
-def simulator():
+def simulator(revision=REVISION):
     # Ignore the peer's working tree, build output and local replacement refs.
     with tempfile.TemporaryDirectory(dir="target", prefix="mqtt-source-") as directory:
         root = Path(directory).resolve()
         env = dict(PATH=os.environ["PATH"], HOME=os.environ["HOME"])
         archive = run_quiet("simulator source", ["git", "--no-replace-objects", "-C",
-                            os.environ["FLEETIQ_SIMULATOR"], "archive", REVISION,
+                            os.environ["FLEETIQ_SIMULATOR"], "archive", revision,
                             "package.json", "pnpm-lock.yaml", "src"],
                             env=env, stdout=subprocess.PIPE, timeout=15)
         run_quiet("extract simulator", ["tar", "-xf", "-"], input=archive, cwd=root,
@@ -88,7 +88,7 @@ def check_publish(packet, version, event, attempt):
 
 
 @contextmanager
-def exchange(listener, lab, host, version, event, attempt):
+def connect_sender(listener, lab, host, version, *, principal, client_id, topic, keep_alive):
     """Relay only the reviewed CLI exchange. Both TLS hops enforce mutual authentication."""
     tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     tls.load_cert_chain(lab / "server/broker.crt", lab / "server/broker.key")
@@ -97,30 +97,39 @@ def exchange(listener, lab, host, version, event, attempt):
     raw, _ = listener.accept()
     with raw:
         raw.settimeout(10)
-        with tls.wrap_socket(raw, server_side=True) as sender, connection(lab, host, "publisher-a") as broker:
-            cert = ssl.PEM_cert_to_DER_cert((lab / "publisher-a.crt").read_text())
-            require(sender.getpeercert(binary_form=True) == cert, "gateway identity")
+        with tls.wrap_socket(raw, server_side=True) as sender, connection(lab, host, principal) as broker:
+            cert = ssl.PEM_cert_to_DER_cert((lab / f"{principal}.crt").read_text())
+            require(sender.getpeercert(binary_form=True) == cert, "simulator identity")
             v5 = version == "5.0"
-            options = bytes.fromhex("05 02 001e 08 21 0001 27 00000400" if v5 else "04 02 001e")
-            connect = (0x10, field("MQTT") + options + field("gateway-a"))
+            options = bytes([5 if v5 else 4, 2]) + keep_alive.to_bytes(2)
+            if v5:
+                options += bytes.fromhex("08 21 0001 27 00000400")
+            connect = (0x10, field("MQTT") + options + field(client_id))
             require(read(sender) == connect, "simulator CONNECT")
             send(broker, *connect)
             reply = read(broker)
             require(reply[0] == 0x20 and reply[1][:2] == b"\0\0", "broker CONNACK")
             send(sender, *reply)
             prefix = b"\0\1\0" if v5 else b"\0\1"
-            subscribe = (0x82, prefix + field(RECEIPT) + (b"\x09" if v5 else b"\1"))
+            subscribe = (0x82, prefix + field(topic) + (b"\x09" if v5 else b"\1"))
             require(read(sender) == subscribe, "simulator SUBSCRIBE")
             send(broker, *subscribe)
             reply = read(broker)
             require(reply == (0x90, prefix + b"\1"), "broker SUBACK")
             send(sender, *reply)
-            packet = read(sender)
-            check_publish(packet, version, event, attempt)
-            started = time.monotonic()
-            send(broker, *packet)
-            ack = read(broker)
-            puback(broker, attempt + 1, packet=ack)
-            send(sender, *ack)
             yield sender, broker
-            require(time.monotonic() - started <= 10, "ten-second exchange budget")
+
+
+@contextmanager
+def exchange(listener, lab, host, version, event, attempt):
+    with connect_sender(listener, lab, host, version, principal="publisher-a",
+                        client_id="gateway-a", topic=RECEIPT, keep_alive=30) as (sender, broker):
+        packet = read(sender)
+        check_publish(packet, version, event, attempt)
+        started = time.monotonic()
+        send(broker, *packet)
+        ack = read(broker)
+        puback(broker, attempt + 1, packet=ack)
+        send(sender, *ack)
+        yield sender, broker
+        require(time.monotonic() - started <= 10, "ten-second exchange budget")

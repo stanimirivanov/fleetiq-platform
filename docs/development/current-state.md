@@ -194,7 +194,10 @@ validates an admitted CANRover guest and exact receipt inputs. The opt-in
 [boot subscriber](../operations/protocol-route-commissioning.md#boot-acceptance)
 commits the first publication and pending application delivery together.
 It confirms authorized journal retries against complete stable bytes.
-Simulator interoperability, consumption and catalogue decoding remain separate.
+The [simulator drill](../../harness/mqtt/README.md#prove-the-first-canrover-receipt)
+verifies both publisher versions through receipt loss, restart and
+confirmation of the same pending event. Application consumption, device
+state interpretation and catalogue decoding remain separate.
 
 ## WebAssembly protocol components
 
