@@ -92,7 +92,8 @@ device asset scope alongside the result. Reauthorize at commit and before
 every live effect. No durable acceptance or receipt follows from this test.
 
 - The guest accepts only major 1 `evt` / `device.boot` from `dev` at
-  severity zero, with unsigned 32-bit boot and sequence. A detail map,
+  severity zero. The 32-bit boot starts at one and the unsigned 32-bit
+  sequence may start at zero. A detail map,
   when present, must contain reset cause, nonempty firmware text and an
   unsigned slot. Compatible minor extensions remain opaque. Ring E follows
   from the message kind. Conflicting ring, organisation or DID claims fail.

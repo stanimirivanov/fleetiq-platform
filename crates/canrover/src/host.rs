@@ -8,7 +8,7 @@ use fleetiq_protocol_sdk::{
     replay_wire::replay_fingerprint,
 };
 use sha2::{Digest, Sha256};
-use std::fmt;
+use std::{fmt, num::NonZeroU32};
 
 /// No rejection authorizes settlement, quarantine or a receipt.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -37,9 +37,7 @@ impl StableBytes {
     }
 
     fn from_map(map: &Map<'_>) -> Result<Self, Rejection> {
-        let count = map.0.len()
-            - usize::from(map.get("tp").is_some())
-            - usize::from(map.get("h").is_some());
+        let count = map.stable_pairs().count();
         // The entire publication fits in 16 KiB, so even one-byte items
         // cannot require a wider map count.
         let mut bytes = Vec::new();
@@ -51,10 +49,8 @@ impl StableBytes {
                 bytes.extend(u16::try_from(count).map_err(|_| Format)?.to_be_bytes());
             }
         }
-        for pair in &map.0 {
-            if !matches!(pair.name, "tp" | "h") {
-                bytes.extend_from_slice(pair.encoded);
-            }
+        for pair in map.stable_pairs() {
+            bytes.extend_from_slice(pair);
         }
         Ok(Self(bytes))
     }
@@ -88,12 +84,46 @@ pub struct BootProfile<'a> {
     pub artifact_sha256: [u8; 32],
 }
 
-/// Evidence for the caller's exact input. Carries no effect authority.
-pub struct BootEvent<'a> {
+/// Original event key within a tenant's registered device assignment.
+/// The event channel fixes the ring independently of payload claims.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct EventIdentity<'a> {
     org: &'a str,
     did: &'a str,
-    boot: u32,
+    boot: NonZeroU32,
     sequence: u32,
+}
+
+impl EventIdentity<'_> {
+    /// Commissioned topic organisation.
+    pub fn organisation(&self) -> &str {
+        self.org
+    }
+
+    /// Registered device client ID.
+    pub fn device_id(&self) -> &str {
+        self.did
+    }
+
+    /// Wire name of the event ring.
+    pub const fn ring(&self) -> &'static str {
+        "e"
+    }
+
+    /// Boot in which the device created the event.
+    pub fn boot(&self) -> NonZeroU32 {
+        self.boot
+    }
+
+    /// Original sequence within the event ring.
+    pub fn sequence(&self) -> u32 {
+        self.sequence
+    }
+}
+
+/// Evidence for the caller's exact input. Carries no effect authority.
+pub struct BootEvent<'a> {
+    identity: EventIdentity<'a>,
     history: bool,
     publication: &'a [u8],
     stable: StableBytes,
@@ -101,8 +131,8 @@ pub struct BootEvent<'a> {
 
 impl BootEvent<'_> {
     /// Original organisation, device, derived event ring, creating boot and sequence.
-    pub fn identity(&self) -> (&str, &str, &str, u32, u32) {
-        (self.org, self.did, "e", self.boot, self.sequence)
+    pub fn identity(&self) -> EventIdentity<'_> {
+        self.identity
     }
 
     /// Whether this publication explicitly marks backlog.
@@ -175,17 +205,19 @@ impl BootProfile<'_> {
             return Err(Mismatch);
         }
         let map = Map::publication(&request.unread).ok_or(Format)?;
-        boot::validate(&map).ok_or(Format)?;
+        let (boot, sequence) = boot::validate(&map).ok_or(Format)?;
         if map.text("org").is_some_and(|org| org != self.org)
             || map.text("did").is_some_and(|did| did != self.did)
         {
             return Err(Mismatch);
         }
         Ok(BootEvent {
-            org: self.org,
-            did: self.did,
-            boot: map.number("b").ok_or(Format)?,
-            sequence: map.number("sq").ok_or(Format)?,
+            identity: EventIdentity {
+                org: self.org,
+                did: self.did,
+                boot,
+                sequence,
+            },
             history: map.get("h") == Some(&[0xf5]),
             publication: &request.unread,
             stable: StableBytes::from_map(&map)?,
@@ -202,4 +234,9 @@ macro_rules! redacted {
         }
     )+};
 }
-redacted!(BootEvent<'_>, BootProfile<'_>, StableBytes);
+redacted!(
+    EventIdentity<'_>,
+    BootEvent<'_>,
+    BootProfile<'_>,
+    StableBytes
+);

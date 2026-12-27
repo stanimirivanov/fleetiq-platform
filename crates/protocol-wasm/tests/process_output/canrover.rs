@@ -2,14 +2,14 @@
 use super::{
     ADMISSION_BINARY, DECODE_BINARY, LIVE_BINARY, live_request, replay_request, run_released_worker,
 };
-use fleetiq_canrover::{BootProfile, StableBytes};
+use fleetiq_canrover::{BootEvent, BootProfile, StableBytes};
 use fleetiq_protocol_sdk::live_wire::LiveRequest;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::process::Command;
 
 fn build() -> Vec<u8> {
-    super::mqtt::build_guest("fleetiq-canrover", "fleetiq_canrover.wasm")
+    super::build_guest("fleetiq-canrover", "fleetiq_canrover.wasm")
 }
 
 fn request(artifact: &[u8], frame: &[u8]) -> LiveRequest {
@@ -17,6 +17,15 @@ fn request(artifact: &[u8], frame: &[u8]) -> LiveRequest {
     request.package_id = "canrover.fms".into();
     request.state.clear();
     request
+}
+
+fn assert_identity(event: &BootEvent<'_>, boot: u32, sequence: u32) {
+    let identity = event.identity();
+    assert_eq!(identity.organisation(), "demo");
+    assert_eq!(identity.device_id(), "CR1-000017");
+    assert_eq!(identity.ring(), "e");
+    assert_eq!(identity.boot().get(), boot);
+    assert_eq!(identity.sequence(), sequence);
 }
 
 fn vectors() -> Value {
@@ -81,7 +90,7 @@ fn boot_event_is_validated_without_identity_or_observation_proposals() {
     let event = profile
         .validate_live(EVENT, &request, serde_json::from_value(value).unwrap())
         .unwrap();
-    assert_eq!(event.identity(), ("demo", "CR1-000017", "e", 412, 1129));
+    assert_identity(&event, 412, 1129);
     assert!(!event.history());
     assert_eq!(event.publication(), hex(&boot["publish_cbor_hex"]));
     assert_eq!(event.stable().as_bytes(), hex(&boot["digest_input_hex"]));
@@ -372,9 +381,40 @@ fn device_time_and_claims_cannot_redefine_the_original_event() {
             serde_json::from_value(live(&request)).unwrap(),
         )
         .unwrap();
-    assert_eq!(event.identity(), ("demo", "CR1-000017", "e", 412, 1129));
+    assert_identity(&event, 412, 1129);
     assert_ne!(
         event.stable().as_bytes(),
         hex(&boot_vector()["digest_input_hex"])
     );
+}
+
+#[test]
+fn the_creating_boot_starts_at_one_and_the_ring_sequence_can_start_at_zero() {
+    let artifact = build();
+    let frame = hex(&boot_vector()["publish_cbor_hex"]);
+    let profile = profile(&artifact);
+    let first = replace(&frame, b"\x19\x04\x69", b"\x00");
+    let mut request = request(&artifact, &replace(&first, b"\x19\x01\x9c", b"\x01"));
+    let valid = live(&request);
+    let event = profile
+        .validate_live(
+            EVENT,
+            &request,
+            serde_json::from_value(valid.clone()).unwrap(),
+        )
+        .unwrap();
+    assert_identity(&event, 1, 0);
+    request.unread = replace(&first, b"\x19\x01\x9c", b"\x00");
+    assert_eq!(
+        profile
+            .validate_live(EVENT, &request, serde_json::from_value(valid).unwrap())
+            .unwrap_err(),
+        fleetiq_canrover::Rejection::Format
+    );
+    let result = run_released_worker(
+        &mut Command::new(LIVE_BINARY),
+        serde_json::to_vec(&request).unwrap(),
+    );
+    assert_eq!(result.status.code(), Some(2));
+    assert!(result.stdout.is_empty() && result.stderr.is_empty());
 }

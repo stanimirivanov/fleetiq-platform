@@ -132,14 +132,14 @@ fn fits_narrower(value: f64, bias: i32, fraction_bits: i32) -> bool {
         && i64::from(magnitude.trailing_zeros()) >= i64::from(52 - fraction_bits + lost)
 }
 
-pub(super) struct Pair<'a> {
-    pub(super) name: &'a str,
-    pub(super) value: &'a [u8],
+struct Pair<'a> {
+    name: &'a str,
+    value: &'a [u8],
     #[cfg(not(target_arch = "wasm32"))]
-    pub(super) encoded: &'a [u8],
+    encoded: &'a [u8],
 }
 
-pub(super) struct Map<'a>(pub(super) Vec<Pair<'a>>);
+pub(super) struct Map<'a>(Vec<Pair<'a>>);
 
 impl<'a> Map<'a> {
     pub(super) fn publication(bytes: &'a [u8]) -> Option<Self> {
@@ -158,6 +158,14 @@ impl<'a> Map<'a> {
         let mut pairs = Vec::new();
         input.map(0, |pair| pairs.push(pair))?;
         input.0.is_empty().then_some(Self(pairs))
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn stable_pairs(&self) -> impl Iterator<Item = &'a [u8]> {
+        self.0
+            .iter()
+            .filter(|pair| !matches!(pair.name, "tp" | "h"))
+            .map(|pair| pair.encoded)
     }
 
     pub(super) fn get(&self, name: &str) -> Option<&'a [u8]> {

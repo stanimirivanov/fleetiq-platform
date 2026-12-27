@@ -1,5 +1,6 @@
 //! The device.boot subset of FMS sections 4.3.1, 4.3.5 and 4.7.
 use crate::cbor::Map;
+use std::num::NonZeroU32;
 
 fn details(bytes: &[u8]) -> Option<()> {
     let details = Map::parse(bytes)?;
@@ -44,10 +45,12 @@ fn timing(map: &Map<'_>) -> Option<()> {
     Some(())
 }
 
-pub(super) fn validate(map: &Map<'_>) -> Option<()> {
+pub(super) fn validate(map: &Map<'_>) -> Option<(NonZeroU32, u32)> {
     map.version()?;
-    map.number("b")?;
-    map.number("sq")?;
+    // A newly provisioned device starts at boot one. A new ring can
+    // start at sequence zero, including after a reset on a later boot.
+    let boot = NonZeroU32::new(map.number("b")?)?;
+    let sequence = map.number("sq")?;
     if map.text("mt")? != "evt"
         || map.text("k")? != "device.boot"
         || map.text("src")? != "dev"
@@ -64,5 +67,6 @@ pub(super) fn validate(map: &Map<'_>) -> Option<()> {
     if let Some(bytes) = map.get("d") {
         details(bytes)?;
     }
-    timing(map)
+    timing(map)?;
+    Some((boot, sequence))
 }

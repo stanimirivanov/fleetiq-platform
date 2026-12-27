@@ -450,9 +450,15 @@ The native build uses the protocol SDK and existing `sha2` 0.11.3
 (MIT or Apache-2.0, Rust 1.88) to verify the exact input and artifact.
 Only development uses shared test settings and `hegeltest` 0.54.7
 (MIT, Rust 1.86). All three keep default features off. The pinned Rust
-toolchain builds the generator. No new external version or feature enters
-the lock. Keep these dependencies under workspace license and advisory
-checks and review generated glue on every generator change.
+toolchain builds the generator, which declares no MSRV. The registry
+records releases of [wit-bindgen](https://crates.io/crates/wit-bindgen/0.64.1)
+on 11 December 2026 and [sha2](https://crates.io/crates/sha2/0.11.3) on
+30 November 2026. Reuse these maintained implementations to avoid
+handwritten ABI and hash code. The [Hegel review](../development/model-based-testing-research.md#strict-domain-text-hegel-pilot-652)
+covers its beta status and engine. Generated cases supplement fixed
+examples without introducing a second property framework. No new
+external version or feature enters the lock. Check both workspaces for
+current advisories on each change and review generated glue on upgrades.
 
 The Wasm adapter consumes this crate only in tests. No host dependency
 enters the guest and no production binary loads it automatically. Using a
