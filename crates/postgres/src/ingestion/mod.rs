@@ -2,7 +2,9 @@
 
 mod accepted_message_log;
 mod canrover_boot;
-pub use canrover_boot::BootPublication;
+mod canrover_quarantine;
+pub use canrover_boot::{BootOutcome, BootPublication};
+pub use canrover_quarantine::{Damage, DamagedEvent};
 mod decoded_observation_log;
 mod protocol_package_catalog;
 

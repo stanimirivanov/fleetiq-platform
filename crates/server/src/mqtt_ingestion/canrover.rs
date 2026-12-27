@@ -1,34 +1,28 @@
 //! Single-device FMS boot acceptance. Only this live callback can return
 //! receipt bytes to the transport. Historical processing has no connection.
+mod delivery;
 #[cfg(test)]
 mod tests;
 
 use super::{IsolatedLive, Routing, authorization, installed_worker};
-use fleetiq_canrover::BootProfile;
-use fleetiq_domain::UnixTimeMillis;
 use fleetiq_ingestion::{
     LiveExecutionFailure, ProtocolAdmissionWorld, ProtocolPackageRelease,
     mqtt::canrover::{
         BrokerPolicy, Commissioning, Committed, Effect as Action, Mapping, Publication, Session,
-        Subscriber as Identity, boot_message_id,
+        Subscriber as Identity,
     },
 };
 use fleetiq_mqtt::{
     Failure::{self, Configuration, Rejected, Unavailable},
     canrover::{Config, Delivery, Effect, Handler, Subscriber},
 };
-use fleetiq_postgres::{
-    BootPublication, PostgresCanroverCommit, PostgresProtocolRoutingRepository,
-};
+use fleetiq_postgres::{PostgresCanroverCommit, PostgresProtocolRoutingRepository};
 use fleetiq_protocol_sdk::live_wire::{LiveRequest, LiveResponse};
 use sqlx::{
     PgConnection, PgPool,
     postgres::{PgConnectOptions, PgPoolOptions},
 };
-use std::{
-    fmt,
-    time::{Duration, UNIX_EPOCH},
-};
+use std::{fmt, time::Duration};
 
 /// Opt-in Linux FMS subscriber for one fixed synthetic boot assignment.
 /// Keep this owner across reconnects. Fence and retire it on policy changes.
@@ -104,7 +98,7 @@ impl<'a> CanroverSubscriber<'a> {
     ///
     /// # Errors
     /// Only unavailability permits a bounded retry with fresh authority.
-    /// Other traffic or conflicting evidence requires reconciliation.
+    /// Unsupported traffic and incomplete evidence require reconciliation.
     pub async fn serve(&mut self, policy: &BrokerPolicy) -> Result<(), Failure> {
         self.serve_with_snapshots(policy, reject_snapshot).await
     }
@@ -237,7 +231,7 @@ where
         input: Delivery<'_>,
     ) -> Result<(Committed, Option<Vec<u8>>), Failure> {
         if (!input.retained && !input.topic.ends_with("/evt"))
-            || input.payload.is_empty()
+            || (input.retained && input.payload.is_empty())
             || input.payload.len() > self.max_payload
         {
             return Err(Rejected);
@@ -268,55 +262,7 @@ where
                 .map_err(authorization)?;
             return Ok((proof, None));
         }
-        let mapping = self.mapping;
-        let route = &mapping.route.route;
-        let release = &mapping.route.release;
-        let (request, response) = self.execution.execute(release, input.payload).await?;
-        let profile = BootProfile {
-            org: &mapping.org,
-            did: &mapping.device.client_id,
-            max_payload: self.max_payload,
-            artifact_sha256: *release.artifact_digest().as_bytes(),
-        };
-        let event = profile
-            .validate_live(input.topic, &request, response)
-            .map_err(|_| Rejected)?;
-        let key = event.identity();
-        let id = boot_message_id(
-            &route.tenant_id,
-            &route.device_asset_id,
-            key.organisation(),
-            key.device_id(),
-            key.boot(),
-            key.sequence(),
-        )
-        .map_err(|_| Rejected)?;
-        let millis = input
-            .received
-            .duration_since(UNIX_EPOCH)
-            .map_err(|_| Unavailable)?
-            .as_millis();
-        let record = BootPublication {
-            id: &id,
-            boot: key.boot(),
-            sequence: key.sequence(),
-            received: UnixTimeMillis::new(i64::try_from(millis).map_err(|_| Unavailable)?),
-            payload: event.publication(),
-            history: event.history(),
-            stable: event.stable().as_bytes(),
-        };
-        let tx = record
-            .stage(&self.pool, &candidate, |bytes, history| {
-                bytes.len() <= self.max_payload && event.matches_original(bytes, history)
-            })
-            .await
-            .map_err(authorization)?;
-        let committed = self
-            .host
-            .commit(candidate, Some(key.device_id()), tx)
-            .await
-            .map_err(authorization)?;
-        Ok((committed, Some(event.accepted_receipt())))
+        self.commit_event(candidate, input).await
     }
 
     async fn authorize(

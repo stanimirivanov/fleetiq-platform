@@ -1,7 +1,7 @@
 //! Real SQL transactions at the subscriber callback boundary. The controlled
 //! child result is the empty turn from the independent process-output suite.
 use super::*;
-use fleetiq_domain::{ExternalIdentifierAuthority, TenantId};
+use fleetiq_domain::{ExternalIdentifierAuthority, TenantId, UnixTimeMillis};
 use fleetiq_ingestion::{
     AcceptedMessageLog, PendingAcceptedMessage, ProtocolAdmissionWorld, ProtocolArtifact,
     ProtocolChannelId, ProtocolPackageRelease, ProtocolRouteSelection, ProtocolRoutingRepository,
@@ -182,6 +182,17 @@ fn with_snapshots<'a, S>(
     policy: &'a BrokerPolicy,
     stage_snapshot: S,
 ) -> Connection<'a, EmptyTurn, S> {
+    with_worker(pool, host, mapping, policy, stage_snapshot, &EmptyTurn)
+}
+
+fn with_worker<'a, S, E>(
+    pool: &PgPool,
+    host: &'a mut Commissioning,
+    mapping: &'a Mapping,
+    policy: &'a BrokerPolicy,
+    stage_snapshot: S,
+    execution: &'a E,
+) -> Connection<'a, E, S> {
     Connection {
         stage_snapshot,
         pool: pool.clone(),
@@ -196,7 +207,7 @@ fn with_snapshots<'a, S>(
             tenant: &mapping.route.route.tenant_id,
             channel: &mapping.route.route.channel_id,
         },
-        execution: &EmptyTurn,
+        execution,
         session: None,
     }
 }
@@ -512,10 +523,46 @@ async fn divergent_content_cannot_replace_the_winner_or_claim_its_receipt(pool: 
     let mut changed = frame.clone();
     let firmware = frame.windows(5).position(|s| s == b"1.2.0").unwrap();
     changed[firmware + 4] = b'1';
+    // Without the required alert, the original rejection still holds. An
+    // INSERT silently suppressed by a trigger must never release a receipt.
+    sqlx::raw_sql(indoc::indoc! { r"
+        CREATE FUNCTION ingestion.suppress_alert ()
+            RETURNS TRIGGER
+            LANGUAGE plpgsql
+            AS $$
+        BEGIN
+            RETURN NULL;
+        END
+        $$;
+
+        CREATE TRIGGER suppress_alert
+            BEFORE INSERT ON ingestion.canrover_operator_alerts
+            FOR EACH ROW
+            EXECUTE FUNCTION ingestion.suppress_alert ();
+        " })
+    .execute(&pool)
+    .await
+    .unwrap();
     assert_eq!(
         live.commit(delivery(&changed, 200)).await.unwrap_err(),
         Rejected
     );
+    assert_winner(&pool, &frame).await;
+    quarantine::assert_no_damage(&pool).await;
+    sqlx::query("DROP TRIGGER suppress_alert ON ingestion.canrover_operator_alerts")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (proof, receipt) = live.commit(delivery(&changed, 200)).await.unwrap();
+    assert_ne!(receipt.as_deref(), Some(expected_ack().as_slice()));
+    assert_eq!(
+        receipt.unwrap(),
+        quarantine::quarantine_ack("f4c7862b6cdd8b4f1ae4393e9ca71054")
+    );
+    live.authorize(&proof, Effect::Receipt(ACK)).await.unwrap();
+    live.authorize(&proof, Effect::Settle(EVENT)).await.unwrap();
+    let (_, retry) = live.commit(delivery(&frame, 300)).await.unwrap();
+    assert_eq!(retry.unwrap(), expected_ack());
     assert_winner(&pool, &frame).await;
     for command in [
         "UPDATE ingestion.canrover_events SET history = TRUE",
@@ -680,61 +727,11 @@ async fn denied_assignments_never_open_a_broker_session(pool: PgPool) {
 async fn database_requires_a_scoped_identity_admitted_route_and_matching_work(pool: PgPool) {
     let (mapping, _) = provision(&pool).await;
     append_orphan(&pool, &mapping, &boot("publish_cbor_hex")).await;
-    let stable = boot("digest_input_hex");
-    let execution = replay_fingerprint();
     // Try direct inserts the live host would never issue. Each fault must
     // be rejected independently, including a missing handoff at outer commit.
     for (sequence, revision) in [(1130_i64, 1_i64), (1129, 2), (1129, 1)] {
         let mut tx = pool.begin().await.unwrap();
-        let event = sqlx::query!(
-            r"
-            INSERT INTO ingestion.canrover_events (
-                tenant_id,
-                message_id,
-                device_asset_id,
-                channel_id,
-                route_revision,
-                authority,
-                org,
-                did,
-                ring,
-                boot,
-                ring_sequence,
-                topic,
-                qos,
-                history,
-                stable_bytes,
-                execution_policy,
-                execution_sha256,
-                outcome)
-            SELECT tenant_id,
-                message_id,
-                device_asset_id,
-                'fms-lab',
-                $1::bigint,
-                'lab',
-                'demo',
-                'CR1-000017',
-                'e',
-                412,
-                $2::bigint,
-                'fms/v1/demo/dev/CR1-000017/evt',
-                1,
-                FALSE,
-                $3::bytea,
-                1,
-                $4::bytea,
-                'accepted'
-            FROM ingestion.accepted_messages
-            WHERE tenant_id = 'tenant-a'
-            ",
-            revision,
-            sequence,
-            &stable,
-            execution.as_slice()
-        )
-        .execute(&mut *tx)
-        .await;
+        let event = insert_boot(&mut tx, sequence, revision).await;
         if sequence != 1129 {
             assert_eq!(
                 event.unwrap_err().as_database_error().unwrap().constraint(),
@@ -760,6 +757,64 @@ async fn database_requires_a_scoped_identity_admitted_route_and_matching_work(po
         }
     }
     assert_eq!(counts(&pool).await, (1, 0, 0, 0));
+}
+
+async fn insert_boot(
+    db: &mut PgConnection,
+    sequence: i64,
+    revision: i64,
+) -> sqlx::Result<sqlx::postgres::PgQueryResult> {
+    let stable = boot("digest_input_hex");
+    let execution = replay_fingerprint();
+    sqlx::query!(
+        r"
+        INSERT INTO ingestion.canrover_events (
+            tenant_id,
+            message_id,
+            device_asset_id,
+            channel_id,
+            route_revision,
+            authority,
+            org,
+            did,
+            ring,
+            boot,
+            ring_sequence,
+            topic,
+            qos,
+            history,
+            stable_bytes,
+            execution_policy,
+            execution_sha256,
+            outcome)
+        SELECT tenant_id,
+            message_id,
+            device_asset_id,
+            'fms-lab',
+            $1::bigint,
+            'lab',
+            'demo',
+            'CR1-000017',
+            'e',
+            412,
+            $2::bigint,
+            'fms/v1/demo/dev/CR1-000017/evt',
+            1,
+            FALSE,
+            $3::bytea,
+            1,
+            $4::bytea,
+            'accepted'
+        FROM ingestion.accepted_messages
+        WHERE tenant_id = 'tenant-a'
+        ",
+        revision,
+        sequence,
+        &stable,
+        execution.as_slice()
+    )
+    .execute(db)
+    .await
 }
 
 async fn stage_snapshot(db: &mut PgConnection, topic: &str) {
@@ -887,3 +942,5 @@ async fn suspension_fences_snapshot_commit_and_settlement(pool: PgPool) {
         .unwrap();
     assert_eq!(topics, [meta]);
 }
+
+mod quarantine;

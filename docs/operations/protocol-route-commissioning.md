@@ -243,24 +243,28 @@ exact subscription admission, restored queue safety or transport qualification.
 
 Use the Linux `fleetiq_server::CanroverSubscriber` library only in the
 isolated synthetic lab. It adds no command, automatic listener or fallback.
-It supports only non-retained QoS 1 `evt` with a valid `device.boot`.
+It accepts only non-retained QoS 1 `evt` with a valid `device.boot`.
+It also preserves damaged event publications as described below.
 The default `serve` stops on other deliveries, including retained state,
 without settlement. Keep the original journal. The [simulator drill](../../harness/mqtt/README.md#prove-the-first-canrover-receipt)
 uses `serve_with_snapshots` in its disposable database only. Its trusted
 callback stages opaque retained metadata and status in a lab table under
 the same transaction fence. Require current settlement authority after
 commit. Never send an application receipt for these snapshots or infer
-liveness. Quarantine, state processing and application consumption remain
+liveness. State processing and application consumption remain
 separate.
 
 1. Fence writers. Drain pending TCP and gateway replay with the old matching
    image and ledger before migration. The server's new internal dependency
    changes the locked worker fingerprint even with this profile disabled.
    Follow [replay compatibility](protocol-replay.md#upgrades-and-compatibility).
-2. Apply the complete chain through 0062 with the migration owner. Give the
+2. Apply the complete chain through 0063 with the migration owner. Give the
    test subscriber the commissioning reads and row locks above, schema check
    and artifact reads, plus SELECT and INSERT on `ingestion.accepted_messages`,
-   `ingestion.canrover_events` and `ingestion.canrover_application_work`.
+   `ingestion.canrover_events`, `ingestion.canrover_application_work`,
+   `ingestion.canrover_outcomes`, `ingestion.canrover_quarantine` and
+   `ingestion.canrover_operator_alerts`. Allow time for the migration to
+   scan existing boot keys and take the foreign key locks.
    No ledger mutation, DDL, history updates or deletes belong to this role.
 3. Use a matching server and sibling live worker. Admit `canrover.fms`
    version `1` for `identity-v1` policy 1 and pin the resulting route.
@@ -274,12 +278,14 @@ separate.
    Reconcile other failures offline. Never replay a checkpointed receipt
    automatically. After response loss confirm a newly authorized delivery.
    A changed top-level `tp` or `h` preserves the first outcome. A stable
-   difference, missing evidence or stale route withholds both responses.
+   difference requires separate quarantine. Missing evidence, uncertain
+   commit or stale authority withholds both responses.
 5. Stop service and call `close` to drain isolated execution and the pool.
    On rollback fence both directions and retire the assignment as above.
-   Preserve journals, checkpoints, raw bytes, event evidence and pending
-   work. Use a forward repair or isolated compatible restore. Never edit
-   execution fingerprints or run a prior binary against a newer ledger.
+   Preserve journals, checkpoints, raw bytes, event evidence, pending work,
+   quarantine and pending alerts. Use a forward repair or isolated compatible
+   restore. Never edit execution fingerprints or run a prior binary against a
+   newer ledger.
 
 Run `cargo test --locked -p fleetiq-server --lib mqtt_ingestion::canrover`
 against disposable PostgreSQL 18.6. The callback suite controls the empty
@@ -287,3 +293,24 @@ child result and verifies real transaction races and receipt eligibility.
 Pair it with the [guest suite](../../contracts/mqtt/canrover/v1/VERIFY.md#isolated-boot-event)
 and [transport drill](../../harness/mqtt/README.md#run-the-isolated-canrover-transport-drill).
 Those checks cover separate boundaries. They do not qualify a physical sender.
+
+### Damaged event delivery
+
+[ADR 0173](../adr/0173-preserve-canrover-quarantine.md) adds one immutable
+quarantine copy and pending operator alert per rejected arrival. Inspect
+the queue by tenant and delivery ID in the isolated lab. Join both columns
+to the quarantine row to recover exact bytes under authorized custody.
+Keep payloads, identifiers and digests out of reports. Monitor pending
+volume and storage capacity. A pending row proves a queued alert only.
+No notification worker or automatic deletion runs here.
+
+- Expect broker settlement alone for malformed input, unsupported major,
+  invalid publication metadata and missing or mismatched identity. Keep
+  the device record. An intact retry can still win.
+- Expect `quarantined` with the incoming digest for a verified permanent
+  boot failure or divergent reuse. Check the original winner separately.
+  Never count a quarantined copy as accepted or process it as an event.
+- A failed write, uncertain commit or lost authority stops both effects.
+  Restore the original assignment before retrying and compare the complete
+  persisted winner again. Keep unsupported event kinds and recovery
+  envelopes out of this boot-only service.

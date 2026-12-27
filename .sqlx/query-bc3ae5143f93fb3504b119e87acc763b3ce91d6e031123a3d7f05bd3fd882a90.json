@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO ingestion.canrover_events (\n            tenant_id,\n            message_id,\n            device_asset_id,\n            channel_id,\n            route_revision,\n            authority,\n            org,\n            did,\n            ring,\n            boot,\n            ring_sequence,\n            topic,\n            qos,\n            history,\n            stable_bytes,\n            execution_policy,\n            execution_sha256,\n            outcome)\n        SELECT tenant_id,\n            message_id,\n            device_asset_id,\n            'fms-lab',\n            $1::bigint,\n            'lab',\n            'demo',\n            'CR1-000017',\n            'e',\n            412,\n            $2::bigint,\n            'fms/v1/demo/dev/CR1-000017/evt',\n            1,\n            FALSE,\n            $3::bytea,\n            1,\n            $4::bytea,\n            'accepted'\n        FROM ingestion.accepted_messages\n        WHERE tenant_id = 'tenant-a'\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Bytea",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "bc3ae5143f93fb3504b119e87acc763b3ce91d6e031123a3d7f05bd3fd882a90"
+}

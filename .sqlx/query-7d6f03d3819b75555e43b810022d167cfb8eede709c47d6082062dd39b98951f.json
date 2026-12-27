@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO ingestion.canrover_application_work (\n            tenant_id,\n            message_id,\n            status)\n        SELECT tenant_id,\n            message_id,\n            'pending'\n        FROM ingestion.canrover_events\n        WHERE tenant_id = 'tenant-a'\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "7d6f03d3819b75555e43b810022d167cfb8eede709c47d6082062dd39b98951f"
+}

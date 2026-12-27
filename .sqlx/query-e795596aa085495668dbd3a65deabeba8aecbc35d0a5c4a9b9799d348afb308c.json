@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO ingestion.canrover_outcomes (\n                tenant_id,\n                message_id,\n                outcome)\n            VALUES (\n                $1,\n                $2,\n                $3)\n            ON CONFLICT\n                DO NOTHING\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e795596aa085495668dbd3a65deabeba8aecbc35d0a5c4a9b9799d348afb308c"
+}

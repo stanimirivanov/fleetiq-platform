@@ -1,8 +1,10 @@
 //! Host verification uses the immutable input, never a guest reconstruction.
+mod evidence;
 use crate::{
     boot,
     cbor::{MAX_BYTES, Map},
 };
+pub use evidence::{BootEvidence, BootRecord, Damage};
 use fleetiq_protocol_sdk::{
     live_wire::{LiveRequest, LiveResponse},
     replay_wire::replay_fingerprint,
@@ -164,12 +166,19 @@ impl BootEvent<'_> {
     /// Encode one deterministic FMS v1 receipt. Only the current live host may
     /// publish it after confirming the complete transaction and reauthorizing.
     pub fn accepted_receipt(&self) -> Vec<u8> {
+        self.identity.receipt(b"haccepted", &self.stable)
+    }
+}
+
+impl EventIdentity<'_> {
+    fn receipt(self, outcome: &[u8], stable: &StableBytes) -> Vec<u8> {
         // Canonical key order: mt, pv, acks. No publication fields on an ack.
         let mut bytes = b"\xa3bmtcackbpv\x82\x01\x00dacks\x81\x85ae".to_vec();
-        push_uint(&mut bytes, self.identity.boot.get());
-        push_uint(&mut bytes, self.identity.sequence);
-        bytes.extend(b"haccepted\x50");
-        bytes.extend(self.stable.digest());
+        push_uint(&mut bytes, self.boot.get());
+        push_uint(&mut bytes, self.sequence);
+        bytes.extend(outcome);
+        bytes.push(0x50);
+        bytes.extend(stable.digest());
         bytes
     }
 }
@@ -200,16 +209,16 @@ impl BootProfile<'_> {
             && topic == format!("fms/v1/{}/dev/{}/evt", self.org, self.did)
     }
 
-    /// Validate one commissioned, non-retained `QoS` 1 event after the live
-    /// child returns. Call only after transport and route authorization.
+    /// Verify the assigned package and complete, effect-free guest response.
+    /// This alone proves nothing about the original publication's content.
     /// # Errors
-    /// Denies mismatched scope, malformed bytes and any guest effects.
-    pub fn validate_live<'a>(
-        &'a self,
+    /// Denies incompatible execution, proposals, scope and resource limits.
+    pub fn verify_turn(
+        &self,
         topic: &str,
-        request: &'a LiveRequest,
+        request: &LiveRequest,
         response: LiveResponse,
-    ) -> Result<BootEvent<'a>, Rejection> {
+    ) -> Result<(), Rejection> {
         let turn = response.turn.ok_or(InvalidTurn)?;
         if request.policy != 1
             || request.execution != replay_fingerprint()
@@ -237,6 +246,20 @@ impl BootProfile<'_> {
         {
             return Err(Mismatch);
         }
+        Ok(())
+    }
+
+    /// Validate one commissioned, non-retained `QoS` 1 event after the live
+    /// child returns. Call only after transport and route authorization.
+    /// # Errors
+    /// Denies mismatched scope, malformed bytes and any guest effects.
+    pub fn validate_live<'a>(
+        &'a self,
+        topic: &str,
+        request: &'a LiveRequest,
+        response: LiveResponse,
+    ) -> Result<BootEvent<'a>, Rejection> {
+        self.verify_turn(topic, request, response)?;
         let map = Map::publication(&request.unread).ok_or(Format)?;
         let (boot, sequence) = boot::validate(&map).ok_or(Format)?;
         if map.text("org").is_some_and(|org| org != self.org)
@@ -270,6 +293,8 @@ macro_rules! redacted {
 redacted!(
     EventIdentity<'_>,
     BootEvent<'_>,
+    BootRecord<'_>,
+    BootEvidence<'_>,
     BootProfile<'_>,
     StableBytes
 );
