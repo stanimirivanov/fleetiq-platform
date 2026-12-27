@@ -186,15 +186,19 @@ async fn same_second_changes_reconcile_alerts_and_ignore_a_repeated_heartbeat(po
     let up = change.windows(3).position(|k| k == b"bup").unwrap();
     change[up + 3] = 3;
     let first = timed(example("hb"), utc);
-    let stuck = timed(change, utc + 1);
+    let stuck = timed(change.clone(), utc + 1);
     let clear = timed(example("hb"), utc + 2);
-    for (bytes, at, expected) in [
-        (&first, 10, None),
-        (&stuck, 20, Some(20)),
-        (&first, 30, Some(20)),
-        (&stuck, 40, Some(20)),
-        (&clear, 50, None),
-        (&clear, 60, None),
+    let stepped_stuck = timed(change, utc - 5000);
+    let stepped_clear = timed(example("hb"), utc - 10000);
+    for (bytes, at, expected, received) in [
+        (&first, 10, None, 10),
+        (&stuck, 20, Some(20), 20),
+        (&first, 30, Some(20), 20),
+        (&stuck, 40, Some(20), 20),
+        (&clear, 50, None, 50),
+        (&clear, 60, None, 50),
+        (&stepped_stuck, 70, Some(70), 70),
+        (&stepped_clear, 80, None, 80),
     ] {
         live.commit(retained(STATUS, bytes, at)).await.unwrap();
         let state = read
@@ -202,14 +206,7 @@ async fn same_second_changes_reconcile_alerts_and_ignore_a_repeated_heartbeat(po
             .await
             .unwrap();
         assert_eq!(state.queue_stuck_since, expected.map(UnixTimeMillis::new));
-        assert_eq!(
-            state.received,
-            Some(UnixTimeMillis::new(expected.unwrap_or(if at == 10 {
-                10
-            } else {
-                50
-            })))
-        );
+        assert_eq!(state.received, Some(UnixTimeMillis::new(received)));
     }
 }
 
@@ -294,4 +291,109 @@ async fn delayed_status_rechecks_the_newer_metadata_boot_after_waiting(pool: PgP
         .unwrap();
     assert_eq!(view.device, DeviceEvidence::Unknown);
     assert_eq!(view.queue_stuck_since, None);
+}
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn database_scope_and_wire_evidence_both_constrain_the_projection(pool: PgPool) {
+    let (mapping, policy) = provision(&pool).await;
+    let mut host = Commissioning::new("lab".into(), vec![]).unwrap();
+    let mut live = connection(&pool, &mut host, &mapping, &policy);
+    live.stage_snapshot = None;
+    live.subscribed(false).await.unwrap();
+    live.commit(retained(STATUS, &example("hb"), 10))
+        .await
+        .unwrap();
+    let read = reader(&live);
+    let insert = async |tenant: &str,
+                        offset: i64,
+                        heartbeat: Option<i32>,
+                        since: Option<i64>,
+                        alert: Option<&str>| {
+        sqlx::query!(
+            r"
+            INSERT INTO ingestion.canrover_snapshots (
+                tenant_id,
+                device_asset_id,
+                channel_id,
+                route_revision,
+                authority,
+                org,
+                did,
+                topic,
+                received_at_ms,
+                payload,
+                execution_sha256,
+                advanced,
+                heartbeat_seconds,
+                stuck_since_ms,
+                queue_alert)
+            SELECT $1,
+                device_asset_id,
+                channel_id,
+                route_revision + $2,
+                authority,
+                org,
+                did,
+                topic,
+                received_at_ms,
+                payload,
+                execution_sha256,
+                advanced,
+                $3,
+                $4,
+                $5
+            FROM ingestion.canrover_snapshots
+            ORDER BY evidence_id
+            LIMIT 1
+            ",
+            tenant,
+            offset,
+            heartbeat,
+            since,
+            alert
+        )
+        .execute(&pool)
+        .await
+    };
+    for (tenant, offset, period, alert, constraint) in [
+        ("tenant-b", 0, Some(60), None, None),
+        ("tenant-a", 1, Some(60), None, None),
+        (
+            "tenant-a",
+            0,
+            None,
+            None,
+            Some("ck_canrover_snapshots_kind"),
+        ),
+        (
+            "tenant-a",
+            0,
+            Some(60),
+            Some("raised"),
+            Some("ck_canrover_snapshots_alert"),
+        ),
+    ] {
+        let error = insert(tenant, offset, period, None, alert)
+            .await
+            .unwrap_err();
+        let db = error.as_database_error().unwrap();
+        assert_eq!(db.code().as_deref(), Some("23514"));
+        assert_eq!(db.constraint(), constraint);
+    }
+    let at = UnixTimeMillis::new(20);
+    assert_eq!(
+        read.read(&policy, at).await.unwrap().device,
+        DeviceEvidence::Snapshot
+    );
+    // Values within SQL ranges can still contradict the original status.
+    for (period, since) in [(120, None), (60, Some(10))] {
+        assert_eq!(
+            insert("tenant-a", 0, Some(period), since, None)
+                .await
+                .unwrap()
+                .rows_affected(),
+            1
+        );
+        assert_eq!(read.read(&policy, at).await.unwrap_err(), Rejected);
+    }
 }

@@ -74,6 +74,7 @@ COMMENT ON COLUMN ingestion.canrover_snapshots.stuck_since_ms IS 'Outstanding qu
 CREATE INDEX ix_canrover_snapshots_latest ON ingestion.canrover_snapshots
     (tenant_id, device_asset_id, channel_id, authority, topic, evidence_id DESC);
 -- The same immutable identity-v1 admission is mandatory for damage and state.
+COMMENT ON FUNCTION ingestion.guard_canrover_quarantine() IS 'Require the selected CANRover identity-v1 release for quarantine and retained snapshot evidence.';
 CREATE TRIGGER canrover_snapshot_guard BEFORE INSERT ON ingestion.canrover_snapshots
     FOR EACH ROW EXECUTE FUNCTION ingestion.guard_canrover_quarantine();
 -- Queue transitions and metadata changes remain available for reconciliation.

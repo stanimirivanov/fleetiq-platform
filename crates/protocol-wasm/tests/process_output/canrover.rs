@@ -620,10 +620,10 @@ fn state_host_binds_metadata_to_the_commissioned_topic_and_unique_slots() {
     assert_eq!(boot.get(), 1);
     assert_eq!(lists.len(), 2);
     assert_eq!(lists[0].slot, "a1");
-    assert_eq!(lists[0].origin, Origin::Template);
-    assert_eq!(lists[0].hash, Some(0x4683_4516));
+    assert_eq!(lists[0].origin(), Origin::Template);
+    assert_eq!(lists[0].hash(), Some(0x4683_4516));
     assert_eq!(lists[1].slot, "a2");
-    assert_eq!(lists[1].origin, Origin::Device);
+    assert_eq!(lists[1].origin(), Origin::Device);
     assert_eq!(lists[1].crc, 0x0102_0304);
     assert!(!format!("{lists:?}").contains("lab"));
     for wrong in [

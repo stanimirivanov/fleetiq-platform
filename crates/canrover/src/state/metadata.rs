@@ -22,15 +22,41 @@ pub struct IdList {
     /// Optional CAN bus number.
     pub bus: Option<u32>,
     /// Template provenance.
-    pub origin: Origin,
+    origin: Origin,
     /// Published template name when known.
-    pub name: Option<String>,
+    name: Option<String>,
     /// Published template version when known.
-    pub version: Option<u32>,
+    version: Option<u32>,
     /// Published template CRC-32 when known.
-    pub hash: Option<u32>,
+    hash: Option<u32>,
     /// Current entries' CRC-32.
     pub crc: u32,
+}
+
+impl IdList {
+    /// Template provenance.
+    #[must_use]
+    pub const fn origin(&self) -> Origin {
+        self.origin
+    }
+
+    /// Published template name when known.
+    #[must_use]
+    pub fn name(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+
+    /// Published template version when known.
+    #[must_use]
+    pub const fn version(&self) -> Option<u32> {
+        self.version
+    }
+
+    /// Published template CRC-32 when known.
+    #[must_use]
+    pub const fn hash(&self) -> Option<u32> {
+        self.hash
+    }
 }
 
 impl fmt::Debug for IdList {

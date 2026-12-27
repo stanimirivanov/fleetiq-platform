@@ -264,8 +264,10 @@ impl Status {
                 if matches!(old.report, Report::Birth(_)) {
                     return true;
                 }
+                // A larger separation inside one uptime second signals a
+                // clock discontinuity, not reversed publication order.
                 if let (Some(new), Some(prior)) = (self.published, old.published)
-                    && new != prior
+                    && (1..1000).contains(&new.abs_diff(prior))
                 {
                     return new > prior;
                 }

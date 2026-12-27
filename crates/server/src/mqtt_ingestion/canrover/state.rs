@@ -37,7 +37,7 @@ pub struct CanroverMetadata {
     pub received: UnixTimeMillis,
     /// Progress observed after this connection’s initial metadata.
     pub advanced: bool,
-    /// Optional device clock for ordering same-boot configurations.
+    /// Optional device publication clock. It may step backwards.
     pub published_at_ms: Option<u64>,
     /// Complete replacement set, never merged with superseded slots.
     pub lists: Vec<IdList>,
@@ -126,6 +126,14 @@ impl<'a> Evidence<'a> {
             let Snapshot::Status(value) = parse(row)? else {
                 return Err(Denied);
             };
+            let projection = row.projection();
+            if value.heartbeat().is_some_and(|seconds| {
+                projection.heartbeat != Some(Duration::from_secs(u64::from(seconds)))
+            }) || (value.report() != Report::Will
+                && value.stuck() != projection.stuck_since.is_some())
+            {
+                return Err(Denied);
+            }
             Some((row, value))
         } else {
             None

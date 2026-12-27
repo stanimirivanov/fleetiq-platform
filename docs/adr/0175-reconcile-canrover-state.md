@@ -31,8 +31,9 @@ any queue alert transition together in [migration 0065](../../migrations/0065_ca
 Use the highest boot across topics. Compare status by connection then
 uptime. A Will or shutdown closes its connection. At equal uptime a change
 can follow a birth and shutdown takes precedence over a nonterminal report.
-Break same-second update ties by publication timestamp when comparable,
-then by ordered changes in mode, heartbeat period or queue alert. Ignore
+Break same-second update ties by publication time only when timestamps
+differ by less than one second. On a clock step or tie, follow the ordered
+changes in mode, heartbeat period or queue alert. Ignore
 repeats without refreshing clocks.
 
 Replace the whole metadata slot set. Within a boot, follow the ordered
