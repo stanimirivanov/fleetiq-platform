@@ -88,9 +88,13 @@ def publication(display, wire):
     return [ring, record["b"], record["sq"]], stable_bytes(record, wire)
 
 
+def _receipt_digest(raw: bytes) -> bytes:
+    return sha256(raw).digest()[:16]
+
+
 def entry(vector, outcome):
     raw = bytes.fromhex(vector["digest_input_hex"])
-    return [*vector["identity"], outcome, sha256(raw).digest()[:16]]
+    return [*vector["identity"], outcome, _receipt_digest(raw)]
 
 
 def receipt(entries):
@@ -100,7 +104,7 @@ def receipt(entries):
 def recovery(identity, raw, *, stored=False):
     ring, boot, sequence = identity
     wrapper = {"pv": [1, 0], "mt": "recover", "ring": ring, "b": boot,
-               "sq": sequence, "raw": raw, "digest": sha256(raw).digest()[:16]}
+               "sq": sequence, "raw": raw, "digest": _receipt_digest(raw)}
     if stored:
         if raw[0] == 1:
             _, kind, _, _, b, sq, _, _ = struct.unpack("<BBBBIIQI", raw[:24])
