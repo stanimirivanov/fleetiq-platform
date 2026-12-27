@@ -50,7 +50,7 @@ pub(super) async fn find(
     .transpose()
 }
 impl PostgresProtocolRoutingRepository {
-    pub(super) async fn lookup<'c>(
+    pub(in crate::ingestion) async fn lookup<'c>(
         executor: impl sqlx::PgExecutor<'c>,
         channel: &RegisteredIdentityChannel,
         claim: &DeviceIdentityClaim,

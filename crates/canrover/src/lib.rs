@@ -1,6 +1,8 @@
-//! Bounded `CANRover` FMS v1 boot-event and recovery validation.
+//! Bounded `CANRover` FMS v1 boot-event, state and recovery validation.
 mod boot;
 mod cbor;
+mod state;
+pub use state::{IdList, Mode, Origin, Report, Snapshot, Status};
 #[cfg(target_arch = "wasm32")]
 mod component;
 

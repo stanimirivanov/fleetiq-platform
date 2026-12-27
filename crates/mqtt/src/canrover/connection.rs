@@ -105,6 +105,7 @@ pub(super) async fn run(sub: &mut Subscriber, mut handler: impl Handler) -> Resu
     let (packets, mut deliveries) = mpsc::channel(1);
     let (responses, control) = mpsc::channel(2);
     let mut link = Link { client, control };
+    let ping = tokio::sync::Notify::new();
     let network = async {
         loop {
             let event = events.poll().await.map_err(|error| match error {
@@ -126,7 +127,8 @@ pub(super) async fn run(sub: &mut Subscriber, mut handler: impl Handler) -> Resu
                 _ => Configuration,
             })?;
             match event {
-                Event::Incoming(Incoming::PingResp) | Event::Outgoing(Outgoing::PingReq) => {}
+                Event::Incoming(Incoming::PingResp) => ping.notify_one(),
+                Event::Outgoing(Outgoing::PingReq) => {}
                 Event::Incoming(Incoming::Disconnect(d)) => {
                     return Err(disconnected(d.reason_code));
                 }
@@ -156,7 +158,11 @@ pub(super) async fn run(sub: &mut Subscriber, mut handler: impl Handler) -> Resu
             }).await.map_err(|_| Unavailable)??;
             let ack = format!("{}ack", sub.prefix);
             loop {
-                let packet = deliveries.recv().await.ok_or(Unavailable)?;
+                let packet = tokio::select! {
+                    biased;
+                    input = deliveries.recv() => input.ok_or(Unavailable)?,
+                    () = async { ping.notified().await; handler.refresh().await } => continue,
+                };
                 let exchange = link.exchange(&mut handler, &packet, &ack, &mut sub.receipts);
                 timeout_at(packet.deadline, exchange).await.map_err(|_| Unavailable)??;
             }

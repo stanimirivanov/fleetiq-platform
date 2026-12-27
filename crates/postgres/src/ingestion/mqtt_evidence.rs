@@ -2,6 +2,10 @@
 use super::PostgresIngestionDiagnostics;
 use crate::error::{PostgresRepositoryError, classify_database_error};
 use fleetiq_domain::{AssetId, TenantId};
+use fleetiq_ingestion::mqtt::{
+    MqttAuthorizationError,
+    canrover::{BrokerPolicy, StateScope},
+};
 use fleetiq_ingestion::{MqttBinding, MqttConnectionEvidence, MqttConnectionState};
 use sqlx::{PgConnection, PgPool};
 
@@ -24,6 +28,29 @@ impl PostgresIngestionDiagnostics {
         binding: &MqttBinding,
     ) -> Result<MqttConnection, PostgresRepositoryError> {
         let route = &binding.fields().route.route;
+        self.allocate(&route.tenant_id, &route.device_asset_id)
+            .await
+    }
+
+    /// Allocate an independent adapter generation after FMS preflight.
+    /// # Errors
+    /// Denies changed rights or retirement and reports unavailable storage.
+    pub async fn begin_canrover_connection(
+        &self,
+        scope: &StateScope,
+        policy: &BrokerPolicy,
+    ) -> Result<MqttConnection, MqttAuthorizationError> {
+        let route = &scope.authorize(policy)?.route.route;
+        self.allocate(&route.tenant_id, &route.device_asset_id)
+            .await
+            .map_err(|_| MqttAuthorizationError::Unavailable)
+    }
+
+    async fn allocate(
+        &self,
+        tenant: &TenantId,
+        device: &AssetId,
+    ) -> Result<MqttConnection, PostgresRepositoryError> {
         let generation = sqlx::query_scalar!(
             r"
             INSERT INTO ingestion.mqtt_subscriber_evidence AS e (
@@ -47,16 +74,16 @@ impl PostgresIngestionDiagnostics {
                     observed_at = EXCLUDED.observed_at
                 RETURNING generation
             ",
-            route.tenant_id.as_str(),
-            route.device_asset_id.as_str()
+            tenant.as_str(),
+            device.as_str()
         )
         .fetch_one(&self.pool)
         .await
         .map_err(classify_database_error)?;
         Ok(MqttConnection {
             pool: self.pool.clone(),
-            tenant: route.tenant_id.clone(),
-            device: route.device_asset_id.clone(),
+            tenant: tenant.clone(),
+            device: device.clone(),
             generation,
         })
     }

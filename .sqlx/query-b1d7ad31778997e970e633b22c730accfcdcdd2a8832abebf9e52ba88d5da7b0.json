@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT queue_alert AS \"alert!\"\n            FROM ingestion.canrover_snapshots\n            WHERE queue_alert IS NOT NULL\n            ORDER BY evidence_id\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "alert!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_snapshots",
+            "name": "queue_alert"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "b1d7ad31778997e970e633b22c730accfcdcdd2a8832abebf9e52ba88d5da7b0"
+}

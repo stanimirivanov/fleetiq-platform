@@ -224,3 +224,24 @@ pub(super) fn single_body(bytes: &[u8]) -> bool {
     let mut input = Cursor(bytes);
     input.value(0).is_some() && input.0.is_empty()
 }
+
+// These are subspans of an already checked, deterministic publication.
+// Never reserve capacity from a wire count.
+pub(super) fn array(bytes: &[u8]) -> Option<Vec<&[u8]>> {
+    let mut input = Cursor(bytes);
+    let mut items = Vec::new();
+    for _ in 0..input.head(4)? {
+        let start = input.0;
+        input.value(0)?;
+        items.push(start.get(..start.len() - input.0.len())?);
+    }
+    input.0.is_empty().then_some(items)
+}
+
+pub(super) fn text(bytes: &[u8]) -> Option<&str> {
+    Cursor(bytes).text()
+}
+
+pub(super) fn number(bytes: &[u8]) -> Option<u32> {
+    u32::try_from(Cursor(bytes).head(0)?).ok()
+}

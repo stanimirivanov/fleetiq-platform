@@ -227,7 +227,11 @@ fn push_uint(bytes: &mut Vec<u8>, value: u32) {
 
 impl BootProfile<'_> {
     fn matches_topic(&self, topic: &str) -> bool {
-        (2..=16).contains(&self.org.len())
+        matches!(self.suffix(topic), Some("evt" | "recover"))
+    }
+
+    fn suffix<'a>(&self, topic: &'a str) -> Option<&'a str> {
+        ((2..=16).contains(&self.org.len())
             && self
                 .org
                 .bytes()
@@ -237,10 +241,31 @@ impl BootProfile<'_> {
             && self
                 .did
                 .bytes()
-                .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'-')
-            && topic
-                .strip_prefix(&format!("fms/v1/{}/dev/{}/", self.org, self.did))
-                .is_some_and(|suffix| matches!(suffix, "evt" | "recover"))
+                .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'-'))
+        .then_some(())?;
+        topic.strip_prefix(&format!("fms/v1/{}/dev/{}/", self.org, self.did))
+    }
+
+    /// Check the exact retained topic, claims, major and complete original bytes.
+    /// Require a successful isolated turn separately before applying this state.
+    /// # Errors
+    /// Returns only a bounded damage category, never device identifiers.
+    pub fn snapshot(&self, topic: &str, payload: &[u8]) -> Result<crate::Snapshot, Damage> {
+        let Some(suffix @ ("meta" | "status")) = self.suffix(topic) else {
+            return Err(Damage::Identity);
+        };
+        if !(512..=MAX_BYTES).contains(&self.max_payload) || payload.len() > self.max_payload {
+            return Err(Damage::Malformed);
+        }
+        let map = Map::parse(payload).ok_or(Damage::Malformed)?;
+        map.version().ok_or(Damage::Version)?;
+        if map.text("mt") != Some(suffix)
+            || map.text("did") != Some(self.did)
+            || (map.get("org").is_some() && map.text("org") != Some(self.org))
+        {
+            return Err(Damage::Identity);
+        }
+        crate::state::validate(&map).ok_or(Damage::Publication)
     }
 
     /// Verify the assigned package and complete, effect-free guest response.
@@ -289,8 +314,10 @@ impl BootProfile<'_> {
         {
             return Err(Format);
         }
-        if !self.matches_topic(topic)
-            || request.package_id != "canrover.fms"
+        if !matches!(
+            self.suffix(topic),
+            Some("evt" | "recover" | "status" | "meta")
+        ) || request.package_id != "canrover.fms"
             || request.package_version != "1"
             || request.artifact.is_empty()
             || request.artifact.len() > 8 * 1024 * 1024

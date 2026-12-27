@@ -34,7 +34,11 @@ impl Guest for Package {
             return Err(INVALID);
         }
         let map = crate::cbor::Map::publication(&input.payload).ok_or(INVALID)?;
-        crate::boot::validate(&map).ok_or(INVALID)?;
+        if matches!(map.text("mt"), Some("meta" | "status")) {
+            crate::state::validate(&map).ok_or(INVALID)?;
+        } else {
+            crate::boot::validate(&map).ok_or(INVALID)?;
+        }
         Ok(FrameProcessingOutput {
             decoded_outputs: vec![],
             session_state: SessionStateAction::Keep,

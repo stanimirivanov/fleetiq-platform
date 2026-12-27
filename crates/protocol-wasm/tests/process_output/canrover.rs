@@ -584,3 +584,105 @@ fn normal_boot_recovery_requires_an_isolated_turn_on_the_exact_inner_record() {
     assert_eq!(event.stable().as_bytes(), raw);
     assert!(!record.history());
 }
+
+#[test]
+fn isolated_state_publications_are_stateless_and_validate_the_entire_frame() {
+    let artifact = build();
+    let examples: Value = serde_json::from_str(include_str!(
+        "../../../../contracts/mqtt/canrover/v1/state-examples.json"
+    ))
+    .unwrap();
+    for name in ["meta", "birth", "change", "hb", "will", "shutdown"] {
+        let frame = hex(&examples[name]["cbor_hex"]);
+        let input = request(&artifact, &frame);
+        assert_eq!(
+            live(&input),
+            json!({"execution": input.execution, "turn":{"consumed":frame.len(),
+                "identity":null,"state":[],"outputs":[],"replies":[]}})
+        );
+    }
+}
+
+#[test]
+fn state_host_binds_metadata_to_the_commissioned_topic_and_unique_slots() {
+    use fleetiq_canrover::{Damage, Origin, Snapshot};
+
+    let examples: Value = serde_json::from_str(include_str!(
+        "../../../../contracts/mqtt/canrover/v1/state-examples.json"
+    ))
+    .unwrap();
+    let meta = hex(&examples["meta"]["cbor_hex"]);
+    let topic = "fms/v1/demo/dev/CR1-000017/meta";
+    let profile = profile(&[]);
+    let Snapshot::Metadata { boot, lists, .. } = profile.snapshot(topic, &meta).unwrap() else {
+        panic!("expected metadata")
+    };
+    assert_eq!(boot.get(), 1);
+    assert_eq!(lists.len(), 2);
+    assert_eq!(lists[0].slot, "a1");
+    assert_eq!(lists[0].origin, Origin::Template);
+    assert_eq!(lists[0].hash, Some(0x4683_4516));
+    assert_eq!(lists[1].slot, "a2");
+    assert_eq!(lists[1].origin, Origin::Device);
+    assert_eq!(lists[1].crc, 0x0102_0304);
+    assert!(!format!("{lists:?}").contains("lab"));
+    for wrong in [
+        EVENT,
+        "fms/v1/demo/dev/CR1-000017/status",
+        "fms/v1/other/dev/CR1-000017/meta",
+    ] {
+        assert!(matches!(
+            profile.snapshot(wrong, &meta),
+            Err(Damage::Identity)
+        ));
+    }
+    for (old, new) in [
+        (b"CR1-000017".as_slice(), b"CR1-000018".as_slice()),
+        (b"bpv\x82\x01", b"bpv\x82\x02"),
+        (b"ba2", b"ba1"),
+        (b"01020304", b"+1020304"),
+        (b"cver\x01", b"cver\xf5"),
+        (b"clim", b"cmim"),
+    ] {
+        assert!(profile.snapshot(topic, &replace(&meta, old, new)).is_err());
+    }
+    assert!(
+        profile
+            .snapshot(
+                topic,
+                &replace(&meta, b"bpv\x82\x01\x00", b"bpv\x82\x01\x01")
+            )
+            .is_ok()
+    );
+}
+
+#[test]
+fn isolated_state_rejects_malformed_lists_clocks_and_queue_reports() {
+    let artifact = build();
+    let examples: Value = serde_json::from_str(include_str!(
+        "../../../../contracts/mqtt/canrover/v1/state-examples.json"
+    ))
+    .unwrap();
+    let meta = hex(&examples["meta"]["cbor_hex"]);
+    let change = hex(&examples["change"]["cbor_hex"]);
+    for frame in [
+        replace(&meta, b"ba2", b"ba1"),
+        replace(&meta, b"bfwa1", b"bfw\x01"),
+        replace(&meta, b"\xa9ab", b"\xaaab"),
+        replace(&meta, b"bhw\xa2", b"bhw\xa3crev\x01"),
+        replace(&change, b"bpv\x82\x01", b"bpv\x82\x02"),
+        replace(&change, b"bcn\x01", b"bcn\x00"),
+        replace(&change, b"bhb\x18<", b"bhb\x18;"),
+        replace(&change, b"\x81kqueue.stuck", b"\x80"),
+        replace(&change, b"ae\x82\x00\x01", b"ae\x81\x00"),
+        replace(&change, b"calm\x80", b"calm\x81\xf6"),
+        replace(&change, b"bevfchange", b"bevclwt"),
+    ] {
+        let output = run_released_worker(
+            &mut Command::new(LIVE_BINARY),
+            serde_json::to_vec(&request(&artifact, &frame)).unwrap(),
+        );
+        assert_eq!(output.status.code(), Some(2));
+        assert!(output.stdout.is_empty() && output.stderr.is_empty());
+    }
+}

@@ -1,0 +1,269 @@
+//! Two exact head reads per commissioned device. History is immutable.
+use super::{PostgresCanroverCommit, PostgresProtocolRoutingRepository, mqtt_evidence};
+use fleetiq_domain::UnixTimeMillis;
+use fleetiq_ingestion::{
+    MqttConnectionEvidence,
+    mqtt::{
+        MqttAuthorizationError::{self, Denied, Unavailable},
+        canrover::{BrokerPolicy, Candidate, Mapping, StateScope},
+    },
+};
+use fleetiq_protocol_sdk::replay_wire::replay_fingerprint;
+use sqlx::{PgConnection, PgPool};
+use std::fmt;
+
+/// Exact retained publication for host revalidation only.
+pub struct RetainedReport {
+    /// Original authorized topic.
+    pub topic: String,
+    /// Original CBOR, potentially including sensitive modem identifiers.
+    pub payload: Vec<u8>,
+    /// First applicable host receipt for these bytes.
+    pub received_at_ms: i64,
+    /// Whether this report advanced on the same subscriber connection.
+    pub advanced: bool,
+    /// Effective heartbeat in seconds, absent on metadata.
+    pub heartbeat_seconds: Option<i32>,
+    /// First receipt of the outstanding queue alert.
+    pub stuck_since_ms: Option<i64>,
+}
+
+impl fmt::Debug for RetainedReport {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RetainedReport").finish_non_exhaustive()
+    }
+}
+
+/// Trusted input to the host's private device projection.
+#[derive(Debug)]
+pub struct CanroverSnapshots {
+    /// Latest slot set.
+    pub metadata: Option<RetainedReport>,
+    /// Latest status or Will.
+    pub status: Option<RetainedReport>,
+}
+
+/// Host-selected projection of one applicable, validated publication.
+#[derive(Debug)]
+pub struct StateUpdate {
+    /// Effective heartbeat period on status, absent on metadata.
+    pub heartbeat_seconds: Option<i32>,
+    /// Outstanding operator alert on status, including across Wills.
+    pub stuck_since_ms: Option<i64>,
+    /// Progress observed after this connection's initial snapshot.
+    pub advanced: bool,
+}
+
+impl CanroverSnapshots {
+    /// Read the exact current assignment and adapter evidence in one snapshot.
+    /// The caller supplies the latest independent broker audit.
+    /// # Errors
+    /// Denies retired assignments, changed policies, stale routes or failed reads.
+    pub async fn read(
+        pool: &PgPool,
+        scope: &StateScope,
+        policy: &BrokerPolicy,
+    ) -> Result<(Self, Option<MqttConnectionEvidence>), MqttAuthorizationError> {
+        let mapping = scope.authorize(policy)?;
+        let mut tx = pool.begin().await.map_err(|_| Unavailable)?;
+        sqlx::query!("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| Unavailable)?;
+        let (channel, claim) = scope.registration();
+        let actual = PostgresProtocolRoutingRepository::lookup(&mut *tx, channel, claim)
+            .await
+            .map_err(|_| Unavailable)?;
+        if actual.as_ref() != Some(&mapping.route) {
+            return Err(Denied);
+        }
+        let state = Self::latest(&mut tx, mapping).await?;
+        let route = &mapping.route.route;
+        let adapter = mqtt_evidence::read(&mut tx, &route.tenant_id, &route.device_asset_id)
+            .await
+            .map_err(|_| Unavailable)?;
+        tx.commit().await.map_err(|_| Unavailable)?;
+        scope.authorize(policy)?;
+        Ok((state, adapter))
+    }
+
+    /// Serialize both topics under the same transaction lock before comparing
+    /// their committed heads. Hash collisions only serialize unrelated writers.
+    /// A stale or duplicate report confirms the durable winner without writing.
+    /// Transfer the transaction to the original candidate's commissioning fence.
+    /// # Errors
+    /// Denies inconsistent state or a suppressed write. Cancellation rolls back.
+    pub async fn stage(
+        pool: &PgPool,
+        candidate: &Candidate,
+        payload: &[u8],
+        received: UnixTimeMillis,
+        reconcile: impl FnOnce(&Self) -> Result<Option<StateUpdate>, MqttAuthorizationError>,
+    ) -> Result<PostgresCanroverCommit, MqttAuthorizationError> {
+        if !candidate.topic().ends_with("/meta") && !candidate.topic().ends_with("/status") {
+            return Err(Denied);
+        }
+        let mapping = candidate.mapping();
+        let route = &mapping.route.route;
+        let mut tx = pool.begin().await.map_err(|_| Unavailable)?;
+        sqlx::query!(
+            "SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))",
+            route.tenant_id.as_str(),
+            route.device_asset_id.as_str(),
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| Unavailable)?;
+        // READ COMMITTED gives this statement a fresh view after the wait.
+        let heads = Self::latest(&mut tx, mapping).await?;
+        if let Some(update) = reconcile(&heads)? {
+            heads
+                .append(&mut tx, candidate, payload, received, update)
+                .await?;
+        }
+        Ok(PostgresCanroverCommit::new(tx))
+    }
+
+    async fn latest(
+        db: &mut PgConnection,
+        mapping: &Mapping,
+    ) -> Result<Self, MqttAuthorizationError> {
+        Ok(Self {
+            metadata: latest(db, mapping, "meta").await?,
+            status: latest(db, mapping, "status").await?,
+        })
+    }
+
+    async fn append(
+        &self,
+        db: &mut PgConnection,
+        candidate: &Candidate,
+        payload: &[u8],
+        received: UnixTimeMillis,
+        update: StateUpdate,
+    ) -> Result<(), MqttAuthorizationError> {
+        let mapping = candidate.mapping();
+        let route = &mapping.route.route;
+        let prior = self.status.as_ref().and_then(|s| s.stuck_since_ms);
+        let alert = match (update.heartbeat_seconds, prior, update.stuck_since_ms) {
+            (Some(_), None, Some(_)) => Some("raised"),
+            (Some(_), Some(_), None) => Some("cleared"),
+            _ => None,
+        };
+        let execution = replay_fingerprint();
+        let inserted = sqlx::query_scalar!(
+            r#"
+            WITH report AS (
+                INSERT INTO ingestion.canrover_snapshots (
+                    tenant_id,
+                    device_asset_id,
+                    channel_id,
+                    route_revision,
+                    authority,
+                    org,
+                    did,
+                    topic,
+                    received_at_ms,
+                    payload,
+                    execution_sha256,
+                    advanced,
+                    heartbeat_seconds,
+                    stuck_since_ms,
+                    queue_alert)
+                VALUES (
+                    $1,
+                    $2,
+                    $3,
+                    $4,
+                    $5,
+                    $6,
+                    $7,
+                    $8,
+                    $9,
+                    $10,
+                    $11,
+                    $12,
+                    $13,
+                    $14,
+                    $15)
+            RETURNING *)
+            SELECT EXISTS (
+                    SELECT 1
+                    FROM report
+                    WHERE tenant_id = $1
+                        AND device_asset_id = $2
+                        AND channel_id = $3
+                        AND route_revision = $4
+                        AND authority = $5
+                        AND org = $6
+                        AND did = $7
+                        AND topic = $8
+                        AND received_at_ms = $9
+                        AND payload = $10
+                        AND execution_sha256 = $11
+                        AND advanced = $12
+                        AND heartbeat_seconds IS NOT DISTINCT FROM $13
+                        AND stuck_since_ms IS NOT DISTINCT FROM $14
+                        AND queue_alert IS NOT DISTINCT FROM $15) AS "written!"
+            "#,
+            route.tenant_id.as_str(),
+            route.device_asset_id.as_str(),
+            route.channel_id.as_str(),
+            i64::from(route.revision.get()),
+            mapping.authority.as_str(),
+            &mapping.org,
+            &mapping.device.client_id,
+            candidate.topic(),
+            received.get(),
+            payload,
+            execution.as_slice(),
+            update.advanced,
+            update.heartbeat_seconds,
+            update.stuck_since_ms,
+            alert
+        )
+        .fetch_one(db)
+        .await
+        .map_err(|_| Unavailable)?;
+        inserted.then_some(()).ok_or(Denied)
+    }
+}
+
+async fn latest(
+    db: &mut PgConnection,
+    mapping: &Mapping,
+    suffix: &str,
+) -> Result<Option<RetainedReport>, MqttAuthorizationError> {
+    let route = &mapping.route.route;
+    let topic = format!(
+        "fms/v1/{}/dev/{}/{suffix}",
+        mapping.org, mapping.device.client_id
+    );
+    sqlx::query_as!(
+        RetainedReport,
+        r"
+        SELECT topic,
+            payload,
+            received_at_ms,
+            advanced,
+            heartbeat_seconds,
+            stuck_since_ms
+        FROM ingestion.canrover_snapshots
+        WHERE tenant_id = $1
+            AND device_asset_id = $2
+            AND channel_id = $3
+            AND authority = $4
+            AND topic = $5
+        ORDER BY evidence_id DESC
+        LIMIT 1
+        ",
+        route.tenant_id.as_str(),
+        route.device_asset_id.as_str(),
+        route.channel_id.as_str(),
+        mapping.authority.as_str(),
+        topic
+    )
+    .fetch_optional(db)
+    .await
+    .map_err(|_| Unavailable)
+}
