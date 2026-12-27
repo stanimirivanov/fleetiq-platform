@@ -62,6 +62,27 @@ pub struct CanroverDeviceState {
     pub telemetry_age: Option<Duration>,
 }
 
+impl CanroverDeviceState {
+    /// Applicable report for the pinned battery visibility check. Neither
+    /// adapter activity nor a retained first snapshot proves recent contact.
+    #[must_use]
+    pub fn battery_status(&self) -> Option<Status> {
+        use fleetiq_canrover::battery::{BUS, SLOT};
+        let DeviceEvidence::Reported(mode) = self.device else {
+            return None;
+        };
+        let status = self.status?;
+        let metadata = self.metadata.as_ref()?;
+        (mode == status.mode()
+            && metadata.boot == status.boot()
+            && metadata
+                .lists
+                .iter()
+                .any(|list| list.slot == SLOT && list.bus == Some(BUS)))
+        .then_some(status)
+    }
+}
+
 /// Private read-only projection of one commissioned device.
 #[derive(Debug)]
 pub struct CanroverStateReader {

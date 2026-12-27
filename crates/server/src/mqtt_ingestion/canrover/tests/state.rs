@@ -53,6 +53,7 @@ async fn committed_state_preserves_slots_and_expires_without_a_receipt(pool: PgP
         if name == "birth" {
             let view = reader.read(&policy, UnixTimeMillis::new(20)).await.unwrap();
             assert_eq!(view.device, DeviceEvidence::Snapshot);
+            assert_eq!(view.battery_status(), None);
             assert_eq!(view.metadata.unwrap().lists[1].crc, 0x0102_0304);
         }
     }
@@ -69,6 +70,8 @@ async fn committed_state_preserves_slots_and_expires_without_a_receipt(pool: PgP
         DeviceEvidence::Reported(Mode::Online)
     );
     assert_eq!(at(120_030).await.device, DeviceEvidence::Stale);
+    assert!(at(120_029).await.battery_status().is_some());
+    assert_eq!(at(120_030).await.battery_status(), None);
     assert_eq!(at(120_030).await.telemetry_age, None);
     assert_eq!(counts(&pool).await, (0, 0, 0, 0));
 }

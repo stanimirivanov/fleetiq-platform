@@ -218,7 +218,9 @@ resolves event, alarm and diagnostic acquisition times and supplies
 bounded telemetry estimates. The opt-in
 [synthetic battery decoder](../../contracts/mqtt/canrover/v1/VERIFY.md#synthetic-battery-catalogue)
 verifies isolated observations against raw frames and retains separate FMS
-evidence. Equipment alarms, telemetry acceptance, external loss delivery
+evidence. The [equipment timeline](../../contracts/mqtt/canrover/v1/VERIFY.md#equipment-alarm-timelines)
+derives alarm changes, silent measurements and unknown-ID events from
+verified first revisions. Telemetry acceptance, external loss delivery
 and revision publication remain separate.
 
 ## WebAssembly protocol components

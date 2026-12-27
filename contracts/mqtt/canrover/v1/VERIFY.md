@@ -303,3 +303,49 @@ PY
   nulls, and comparison cells including sparse entries to 1,200 each.
   Reject the entire result on overflow. Keep unsupported batches for
   review at the host. Stop using the test artifact to roll back.
+
+## Equipment alarm timelines
+
+Run the [independent timelines](../../../../crates/protocol-wasm/tests/process_output/canrover/battery/equipment.rs)
+on Linux with the isolated battery build above. Run the state test on
+the migrated synthetic PostgreSQL service.
+
+```sh
+cargo nextest run --locked --profile ci -p fleetiq-protocol-wasm --test process_output -E 'test(equipment::)'
+cargo nextest run --locked --all-features -p fleetiq-server --profile ci -E 'test(committed_state_preserves_slots_and_expires_without_a_receipt)'
+```
+
+- Charge at 20% stays clear. Activate at 19.5%, hold at 21.5% and clear at
+  22%. Verify both temperature bits separately and fault mode 4 at its own
+  sparse offset. Keep the same alarm number on clear and start correction.
+  Check history-only pairs, delayed clears, split backlogs across a reboot
+  and monotonic order when an anchor arrives after an estimate.
+- Supply the current authorized metadata and the independently known
+  template to `Schedule::matching`. Without both pass no schedule. With a
+  1 s period and a 10 s keep-alive, samples at 0 and 5 ms expire strictly
+  after 3000 and 30005 ms. Short frames cannot refresh absent values.
+  Pass `CanroverDeviceState::battery_status()` to `Equipment::current`.
+  Verify stale contact and bus zero faults preserve open alarms as unknown.
+- Compare complete stable bytes on repeated T identities. Keep the first
+  copy's original flags and time basis. Group 17 new unknown identifiers
+  as 8, 8 and 1. Keep the full raw frames, including identifier format.
+- Follow [ADR 0181](../../../../docs/adr/0181-derive-canrover-equipment-alarms.md).
+  Rebuild a private candidate from the assignment's original verified
+  winners in commit order, with their selected clock and list evidence.
+  Include verified T diagnostics through `Equipment::include_diagnostic`
+  to settle sequence gaps. An E event can never fill one. Keep diagnostic
+  counters and timestamps out of measurement and freshness decisions.
+  Retain the sparse additions with the revision, then alarms in order and
+  data events in order. The eventual host supplies normaliser event and
+  publication clocks and commits the entire result under current authority.
+  Persist a distinct event time per group for the same DID, key, slot and
+  bus, including groups from the same batch. Reuse it on retry to preserve
+  [FMS deduplication](https://github.com/dannypm/CANRover/blob/cd8a61068cdb5c573c13933947fbb4cfdf6633b9/docs/server/07-fms-contract.md#72-storing-keys-and-duplicates).
+  Discard an uncommitted candidate on failure. Never resume from an empty
+  state after a failure or a reboot.
+- This synthetic evaluation admits at most 4096 T winners, 65536 distinct
+  unknown identifiers and 65536 rule observations. Verify [capacity and
+  retry boundaries](../../../../crates/canrover/tests/battery/limits.rs)
+  with the native battery tests. The 1200-sample budget includes sparse losses.
+  Stop for review on exhausted bounds or missing acquisition time. The
+  evaluator alone never grants custody. Stop invoking it to roll back.
