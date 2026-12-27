@@ -1,0 +1,88 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT q.payload,\n            q.stable_bytes,\n            q.reason,\n            q.digest,\n            q.received_at_ms,\n            o.outcome\n        FROM ingestion.canrover_quarantine q\n            JOIN ingestion.canrover_operator_alerts a USING (tenant_id, delivery_id)\n            JOIN ingestion.canrover_outcomes o USING (tenant_id, message_id)\n        WHERE q.tenant_id = 'tenant-a'\n            AND q.topic = $1\n            AND q.boot = 411\n            AND q.ring_sequence = 16952\n            AND a.status = 'pending'\n        ORDER BY q.delivery_id\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "payload",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_quarantine",
+            "name": "payload"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "stable_bytes",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_quarantine",
+            "name": "stable_bytes"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_quarantine",
+            "name": "reason"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "digest",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_quarantine",
+            "name": "digest"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "received_at_ms",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_quarantine",
+            "name": "received_at_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "outcome",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_outcomes",
+            "name": "outcome"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "6db8d19ccb46a5ddb1b54a595ae79f8b8221a73765a8fbd1fe2ecc0cfb599a8a"
+}

@@ -1,0 +1,74 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT e.topic,\n            e.history,\n            e.stable_bytes,\n            m.payload,\n            m.received_at_ms\n        FROM ingestion.canrover_events e\n            JOIN ingestion.accepted_messages m USING (tenant_id, message_id)\n        WHERE e.tenant_id = 'tenant-a'\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "topic",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_events",
+            "name": "topic"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "history",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_events",
+            "name": "history"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "stable_bytes",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_events",
+            "name": "stable_bytes"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "payload",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "ingestion.accepted_messages",
+            "name": "payload"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "received_at_ms",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.accepted_messages",
+            "name": "received_at_ms"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "9884bc8a88807365ce1bc309dfe06272216cb81c5c8a1cacc2e01d07c80af841"
+}

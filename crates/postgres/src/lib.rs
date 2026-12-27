@@ -85,8 +85,8 @@ pub static MIGRATOR: Migrator = sqlx::migrate!("../../migrations");
 pub use ingestion::PostgresProtocolArtifactStore;
 
 pub use ingestion::{
-    BootOutcome, BootPublication, Damage, DamagedEvent, PostgresCanroverCommit,
-    PostgresProtocolRoutingRepository,
+    BootOutcome, BootPublication, Damage, DamagedEvent, PermanentFailure, PostgresCanroverCommit,
+    PostgresProtocolRoutingRepository, RecordDisposition,
 };
 
 pub use ingestion::{MqttAcceptance, PostgresReplayError, PostgresReplayRepository};

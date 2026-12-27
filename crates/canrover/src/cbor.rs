@@ -160,6 +160,23 @@ impl<'a> Map<'a> {
         input.0.is_empty().then_some(Self(pairs))
     }
 
+    // A non-map cannot name another record. For a truncated map, inspect
+    // complete pairs only when they account for every byte after the head.
+    // A key-order error, duplicate or unread suffix can hide a contradiction.
+    // This evidence may veto quarantine but can never establish acceptance.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn readable_prefix(bytes: &'a [u8]) -> Option<Self> {
+        if *bytes.first()? >> 5 != 5 {
+            return Some(Self(Vec::new()));
+        }
+        let mut body = Cursor(bytes);
+        body.head(5)?;
+        let mut pairs = Vec::new();
+        let _complete = Cursor(bytes).map(0, |pair| pairs.push(pair));
+        let read: usize = pairs.iter().map(|pair| pair.encoded.len()).sum();
+        (read == body.0.len()).then_some(Self(pairs))
+    }
+
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn stable_pairs(&self) -> impl Iterator<Item = &'a [u8]> {
         self.0
@@ -174,6 +191,13 @@ impl<'a> Map<'a> {
 
     pub(super) fn text(&self, name: &str) -> Option<&'a str> {
         Cursor(self.get(name)?).text()
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn binary(&self, name: &str) -> Option<&'a [u8]> {
+        let mut input = Cursor(self.get(name)?);
+        let len = usize::try_from(input.head(2)?).ok()?;
+        input.take(len)
     }
 
     pub(super) fn number(&self, name: &str) -> Option<u32> {
@@ -191,4 +215,12 @@ impl<'a> Map<'a> {
         Cursor(minor).head(0)?;
         Some(())
     }
+}
+
+// Check the v1 queue boundary, never project a stored body as a record.
+// Even a non-map (the independent example is an empty array) is valid.
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn single_body(bytes: &[u8]) -> bool {
+    let mut input = Cursor(bytes);
+    input.value(0).is_some() && input.0.is_empty()
 }

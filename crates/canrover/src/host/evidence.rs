@@ -1,6 +1,8 @@
 //! Distinguish a bad stable record from damage to this publication alone.
+mod recovery;
 use super::{
-    BootProfile, EventIdentity, Format, MAX_BYTES, Map, Mismatch, Rejection, StableBytes, boot,
+    BootProfile, EventIdentity, Format, MAX_BYTES, Map, Mismatch, QueueRing, Rejection,
+    StableBytes, boot,
 };
 use std::num::NonZeroU32;
 
@@ -23,6 +25,8 @@ pub enum BootEvidence<'a> {
     Damaged {
         /// Closed, non-sensitive diagnostic.
         reason: Damage,
+        /// Original ring if readable, without authority.
+        ring: Option<QueueRing>,
         /// Readable creating boot, without authority.
         boot: Option<NonZeroU32>,
         /// Readable sequence, without authority.
@@ -30,7 +34,7 @@ pub enum BootEvidence<'a> {
         /// Complete stable input when unambiguous.
         stable: Option<StableBytes>,
     },
-    /// A verified ring E key and complete stable content.
+    /// A verified original key and complete comparison content.
     Identified(BootRecord<'a>),
 }
 
@@ -41,11 +45,15 @@ pub enum EventContent {
     Boot,
     /// Permanent failure independent of replaceable publication fields.
     InvalidBoot,
+    /// Original queue bytes. Only quarantine is permitted.
+    Stored,
+    /// Unreadable stable bytes inside an independently verified envelope.
+    Unreadable,
     /// Compare against an existing winner only. Never reserve a key.
     Other,
 }
 
-/// Original event identity and comparison evidence, independent of guest success.
+/// Original record identity and comparison evidence, independent of guest success.
 pub struct BootRecord<'a> {
     identity: EventIdentity<'a>,
     history: bool,
@@ -54,7 +62,7 @@ pub struct BootRecord<'a> {
 }
 
 impl BootRecord<'_> {
-    /// Original event identity within the caller's commissioned device.
+    /// Original record identity within the caller's commissioned device.
     pub fn identity(&self) -> EventIdentity<'_> {
         self.identity
     }
@@ -69,7 +77,7 @@ impl BootRecord<'_> {
         self.history
     }
 
-    /// Only stable boot content can establish a permanent failure.
+    /// The host checks content independently of the worker result.
     pub fn content(&self) -> EventContent {
         self.content
     }
@@ -97,6 +105,7 @@ impl BootProfile<'_> {
         let Some(map) = Map::parse(payload) else {
             return Ok(BootEvidence::Damaged {
                 reason: Damage::Malformed,
+                ring: topic.ends_with("/evt").then_some(QueueRing::Event),
                 boot: None,
                 sequence: None,
                 stable: None,
@@ -104,10 +113,14 @@ impl BootProfile<'_> {
         };
         let boot = map.number("b").and_then(NonZeroU32::new);
         let sequence = map.number("sq");
+        if topic.ends_with("/recover") {
+            return Ok(self.recovery(&map, payload.len(), boot, sequence));
+        }
         // Preserve admitted damage before interpreting version-specific kinds.
         let damaged = |reason| {
             Ok(BootEvidence::Damaged {
                 reason,
+                ring: Some(QueueRing::Event),
                 boot,
                 sequence,
                 stable: Some(StableBytes::from_map(&map)?),
@@ -136,18 +149,23 @@ impl BootProfile<'_> {
             identity: EventIdentity {
                 org: self.org,
                 did: self.did,
+                ring: QueueRing::Event,
                 boot,
                 sequence,
             },
             stable: StableBytes::from_map(&map)?,
             history: map.get("h") == Some(&[0xf5]),
-            content: if map.text("k").is_some_and(|kind| kind != "device.boot") {
-                EventContent::Other
-            } else if boot::validate(&map).is_some() {
-                EventContent::Boot
-            } else {
-                EventContent::InvalidBoot
-            },
+            content: event_content(&map),
         }))
+    }
+}
+
+fn event_content(map: &Map<'_>) -> EventContent {
+    if map.text("k").is_some_and(|kind| kind != "device.boot") {
+        EventContent::Other
+    } else if boot::validate(map).is_some() {
+        EventContent::Boot
+    } else {
+        EventContent::InvalidBoot
     }
 }

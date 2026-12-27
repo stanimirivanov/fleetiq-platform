@@ -443,3 +443,22 @@ source, certificate and state directories. After interruption follow the
 [project cleanup guidance](#run-the-trial). Inspect only this run's reported
 database and owned `fms-state-*`, `fms-boot-*` or `mqtt-source-*` directories.
 Never publish private files or captures.
+
+## Verify CANRover recovery
+
+Use the [boot drill](#prove-the-first-canrover-receipt) database, lab and
+Rust build prerequisites. The [recovery driver](recover.py) uses the
+independent synthetic publisher. No simulator checkout or Node tools are
+needed for this check.
+
+```sh
+python3 -IBu harness/mqtt/recover.py "${CARGO_TARGET_DIR:-target}/debug"
+```
+
+On MQTT 3.1.1 and 5.0 expect two attempts and cleanup per version. The
+test peer acknowledges MQTT but discards the first application results.
+After subscriber restart it resends the same recovered E1 boot and the
+99-byte stored example. Check the exact accepted and quarantined receipts,
+one immutable boot and pending work item, no replay, and one pending alert
+per stored arrival. A subsequent snapshot confirms subscriber progress.
+This models loss at the peer and does not qualify firmware or a live device.

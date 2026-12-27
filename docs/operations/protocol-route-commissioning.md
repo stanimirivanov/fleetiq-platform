@@ -243,7 +243,8 @@ exact subscription admission, restored queue safety or transport qualification.
 
 Use the Linux `fleetiq_server::CanroverSubscriber` library only in the
 isolated synthetic lab. It adds no command, automatic listener or fallback.
-It accepts only non-retained QoS 1 `evt` with a valid `device.boot`.
+It accepts a valid `device.boot` on non-retained QoS 1 `evt` or via
+[normal recovery](#recovery-delivery).
 It also preserves damaged event publications as described below.
 The default `serve` stops on other deliveries, including retained state,
 without settlement. Keep the original journal. The [simulator drill](../../harness/mqtt/README.md#prove-the-first-canrover-receipt)
@@ -258,13 +259,14 @@ separate.
    image and ledger before migration. The server's new internal dependency
    changes the locked worker fingerprint even with this profile disabled.
    Follow [replay compatibility](protocol-replay.md#upgrades-and-compatibility).
-2. Apply the complete chain through 0063 with the migration owner. Give the
+2. Apply the complete chain through 0064 with the migration owner. Give the
    test subscriber the commissioning reads and row locks above, schema check
    and artifact reads, plus SELECT and INSERT on `ingestion.accepted_messages`,
    `ingestion.canrover_events`, `ingestion.canrover_application_work`,
    `ingestion.canrover_outcomes`, `ingestion.canrover_quarantine` and
    `ingestion.canrover_operator_alerts`. Allow time for the migration to
-   scan existing boot keys and take the foreign key locks.
+   scan existing boot keys, lock both tables exclusively and rewrite
+   the generated first-key column on the pilot quarantine table.
    No ledger mutation, DDL, history updates or deletes belong to this role.
 3. Use a matching server and sibling live worker. Admit `canrover.fms`
    version `1` for `identity-v1` policy 1 and pin the resulting route.
@@ -313,10 +315,31 @@ No notification worker or automatic deletion runs here.
   boot failure or divergent reuse. Check the original winner separately.
   Never count a quarantined copy as accepted or process it as an event.
 - Another event kind can establish a conflict against a known winner.
-  Leave a new key for the appropriate handler. Keep recovery envelopes
-  out of this boot-only service.
+  Leave a new key for the appropriate handler.
 - A failed execution, failed write, uncertain commit or lost authority
   stops both effects. The subscriber requires a matching live worker with
   explicit package rejection support for nonempty damaged frames. Restore
   the original assignment before retrying and compare the complete
   persisted winner again.
+
+### Recovery delivery
+
+After the same migration and commissioning steps, allow only the exact
+device `recover` route at non-retained QoS 1. Follow [ADR 0174](../adr/0174-settle-canrover-recovery.md).
+Check the first topic, original ring and key, complete comparison bytes
+and pending handoff. A boot recovered first keeps its original wrapper
+and no backlog flag. Expect the same receipt on ordinary redelivery.
+A verified permanent failure or conflict retains its own bytes and alert.
+
+For stored input expect only quarantine with the digest of the exact
+queue bytes. For a known v1 header require the type-derived ring, creating
+boot and sequence to match. For an unknown header keep the bytes opaque.
+A broken wrapper, conflicting identity, incompatible major or digest
+mismatch permits broker settlement only after evidence and alert commit.
+Keep the journal pending. Do not retry a worker failure as permanent damage.
+An unsupported new telemetry, alarm or diagnostic record needs its ordinary
+handler. Leave it unsettled and reconcile offline.
+
+Run the [isolated recovery drill](../../harness/mqtt/README.md#verify-canrover-recovery)
+before resuming the route. On failure keep both directions fenced and
+preserve outcomes, device queues and pending alerts as for boot rollback.

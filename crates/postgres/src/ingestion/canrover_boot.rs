@@ -1,32 +1,32 @@
 //! A boot is already decoded and needs application delivery, not a second
 //! decoder queue. The original route revision pins the successful admission.
-use super::{DamagedEvent, PostgresCanroverCommit, canrover_quarantine::Reason};
+use super::{DamagedEvent, PermanentFailure, PostgresCanroverCommit, canrover_quarantine::Reason};
 use fleetiq_domain::UnixTimeMillis;
 use fleetiq_ingestion::mqtt::{
     MqttAuthorizationError::{self, Denied, Unavailable},
-    canrover::{Candidate, Mapping},
+    canrover::{Candidate, Mapping, Ring},
 };
 use fleetiq_protocol_sdk::replay_wire::replay_fingerprint;
 use fleetiq_telemetry::AcceptedMessageId;
 use sqlx::{PgConnection, PgPool};
 use std::{fmt, num::NonZeroU32};
 
-/// Host-verified event identity and comparison bytes. Only a successful
+/// Host-verified record identity and comparison bytes. Only a successful
 /// isolated boot turn can propose acceptance.
 pub struct BootPublication<'a> {
     /// Caller-assigned v1 record identity under the commissioned scope.
     pub id: &'a AcceptedMessageId,
     /// Original creating boot.
     pub boot: NonZeroU32,
-    /// Original ring E sequence.
+    /// Sequence within the original event or telemetry ring.
     pub sequence: u32,
     /// Host arrival time of this delivery.
     pub received: UnixTimeMillis,
     /// Exact inbound publication.
     pub payload: &'a [u8],
-    /// Original backlog flag.
+    /// Original backlog flag, false for recovery.
     pub history: bool,
-    /// Complete deterministic comparison bytes.
+    /// Complete stable comparison bytes, including opaque recovery content.
     pub stable: &'a [u8],
 }
 
@@ -43,6 +43,31 @@ pub enum BootOutcome {
     Accepted,
     /// Permanent rejection or divergent copy with pending operator alert.
     Quarantined,
+}
+
+/// Complete first result to verify against immutable evidence.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RecordDisposition {
+    /// Validated boot with one pending application handoff.
+    Accepted,
+    /// Damaged content with a pending operator alert.
+    Quarantined(PermanentFailure),
+}
+
+impl RecordDisposition {
+    fn outcome(self) -> BootOutcome {
+        match self {
+            Self::Accepted => BootOutcome::Accepted,
+            Self::Quarantined(_) => BootOutcome::Quarantined,
+        }
+    }
+
+    fn reason(self) -> &'static str {
+        match self {
+            Self::Accepted => "accepted",
+            Self::Quarantined(failure) => failure.reason(),
+        }
+    }
 }
 
 impl BootPublication<'_> {
@@ -97,10 +122,51 @@ impl BootPublication<'_> {
         if candidate.topic() != topic {
             return Err(Denied);
         }
+        let proposal = proposed.map(|outcome| match outcome {
+            BootOutcome::Accepted => RecordDisposition::Accepted,
+            BootOutcome::Quarantined => {
+                RecordDisposition::Quarantined(PermanentFailure::InvalidBoot)
+            }
+        });
+        self.stage_record(
+            pool,
+            candidate,
+            Ring::Event,
+            proposal,
+            |_, bytes, history, stable| {
+                verify(bytes, history, stable).then_some(if history.is_some() {
+                    RecordDisposition::Accepted
+                } else {
+                    RecordDisposition::Quarantined(PermanentFailure::InvalidBoot)
+                })
+            },
+        )
+        .await
+    }
+
+    /// Compete across delivery topics. Revalidate the winner on its own
+    /// topic, even when the new copy used a different wrapper. Stored bytes
+    /// and stable maps have distinct meanings even if byte-identical.
+    /// # Errors
+    /// Denies inconsistent evidence and unsupported new records. Only the
+    /// same candidate's confirmed outer commit permits a live response.
+    pub async fn stage_record(
+        &self,
+        pool: &PgPool,
+        candidate: &Candidate,
+        ring: Ring,
+        proposed: Option<RecordDisposition>,
+        verify: impl FnOnce(&str, &[u8], Option<bool>, &[u8]) -> Option<RecordDisposition>,
+    ) -> Result<(PostgresCanroverCommit, BootOutcome), MqttAuthorizationError> {
+        let mapping = candidate.mapping();
+        let topic = candidate.topic();
+        if !(topic.ends_with("/recover") || (ring == Ring::Event && topic.ends_with("/evt"))) {
+            return Err(Denied);
+        }
         let mut tx = pool.begin().await.map_err(|_| Unavailable)?;
         let tenant = mapping.route.route.tenant_id.as_str();
         let inserted = match proposed {
-            Some(outcome) => self.claim(&mut tx, tenant, outcome).await?,
+            Some(disposition) => self.claim(&mut tx, tenant, disposition.outcome()).await?,
             None => false,
         };
         let copy = DamagedEvent {
@@ -112,22 +178,36 @@ impl BootPublication<'_> {
         };
         if inserted {
             match proposed.ok_or(Denied)? {
-                BootOutcome::Accepted => {
+                RecordDisposition::Accepted => {
                     if !self.reserve(&mut tx, mapping).await? {
                         return Err(Denied);
                     }
-                    self.insert(&mut tx, mapping, &topic).await?;
+                    self.insert(&mut tx, mapping, topic).await?;
                 }
-                BootOutcome::Quarantined => {
-                    copy.insert(&mut tx, candidate, Reason::InvalidBoot(self.id))
-                        .await?;
+                RecordDisposition::Quarantined(failure) => {
+                    copy.insert(
+                        &mut tx,
+                        candidate,
+                        Reason::First(self.id, failure),
+                        Some(ring),
+                    )
+                    .await?;
                 }
             }
         }
-        let winner = self.winner(&mut tx, mapping, &topic).await?;
-        if !verify(&winner.payload, winner.history, &winner.stable)
+        let winner = self.winner(&mut tx, mapping, ring).await?;
+        let first = verify(
+            &winner.topic,
+            &winner.payload,
+            winner.history,
+            &winner.stable,
+        )
+        .ok_or(Denied)?;
+        if first.reason() != winner.reason
+            || (first == RecordDisposition::Accepted) != winner.history.is_some()
             || (inserted
-                && (winner.received != self.received.get()
+                && (winner.topic != topic
+                    || winner.received != self.received.get()
                     || winner.payload != self.payload
                     || winner.history.is_some_and(|h| h != self.history)
                     || winner
@@ -136,22 +216,23 @@ impl BootPublication<'_> {
         {
             return Err(Denied);
         }
-        let same = winner.stable == self.stable;
+        let stored = Some(RecordDisposition::Quarantined(PermanentFailure::Stored));
+        let same = winner.stable == self.stable && (Some(first) == stored) == (proposed == stored);
         let outcome = if same {
             let proposed = proposed.ok_or(Denied)?;
-            if winner.history.is_some() != (proposed == BootOutcome::Accepted) {
+            if first != proposed {
                 return Err(Denied);
             }
-            if !inserted && proposed == BootOutcome::Quarantined {
-                copy.insert(&mut tx, candidate, Reason::Repeat(self.id))
+            if !inserted && proposed.outcome() == BootOutcome::Quarantined {
+                copy.insert(&mut tx, candidate, Reason::Repeat(self.id), Some(ring))
                     .await?;
             }
-            proposed
+            proposed.outcome()
         } else {
             if inserted {
                 return Err(Denied);
             }
-            copy.insert(&mut tx, candidate, Reason::Conflict(self.id))
+            copy.insert(&mut tx, candidate, Reason::Conflict(self.id), Some(ring))
                 .await?;
             BootOutcome::Quarantined
         };
@@ -162,7 +243,7 @@ impl BootPublication<'_> {
         &self,
         db: &mut PgConnection,
         mapping: &Mapping,
-        topic: &str,
+        ring: Ring,
     ) -> Result<Winner, MqttAuthorizationError> {
         let route = &mapping.route.route;
         sqlx::query_as!(
@@ -172,7 +253,9 @@ impl BootPublication<'_> {
                 m.received_at_ms AS "received!",
                 e.history AS "history?",
                 e.execution_sha256 AS "execution?",
-                e.stable_bytes AS "stable!"
+                e.stable_bytes AS "stable!",
+                e.topic AS "topic!",
+                e.outcome AS "reason!"
             FROM ingestion.canrover_events e
                 JOIN ingestion.accepted_messages m USING (tenant_id, message_id, device_asset_id)
                 JOIN ingestion.canrover_application_work w USING (tenant_id, message_id)
@@ -187,7 +270,7 @@ impl BootPublication<'_> {
                 AND e.ring = 'e'
                 AND e.boot = $9
                 AND e.ring_sequence = $10
-                AND e.topic = $11
+                AND e.ring = $11
                 AND e.qos = 1
                 AND e.outcome = 'accepted'
                 AND e.execution_policy = 1
@@ -199,7 +282,9 @@ impl BootPublication<'_> {
                 q.received_at_ms,
                 NULL,
                 NULL,
-                q.stable_bytes
+                q.stable_bytes,
+                q.topic,
+                q.reason
             FROM ingestion.canrover_quarantine q
                 JOIN ingestion.canrover_operator_alerts a USING (tenant_id, delivery_id)
             WHERE q.tenant_id = $1
@@ -212,7 +297,7 @@ impl BootPublication<'_> {
                 AND q.did = $8
                 AND q.boot = $9
                 AND q.ring_sequence = $10
-                AND q.topic = $11
+                AND q.ring = $11
                 AND a.status = 'pending'
                 AND NOT EXISTS (
                     SELECT 1
@@ -230,7 +315,7 @@ impl BootPublication<'_> {
             &mapping.device.client_id,
             i64::from(self.boot.get()),
             i64::from(self.sequence),
-            topic
+            ring.tag()
         )
         .fetch_optional(db)
         .await
@@ -402,6 +487,8 @@ impl BootPublication<'_> {
 }
 
 struct Winner {
+    topic: String,
+    reason: String,
     payload: Vec<u8>,
     stable: Vec<u8>,
     received: i64,

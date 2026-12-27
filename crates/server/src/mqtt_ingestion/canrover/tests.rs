@@ -948,3 +948,5 @@ async fn suspension_fences_snapshot_commit_and_settlement(pool: PgPool) {
 }
 
 mod quarantine;
+
+mod recovery;

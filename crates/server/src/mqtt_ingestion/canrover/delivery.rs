@@ -4,13 +4,33 @@ use super::{
 };
 use fleetiq_canrover::{
     BootEvent, BootEvidence, BootProfile, BootRecord, Damage as WireDamage, EventContent,
-    StableBytes,
+    QueueRing, StableBytes,
 };
 use fleetiq_domain::UnixTimeMillis;
-use fleetiq_ingestion::mqtt::canrover::{Candidate, boot_message_id};
-use fleetiq_postgres::{BootOutcome, BootPublication, Damage, DamagedEvent};
+use fleetiq_ingestion::mqtt::canrover::{Candidate, Ring};
+use fleetiq_postgres::{
+    BootOutcome, BootPublication, Damage, DamagedEvent, PermanentFailure, RecordDisposition,
+};
 use fleetiq_protocol_sdk::live_wire::{LiveDisposition, LiveRequest, LiveResponse};
 use std::time::UNIX_EPOCH;
+
+fn original_ring(ring: QueueRing) -> Ring {
+    match ring {
+        QueueRing::Event => Ring::Event,
+        QueueRing::Telemetry => Ring::Telemetry,
+    }
+}
+
+fn disposition(content: EventContent) -> Option<RecordDisposition> {
+    let failure = match content {
+        EventContent::Boot => return Some(RecordDisposition::Accepted),
+        EventContent::Other => return None,
+        EventContent::Stored => PermanentFailure::Stored,
+        EventContent::Unreadable => PermanentFailure::Unreadable,
+        EventContent::InvalidBoot => PermanentFailure::InvalidBoot,
+    };
+    Some(RecordDisposition::Quarantined(failure))
+}
 
 impl<E: BootTurn, S> Connection<'_, E, S> {
     pub(super) async fn commit_event(
@@ -32,10 +52,22 @@ impl<E: BootTurn, S> Connection<'_, E, S> {
             max_payload: self.max_payload,
             artifact_sha256: *release.artifact_digest().as_bytes(),
         };
-        let turn = self.checked_turn(&profile, &input).await?;
         let evidence = profile
             .evidence(input.topic, input.payload)
             .map_err(|_| Rejected)?;
+        // Run the admitted boot component on the exact normal preimage.
+        // Never feed stored bytes to a decoder. Keep the opaque byte string
+        // inside its wrapper for the classified whole-frame rejection.
+        let frame = match &evidence {
+            BootEvidence::Identified(record)
+                if input.topic.ends_with("/recover")
+                    && record.content() != EventContent::Stored =>
+            {
+                record.stable().as_bytes()
+            }
+            _ => input.payload,
+        };
+        let turn = self.checked_turn(&profile, input.topic, frame).await?;
         let original;
         let accepted = match (&evidence, turn) {
             (BootEvidence::Identified(record), result)
@@ -43,11 +75,12 @@ impl<E: BootTurn, S> Connection<'_, E, S> {
             {
                 let (request, response) = result.ok_or(Rejected)?;
                 original = request;
-                Some(
-                    profile
-                        .validate_live(input.topic, &original, response)
-                        .map_err(|_| Rejected)?,
-                )
+                let event = if input.topic.ends_with("/recover") {
+                    profile.validate_recovered(input.topic, input.payload, &original, response)
+                } else {
+                    profile.validate_live(input.topic, &original, response)
+                };
+                Some(event.map_err(|_| Rejected)?)
             }
             (_, result) => {
                 if let Some((request, response)) = result {
@@ -61,6 +94,7 @@ impl<E: BootTurn, S> Connection<'_, E, S> {
         let event = match evidence {
             BootEvidence::Damaged {
                 reason,
+                ring,
                 boot,
                 sequence,
                 stable,
@@ -78,7 +112,7 @@ impl<E: BootTurn, S> Connection<'_, E, S> {
                     sequence,
                     stable: stable.as_ref().map(StableBytes::as_bytes),
                 }
-                .stage(&self.pool, &candidate, damage)
+                .stage_damage(&self.pool, &candidate, damage, ring.map(original_ring))
                 .await
                 .map_err(authorization)?;
                 let proof = self
@@ -104,16 +138,17 @@ impl<E: BootTurn, S> Connection<'_, E, S> {
     async fn checked_turn(
         &self,
         profile: &BootProfile<'_>,
-        input: &Delivery<'_>,
+        topic: &str,
+        frame: &[u8],
     ) -> Result<Option<(LiveRequest, LiveResponse)>, Failure> {
         // A zero-byte MQTT publication cannot form a guest frame. For every
         // nonempty input, execution failure must stop both live effects.
-        if input.payload.is_empty() {
+        if frame.is_empty() {
             return Ok(None);
         }
         let release = &self.mapping.route.release;
-        let (request, result) = self.execution.execute(release, input.payload).await?;
-        if request.unread != input.payload {
+        let (request, result) = self.execution.execute(release, frame).await?;
+        if request.unread != frame {
             return Err(Rejected);
         }
         match result {
@@ -124,7 +159,7 @@ impl<E: BootTurn, S> Connection<'_, E, S> {
                 code: 1,
             } => {
                 profile
-                    .verify_request(input.topic, &request, execution, consumed)
+                    .verify_request(topic, &request, execution, consumed)
                     .map_err(|_| Rejected)?;
                 Ok(None)
             }
@@ -143,15 +178,17 @@ impl<E: BootTurn, S> Connection<'_, E, S> {
     ) -> Result<(Committed, Option<Vec<u8>>), Failure> {
         let route = &self.mapping.route.route;
         let key = event.identity();
-        let id = boot_message_id(
-            &route.tenant_id,
-            &route.device_asset_id,
-            key.organisation(),
-            key.device_id(),
-            key.boot(),
-            key.sequence(),
-        )
-        .map_err(|_| Rejected)?;
+        let ring = original_ring(key.queue_ring());
+        let id = ring
+            .message_id(
+                &route.tenant_id,
+                &route.device_asset_id,
+                key.organisation(),
+                key.device_id(),
+                key.boot(),
+                key.sequence(),
+            )
+            .map_err(|_| Rejected)?;
         let record = BootPublication {
             id: &id,
             boot: key.boot(),
@@ -161,30 +198,28 @@ impl<E: BootTurn, S> Connection<'_, E, S> {
             history: event.history(),
             stable: event.stable().as_bytes(),
         };
-        let proposed = match event.content() {
-            EventContent::Boot if accepted.is_some() => Some(BootOutcome::Accepted),
-            EventContent::Boot => return Err(Rejected),
-            EventContent::InvalidBoot => Some(BootOutcome::Quarantined),
-            EventContent::Other => None,
-        };
+        let proposed = disposition(event.content());
+        if proposed == Some(RecordDisposition::Accepted) && accepted.is_none() {
+            return Err(Rejected);
+        }
         let (tx, outcome) = record
-            .stage_delivery(
+            .stage_record(
                 &self.pool,
                 &candidate,
+                ring,
                 proposed,
-                |bytes, history, stable| {
-                    let Ok(BootEvidence::Identified(first)) = profile.evidence(input.topic, bytes)
+                |topic, bytes, history, stable| {
+                    let BootEvidence::Identified(first) = profile.evidence(topic, bytes).ok()?
                     else {
-                        return false;
+                        return None;
                     };
-                    first.identity() == key
-                        && first.stable().as_bytes() == stable
-                        && match history {
-                            Some(h) => {
-                                first.content() == EventContent::Boot && h == first.history()
-                            }
-                            None => first.content() == EventContent::InvalidBoot,
-                        }
+                    if first.identity() != key
+                        || first.stable().as_bytes() != stable
+                        || history.is_some_and(|h| h != first.history())
+                    {
+                        return None;
+                    }
+                    disposition(first.content())
                 },
             )
             .await

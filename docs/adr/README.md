@@ -187,3 +187,4 @@ introducing a new record.
 | [0171](0171-validate-canrover-boot-evidence.md) | Validate CANRover boot evidence | Proposed |
 | [0172](0172-commit-canrover-boot-events.md) | Commit CANRover boot events | Proposed |
 | [0173](0173-preserve-canrover-quarantine.md) | Preserve CANRover quarantine | Proposed |
+| [0174](0174-settle-canrover-recovery.md) | Settle CANRover recovery against the original outcome | Proposed |

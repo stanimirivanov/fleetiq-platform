@@ -351,11 +351,49 @@ pub fn boot_message_id(
     boot: std::num::NonZeroU32,
     sequence: u32,
 ) -> Result<fleetiq_telemetry::AcceptedMessageId, MqttAuthorizationError> {
-    super::record_id(
-        "canrover.v1.",
-        b"fleetiq/canrover/record/v1\0",
-        &[tenant.as_str(), device.as_str(), org, did],
-        &[b"e", &boot.get().to_be_bytes(), &sequence.to_be_bytes()],
-    )
-    .ok_or(Denied)
+    Ring::Event.message_id(tenant, device, org, did, boot, sequence)
+}
+
+/// Independent original sequence spaces. Recovery does not create a third one.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Ring {
+    /// Events and device alarms.
+    Event,
+    /// Telemetry and diagnostics.
+    Telemetry,
+}
+
+impl Ring {
+    /// Pinned lowercase tag shared by receipts and the database key.
+    pub const fn tag(self) -> &'static str {
+        match self {
+            Self::Event => "e",
+            Self::Telemetry => "t",
+        }
+    }
+
+    /// The tenant-scoped v1 key, independent of delivery topic and wrapper.
+    /// # Errors
+    /// Rejects unrepresentable field lengths or message identifiers.
+    pub fn message_id(
+        self,
+        tenant: &fleetiq_domain::TenantId,
+        device: &fleetiq_domain::AssetId,
+        org: &str,
+        did: &str,
+        boot: std::num::NonZeroU32,
+        sequence: u32,
+    ) -> Result<fleetiq_telemetry::AcceptedMessageId, MqttAuthorizationError> {
+        super::record_id(
+            "canrover.v1.",
+            b"fleetiq/canrover/record/v1\0",
+            &[tenant.as_str(), device.as_str(), org, did],
+            &[
+                self.tag().as_bytes(),
+                &boot.get().to_be_bytes(),
+                &sequence.to_be_bytes(),
+            ],
+        )
+        .ok_or(Denied)
+    }
 }

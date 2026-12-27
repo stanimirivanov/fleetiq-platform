@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT ring\n        FROM ingestion.canrover_quarantine\n        WHERE tenant_id = 'tenant-a'\n            AND message_id IS NULL\n        ORDER BY delivery_id\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "ring",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_quarantine",
+            "name": "ring"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "d2cb6f21c580cea8a1741429a7ec3684a5c756d9d2e2a0882d04406592cc17be"
+}

@@ -3,8 +3,8 @@
 mod accepted_message_log;
 mod canrover_boot;
 mod canrover_quarantine;
-pub use canrover_boot::{BootOutcome, BootPublication};
-pub use canrover_quarantine::{Damage, DamagedEvent};
+pub use canrover_boot::{BootOutcome, BootPublication, RecordDisposition};
+pub use canrover_quarantine::{Damage, DamagedEvent, PermanentFailure};
 mod decoded_observation_log;
 mod protocol_package_catalog;
 
