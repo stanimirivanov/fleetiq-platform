@@ -447,3 +447,28 @@ fn boot_receipt_and_first_publication_comparison_use_the_event_ring() {
         ))
     );
 }
+
+#[test]
+fn only_an_explicit_guest_rejection_can_report_damaged_content() {
+    let artifact = build();
+    let mut frame = hex(&boot_vector()["publish_cbor_hex"]);
+    frame.pop().unwrap();
+    let mut request = request(&artifact, &frame);
+    let classify = |input: &LiveRequest| {
+        run_released_worker(
+            &mut Command::new(LIVE_BINARY),
+            serde_json::to_vec(&json!({"classify":input})).unwrap(),
+        )
+    };
+    let rejection = classify(&request);
+    assert_eq!(rejection.status.code(), Some(0));
+    assert_eq!(rejection.stderr, b"");
+    assert_eq!(
+        serde_json::from_slice::<Value>(&rejection.stdout).unwrap(),
+        json!({"PackageRejected":{"execution":request.execution,"consumed":frame.len(),"code":1}})
+    );
+    request.artifact = vec![0];
+    let failed = classify(&request);
+    assert_eq!(failed.status.code(), Some(2));
+    assert!(failed.stdout.is_empty() && failed.stderr.is_empty());
+}

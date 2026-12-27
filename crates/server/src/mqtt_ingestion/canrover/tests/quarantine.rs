@@ -607,13 +607,30 @@ async fn upgrade_keeps_a_previous_boot_as_the_only_winner(pool: PgPool) {
     assert_winner(&pool, &frame).await;
 }
 
+struct GuestRejection(u32);
+impl BootTurn for GuestRejection {
+    async fn execute(
+        &self,
+        release: &ProtocolPackageRelease,
+        payload: &[u8],
+    ) -> Result<(LiveRequest, LiveDisposition), Failure> {
+        let (request, _) = EmptyTurn.execute(release, payload).await?;
+        let rejection = LiveDisposition::PackageRejected {
+            execution: request.execution,
+            consumed: payload.len(),
+            code: self.0,
+        };
+        Ok((request, rejection))
+    }
+}
+
 struct FailedTurn(Failure);
 impl BootTurn for FailedTurn {
     fn execute(
         &self,
         _: &ProtocolPackageRelease,
         _: &[u8],
-    ) -> impl Future<Output = Result<(LiveRequest, LiveResponse), Failure>> {
+    ) -> impl Future<Output = Result<(LiveRequest, LiveDisposition), Failure>> {
         std::future::ready(Err(self.0))
     }
 }
@@ -670,11 +687,174 @@ async fn worker_failure_and_denied_deliveries_cannot_claim_custody(pool: PgPool)
     ] {
         assert_eq!(live.commit(input).await.unwrap_err(), Rejected);
     }
+    assert_eq!(live.commit(delivery(&bad, 60)).await.unwrap_err(), Rejected);
+    assert_eq!(
+        live.commit(delivery(&frame[..5], 70)).await.unwrap_err(),
+        Rejected
+    );
+    drop(live);
+    let mut live = with_worker(
+        &pool,
+        &mut host,
+        &mapping,
+        &policy,
+        reject_snapshot,
+        &GuestRejection(2),
+    );
+    live.subscribed(true).await.unwrap();
+    assert_eq!(live.commit(delivery(&bad, 80)).await.unwrap_err(), Rejected);
+    drop(live);
+    let mut live = with_worker(
+        &pool,
+        &mut host,
+        &mapping,
+        &policy,
+        reject_snapshot,
+        &GuestRejection(1),
+    );
+    live.subscribed(true).await.unwrap();
+    assert_eq!(
+        live.commit(delivery(&frame, 90)).await.unwrap_err(),
+        Rejected
+    );
     assert_no_damage(&pool).await;
     let (_, receipt) = live.commit(delivery(&bad, 100)).await.unwrap();
     assert_eq!(
         receipt.unwrap(),
         quarantine_ack("6c734884d433e64c1cf573cca14331e0")
     );
+    assert_eq!(counts(&pool).await, (0, 0, 0, 0));
+}
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn a_different_event_kind_can_conflict_but_cannot_win(pool: PgPool) {
+    let (mapping, policy) = provision(&pool).await;
+    let mut host = Commissioning::new("lab".into(), vec![]).unwrap();
+    let mut live = connection(&pool, &mut host, &mapping, &policy);
+    live.subscribed(false).await.unwrap();
+    let frame = boot("publish_cbor_hex");
+    let mut other = frame.clone();
+    let start = frame.windows(11).position(|w| w == b"device.boot").unwrap();
+    other[start..start + 11].copy_from_slice(b"device.fail");
+    let mut unknown_major = other.clone();
+    let pv = other.windows(3).position(|s| s == b"bpv").unwrap();
+    unknown_major[pv + 4] = 2;
+    assert_eq!(
+        live.commit(delivery(&unknown_major, 40)).await.unwrap_err(),
+        Rejected
+    );
+    assert_eq!(
+        live.commit(delivery(&other, 50)).await.unwrap_err(),
+        Rejected
+    );
+    assert_no_damage(&pool).await;
+    assert_eq!(counts(&pool).await, (0, 0, 0, 0));
+    let (_, receipt) = live.commit(delivery(&frame, 100)).await.unwrap();
+    assert_eq!(receipt.unwrap(), expected_ack());
+    let (_, conflict) = live.commit(delivery(&other, 150)).await.unwrap();
+    assert_eq!(
+        conflict.unwrap(),
+        quarantine_ack("e4c4d19ce3f84c9ce6de11dd411d5fbd")
+    );
+    assert_winner(&pool, &frame).await;
+    let saved = sqlx::query_scalar!(
+        r"
+        SELECT q.payload
+        FROM ingestion.canrover_quarantine q
+            JOIN ingestion.canrover_operator_alerts a USING (tenant_id, delivery_id)
+        WHERE q.tenant_id = 'tenant-a'
+            AND a.status = 'pending'
+        "
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(saved, [other]);
+}
+
+async fn insert_unpaired_copy(db: &mut PgConnection) -> Result<u64, sqlx::Error> {
+    sqlx::query!(
+        r"
+        INSERT INTO ingestion.canrover_quarantine (
+            tenant_id,
+            device_asset_id,
+            channel_id,
+            route_revision,
+            authority,
+            org,
+            did,
+            topic,
+            received_at_ms,
+            payload,
+            reason)
+        SELECT tenant_id,
+            device_asset_id,
+            channel_id,
+            revision,
+            'lab',
+            'demo',
+            'CR1-000017',
+            'fms/v1/demo/dev/CR1-000017/evt',
+            10,
+            ''::bytea,
+            'malformed'
+        FROM ingestion.protocol_route_revisions
+        WHERE tenant_id = 'tenant-a'
+        "
+    )
+    .execute(db)
+    .await
+    .map(|result| result.rows_affected())
+}
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn quarantine_must_reference_the_commissioned_release(pool: PgPool) {
+    provision_package(&pool, "another.fms").await;
+    let mut tx = pool.begin().await.unwrap();
+    let error = insert_unpaired_copy(&mut tx).await.unwrap_err();
+    assert_eq!(
+        error.as_database_error().unwrap().code().as_deref(),
+        Some("23514")
+    );
+}
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn outer_commit_requires_an_alert_and_a_complete_terminal_outcome(pool: PgPool) {
+    provision(&pool).await;
+    let mut tx = pool.begin().await.unwrap();
+    assert_eq!(insert_unpaired_copy(&mut tx).await.unwrap(), 1);
+    let error = tx.commit().await.unwrap_err();
+    assert_eq!(
+        error.as_database_error().unwrap().constraint(),
+        Some("fk_canrover_quarantine_alert")
+    );
+    for (outcome, constraint) in [
+        ("accepted", "fk_canrover_outcomes_accepted"),
+        ("quarantined", "fk_canrover_outcomes_quarantined"),
+    ] {
+        let mut tx = pool.begin().await.unwrap();
+        sqlx::query!(
+            r"
+            INSERT INTO ingestion.canrover_outcomes (
+                tenant_id,
+                message_id,
+                outcome)
+            VALUES (
+                'tenant-a',
+                'missing',
+                $1)
+            ",
+            outcome
+        )
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        let error = tx.commit().await.unwrap_err();
+        assert_eq!(
+            error.as_database_error().unwrap().constraint(),
+            Some(constraint)
+        );
+    }
+    assert_no_damage(&pool).await;
     assert_eq!(counts(&pool).await, (0, 0, 0, 0));
 }

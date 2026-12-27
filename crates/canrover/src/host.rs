@@ -4,7 +4,7 @@ use crate::{
     boot,
     cbor::{MAX_BYTES, Map},
 };
-pub use evidence::{BootEvidence, BootRecord, Damage};
+pub use evidence::{BootEvidence, BootRecord, Damage, EventContent};
 use fleetiq_protocol_sdk::{
     live_wire::{LiveRequest, LiveResponse},
     replay_wire::replay_fingerprint,
@@ -166,17 +166,27 @@ impl BootEvent<'_> {
     /// Encode one deterministic FMS v1 receipt. Only the current live host may
     /// publish it after confirming the complete transaction and reauthorizing.
     pub fn accepted_receipt(&self) -> Vec<u8> {
-        self.identity.receipt(b"haccepted", &self.stable)
+        self.identity
+            .receipt(ReceiptOutcome::Accepted, &self.stable)
     }
 }
 
+#[derive(Clone, Copy)]
+enum ReceiptOutcome {
+    Accepted,
+    Quarantined,
+}
+
 impl EventIdentity<'_> {
-    fn receipt(self, outcome: &[u8], stable: &StableBytes) -> Vec<u8> {
+    fn receipt(self, outcome: ReceiptOutcome, stable: &StableBytes) -> Vec<u8> {
         // Canonical key order: mt, pv, acks. No publication fields on an ack.
         let mut bytes = b"\xa3bmtcackbpv\x82\x01\x00dacks\x81\x85ae".to_vec();
         push_uint(&mut bytes, self.boot.get());
         push_uint(&mut bytes, self.sequence);
-        bytes.extend(outcome);
+        bytes.extend_from_slice(match outcome {
+            ReceiptOutcome::Accepted => b"haccepted",
+            ReceiptOutcome::Quarantined => b"kquarantined",
+        });
         bytes.push(0x50);
         bytes.extend(stable.digest());
         bytes
@@ -220,16 +230,34 @@ impl BootProfile<'_> {
         response: LiveResponse,
     ) -> Result<(), Rejection> {
         let turn = response.turn.ok_or(InvalidTurn)?;
-        if request.policy != 1
-            || request.execution != replay_fingerprint()
-            || request.execution != response.execution
-            || request.identify
-            || !request.state.is_empty()
-            || turn.consumed != request.unread.len()
-            || turn.identity.is_some()
+        self.verify_request(topic, request, response.execution, turn.consumed)?;
+        if turn.identity.is_some()
             || !turn.outputs.is_empty()
             || !turn.state.is_empty()
             || !turn.replies.is_empty()
+        {
+            return Err(InvalidTurn);
+        }
+        Ok(())
+    }
+
+    /// Check the exact commissioned component and complete stateless frame.
+    /// # Errors
+    /// Denies mismatched scope, limits or execution identity.
+    pub fn verify_request(
+        &self,
+        topic: &str,
+        request: &LiveRequest,
+        execution: [u8; 32],
+        consumed: usize,
+    ) -> Result<(), Rejection> {
+        if request.policy != 1
+            || request.execution != replay_fingerprint()
+            || request.execution != execution
+            || request.identify
+            || !request.state.is_empty()
+            || consumed == 0
+            || consumed != request.unread.len()
         {
             return Err(InvalidTurn);
         }

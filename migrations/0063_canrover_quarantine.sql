@@ -57,6 +57,26 @@ COMMENT ON TABLE ingestion.canrover_quarantine IS 'Exact admitted QoS 1 event co
 COMMENT ON COLUMN ingestion.canrover_quarantine.received_at_ms IS 'Host arrival in nonnegative Unix milliseconds, independent of device clocks.';
 COMMENT ON COLUMN ingestion.canrover_quarantine.digest IS 'First 16 bytes of SHA-256 over complete stable bytes when available. Never an identity.';
 COMMENT ON COLUMN ingestion.canrover_quarantine.first_message_id IS 'Only a verified permanent first rejection owns the original record key.';
+-- Unconfirmed damage has no accepted message. Enforce the same immutable
+-- device and release binding as for accepted boot events.
+CREATE FUNCTION ingestion.guard_canrover_quarantine() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1
+        FROM ingestion.protocol_route_revisions r
+        WHERE r.tenant_id = NEW.tenant_id AND r.device_asset_id = NEW.device_asset_id
+            AND r.channel_id = NEW.channel_id AND r.revision = NEW.route_revision
+            AND r.protocol_package_id = 'canrover.fms' AND r.protocol_package_version = '1'
+            AND r.wit_world = 'identity-v1' AND r.policy_version = 1
+    ) THEN
+        RAISE EXCEPTION 'Invalid CANRover quarantine route' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+COMMENT ON FUNCTION ingestion.guard_canrover_quarantine() IS 'Require the selected identity-v1 boot release for each rejected copy.';
+CREATE TRIGGER canrover_quarantine_guard BEFORE INSERT ON ingestion.canrover_quarantine
+    FOR EACH ROW EXECUTE FUNCTION ingestion.guard_canrover_quarantine();
 -- Evidence cannot be rewritten when alerts are retried.
 CREATE TRIGGER canrover_quarantine_immutable BEFORE UPDATE OR DELETE ON ingestion.canrover_quarantine
     FOR EACH ROW EXECUTE FUNCTION ingestion.reject_protocol_artifact_mutation();

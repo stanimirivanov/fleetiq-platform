@@ -30,7 +30,7 @@ impl BootTurn for EmptyTurn {
         &self,
         release: &ProtocolPackageRelease,
         payload: &[u8],
-    ) -> impl Future<Output = Result<(LiveRequest, LiveResponse), Failure>> {
+    ) -> impl Future<Output = Result<(LiveRequest, LiveDisposition), Failure>> {
         let request = LiveRequest {
             policy: 1,
             execution: replay_fingerprint(),
@@ -51,7 +51,7 @@ impl BootTurn for EmptyTurn {
                 replies: vec![],
             }),
         };
-        std::future::ready(Ok((request, response)))
+        std::future::ready(Ok((request, LiveDisposition::Processed(response))))
     }
 }
 
@@ -90,6 +90,10 @@ fn delivery(payload: &[u8], millis: u64) -> Delivery<'_> {
 }
 
 async fn provision(pool: &PgPool) -> (Mapping, BrokerPolicy) {
+    provision_package(pool, "canrover.fms").await
+}
+
+async fn provision_package(pool: &PgPool, package: &str) -> (Mapping, BrokerPolicy) {
     let authority = ExternalIdentifierAuthority::new("lab").unwrap();
     let channel = RegisteredIdentityChannel {
         tenant_id: TenantId::new("tenant-a").unwrap(),
@@ -98,7 +102,7 @@ async fn provision(pool: &PgPool) -> (Mapping, BrokerPolicy) {
         selection: ProtocolRouteSelection {
             world: ProtocolAdmissionWorld::Identity,
             package: ProtocolPackageRef::new(
-                ProtocolPackageId::new("canrover.fms").unwrap(),
+                ProtocolPackageId::new(package).unwrap(),
                 ProtocolPackageVersion::new("1").unwrap(),
             ),
         },

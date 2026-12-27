@@ -5,6 +5,7 @@ use fleetiq_ingestion::mqtt::{
     MqttAuthorizationError::{self, Denied, Unavailable},
     canrover::Candidate,
 };
+use fleetiq_telemetry::AcceptedMessageId;
 use sqlx::{PgConnection, PgPool};
 use std::{fmt, num::NonZeroU32};
 
@@ -19,6 +20,27 @@ pub enum Damage {
     Identity,
     /// Invalid publication-only metadata.
     Publication,
+}
+
+pub(super) enum Reason<'a> {
+    Damage(Damage),
+    InvalidBoot(&'a AcceptedMessageId),
+    Repeat(&'a AcceptedMessageId),
+    Conflict(&'a AcceptedMessageId),
+}
+
+impl<'a> Reason<'a> {
+    fn columns(self) -> (&'static str, Option<&'a str>) {
+        match self {
+            Self::Damage(Damage::Malformed) => ("malformed", None),
+            Self::Damage(Damage::Version) => ("version", None),
+            Self::Damage(Damage::Identity) => ("identity", None),
+            Self::Damage(Damage::Publication) => ("publication", None),
+            Self::InvalidBoot(id) => ("invalid_boot", Some(id.as_str())),
+            Self::Repeat(id) => ("repeat", Some(id.as_str())),
+            Self::Conflict(id) => ("conflict", Some(id.as_str())),
+        }
+    }
 }
 
 /// Exact delivery with any independently readable fields. No key authority.
@@ -52,14 +74,9 @@ impl DamagedEvent<'_> {
         candidate: &Candidate,
         damage: Damage,
     ) -> Result<PostgresCanroverCommit, MqttAuthorizationError> {
-        let reason = match damage {
-            Damage::Malformed => "malformed",
-            Damage::Version => "version",
-            Damage::Identity => "identity",
-            Damage::Publication => "publication",
-        };
         let mut tx = pool.begin().await.map_err(|_| Unavailable)?;
-        self.insert(&mut tx, candidate, reason, None).await?;
+        self.insert(&mut tx, candidate, Reason::Damage(damage))
+            .await?;
         Ok(PostgresCanroverCommit::new(tx))
     }
 
@@ -67,9 +84,9 @@ impl DamagedEvent<'_> {
         &self,
         db: &mut PgConnection,
         candidate: &Candidate,
-        reason: &str,
-        message_id: Option<&str>,
+        cause: Reason<'_>,
     ) -> Result<(), MqttAuthorizationError> {
+        let (reason, message_id) = cause.columns();
         let mapping = candidate.mapping();
         let route = &mapping.route.route;
         // A suppressed or rewritten insertion cannot earn even broker

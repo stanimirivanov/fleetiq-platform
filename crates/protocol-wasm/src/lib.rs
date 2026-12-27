@@ -114,4 +114,4 @@ mod replay;
 pub use replay::{ReplayExecutionError, replay_frame};
 
 mod live;
-pub use live::live_turn;
+pub use live::{classify_live_turn, live_turn};

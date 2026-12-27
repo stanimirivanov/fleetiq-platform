@@ -34,12 +34,23 @@ pub enum BootEvidence<'a> {
     Identified(BootRecord<'a>),
 }
 
-/// Original boot identity and comparison evidence, independent of guest success.
+/// Stable content classification within the commissioned event scope.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum EventContent {
+    /// A valid boot still requires guest success.
+    Boot,
+    /// Permanent failure independent of replaceable publication fields.
+    InvalidBoot,
+    /// Compare against an existing winner only. Never reserve a key.
+    Other,
+}
+
+/// Original event identity and comparison evidence, independent of guest success.
 pub struct BootRecord<'a> {
     identity: EventIdentity<'a>,
     history: bool,
     stable: StableBytes,
-    permanent: bool,
+    content: EventContent,
 }
 
 impl BootRecord<'_> {
@@ -59,13 +70,14 @@ impl BootRecord<'_> {
     }
 
     /// Only stable boot content can establish a permanent failure.
-    pub fn permanently_invalid(&self) -> bool {
-        self.permanent
+    pub fn content(&self) -> EventContent {
+        self.content
     }
 
     /// Encode this copy's receipt only after durable rejection or conflict.
     pub fn quarantined_receipt(&self) -> Vec<u8> {
-        self.identity.receipt(b"kquarantined", &self.stable)
+        self.identity
+            .receipt(super::ReceiptOutcome::Quarantined, &self.stable)
     }
 }
 
@@ -73,8 +85,8 @@ impl BootProfile<'_> {
     /// Inspect original bytes independently of a child rejection. An otherwise
     /// valid record still needs a successful [live turn](Self::validate_live).
     /// # Errors
-    /// Rejects uncommissioned topics, excessive input and other event kinds
-    /// outside this boot-only service. Never quarantine a missing decoder.
+    /// Rejects uncommissioned topics and excessive input. Other event kinds
+    /// can only identify a conflict, never a new winner or a damaged boot.
     pub fn evidence(&self, topic: &str, payload: &[u8]) -> Result<BootEvidence<'_>, Rejection> {
         if !self.matches_topic(topic) {
             return Err(Mismatch);
@@ -92,7 +104,11 @@ impl BootProfile<'_> {
         };
         let boot = map.number("b").and_then(NonZeroU32::new);
         let sequence = map.number("sq");
+        let other = map.text("k").is_some_and(|kind| kind != "device.boot");
         let damaged = |reason| {
+            if other {
+                return Err(Format);
+            }
             Ok(BootEvidence::Damaged {
                 reason,
                 boot,
@@ -114,9 +130,6 @@ impl BootProfile<'_> {
         {
             return damaged(Damage::Identity);
         }
-        if map.text("k").is_some_and(|kind| kind != "device.boot") {
-            return Err(Format);
-        }
         if !matches!(map.get("h"), None | Some([0xf4 | 0xf5]))
             || (map.get("tp").is_some() && boot::utc(&map, "tp").is_none())
         {
@@ -131,7 +144,13 @@ impl BootProfile<'_> {
             },
             stable: StableBytes::from_map(&map)?,
             history: map.get("h") == Some(&[0xf5]),
-            permanent: boot::validate(&map).is_none(),
+            content: if other {
+                EventContent::Other
+            } else if boot::validate(&map).is_some() {
+                EventContent::Boot
+            } else {
+                EventContent::InvalidBoot
+            },
         }))
     }
 }

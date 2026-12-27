@@ -288,8 +288,8 @@ separate.
    newer ledger.
 
 Run `cargo test --locked -p fleetiq-server --lib mqtt_ingestion::canrover`
-against disposable PostgreSQL 18.6. The callback suite controls the empty
-child result and verifies real transaction races and receipt eligibility.
+against disposable PostgreSQL 18.6. The callback suite controls guest
+outcomes and verifies real transaction races and receipt eligibility.
 Pair it with the [guest suite](../../contracts/mqtt/canrover/v1/VERIFY.md#isolated-boot-event)
 and [transport drill](../../harness/mqtt/README.md#run-the-isolated-canrover-transport-drill).
 Those checks cover separate boundaries. They do not qualify a physical sender.
@@ -310,7 +310,11 @@ No notification worker or automatic deletion runs here.
 - Expect `quarantined` with the incoming digest for a verified permanent
   boot failure or divergent reuse. Check the original winner separately.
   Never count a quarantined copy as accepted or process it as an event.
-- A failed write, uncertain commit or lost authority stops both effects.
-  Restore the original assignment before retrying and compare the complete
-  persisted winner again. Keep unsupported event kinds and recovery
-  envelopes out of this boot-only service.
+- Another event kind can establish a conflict against a known winner.
+  Leave a new key for the appropriate handler. Keep recovery envelopes
+  out of this boot-only service.
+- A failed execution, failed write, uncertain commit or lost authority
+  stops both effects. The subscriber requires a matching live worker with
+  explicit package rejection support for nonempty damaged frames. Restore
+  the original assignment before retrying and compare the complete
+  persisted winner again.

@@ -4,7 +4,7 @@
 
 Proposed, 27 December 2026.
 
-Supersedes: none. Superseded by: none.
+Supersedes: ADR 0172 (divergent delivery handling only). Superseded by: none.
 
 ## Context
 
@@ -18,11 +18,20 @@ either lose evidence or block later intact input.
 ## Decision
 
 Keep the original [commissioning fence](0170-fence-canrover-route-authority.md)
-through every commit and recheck each live effect. Run the isolated turn.
+through every commit and recheck each live effect. Bind the evidence to
+the selected device and immutable CANRover release in PostgreSQL.
+
+Run an isolated turn for every nonempty frame. The subscriber opts into
+a private response that distinguishes the admitted component's explicit
+processing rejection from a failed execution. Verify the execution, package,
+whole frame and rejection code. An ordinary worker failure stops both
+effects. Preserve the existing TCP envelope and failure behavior.
+
 Require a successful turn and full host checks for acceptance. Independently
-check the exact bounded input for permanent content errors. Child failure
-alone establishes no such error. Publication-only damage, an unsupported
-version or an uncertain identity cannot reserve a record or earn a receipt.
+check the bounded original for permanent content errors. An empty delivery,
+publication-only damage, an unsupported version or an uncertain identity
+cannot reserve a record or earn a receipt. A different event kind may
+prove divergent reuse of a known key but cannot claim a new one.
 
 Use [a common arbiter](../../migrations/0063_canrover_quarantine.sql) for
 both terminal outcomes, keyed by tenant and the original v1 message ID.

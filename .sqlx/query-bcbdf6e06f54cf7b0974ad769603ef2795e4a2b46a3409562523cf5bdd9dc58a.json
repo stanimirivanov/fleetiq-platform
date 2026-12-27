@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO ingestion.canrover_outcomes (\n                tenant_id,\n                message_id,\n                outcome)\n            VALUES (\n                'tenant-a',\n                'missing',\n                $1)\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "bcbdf6e06f54cf7b0974ad769603ef2795e4a2b46a3409562523cf5bdd9dc58a"
+}

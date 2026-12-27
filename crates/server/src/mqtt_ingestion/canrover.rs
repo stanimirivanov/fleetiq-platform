@@ -17,7 +17,7 @@ use fleetiq_mqtt::{
     canrover::{Config, Delivery, Effect, Handler, Subscriber},
 };
 use fleetiq_postgres::{PostgresCanroverCommit, PostgresProtocolRoutingRepository};
-use fleetiq_protocol_sdk::live_wire::{LiveRequest, LiveResponse};
+use fleetiq_protocol_sdk::live_wire::{ClassifiedRequest, LiveDisposition, LiveRequest};
 use sqlx::{
     PgConnection, PgPool,
     postgres::{PgConnectOptions, PgPoolOptions},
@@ -164,7 +164,7 @@ trait BootTurn {
         &self,
         release: &ProtocolPackageRelease,
         payload: &[u8],
-    ) -> Result<(LiveRequest, LiveResponse), Failure>;
+    ) -> Result<(LiveRequest, LiveDisposition), Failure>;
 }
 
 impl BootTurn for IsolatedLive {
@@ -172,13 +172,15 @@ impl BootTurn for IsolatedLive {
         &self,
         release: &ProtocolPackageRelease,
         payload: &[u8],
-    ) -> Result<(LiveRequest, LiveResponse), Failure> {
-        self.invoke(release, payload, &[], false)
-            .await
-            .map_err(|error| match error {
-                LiveExecutionFailure::Rejected => Rejected,
-                LiveExecutionFailure::Unavailable => Unavailable,
-            })
+    ) -> Result<(LiveRequest, LiveDisposition), Failure> {
+        self.invoke_as(release, payload, &[], false, |request| {
+            serde_json::to_vec(&ClassifiedRequest { classify: request })
+        })
+        .await
+        .map_err(|error| match error {
+            LiveExecutionFailure::Rejected => Rejected,
+            LiveExecutionFailure::Unavailable => Unavailable,
+        })
     }
 }
 

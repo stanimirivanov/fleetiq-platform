@@ -38,6 +38,41 @@ impl fmt::Debug for LiveRequest {
             .finish_non_exhaustive()
     }
 }
+/// Opt in to a distinct processing rejection for a complete stateless frame.
+/// Standard live requests keep their existing closed request and response.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ClassifiedRequest<T> {
+    /// Identical execution policy and budgets to an ordinary live request.
+    pub classify: T,
+}
+
+/// Only an admitted component's explicit processing rejection can carry a code.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum LiveDisposition {
+    /// Normal result including incomplete framing.
+    Processed(LiveResponse),
+    /// No effects. The parent still verifies the original bytes independently.
+    PackageRejected {
+        /// Execution identity to verify against the parent's request.
+        execution: [u8; 32],
+        /// Complete frame length checked by both child and parent.
+        consumed: usize,
+        /// Bounded package error, never text or an instruction to settle.
+        code: u32,
+    },
+}
+
+impl fmt::Debug for LiveDisposition {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Processed(response) => response.fmt(formatter),
+            Self::PackageRejected { .. } => formatter.write_str("PackageRejected"),
+        }
+    }
+}
+
 /// A bounded proposal; the parent must restage and enforce its durability flag.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

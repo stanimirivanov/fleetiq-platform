@@ -1,6 +1,6 @@
 //! A boot is already decoded and needs application delivery, not a second
 //! decoder queue. The original route revision pins the successful admission.
-use super::{DamagedEvent, PostgresCanroverCommit};
+use super::{DamagedEvent, PostgresCanroverCommit, canrover_quarantine::Reason};
 use fleetiq_domain::UnixTimeMillis;
 use fleetiq_ingestion::mqtt::{
     MqttAuthorizationError::{self, Denied, Unavailable},
@@ -11,8 +11,8 @@ use fleetiq_telemetry::AcceptedMessageId;
 use sqlx::{PgConnection, PgPool};
 use std::{fmt, num::NonZeroU32};
 
-/// Evidence from the host's validated boot turn. The host checks any winning
-/// publication against this input before transferring the transaction.
+/// Host-verified event identity and comparison bytes. Only a successful
+/// isolated boot turn can propose acceptance.
 pub struct BootPublication<'a> {
     /// Caller-assigned v1 record identity under the commissioned scope.
     pub id: &'a AcceptedMessageId,
@@ -63,7 +63,7 @@ impl BootPublication<'_> {
             .stage_delivery(
                 pool,
                 candidate,
-                BootOutcome::Accepted,
+                Some(BootOutcome::Accepted),
                 |bytes, history, stable| {
                     stable == self.stable && history.is_some_and(|h| matches_original(bytes, h))
                 },
@@ -78,14 +78,15 @@ impl BootPublication<'_> {
     /// Compete for the first disposition, then verify the entire winner under a
     /// fresh snapshot. The host revalidates the original publication against
     /// its own stable bytes and accepted history flag (absent for quarantine).
-    /// Commit with this same candidate before using the returned disposition.
+    /// With no proposed outcome, only a conflict with an existing winner
+    /// may be staged. Commit with the same candidate before using the result.
     /// # Errors
     /// Denies incomplete or inconsistent evidence. Drop rolls back all writes.
     pub async fn stage_delivery(
         &self,
         pool: &PgPool,
         candidate: &Candidate,
-        proposed: BootOutcome,
+        proposed: Option<BootOutcome>,
         verify: impl FnOnce(&[u8], Option<bool>, &[u8]) -> bool,
     ) -> Result<(PostgresCanroverCommit, BootOutcome), MqttAuthorizationError> {
         let mapping = candidate.mapping();
@@ -98,7 +99,10 @@ impl BootPublication<'_> {
         }
         let mut tx = pool.begin().await.map_err(|_| Unavailable)?;
         let tenant = mapping.route.route.tenant_id.as_str();
-        let inserted = self.claim(&mut tx, tenant, proposed).await?;
+        let inserted = match proposed {
+            Some(outcome) => self.claim(&mut tx, tenant, outcome).await?,
+            None => false,
+        };
         let copy = DamagedEvent {
             received: self.received,
             payload: self.payload,
@@ -107,7 +111,7 @@ impl BootPublication<'_> {
             stable: Some(self.stable),
         };
         if inserted {
-            match proposed {
+            match proposed.ok_or(Denied)? {
                 BootOutcome::Accepted => {
                     if !self.reserve(&mut tx, mapping).await? {
                         return Err(Denied);
@@ -115,7 +119,7 @@ impl BootPublication<'_> {
                     self.insert(&mut tx, mapping, &topic).await?;
                 }
                 BootOutcome::Quarantined => {
-                    copy.insert(&mut tx, candidate, "invalid_boot", Some(self.id.as_str()))
+                    copy.insert(&mut tx, candidate, Reason::InvalidBoot(self.id))
                         .await?;
                 }
             }
@@ -133,24 +137,22 @@ impl BootPublication<'_> {
             return Err(Denied);
         }
         let same = winner.stable == self.stable;
-        if same {
+        let outcome = if same {
+            let proposed = proposed.ok_or(Denied)?;
             if winner.history.is_some() != (proposed == BootOutcome::Accepted) {
                 return Err(Denied);
             }
             if !inserted && proposed == BootOutcome::Quarantined {
-                copy.insert(&mut tx, candidate, "repeat", Some(self.id.as_str()))
+                copy.insert(&mut tx, candidate, Reason::Repeat(self.id))
                     .await?;
             }
+            proposed
         } else {
             if inserted {
                 return Err(Denied);
             }
-            copy.insert(&mut tx, candidate, "conflict", Some(self.id.as_str()))
+            copy.insert(&mut tx, candidate, Reason::Conflict(self.id))
                 .await?;
-        }
-        let outcome = if same {
-            proposed
-        } else {
             BootOutcome::Quarantined
         };
         Ok((PostgresCanroverCommit::new(tx), outcome))

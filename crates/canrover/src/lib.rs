@@ -8,5 +8,6 @@ mod component;
 mod host;
 #[cfg(not(target_arch = "wasm32"))]
 pub use host::{
-    BootEvent, BootEvidence, BootProfile, BootRecord, Damage, EventIdentity, Rejection, StableBytes,
+    BootEvent, BootEvidence, BootProfile, BootRecord, Damage, EventContent, EventIdentity,
+    Rejection, StableBytes,
 };
