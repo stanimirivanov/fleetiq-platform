@@ -10,8 +10,10 @@ and its standard library. Expect 11 tests, `OK` and exit code 0.
 python3 -B harness/mqtt/canrover.py
 ```
 
-The check fails on file drift before parsing either fixture. Keep both
-files byte-for-byte, including whitespace. Expected SHA-256 values follow.
+The verifier checks each fixture in turn, hashing its exact bytes before
+parsing that file. A hash mismatch stops verification, so the first fixture
+(publications and receipts) may already have been parsed if the second fails.
+Keep both files byte-for-byte, including whitespace. Expected SHA-256 values follow.
 
 | File | SHA-256 |
 |---|---|
