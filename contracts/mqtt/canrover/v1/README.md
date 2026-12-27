@@ -176,9 +176,9 @@ mismatch, invalid encoding without a digest, invalid recovery wrapping,
 illegal retention or QoS, failed or uncertain commit, and missing evidence.
 Preserve admitted damaged publications even when no receipt is possible.
 No receipts for QoS 0 live copies, `status`, `meta`, command results, unknown
-channels, receipts themselves, normaliser output or historical replay. A
-live copy can win the telemetry transaction. A later matching QoS 1 copy
-still receives its outcome.
+channels, receipts themselves, normaliser output or server-side historical
+replay. A live copy can win the telemetry transaction. A later matching
+QoS 1 copy still receives its outcome.
 
 Raw enqueue alone cannot confirm telemetry. Retry outbox delivery until
 broker acknowledgment. Deliver events, device alarms and diagnostics from
@@ -201,7 +201,7 @@ Validate topic, delivery flags, size, encoding, version and the **whole**
 list before applying any entry. One malformed or duplicate identity
 invalidates the entire receipt. Within a valid list ignore unmatched, stale,
 already confirmed or wrong-digest entries. Release only matching pending
-records published since startup, with the stored-recovery exception below.
+records sent at QoS 1 since startup, with the stored-recovery exception below.
 A receipt may arrive before publisher PUBACK. Finish that MQTT exchange
 independently. Neither positive nor negative PUBACK releases flash.
 
@@ -237,23 +237,32 @@ cannot fabricate a recovery.
 
 ## Sender timeline at the approved pin
 
-- After the subscription gate serve E then T, oldest first. Per sequence
-  epoch require `sq - oldest < 128` independently per ring. Track out-of-order
-  confirmations in RAM. The cursor and status `oldest` stay at the oldest
-  unconfirmed hole. Journal contiguous progress every 60 s on T and 5 s on
-  E. Restart from the journal, replaying even confirmed but unjournaled
-  records. Reset volatile counters on reboot.
+- After the subscription gate serve E then T, oldest first. Within each
+  sequence epoch require `sq - oldest < 128` for every queued QoS 1 send,
+  independently on T and E. Track out-of-order confirmations in RAM.
+  The cursor and status `oldest` stay at the oldest unconfirmed hole.
+  Journal contiguous progress every 60 s on T and 5 s on E. Restart from
+  the journal, replaying even confirmed but unjournaled records. Reset
+  volatile counters on reboot.
 - Keep MQTT in-flight limits separate (default four, reconnect on 30 s
   PUBACK timeout). Track backlog independently for each ring (§4.8.5).
   A ring enters backlog when more than `lim.inflight` of its records remain
   unsent on this connection (proposed) and leaves when all have been sent.
   Pending receipts alone do not count.
-- While T has a backlog, send telemetry to `tlm/hist` with `h=true`. For each new
-  batch also send an immediate QoS 0 `tlm/live` copy without `h`. When
-  only E or neither ring has a backlog, use QoS 1 `tlm/live` without `h`.
+- While T has a backlog, send queued telemetry to `tlm/hist` at QoS 1 with
+  `h=true`. After the fresh QoS 1 `ack` SUBACK, also send each new batch
+  immediately on `tlm/live` at QoS 0 without `h`, **even at offsets of 128
+  or more**. Keep the same original identity and stable bytes. When only
+  E or neither ring has a backlog, use QoS 1 `tlm/live` without `h`.
   Events and alarms (E) and diagnostics (T) use their own topics with
   `h=true` only during their ring's backlog and no live copy.
-- Time the oldest unconfirmed send of each ring from transmission for
+- Keep the durable original queued for QoS 1 delivery and replay. It still
+  counts as unsent for backlog purposes. A live copy alone never makes
+  the identity eligible for a receipt or adds it to the pending set.
+  It starts no receipt timer, triggers no receipt and does not count as
+  recovery progress. It never transfers custody, advances the cursor or
+  releases storage.
+- Time the oldest unconfirmed QoS 1 send of each ring from transmission for
   120 s. Later progress never extends it. No ordinary retries or probes
   on the same connection. On timeout reconnect, renew the grant and
   resend pending work oldest first with fresh timers. Back off from 5 s,
@@ -286,6 +295,46 @@ cannot fabricate a recovery.
   known drop ranges and still missing at the next eligible status in
   processing order before reporting `data.lost`. Exclude retained snapshots.
 
+### Worked trace at the T window boundary
+
+**FleetIQ interpretation.** In both the [draft][base-spec] and the
+[merge][merged-spec], §4.8.5 requires immediate live copies while §4.8.7
+limits sends. In both [draft][base-adr] and [accepted ADR-0024][merged-adr],
+point 7 bounds each ring and point 15 keeps live copies flowing even
+when stuck. Neither revision explicitly exempts offset 128. FleetIQ
+narrows the send limit to queued QoS 1 so the live view stays current
+while the device tracks at most 128 confirmation positions per ring.
+Keep the pinned §4.8.6 reconnect and §4.8.7 recovery rules.
+
+Use device prefix `fms/v1/demo/dev/CR1-000017/` after the subscription
+grant. T127 means `(demo, CR1-000017, t, 412, 127)`, and E7 uses `e` and
+the same boot. T127 joins an existing backlog before it drains. At its
+live send, T0 awaits a receipt and T1–126 are already confirmed out of
+order. E has no backlog. Assume MQTT slots are available.
+
+Each row shows state after the action. **Unsent** lists durable originals
+still awaiting a queued send. **Pending** lists sent originals awaiting
+receipts, also retained. Numbers in the T columns omit the ring letter.
+The cursor is the in-memory `oldest`.
+
+| Action (topic suffix and QoS) | T unsent | T pending | T cursor | E pending / cursor |
+|---|---|---|---|---|
+| New T127 → `tlm/live` QoS 0, no `h` | 127 | 0 | 0 | — / — |
+| New T128 → `tlm/live` QoS 0, no `h`. The normaliser commits it first. | 127, 128 | 0 | 0 | — / — |
+| T127 → `tlm/hist` QoS 1, `h=true`. T128 is blocked at offset 128. | 128 | 0, 127 | 0 | — / — |
+| New E7 → `evt` QoS 1, no `h` | 128 | 0, 127 | 0 | E7 / 7 |
+| Matching T0 receipt on `ack` QoS 1. The cursor skips T1–126, making T128 eligible. | 128 | 127 | 127 | E7 / 7 |
+| T128 → `tlm/hist` QoS 1, `h=true` at offset 1. No second live copy. | — | 127, 128 | 127 | E7 / 7 |
+| `ack` QoS 1 with `["t", 412, 128, "accepted", digest128]` | — | 127 | 127 | E7 / 7 |
+
+Here `digest128` is the matching 16-byte digest of T128's stable bytes.
+For the queued T128 send the normaliser returns the outcome committed
+for the live copy without repeating effects. T127 still holds the cursor.
+If the connection drops now, replay E7 then T127 after a fresh grant.
+With no new backlog T127 uses `tlm/live` **at QoS 1** without `h`.
+Queued replay can earn a receipt even on this topic. Never replay the
+QoS 0 copy.
+
 ## Changes requiring review
 
 Compare merged §§4.3.9–10, 4.8.6–7 and 4.9 with the baseline above before
@@ -302,7 +351,11 @@ Identical vector bytes cannot resolve these behavioral differences.
 
 ## Handoff, replay and rollback
 
-Platform owns this contract. For [simulator #112](https://github.com/stanimirivanov/fleetiq-simulator/issues/112),
+Platform owns this contract. Supply [simulator #113](https://github.com/stanimirivanov/fleetiq-simulator/issues/113)
+with the reviewed platform commit SHA and [window trace](#worked-trace-at-the-t-window-boundary)
+before finalizing its boundary expectations.
+
+For [simulator #112](https://github.com/stanimirivanov/fleetiq-simulator/issues/112),
 pin the reviewed **platform commit SHA** supplied with the PR and both hashes
 in [VERIFY.md](VERIFY.md), run its check and compare the expected results
 before publisher work. Use `E1-boot` (`demo`, `CR1-000017`, `e`, 412, 1129)
