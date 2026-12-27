@@ -307,7 +307,7 @@ impl BootProfile<'_> {
         self.verify_execution(request, execution, consumed)?;
         if matches!(
             self.suffix(topic),
-            Some("evt" | "alm" | "diag" | "recover" | "status" | "meta")
+            Some("evt" | "alm" | "diag" | "recover" | "status" | "meta" | "tlm/live" | "tlm/hist")
         ) {
             Ok(())
         } else {

@@ -85,10 +85,10 @@ pub static MIGRATOR: Migrator = sqlx::migrate!("../../migrations");
 pub use ingestion::PostgresProtocolArtifactStore;
 
 pub use ingestion::{
-    BootOutcome, BootPublication, CanroverAlarmReport, CanroverClaim, CanroverEffect,
-    CanroverInput, CanroverResult, CanroverSnapshots, CanroverTime, CanroverWindow, Damage,
-    DamagedEvent, PermanentFailure, PostgresCanroverCommit, PostgresProtocolRoutingRepository,
-    RecordDisposition, RetainedReport, StateUpdate,
+    BatchTime, BootOutcome, BootPublication, CanroverAlarmReport, CanroverClaim, CanroverContext,
+    CanroverEffect, CanroverInput, CanroverPlan, CanroverResult, CanroverSnapshots, CanroverTime,
+    CanroverTurn, CanroverWindow, Damage, DamagedEvent, PermanentFailure, PostgresCanroverCommit,
+    PostgresProtocolRoutingRepository, PriorTurn, RecordDisposition, RetainedReport, StateUpdate,
 };
 
 pub use ingestion::{MqttAcceptance, PostgresReplayError, PostgresReplayRepository};

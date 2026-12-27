@@ -195,3 +195,4 @@ introducing a new record.
 | [0179](0179-resolve-canrover-acquisition-times.md) | Resolve CANRover acquisition times | Proposed |
 | [0180](0180-verify-canrover-battery-samples.md) | Verify CANRover battery samples | Proposed |
 | [0181](0181-derive-canrover-equipment-alarms.md) | Derive CANRover equipment alarms | Proposed |
+| [0182](0182-commit-canrover-telemetry.md) | Commit CANRover telemetry | Proposed |

@@ -220,8 +220,11 @@ bounded telemetry estimates. The opt-in
 verifies isolated observations against raw frames and retains separate FMS
 evidence. The [equipment timeline](../../contracts/mqtt/canrover/v1/VERIFY.md#equipment-alarm-timelines)
 derives alarm changes, silent measurements and unknown-ID events from
-verified first revisions. Telemetry acceptance, external loss delivery
-and revision publication remain separate.
+verified first revisions. The opt-in
+[telemetry subscriber](../operations/protocol-route-commissioning.md#telemetry-custody)
+commits the first revision, equipment state and ordered outbox with the raw
+winner. Normaliser publication, external loss delivery and corrections
+remain separate.
 
 ## WebAssembly protocol components
 

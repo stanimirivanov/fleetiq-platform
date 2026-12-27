@@ -98,6 +98,14 @@ async fn provision(pool: &PgPool) -> (Mapping, BrokerPolicy) {
 }
 
 async fn provision_package(pool: &PgPool, package: &str) -> (Mapping, BrokerPolicy) {
+    provision_artifact(pool, package, ARTIFACT.to_vec()).await
+}
+
+async fn provision_artifact(
+    pool: &PgPool,
+    package: &str,
+    bytes: Vec<u8>,
+) -> (Mapping, BrokerPolicy) {
     let authority = ExternalIdentifierAuthority::new("lab").unwrap();
     let channel = RegisteredIdentityChannel {
         tenant_id: TenantId::new("tenant-a").unwrap(),
@@ -111,7 +119,7 @@ async fn provision_package(pool: &PgPool, package: &str) -> (Mapping, BrokerPoli
             ),
         },
     };
-    let artifact = ProtocolArtifact::new(ARTIFACT.into()).unwrap();
+    let artifact = ProtocolArtifact::new(bytes).unwrap();
     crate::tcp_ingestion::seed_guest(pool, &channel, &artifact, "canrover", "CR1-000017").await;
     let claim = DeviceIdentityClaim::new("canrover".into(), "CR1-000017".into()).unwrap();
     let route = PostgresProtocolRoutingRepository::new(pool.clone())
@@ -874,6 +882,7 @@ async fn insert_boot(
                 $4::bytea AS execution_sha256,
                 'accepted' AS outcome,
                 FALSE AS device_alarm,
+                TRUE AS requires_work,
                 'none' AS clock_source,
                 850 AS source_ms,
                 1798105687800 AS published_at_ms
@@ -1031,3 +1040,5 @@ mod alarms;
 mod sequences;
 
 mod timing;
+
+mod telemetry;

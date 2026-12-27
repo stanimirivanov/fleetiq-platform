@@ -29,6 +29,8 @@ WITH event AS (
         anchor_m,
         anchor_t,
         published_at_ms,
+        requires_work,
+        normalisation_id,
         outcome)
     VALUES (
         $1,
@@ -43,7 +45,7 @@ WITH event AS (
         $9,
         $10,
         $11,
-        1,
+        $29,
         $12,
         $13,
         1,
@@ -60,14 +62,33 @@ WITH event AS (
         $25,
         $26,
         $27,
+        CASE WHEN $28 THEN
+            NULL
+        ELSE
+            TRUE
+        END,
+        $30,
         'accepted')
 RETURNING tenant_id,
-    message_id)
-INSERT INTO ingestion.canrover_application_work (
-    tenant_id,
     message_id,
-    status)
-SELECT tenant_id,
-    message_id,
-    'pending'
-FROM event
+    requires_work IS NULL AS batch
+),
+WORK AS (
+    INSERT INTO ingestion.canrover_application_work (
+        tenant_id,
+        message_id,
+        status)
+    SELECT tenant_id,
+        message_id,
+        'pending'
+    FROM event
+    WHERE NOT batch
+    RETURNING tenant_id,
+        message_id
+)
+SELECT e.message_id
+FROM event e
+    LEFT JOIN WORK w USING (tenant_id, message_id)
+WHERE e.batch = $28
+    AND (e.batch
+        OR w.message_id IS NOT NULL)

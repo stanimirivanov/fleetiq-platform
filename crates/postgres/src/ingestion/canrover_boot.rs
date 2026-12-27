@@ -1,6 +1,9 @@
 //! Validated events, device alarms and diagnostics need application delivery without a second
 //! decoder queue. The original route revision pins the successful admission.
-use super::{DamagedEvent, PermanentFailure, PostgresCanroverCommit, canrover_quarantine::Reason};
+use super::{
+    CanroverContext, CanroverPlan, CanroverTurn, DamagedEvent, PermanentFailure,
+    PostgresCanroverCommit, canrover_quarantine::Reason,
+};
 use fleetiq_domain::UnixTimeMillis;
 use fleetiq_ingestion::mqtt::{
     MqttAuthorizationError::{self, Denied, Unavailable},
@@ -73,6 +76,8 @@ pub enum BootOutcome {
 pub enum RecordDisposition {
     /// Validated event or diagnostic with one pending application handoff.
     Accepted,
+    /// Verified battery batch, requiring a normaliser turn instead of application work.
+    Batch,
     /// Verified device alarm with the same handoff, including inside recovery.
     AcceptedAlarm,
     /// An accepted E event reporting a reset of the named ring.
@@ -104,18 +109,22 @@ impl RecordDisposition {
     const fn outcome(self) -> BootOutcome {
         match self {
             Self::Quarantined(_) => BootOutcome::Quarantined,
-            Self::Accepted | Self::AcceptedAlarm | Self::Reset(_) | Self::Dropped { .. } => {
-                BootOutcome::Accepted
-            }
+            Self::Batch
+            | Self::Accepted
+            | Self::AcceptedAlarm
+            | Self::Reset(_)
+            | Self::Dropped { .. } => BootOutcome::Accepted,
         }
     }
 
     fn reason(self) -> &'static str {
         match self {
             Self::Quarantined(failure) => failure.reason(),
-            Self::Accepted | Self::AcceptedAlarm | Self::Reset(_) | Self::Dropped { .. } => {
-                "accepted"
-            }
+            Self::Batch
+            | Self::Accepted
+            | Self::AcceptedAlarm
+            | Self::Reset(_)
+            | Self::Dropped { .. } => "accepted",
         }
     }
 
@@ -138,7 +147,9 @@ impl RecordDisposition {
                 records: Some(i64::from(records)),
                 stuck: Some(i64::from(stuck)),
             },
-            Self::Accepted | Self::AcceptedAlarm | Self::Quarantined(_) => QueueFields::default(),
+            Self::Batch | Self::Accepted | Self::AcceptedAlarm | Self::Quarantined(_) => {
+                QueueFields::default()
+            }
         }
     }
 }
@@ -252,14 +263,45 @@ impl BootPublication<'_> {
             Option<CanroverTime<'_>>,
         ) -> Option<RecordDisposition>,
     ) -> Result<(PostgresCanroverCommit, BootOutcome), MqttAuthorizationError> {
+        self.stage_with_normaliser(
+            pool,
+            candidate,
+            ring,
+            proposed,
+            verify,
+            None::<CanroverPlan<'_>>,
+        )
+        .await
+    }
+
+    /// Like [`Self::stage_record`], with the battery normaliser enabled on T.
+    /// Only the first accepted writer evaluates the plan, under the same
+    /// device lock as status and anchor writes. No external effects are
+    /// permitted inside the callback. Cancellation drops the outer transaction.
+    /// # Errors
+    /// Denies incomplete revisions, unsupported input and inconsistent winners.
+    pub async fn stage_with_normaliser(
+        &self,
+        pool: &PgPool,
+        candidate: &Candidate,
+        ring: Ring,
+        proposed: Option<RecordDisposition>,
+        verify: impl FnOnce(
+            &str,
+            &[u8],
+            Option<bool>,
+            &[u8],
+            Option<CanroverTime<'_>>,
+        ) -> Option<RecordDisposition>,
+        plan: Option<
+            CanroverPlan<
+                '_,
+                impl FnOnce(CanroverContext) -> Result<CanroverTurn, MqttAuthorizationError>,
+            >,
+        >,
+    ) -> Result<(PostgresCanroverCommit, BootOutcome), MqttAuthorizationError> {
         let mapping = candidate.mapping();
-        let topic = candidate.topic();
-        if !(topic.ends_with("/recover")
-            || (ring == Ring::Event && (topic.ends_with("/evt") || topic.ends_with("/alm")))
-            || (ring == Ring::Telemetry && topic.ends_with("/diag")))
-        {
-            return Err(Denied);
-        }
+        check_topic(candidate.topic(), ring)?;
         let mut tx = pool.begin().await.map_err(|_| Unavailable)?;
         let tenant = mapping.route.route.tenant_id.as_str();
         let inserted = match proposed {
@@ -278,14 +320,22 @@ impl BootPublication<'_> {
             // for its outcome. Status never waits on an uncommitted key.
             super::canrover_state::lock_device(&mut tx, mapping).await?;
             match proposed.ok_or(Denied)? {
-                kind @ (RecordDisposition::Accepted
+                kind @ (RecordDisposition::Batch
+                | RecordDisposition::Accepted
                 | RecordDisposition::AcceptedAlarm
                 | RecordDisposition::Reset(_)
                 | RecordDisposition::Dropped { .. }) => {
                     if !self.reserve(&mut tx, mapping).await? {
                         return Err(Denied);
                     }
-                    self.insert(&mut tx, mapping, topic, ring, kind).await?;
+                    let normalise = ring == Ring::Telemetry && plan.is_some();
+                    self.insert(&mut tx, candidate, ring, kind, normalise)
+                        .await?;
+                    if normalise {
+                        plan.ok_or(Denied)?
+                            .apply(&mut tx, mapping, self, kind)
+                            .await?;
+                    }
                 }
                 RecordDisposition::Quarantined(failure) => {
                     copy.insert(
@@ -299,33 +349,7 @@ impl BootPublication<'_> {
             }
         }
         let winner = self.winner(&mut tx, mapping, ring).await?;
-        let time = winner.time()?;
-        let first = verify(
-            &winner.topic,
-            &winner.payload,
-            winner.history,
-            &winner.stable,
-            time,
-        )
-        .ok_or(Denied)?;
-        if first.reason() != winner.reason
-            || first.accepted() != winner.history.is_some()
-            // The outer recovery topic cannot establish the original kind.
-            // Recheck the committed projection even for a conflicting retry.
-            || winner.device_alarm != winner.history.map(|_| first == RecordDisposition::AcceptedAlarm)
-            || winner.queue() != first.queue()
-            || (inserted
-                && (time != self.time
-                    || winner.topic != topic
-                    || winner.received != self.received.get()
-                    || winner.payload != self.payload
-                    || winner.history.is_some_and(|h| h != self.history)
-                    || winner
-                        .execution
-                        .is_some_and(|hash| hash != replay_fingerprint())))
-        {
-            return Err(Denied);
-        }
+        let first = winner.verify(self, candidate, inserted, verify)?;
         let stored = Some(RecordDisposition::Quarantined(PermanentFailure::Stored));
         let same = winner.stable == self.stable && (Some(first) == stored) == (proposed == stored);
         let outcome = if same {
@@ -356,88 +380,9 @@ impl BootPublication<'_> {
         ring: Ring,
     ) -> Result<Winner, MqttAuthorizationError> {
         let route = &mapping.route.route;
-        sqlx::query_as!(
+        sqlx::query_file_as!(
             Winner,
-            r#"
-            SELECT m.payload AS "payload!",
-                m.received_at_ms AS "received!",
-                e.history AS "history?",
-                e.device_alarm AS "device_alarm?",
-                e.report_ring AS "report_ring?",
-                e.drop_from AS "drop_from?",
-                e.drop_to AS "drop_to?",
-                e.drop_records AS "drop_records?",
-                e.drop_stuck AS "drop_stuck?",
-                e.clock_source AS "clock_source?",
-                e.source_ms AS "source_ms?",
-                e.clock_age_seconds AS "clock_age_seconds?",
-                e.anchor_m AS "anchor_m?",
-                e.anchor_t AS "anchor_t?",
-                e.published_at_ms AS "published_at_ms?",
-                e.execution_sha256 AS "execution?",
-                e.stable_bytes AS "stable!",
-                e.topic AS "topic!",
-                e.outcome AS "reason!"
-            FROM ingestion.canrover_events e
-                JOIN ingestion.accepted_messages m USING (tenant_id, message_id, device_asset_id)
-                JOIN ingestion.canrover_application_work w USING (tenant_id, message_id)
-            WHERE e.tenant_id = $1
-                AND e.message_id = $2
-                AND e.device_asset_id = $3
-                AND e.channel_id = $4
-                AND e.route_revision = $5
-                AND e.authority = $6
-                AND e.org = $7
-                AND e.did = $8
-                AND e.boot = $9
-                AND e.ring_sequence = $10
-                AND e.ring = $11
-                AND e.qos = 1
-                AND e.outcome = 'accepted'
-                AND e.execution_policy = 1
-                AND w.status = 'pending'
-                AND m.protocol_package_id = 'canrover.fms'
-                AND m.protocol_package_version = '1'
-            UNION ALL
-            SELECT q.payload,
-                q.received_at_ms,
-                NULL,
-                NULL,
-                NULL,
-                NULL,
-                NULL,
-                NULL,
-                NULL,
-                NULL,
-                NULL,
-                NULL,
-                NULL,
-                NULL,
-                NULL,
-                NULL,
-                q.stable_bytes,
-                q.topic,
-                q.reason
-            FROM ingestion.canrover_quarantine q
-                JOIN ingestion.canrover_operator_alerts a USING (tenant_id, delivery_id)
-            WHERE q.tenant_id = $1
-                AND q.first_message_id = $2
-                AND q.device_asset_id = $3
-                AND q.channel_id = $4
-                AND q.route_revision = $5
-                AND q.authority = $6
-                AND q.org = $7
-                AND q.did = $8
-                AND q.boot = $9
-                AND q.ring_sequence = $10
-                AND q.ring = $11
-                AND a.status = 'pending'
-                AND NOT EXISTS (
-                    SELECT 1
-                    FROM ingestion.accepted_messages
-                    WHERE tenant_id = $1
-                        AND message_id = $2)
-            "#,
+            "src/ingestion/canrover_winner.sql",
             route.tenant_id.as_str(),
             self.id.as_str(),
             route.device_asset_id.as_str(),
@@ -536,11 +481,13 @@ impl BootPublication<'_> {
     async fn insert(
         &self,
         db: &mut PgConnection,
-        mapping: &Mapping,
-        topic: &str,
+        candidate: &Candidate,
         ring: Ring,
         kind: RecordDisposition,
+        normalise: bool,
     ) -> Result<(), MqttAuthorizationError> {
+        let mapping = candidate.mapping();
+        let topic = candidate.topic();
         let route = &mapping.route.route;
         let queue = kind.queue();
         let time = self.time.ok_or(Denied)?;
@@ -573,12 +520,15 @@ impl BootPublication<'_> {
             time.age.map(i64::from),
             time.anchor.map(|(m, _)| i64::from(m)),
             time.anchor.map(|(_, t)| t),
-            time.published_ms
+            time.published_ms,
+            kind == RecordDisposition::Batch,
+            i16::from(candidate.qos()),
+            normalise.then_some(self.id.as_str())
         )
-        .execute(db)
+        .fetch_optional(db)
         .await
         .map_err(|_| Unavailable)?;
-        if written.rows_affected() != 1 {
+        if written.is_none() {
             return Err(Denied);
         }
         Ok(())
@@ -592,6 +542,8 @@ struct Winner {
     stable: Vec<u8>,
     received: i64,
     history: Option<bool>,
+    batch: Option<bool>,
+    qos: i16,
     device_alarm: Option<bool>,
     report_ring: Option<String>,
     drop_from: Option<i64>,
@@ -608,6 +560,46 @@ struct Winner {
 }
 
 impl Winner {
+    fn verify(
+        &self,
+        record: &BootPublication<'_>,
+        candidate: &Candidate,
+        inserted: bool,
+        verify: impl FnOnce(
+            &str,
+            &[u8],
+            Option<bool>,
+            &[u8],
+            Option<CanroverTime<'_>>,
+        ) -> Option<RecordDisposition>,
+    ) -> Result<RecordDisposition, MqttAuthorizationError> {
+        let time = self.time()?;
+        let first =
+            verify(&self.topic, &self.payload, self.history, &self.stable, time).ok_or(Denied)?;
+        if self.batch != self.history.map(|_| first == RecordDisposition::Batch)
+            || first.reason() != self.reason
+            || first.accepted() != self.history.is_some()
+            // The outer recovery topic cannot establish the original kind.
+            // Recheck the committed projection even for a conflicting retry.
+            || self.device_alarm != self.history.map(|_| first == RecordDisposition::AcceptedAlarm)
+            || self.queue() != first.queue()
+            || (inserted
+                && (time != record.time
+                    || self.qos != i16::from(candidate.qos())
+                    || self.topic != candidate.topic()
+                    || self.received != record.received.get()
+                    || self.payload != record.payload
+                    || self.history.is_some_and(|h| h != record.history)
+                    || self
+                        .execution
+                        .as_deref()
+                        .is_some_and(|hash| hash != replay_fingerprint())))
+        {
+            return Err(Denied);
+        }
+        Ok(first)
+    }
+
     // A successful key claim requires complete evidence on the fresh read.
     fn lookup_error(error: &sqlx::Error) -> MqttAuthorizationError {
         match error {
@@ -640,5 +632,20 @@ impl Winner {
             records: self.drop_records,
             stuck: self.drop_stuck,
         }
+    }
+}
+
+fn check_topic(topic: &str, ring: Ring) -> Result<(), MqttAuthorizationError> {
+    match ring {
+        _ if topic.ends_with("/recover") => Ok(()),
+        Ring::Event if topic.ends_with("/evt") || topic.ends_with("/alm") => Ok(()),
+        Ring::Telemetry
+            if topic.ends_with("/diag")
+                || topic.ends_with("/tlm/live")
+                || topic.ends_with("/tlm/hist") =>
+        {
+            Ok(())
+        }
+        _ => Err(Denied),
     }
 }

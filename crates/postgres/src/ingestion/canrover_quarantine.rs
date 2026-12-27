@@ -149,7 +149,8 @@ impl DamagedEvent<'_> {
                     ring_sequence,
                     stable_bytes,
                     message_id,
-                    ring)
+                    ring,
+                    qos)
                 VALUES (
                     $1,
                     $2,
@@ -166,7 +167,8 @@ impl DamagedEvent<'_> {
                     $13,
                     $14,
                     $15,
-                    $16)
+                    $16,
+                    $17)
             RETURNING *)
             INSERT INTO ingestion.canrover_operator_alerts (
                 tenant_id,
@@ -192,6 +194,7 @@ impl DamagedEvent<'_> {
                 AND stable_bytes IS NOT DISTINCT FROM $14
                 AND message_id IS NOT DISTINCT FROM $15
                 AND ring IS NOT DISTINCT FROM $16
+                AND qos = $17
             ",
             route.tenant_id.as_str(),
             route.device_asset_id.as_str(),
@@ -208,7 +211,8 @@ impl DamagedEvent<'_> {
             self.sequence.map(i64::from),
             self.stable,
             message_id,
-            ring.map(Ring::tag)
+            ring.map(Ring::tag),
+            i16::from(candidate.qos())
         )
         .execute(db)
         .await

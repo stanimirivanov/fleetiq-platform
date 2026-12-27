@@ -1,0 +1,143 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT m.payload,\n            m.received_at_ms,\n            e.topic,\n            e.history,\n            e.qos,\n            e.published_at_ms,\n            e.execution_sha256,\n            e.stable_bytes,\n            n.revision::text AS \"revision!\",\n            n.equipment::text AS \"equipment!\",\n            n.message_count,\n            n.context -> 'worker' -> 'turn' ->> 'consumed' AS \"consumed!\"\n        FROM ingestion.canrover_events e\n            JOIN ingestion.accepted_messages m USING (tenant_id, message_id)\n            JOIN ingestion.canrover_normalisations n USING (tenant_id, message_id)\n        WHERE e.tenant_id = 'tenant-a'\n            AND e.device_asset_id = 'device-a'\n            AND e.ring = 't'\n            AND e.boot = 1\n            AND e.ring_sequence = 1\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "payload",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "ingestion.accepted_messages",
+            "name": "payload"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "received_at_ms",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.accepted_messages",
+            "name": "received_at_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "topic",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_events",
+            "name": "topic"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "history",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_events",
+            "name": "history"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "qos",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_events",
+            "name": "qos"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "published_at_ms",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_events",
+            "name": "published_at_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "execution_sha256",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_events",
+            "name": "execution_sha256"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "stable_bytes",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_events",
+            "name": "stable_bytes"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "revision!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "equipment!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 10,
+        "name": "message_count",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_normalisations",
+            "name": "message_count"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "consumed!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      null,
+      null,
+      false,
+      null
+    ]
+  },
+  "hash": "e0872f4b1314199af9b438e9339ebf361104f62c4fb92f95c13038cde41df205"
+}

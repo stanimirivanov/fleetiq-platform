@@ -128,13 +128,13 @@ impl CanroverStateReader {
     }
 }
 
-struct Evidence<'a> {
+pub(super) struct Evidence<'a> {
     status: Option<(&'a RetainedReport, Status)>,
-    metadata: Option<CanroverMetadata>,
+    pub(super) metadata: Option<CanroverMetadata>,
 }
 
 impl<'a> Evidence<'a> {
-    fn load(
+    pub(super) fn load(
         profile: &BootProfile<'_>,
         heads: &'a CanroverSnapshots,
     ) -> Result<Self, MqttAuthorizationError> {
@@ -378,7 +378,7 @@ impl<E: BootTurn, S> Connection<'_, E, S> {
 }
 
 fn project_status<'a>(
-    records: super::Records,
+    records: super::Records<'_>,
     snapshot: &fleetiq_canrover::AlarmSnapshot<'a>,
 ) -> fleetiq_postgres::CanroverAlarmReport<'a> {
     let report = fleetiq_postgres::CanroverAlarmReport::new(
@@ -393,7 +393,7 @@ fn project_status<'a>(
     };
     match records {
         super::Records::Boot => report,
-        super::Records::Application => {
+        super::Records::Application | super::Records::Telemetry { .. } => {
             report.with_queues(window(snapshot.events()), window(snapshot.telemetry()))
         }
     }

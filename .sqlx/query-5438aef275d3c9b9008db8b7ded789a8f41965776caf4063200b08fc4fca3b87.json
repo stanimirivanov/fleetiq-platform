@@ -1,0 +1,173 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.payload AS \"payload!\",\n    m.received_at_ms AS \"received!\",\n    e.history AS \"history?\",\n    (e.requires_work IS NULL) AS \"batch?\",\n    e.qos AS \"qos!\",\n    e.device_alarm AS \"device_alarm?\",\n    e.report_ring AS \"report_ring?\",\n    e.drop_from AS \"drop_from?\",\n    e.drop_to AS \"drop_to?\",\n    e.drop_records AS \"drop_records?\",\n    e.drop_stuck AS \"drop_stuck?\",\n    e.clock_source AS \"clock_source?\",\n    e.source_ms AS \"source_ms?\",\n    e.clock_age_seconds AS \"clock_age_seconds?\",\n    e.anchor_m AS \"anchor_m?\",\n    e.anchor_t AS \"anchor_t?\",\n    e.published_at_ms AS \"published_at_ms?\",\n    e.execution_sha256 AS \"execution?\",\n    e.stable_bytes AS \"stable!\",\n    e.topic AS \"topic!\",\n    e.outcome AS \"reason!\"\nFROM ingestion.canrover_events e\n    JOIN ingestion.accepted_messages m USING (tenant_id, message_id, device_asset_id)\n    LEFT JOIN ingestion.canrover_application_work w USING (tenant_id, message_id)\n    LEFT JOIN ingestion.canrover_normalisations n USING (tenant_id, message_id)\nWHERE e.tenant_id = $1\n    AND e.message_id = $2\n    AND e.device_asset_id = $3\n    AND e.channel_id = $4\n    AND e.route_revision = $5\n    AND e.authority = $6\n    AND e.org = $7\n    AND e.did = $8\n    AND e.boot = $9\n    AND e.ring_sequence = $10\n    AND e.ring = $11\n    AND ((e.requires_work IS NULL\n            AND w.message_id IS NULL)\n        OR (e.requires_work\n            AND w.status = 'pending'))\n    AND (e.normalisation_id IS NULL\n        OR (n.message_count = (\n                SELECT count(*)\n                FROM ingestion.canrover_outbox o\n                WHERE o.tenant_id = e.tenant_id\n                    AND o.message_id = e.message_id)\n                AND (e.requires_work IS NULL) = (n.revision IS NOT NULL)))\n    AND e.outcome = 'accepted'\n    AND e.execution_policy = 1\n    AND m.protocol_package_id = 'canrover.fms'\n    AND m.protocol_package_version = '1'\nUNION ALL\nSELECT q.payload,\n    q.received_at_ms,\n    NULL,\n    NULL,\n    q.qos,\n    NULL,\n    NULL,\n    NULL,\n    NULL,\n    NULL,\n    NULL,\n    NULL,\n    NULL,\n    NULL,\n    NULL,\n    NULL,\n    NULL,\n    NULL,\n    q.stable_bytes,\n    q.topic,\n    q.reason\nFROM ingestion.canrover_quarantine q\n    JOIN ingestion.canrover_operator_alerts a USING (tenant_id, delivery_id)\nWHERE q.tenant_id = $1\n    AND q.first_message_id = $2\n    AND q.device_asset_id = $3\n    AND q.channel_id = $4\n    AND q.route_revision = $5\n    AND q.authority = $6\n    AND q.org = $7\n    AND q.did = $8\n    AND q.boot = $9\n    AND q.ring_sequence = $10\n    AND q.ring = $11\n    AND a.status = 'pending'\n    AND NOT EXISTS (\n        SELECT 1\n        FROM ingestion.accepted_messages\n        WHERE tenant_id = $1\n            AND message_id = $2)\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "payload!",
+        "type_info": "Bytea",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "received!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "history?",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "batch?",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "qos!",
+        "type_info": "Int2",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "device_alarm?",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "report_ring?",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "drop_from?",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "drop_to?",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "drop_records?",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 10,
+        "name": "drop_stuck?",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 11,
+        "name": "clock_source?",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 12,
+        "name": "source_ms?",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 13,
+        "name": "clock_age_seconds?",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 14,
+        "name": "anchor_m?",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 15,
+        "name": "anchor_t?",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 16,
+        "name": "published_at_ms?",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 17,
+        "name": "execution?",
+        "type_info": "Bytea",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 18,
+        "name": "stable!",
+        "type_info": "Bytea",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 19,
+        "name": "topic!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 20,
+        "name": "reason!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Int8",
+        "Text",
+        "Text",
+        "Text",
+        "Int8",
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "5438aef275d3c9b9008db8b7ded789a8f41965776caf4063200b08fc4fca3b87"
+}

@@ -81,6 +81,10 @@ impl Schedule {
         {
             return None;
         }
+        Self::restore(boot, template)
+    }
+
+    pub(crate) fn restore(boot: NonZeroU32, template: Template<'_>) -> Option<Self> {
         let mut entries = BTreeMap::new();
         for &(id, cadence) in template.entries {
             if indexes(id, false).is_empty()

@@ -224,7 +224,7 @@ impl CanroverSnapshots {
         Ok(PostgresCanroverCommit::new(tx))
     }
 
-    async fn latest(
+    pub(super) async fn latest(
         db: &mut PgConnection,
         mapping: &Mapping,
     ) -> Result<Self, MqttAuthorizationError> {

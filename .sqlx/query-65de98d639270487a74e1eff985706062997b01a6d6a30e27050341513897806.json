@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT o.body::text AS \"body!\"\n        FROM ingestion.canrover_outbox o\n            JOIN ingestion.canrover_normalisations n USING (tenant_id, message_id)\n        WHERE o.tenant_id = 'tenant-a'\n        ORDER BY n.turn_id,\n            o.ordinal\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "body!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "65de98d639270487a74e1eff985706062997b01a6d6a30e27050341513897806"
+}

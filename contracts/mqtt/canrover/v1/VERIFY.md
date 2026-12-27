@@ -349,3 +349,37 @@ cargo nextest run --locked --all-features -p fleetiq-server --profile ci -E 'tes
   with the native battery tests. The 1200-sample budget includes sparse losses.
   Stop for review on exhausted bounds or missing acquisition time. The
   evaluator alone never grants custody. Stop invoking it to roll back.
+
+## Telemetry custody
+
+Use a disposable migrated PostgreSQL 18.6 database and the pinned Rust
+toolchain on Linux. Follow [commissioning](../../../../docs/operations/protocol-route-commissioning.md#telemetry-custody).
+Run from the repository root with synthetic inputs only.
+
+```bash
+cargo nextest run --locked --profile ci -p fleetiq-server --lib canrover::tests::telemetry
+cargo build --locked --release -p fleetiq-protocol-wasm --bins --example componentize
+cargo build --locked --release --target wasm32-unknown-unknown -p fleetiq-canrover \
+  --features application-records,battery-catalogue --target-dir target/telemetry-guest
+export FLEETIQ_COMPAT_WORKERS="${CARGO_TARGET_DIR:-$PWD/target}/release"
+export FLEETIQ_BATTERY_COMPONENT="$PWD/target/battery.wasm"
+"$FLEETIQ_COMPAT_WORKERS/examples/componentize" \
+  target/telemetry-guest/wasm32-unknown-unknown/release/fleetiq_canrover.wasm \
+  "$FLEETIQ_BATTERY_COMPONENT"
+cargo test --locked -p fleetiq-server --lib admitted_worker_ -- --ignored
+```
+
+The subscriber tests interrupt the claim, raw append, first evidence,
+revision and state, each message kind and COMMIT. Observe an empty ledger
+on rollback. Cancel a blocked COMMIT and check its outcome before a fresh
+retry. Force the history delivery to wait on the live writer. Verify both
+first-copy orders, full comparison and per-copy authority.
+
+The two opt-in tests admit the component in the release child and use the
+real isolated live worker and database. Check a fresh process owner after
+a QoS 0 winner, the original alarm number on clear and one unknown-ID
+event. Check T1 through T4, normal recovery, both pinned clocks, exact
+decimals and an explicit source null. These tests end at the transport
+callback. The separate MQTT transport tests exercise receipt publication
+before subscriber PUBACK. No broker delivery of pending normaliser work
+or physical qualification is implied.

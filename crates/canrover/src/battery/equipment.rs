@@ -213,7 +213,7 @@ type Winners = BTreeMap<Position, Vec<u8>>;
 
 /// Synthetic equipment history for one tenant-owned commissioned device.
 pub struct Equipment<'a> {
-    profile: &'a BootProfile<'a>,
+    pub(crate) profile: &'a BootProfile<'a>,
     winners: Winners,
     reported: BTreeSet<CanId>,
     estimates: BTreeMap<NonZeroU32, u64>,

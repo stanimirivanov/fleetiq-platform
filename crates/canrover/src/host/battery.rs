@@ -7,7 +7,7 @@ use super::{
 use crate::battery::{self, Frame, Reading, Sample, Value};
 use fleetiq_protocol_sdk::{
     DecodedOutput, DecodedValue, ObservationQuality, UnitId, UnixTimeMillis,
-    live_wire::{LiveRequest, LiveResponse},
+    live_wire::{LiveRequest, LiveResponse, LiveTurn},
 };
 use std::num::NonZeroU32;
 
@@ -41,6 +41,19 @@ impl BatteryEvidence<'_> {
     /// Commissioned organisation and device, T, creating boot and sequence.
     pub fn identity(&self) -> EventIdentity<'_> {
         self.identity
+    }
+
+    /// Original time evidence, independent of publication and receipt.
+    /// # Errors
+    /// Denies inconsistent acquisition fields.
+    pub fn acquisition(&self) -> Result<(&str, i64, Option<u32>), Rejection> {
+        acquisition(self.stable.as_bytes())
+    }
+
+    /// Encode only after live `QoS` 1 custody has been confirmed.
+    pub fn accepted_receipt(&self) -> Vec<u8> {
+        self.identity
+            .receipt(super::ReceiptOutcome::Accepted, &self.stable)
     }
 
     /// Verified delivery class of this copy.
@@ -89,7 +102,82 @@ impl BatteryEvidence<'_> {
     }
 }
 
+fn acquisition(stable: &[u8]) -> Result<(&str, i64, Option<u32>), Rejection> {
+    let map = Map::parse(stable).ok_or(Format)?;
+    let quality = Map::parse(map.get("tq").ok_or(Format)?).ok_or(Format)?;
+    let base = map
+        .unsigned("t0")
+        .or_else(|| map.unsigned("m0"))
+        .ok_or(Format)?;
+    Ok((
+        quality.text("src").ok_or(Format)?,
+        i64::try_from(base).map_err(|_| Format)?,
+        quality.number("age"),
+    ))
+}
+
+impl super::BootRecord<'_> {
+    /// Original clock projection for an identified telemetry winner only.
+    #[must_use]
+    pub fn battery_time(&self) -> Option<(&str, i64, Option<u32>)> {
+        if self.content() != super::EventContent::Battery {
+            return None;
+        }
+        acquisition(self.stable().as_bytes()).ok()
+    }
+}
+
 impl BootProfile<'_> {
+    /// Verify a normal recovery wrapper and its exact isolated T input.
+    /// The approved pin supplies neither a history flag nor publication time.
+    /// # Errors
+    /// Rejects invalid wrapping, stored bytes and any substituted input.
+    pub fn validate_recovered_battery<'a>(
+        &'a self,
+        topic: &str,
+        wrapper: &[u8],
+        request: &'a LiveRequest,
+        response: LiveResponse,
+    ) -> Result<BatteryEvidence<'a>, Rejection> {
+        let super::BootEvidence::Identified(record) = self.normaliser_evidence(topic, wrapper)?
+        else {
+            return Err(Format);
+        };
+        if !topic.ends_with("/recover")
+            || record.content() != super::EventContent::Battery
+            || request.unread != record.stable().as_bytes()
+        {
+            return Err(Mismatch);
+        }
+        let turn = response.turn.ok_or(InvalidTurn)?;
+        self.verify_execution(request, response.execution, turn.consumed)?;
+        let map = Map::publication(&request.unread).ok_or(Format)?;
+        self.verify_samples(&request.unread, &map, TelemetryDelivery::Live, turn)
+    }
+
+    /// Check a decoded proposal for a demonstrably damaged publication.
+    /// No sample, original identity or receipt can escape this path.
+    /// # Errors
+    /// Denies intact publications or any unverifiable proposal.
+    pub fn discard_damaged_turn(
+        &self,
+        topic: &str,
+        request: &LiveRequest,
+        response: LiveResponse,
+    ) -> Result<(), Rejection> {
+        if !matches!(
+            self.normaliser_evidence(topic, &request.unread)?,
+            super::BootEvidence::Damaged { .. }
+        ) {
+            return Err(Mismatch);
+        }
+        let turn = response.turn.ok_or(InvalidTurn)?;
+        self.verify_request(topic, request, response.execution, turn.consumed)?;
+        let map = Map::publication(&request.unread).ok_or(Format)?;
+        let batch = battery::decode(&map).ok_or(Format)?;
+        verify_outputs(&batch, turn).map(drop)
+    }
+
     /// Verify a complete isolated telemetry turn against the unmodified host
     /// request. Call only with an authorized route and the admitted battery
     /// artifact digest. The host supplies the original `QoS` and retain flag.
@@ -106,9 +194,6 @@ impl BootProfile<'_> {
     ) -> Result<BatteryEvidence<'a>, Rejection> {
         let turn = response.turn.ok_or(InvalidTurn)?;
         self.verify_execution(request, response.execution, turn.consumed)?;
-        if turn.identity.is_some() || !turn.state.is_empty() || !turn.replies.is_empty() {
-            return Err(InvalidTurn);
-        }
         let map = Map::publication(&request.unread).ok_or(Format)?;
         let delivery = match (self.suffix(topic), qos, retained, map.get("h")) {
             (Some("tlm/live"), 1, false, None) => TelemetryDelivery::Live,
@@ -116,30 +201,23 @@ impl BootProfile<'_> {
             (Some("tlm/hist"), 1, false, Some([0xf5])) => TelemetryDelivery::History,
             _ => return Err(Mismatch),
         };
+        self.verify_samples(&request.unread, &map, delivery, turn)
+    }
+
+    fn verify_samples<'a>(
+        &'a self,
+        frame: &'a [u8],
+        map: &Map<'a>,
+        delivery: TelemetryDelivery,
+        turn: LiveTurn,
+    ) -> Result<BatteryEvidence<'a>, Rejection> {
         if map.text("org").is_some_and(|org| org != self.org)
             || map.text("did").is_some_and(|did| did != self.did)
         {
             return Err(Mismatch);
         }
-        let batch = battery::decode(&map).ok_or(Format)?;
-        let mut proposed = turn.outputs.into_iter();
-        let mut observations = Vec::new();
-        for sample in &batch.samples {
-            let Some(value) = sample.reading.value() else {
-                continue;
-            };
-            let output = proposed
-                .next()
-                .ok_or(InvalidTurn)?
-                .into_output()
-                .map_err(|_| InvalidTurn)?;
-            let frame = batch.frames.get(sample.frame).ok_or(InvalidTurn)?;
-            verify_output(&output, sample, value, frame.recorded_at_ms)?;
-            observations.push(output);
-        }
-        if proposed.next().is_some() {
-            return Err(InvalidTurn);
-        }
+        let batch = battery::decode(map).ok_or(Format)?;
+        let observations = verify_outputs(&batch, turn)?;
         Ok(BatteryEvidence {
             identity: EventIdentity {
                 org: self.org,
@@ -150,14 +228,42 @@ impl BootProfile<'_> {
             },
             delivery,
             artifact: self.artifact_sha256,
-            publication: &request.unread,
-            stable: StableBytes::from_map(&map)?,
+            publication: frame,
+            stable: StableBytes::from_map(map)?,
             monotonic_ms: map.number("m0"),
             position: map.get("pos"),
             batch,
             observations,
         })
     }
+}
+
+fn verify_outputs(
+    batch: &battery::Batch<'_>,
+    turn: LiveTurn,
+) -> Result<Vec<DecodedOutput>, Rejection> {
+    if turn.identity.is_some() || !turn.state.is_empty() || !turn.replies.is_empty() {
+        return Err(InvalidTurn);
+    }
+    let mut proposed = turn.outputs.into_iter();
+    let mut observations = Vec::new();
+    for sample in &batch.samples {
+        let Some(value) = sample.reading.value() else {
+            continue;
+        };
+        let output = proposed
+            .next()
+            .ok_or(InvalidTurn)?
+            .into_output()
+            .map_err(|_| InvalidTurn)?;
+        let frame = batch.frames.get(sample.frame).ok_or(InvalidTurn)?;
+        verify_output(&output, sample, value, frame.recorded_at_ms)?;
+        observations.push(output);
+    }
+    if proposed.next().is_some() {
+        return Err(InvalidTurn);
+    }
+    Ok(observations)
 }
 
 fn verify_output(
@@ -186,4 +292,77 @@ fn verify_output(
         return Err(InvalidTurn);
     }
     Ok(())
+}
+
+use battery::equipment::{Clock, Equipment, Schedule, Template};
+
+impl Equipment<'_> {
+    /// Restore one previously committed T decision on a private timeline.
+    /// The caller must supply the original admitted evidence in commit order,
+    /// including the actual first clock and matched schedule. This historical
+    /// path cannot produce a live proof, a receipt or pending work.
+    /// # Errors
+    /// Rejects inconsistent inputs, incompatible execution and exhausted state.
+    pub fn restore(
+        &mut self,
+        topic: &str,
+        publication: &[u8],
+        qos: u8,
+        response: LiveResponse,
+        clock: Option<Clock>,
+        template: Option<Template<'_>>,
+    ) -> Result<(), Rejection> {
+        let profile = self.profile;
+        let super::BootEvidence::Identified(record) =
+            profile.normaliser_evidence(topic, publication)?
+        else {
+            return Err(Format);
+        };
+        let turn = response.turn.ok_or(InvalidTurn)?;
+        let frame = if topic.ends_with("/recover") {
+            record.stable().as_bytes()
+        } else {
+            publication
+        };
+        if response.execution != fleetiq_protocol_sdk::replay_wire::replay_fingerprint()
+            || turn.consumed != frame.len()
+            || record.identity().queue_ring() != QueueRing::Telemetry
+        {
+            return Err(InvalidTurn);
+        }
+        let _historical = match (record.content(), clock) {
+            (super::EventContent::Battery, Some(clock)) => {
+                let delivery = match (qos, record.history()) {
+                    (0, false) if topic.ends_with("/tlm/live") => TelemetryDelivery::LiveCopy,
+                    (1, false) => TelemetryDelivery::Live,
+                    (1, true) => TelemetryDelivery::History,
+                    _ => return Err(Mismatch),
+                };
+                let map = Map::publication(frame).ok_or(Format)?;
+                let batch = profile.verify_samples(frame, &map, delivery, turn)?;
+                let schedule = template
+                    .map(|t| Schedule::restore(batch.identity().boot(), t).ok_or(Format))
+                    .transpose()?;
+                self.apply(&batch, clock, schedule.as_ref())
+            }
+            (super::EventContent::Application, None)
+                if qos == 1
+                    && template.is_none()
+                    && turn.identity.is_none()
+                    && turn.outputs.is_empty()
+                    && turn.replies.is_empty()
+                    && turn.state.is_empty() =>
+            {
+                self.include_diagnostic(&super::BootEvent {
+                    identity: record.identity(),
+                    history: record.history(),
+                    publication,
+                    stable: StableBytes(record.stable().as_bytes().to_vec()),
+                })
+            }
+            _ => return Err(Mismatch),
+        }
+        .map_err(|_| Format)?;
+        Ok(())
+    }
 }
