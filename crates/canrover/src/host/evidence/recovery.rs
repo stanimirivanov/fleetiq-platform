@@ -203,12 +203,19 @@ impl EventIdentity<'_> {
                     return Err(Damage::Identity);
                 }
             }
-            (QueueRing::Event, Some("alm")) => {
-                if (map.get("src").is_some() && map.text("src") != Some("dev"))
-                    || (map.get("by").is_some() && map.text("by") != Some("device"))
+            (QueueRing::Event, Some("alm")) => check_alarm_authority(&map)?,
+            (QueueRing::Event, None) if map.get("mt").is_none() => {
+                // In deterministic CBOR, by precedes mt. A readable publisher
+                // or known alarm key still identifies alarm authority.
+                if map.get("by").is_some()
+                    || map
+                        .text("k")
+                        .and_then(crate::state::alarm_severity)
+                        .is_some()
                 {
-                    return Err(Damage::Identity);
+                    check_alarm_authority(&map)?;
                 }
+                return Ok(EventContent::Unreadable);
             }
             (QueueRing::Telemetry, Some("tlm" | "diag")) => {}
             (_, None) if map.get("mt").is_none() => return Ok(EventContent::Unreadable),
@@ -227,4 +234,13 @@ impl EventIdentity<'_> {
             _ => Ok(EventContent::Other),
         }
     }
+}
+
+fn check_alarm_authority(map: &Map<'_>) -> Result<(), Damage> {
+    if (map.get("src").is_some() && map.text("src") != Some("dev"))
+        || (map.get("by").is_some() && map.text("by") != Some("device"))
+    {
+        return Err(Damage::Identity);
+    }
+    Ok(())
 }

@@ -464,7 +464,20 @@ async fn equipment_authority_and_guest_rejection_cannot_claim_a_device_alarm(poo
     let version = partial.windows(3).position(|k| k == b"bpv").unwrap();
     partial.drain(version..version + 6);
     partial[0] -= 1;
+    let kind = equip.windows(3).position(|k| k == b"bmt").unwrap();
+    let mut no_kind = equip.clone();
+    no_kind.drain(kind..kind + 7);
+    no_kind[0] -= 1;
+    let mut wrong_slot = no_kind.clone();
+    let by = wrong_slot.windows(3).position(|k| k == b"bby").unwrap();
+    wrong_slot.drain(by..by + 9);
+    wrong_slot[0] -= 1;
+    let src = wrong_slot.windows(4).position(|k| k == b"cdev").unwrap();
+    wrong_slot.splice(src..src + 4, *b"ba1");
     for (topic, bytes) in [
+        (RECOVER, wrap_activation(&wrong_slot)),
+        (RECOVER, wrap_activation(&equip[..kind])),
+        (RECOVER, wrap_activation(&no_kind)),
         (RECOVER, wrap_activation(&partial)),
         (RECOVER, wrap_activation(&reserved[..reserved.len() - 1])),
         (ALARM, reserved.clone()),
