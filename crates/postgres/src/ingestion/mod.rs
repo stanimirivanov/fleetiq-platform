@@ -1,6 +1,8 @@
 //! PostgreSQL adapters for the ingestion capability.
 
 mod accepted_message_log;
+mod canrover_boot;
+pub use canrover_boot::BootPublication;
 mod decoded_observation_log;
 mod protocol_package_catalog;
 

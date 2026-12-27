@@ -225,7 +225,7 @@ cancel an operation already started under valid authority.
 
 Run `cargo test --locked -p fleetiq-postgres --test replay canrover` on a
 disposable migrated database. The suite uses a fixture admission and controlled
-transaction writes. It exercises route authority independently of the future
+transaction writes. It exercises route authority independently of the
 decoder, subscriber and event store.
 
 For a separate broker check use the [pinned disposable lab](../../harness/mqtt/README.md#run-the-trial)
@@ -238,3 +238,45 @@ connection. Require MQTT 5 denial (0x87) and no receipt before the device's
 PINGRESP. Check actual delivery as well as SUBACK. The lab's static ACL can
 accept a subscription while denying delivery. This probe cannot establish
 exact subscription admission, restored queue safety or transport qualification.
+
+### Boot acceptance
+
+Use the Linux `fleetiq_server::CanroverSubscriber` library only in the
+isolated synthetic lab. It adds no command, automatic listener or fallback.
+It supports only non-retained QoS 1 `evt` with a valid `device.boot`.
+Isolate this input for the drill. Other deliveries, including retained
+state, stop this handler without settlement. Keep the original journal.
+Quarantine, state processing and application consumption remain separate.
+
+1. Fence writers. Drain pending TCP and gateway replay with the old matching
+   image and ledger before migration. The server's new internal dependency
+   changes the locked worker fingerprint even with this profile disabled.
+   Follow [replay compatibility](protocol-replay.md#upgrades-and-compatibility).
+2. Apply the complete chain through 0062 with the migration owner. Give the
+   test subscriber the commissioning reads and row locks above, schema check
+   and artifact reads, plus SELECT and INSERT on `ingestion.accepted_messages`,
+   `ingestion.canrover_events` and `ingestion.canrover_application_work`.
+   No ledger mutation, DDL, history updates or deletes belong to this role.
+3. Use a matching server and sibling live worker. Admit `canrover.fms`
+   version `1` for `identity-v1` policy 1 and pin the resulting route.
+   Call `open` with the private transport configuration, independently
+   verified subscriber identity, mapping, retired DIDs and database options.
+   Verify the endpoint and certificate belong to that broker and principal.
+   Retain one owner and its private checkpoint directory across reconnects.
+4. Call `serve` once per connection with fresh audited broker grants.
+   On unavailability retry with bounded backoff and unchanged ownership.
+   Reconcile other failures offline. Never replay a checkpointed receipt
+   automatically. After response loss confirm a newly authorized delivery.
+   A changed top-level `tp` or `h` preserves the first outcome. A stable
+   difference, missing evidence or stale route withholds both responses.
+5. On rollback fence both directions and retire the assignment as above.
+   Preserve journals, checkpoints, raw bytes, event evidence and pending
+   work. Use a forward repair or isolated compatible restore. Never edit
+   execution fingerprints or run a prior binary against a newer ledger.
+
+Run `cargo test --locked -p fleetiq-server --lib mqtt_ingestion::canrover`
+against disposable PostgreSQL 18.6. The callback suite controls the empty
+child result and verifies real transaction races and receipt eligibility.
+Pair it with the [guest suite](../../contracts/mqtt/canrover/v1/VERIFY.md#isolated-boot-event)
+and [transport drill](../../harness/mqtt/README.md#run-the-isolated-canrover-transport-drill).
+Those checks cover separate boundaries. They do not qualify a physical sender.

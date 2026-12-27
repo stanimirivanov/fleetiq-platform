@@ -3,6 +3,8 @@ mod config;
 pub(crate) mod executor;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+pub(crate) use tests::seed_guest;
 mod transport;
 pub use config::TcpIngestionConfig;
 use fleetiq_ingestion::ProtocolRoutingService;

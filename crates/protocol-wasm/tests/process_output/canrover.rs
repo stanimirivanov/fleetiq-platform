@@ -418,3 +418,32 @@ fn the_creating_boot_starts_at_one_and_the_ring_sequence_can_start_at_zero() {
     assert_eq!(result.status.code(), Some(2));
     assert!(result.stdout.is_empty() && result.stderr.is_empty());
 }
+
+#[test]
+fn boot_receipt_and_first_publication_comparison_use_the_event_ring() {
+    let artifact = build();
+    let profile = profile(&artifact);
+    let frame = hex(&boot_vector()["publish_cbor_hex"]);
+    let mut retry = replace(&frame, b"ak", b"ah\xf5ak");
+    retry[0] = 0xac;
+    let retry = replace(&retry, b"\x66\xf8", b"\x66\xf9");
+    let request = request(&artifact, &retry);
+    let event = profile
+        .validate_live(
+            EVENT,
+            &request,
+            serde_json::from_value(live(&request)).unwrap(),
+        )
+        .unwrap();
+    assert!(event.matches_original(&frame, false));
+    assert!(!event.matches_original(&frame, true));
+    assert!(!event.matches_original(&replace(&frame, b"1.2.0", b"1.2.1"), false));
+    assert!(!event.matches_original(&replace(&frame, b"btp\x1b", b"btp\x00"), false));
+    // Deterministic map with one E1-boot entry and its published binary digest.
+    assert_eq!(
+        event.accepted_receipt(),
+        hex(&json!(
+            "a3626d746361636b6270768201006461636b738185616519019c190469686163636570746564505becc32e691fe8edfcb53cc772ad56d8"
+        ))
+    );
+}

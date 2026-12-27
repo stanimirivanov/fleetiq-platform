@@ -1389,6 +1389,7 @@ dependencies = [
  "fleetiq-access",
  "fleetiq-analytics",
  "fleetiq-archive",
+ "fleetiq-canrover",
  "fleetiq-domain",
  "fleetiq-history",
  "fleetiq-identity",

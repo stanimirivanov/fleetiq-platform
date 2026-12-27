@@ -47,6 +47,11 @@ impl fmt::Debug for Candidate {
 }
 
 impl Candidate {
+    /// Exact authorized delivery topic, independent of payload claims.
+    pub fn topic(&self) -> &str {
+        &self.topic
+    }
+
     /// Original assignment. Cloning the mapping grants no authority.
     pub fn mapping(&self) -> &Mapping {
         &self.entry.mapping
@@ -321,4 +326,41 @@ impl Commissioning {
             topic,
         })
     }
+}
+
+/// Caller-assigned v1 identity for an authorized boot on ring E. A changed
+/// publication time, route revision or arrival must still compete for this ID.
+///
+/// # Errors
+/// Rejects unrepresentable field lengths or message identifiers.
+pub fn boot_message_id(
+    tenant: &fleetiq_domain::TenantId,
+    device: &fleetiq_domain::AssetId,
+    org: &str,
+    did: &str,
+    boot: std::num::NonZeroU32,
+    sequence: u32,
+) -> Result<fleetiq_telemetry::AcceptedMessageId, crate::InvalidReplay> {
+    use crate::InvalidReplay;
+    use sha2::{Digest, Sha256};
+    use std::fmt::Write;
+
+    let mut hash = Sha256::new();
+    hash.update(b"fleetiq/canrover/record/v1\0");
+    for field in [tenant.as_str(), device.as_str(), org, did] {
+        hash.update(
+            u32::try_from(field.len())
+                .map_err(|_| InvalidReplay)?
+                .to_be_bytes(),
+        );
+        hash.update(field.as_bytes());
+    }
+    hash.update(b"e");
+    hash.update(boot.get().to_be_bytes());
+    hash.update(sequence.to_be_bytes());
+    let mut id = String::from("canrover.v1.");
+    for byte in hash.finalize() {
+        write!(id, "{byte:02x}").map_err(|_| InvalidReplay)?;
+    }
+    fleetiq_telemetry::AcceptedMessageId::new(id).map_err(|_| InvalidReplay)
 }
