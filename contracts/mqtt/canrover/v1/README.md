@@ -35,6 +35,14 @@ point 2 and preserves point 5's telemetry transaction. The [server guide §3][gu
 retains commit → receipt → subscriber PUBACK. Schema validation alone cannot
 establish deterministic encoding, unique identities, authorization or commit.
 
+The draft [§4.3.1][base-envelope] requires `tp` when the clock is valid.
+The merged [§4.3.1][merged-envelope] explicitly excludes `ack` and `recover`.
+This clarifies the existing profile rule to omit outer `tp` on both envelopes,
+even when the clock is valid. For ordinary queued publications, `tp` is still
+required when the clock is valid. The separate
+[stable-byte rule](#original-identity-and-bytes) removes only the top-level
+`tp` and `h` pairs from the publication's digest input.
+
 The [merged specification][merged-spec] changes recovery behavior. See
 [the review table](#changes-requiring-review). Those differences are **not
 adopted by this pin**. Upstream explicitly warns that released firmware still
@@ -337,6 +345,7 @@ QoS 0 copy.
 
 ## Changes requiring review
 
+The §4.3.1 envelope clarification above is already reflected in this profile.
 Compare merged §§4.3.9–10, 4.8.6–7 and 4.9 with the baseline above before
 changing [simulator #113](https://github.com/stanimirivanov/fleetiq-simulator/issues/113)
 or [#114](https://github.com/stanimirivanov/fleetiq-simulator/issues/114).
@@ -379,11 +388,13 @@ uncertain commits and reauthorizing routes. Never drain into another profile
 or fall back to deletion on PUBACK.
 
 [base-spec]: https://github.com/dannypm/CANRover/blob/cd8a61068cdb5c573c13933947fbb4cfdf6633b9/docs/protocol/04-protocol-spec.md
+[base-envelope]: https://github.com/dannypm/CANRover/blob/cd8a61068cdb5c573c13933947fbb4cfdf6633b9/docs/protocol/04-protocol-spec.md#L150
 [base-adr]: https://github.com/dannypm/CANRover/blob/cd8a61068cdb5c573c13933947fbb4cfdf6633b9/docs/decision/protocol-design/0024-server-receipts.md
 [base-vectors]: https://github.com/dannypm/CANRover/tree/cd8a61068cdb5c573c13933947fbb4cfdf6633b9/tests/vectors/protocol
 [diff]: https://github.com/dannypm/CANRover/compare/cd8a61068cdb5c573c13933947fbb4cfdf6633b9...22472fe39fb467040ba3cb5a000357f56711dca2
 [merged-vectors]: https://github.com/dannypm/CANRover/tree/22472fe39fb467040ba3cb5a000357f56711dca2/tests/vectors/protocol
 [merged-spec]: https://github.com/dannypm/CANRover/blob/22472fe39fb467040ba3cb5a000357f56711dca2/docs/protocol/04-protocol-spec.md
+[merged-envelope]: https://github.com/dannypm/CANRover/blob/22472fe39fb467040ba3cb5a000357f56711dca2/docs/protocol/04-protocol-spec.md#L150
 [merged-adr]: https://github.com/dannypm/CANRover/blob/22472fe39fb467040ba3cb5a000357f56711dca2/docs/decision/protocol-design/0024-server-receipts.md
 [stream]: https://github.com/dannypm/CANRover/blob/22472fe39fb467040ba3cb5a000357f56711dca2/docs/decision/protocol-design/0022-decoded-stream-for-the-fms.md
 [schema]: https://github.com/dannypm/CANRover/blob/22472fe39fb467040ba3cb5a000357f56711dca2/docs/protocol/schemas/fms-v1.schema.json
