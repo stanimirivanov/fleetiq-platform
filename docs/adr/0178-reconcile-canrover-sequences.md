@@ -29,7 +29,9 @@ serializes first terminal writes and checks on the same tenant and device
 lock. Claim the record key before taking this lock. Read after waiting at
 READ COMMITTED. Append each eligible status and both decisions atomically
 under the existing route fence. Scope progress by tenant, registered
-device, org, DID and ring. Begin at the first eligible oldest. A higher
+device, org, DID and ring. Begin at the first eligible oldest. Exclude
+receipts and drops from before the latest applicable reset even when
+that reset preceded the first eligible report. A higher
 creating boot with an accepted queue.reset starts its named ring at zero.
 Use the latest such boot as a lower bound on evidence even when its
 birth preceded the reset event. When statuses precede a delayed reset,
@@ -49,7 +51,9 @@ writes nor which positions were stuck.
 
 Store disjoint intervals with the checkpoint. Bound the aggregate to
 4,096 coverage entries and the result to 64 missing intervals. Order
-by both endpoints to break ties between growing ranges. Resume any remainder
+by both endpoints to break ties between growing ranges. After a delayed
+reset take at most 64 earlier loss decisions before expanding intervals.
+Stop at the last selected start on a full page. Resume any remainder
 at the next eligible observation and recheck intervening arrivals. A
 nonempty result is one immutable data.lost event with inclusive endpoints
 and a stable tenant, status and ring key. It carries no device receipt,

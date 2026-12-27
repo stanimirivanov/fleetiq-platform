@@ -57,6 +57,28 @@ def heartbeat(peer, up, oldest):
     no_receipt(peer[0])
 
 
+def inspect_views(db):
+    # A disposable, non-login role checks the three views without raw
+    # custody or checkpoint access. Disconnect also rolls the role back.
+    role = "reader_" + uuid.uuid4().hex
+    rows = sql(db, f"""BEGIN;
+        CREATE ROLE {role} NOLOGIN;
+        GRANT USAGE ON SCHEMA ingestion TO {role};
+        GRANT SELECT ON ingestion.canrover_loss_events, ingestion.canrover_drop_reports,
+            ingestion.canrover_drop_ranges TO {role};
+        SET LOCAL ROLE {role};
+        SELECT has_table_privilege('ingestion.canrover_events', 'SELECT'),
+            has_table_privilege('ingestion.canrover_sequence_checks', 'SELECT');
+        {LOST};
+        SELECT ring, epoch_boot, records, stuck FROM ingestion.canrover_drop_reports
+            WHERE tenant_id = 'tenant-a' AND device_asset_id = 'asset-01';
+        SELECT ring, epoch_boot, outstanding, confirmed FROM ingestion.canrover_drop_ranges
+            WHERE tenant_id = 'tenant-a' AND device_asset_id = 'asset-01';
+        ROLLBACK;""")
+    require(rows.splitlines() == ["f|f", EXPECTED, "t|0|2|1", "t|0|{}|{[0,3)}"],
+            "restricted reader sees only the expected evidence")
+
+
 def exercise(lab, workers, host, binaries, db, url, version, level):
     for source in (binaries / "examples/boot_subscriber", binaries / "fleetiq-protocol-live"):
         shutil.copy(source, workers / source.name)
@@ -95,6 +117,12 @@ def exercise(lab, workers, host, binaries, db, url, version, level):
                         heartbeat(peer, 5, 1132)
                     until(restored, CHECKS, str(generation + 1))
                     require(sql(restored, LOST) == EXPECTED, "one exact loss event after restore")
+                    if generation == 3:
+                        drop = dict(pv=[1, 0], mt="evt", b=412, sq=1132, m=2000,
+                                    tq={"src": "none"}, k="queue.dropped", src="dev", sev=2,
+                                    d={"ring": "t", "from": 0, "to": 2, "recs": 2, "stuck": 1})
+                        deliver(peer, restored, version, drop, 2)
+                        inspect_views(restored)
 
 
 def main():

@@ -481,7 +481,8 @@ constraint scan and new event and quarantine indexes. Use a fresh synthetic
 device asset, DID and catalogue with the matching application guest,
 subscriber and live worker. Older reports lack queue projections. Keep
 the existing broker ACL. Grant the trusted subscriber SELECT and INSERT on
-`ingestion.canrover_sequence_checks` alongside the existing event,
+`ingestion.canrover_sequence_checks` and SELECT on
+`ingestion.canrover_ring_resets` alongside the existing event,
 quarantine and snapshot permissions. Keep the application role unchanged.
 
 Run `serve_application`. Expect two checks for each ordered non-Will
@@ -493,8 +494,9 @@ device asset, org, DID, ring and `epoch_boot`. Numbers at or above
 or missing checks before relying on completeness. Continue eligible
 reports to drain a backlog. Never advance the checkpoint manually.
 
-Permit only trusted tenant-filtering readers to inspect the following
-views. Limit historical inspection to one assignment and epoch.
+Grant trusted tenant-filtering readers schema usage and SELECT on only
+the following three views. Limit historical inspection to one assignment
+and epoch. Keep the underlying tables and intermediate views private.
 
 - `ingestion.canrover_drop_ranges` distinguishes outstanding status
   coverage and accepted final coverage as half-open ranges. A missing

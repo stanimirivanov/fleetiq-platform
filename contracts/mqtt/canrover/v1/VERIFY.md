@@ -223,10 +223,12 @@ For each MQTT version, check the exact E1129 receipt before backup and
 the E1130 event and E1131 alarm receipts afterwards. Verify that only
 E1129 survives restore. Expect no loss after the first eligible status
 with oldest 1132, one inclusive E1130–1131 event after the next, and
-the same single event after subscriber restart. Require both cleanup
+the same single event after subscriber restart. A final drop report
+exercises a temporary non-login reader with access to only the three
+inspection views. The drill rolls back that role. Require both cleanup
 messages and exit zero. The [subscriber tests](../../../../crates/server/src/mqtt_ingestion/canrover/tests/sequences.rs)
 also cover interleaved diagnostics, terminal quarantine, late records,
-unverifiable damage, growing and overlapping drops, higher-boot reset,
-fragmentation, tenant isolation and transaction failure. Follow the
+unverifiable damage, growing and overlapping drops, early and delayed
+resets, fragmentation, tenant isolation and transaction failure. Follow the
 [commissioning guide](../../../../docs/operations/protocol-route-commissioning.md#sequence-reconciliation)
 for operating limits.

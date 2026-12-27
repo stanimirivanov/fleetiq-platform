@@ -647,3 +647,94 @@ async fn database_rejects_impossible_queue_projections_before_settlement(pool: P
     );
     assert_eq!(losses(&pool).await, []);
 }
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn reset_before_tracking_excludes_older_receipts_but_preserves_the_initial_floor(
+    pool: PgPool,
+) {
+    let (mapping, policy) = provision(&pool).await;
+    let mut host = Commissioning::new("lab".into(), vec![]).unwrap();
+    let mut live = application_connection(&pool, &mut host, &mapping, &policy).await;
+    live.commit(status(&report(411, 1, EMPTY, EMPTY)))
+        .await
+        .unwrap();
+    // Old T7 and the old final range cannot explain reused T7–9.
+    let diag =
+        b"\xa7ab\x19\x01\x9bam\x19\x04\x00bmtddiagbpv\x82\x01\x00bsq\x07btq\xa1csrcdnonebup\x01";
+    let mut prior = DROP.to_vec();
+    prior[5] = 0x9b;
+    for (topic, bytes) in [
+        ("fms/v1/demo/dev/CR1-000017/diag", &diag[..]),
+        (EVENT, prior.as_slice()),
+        (EVENT, RESET),
+    ] {
+        let receipt = live
+            .commit(Delivery {
+                topic,
+                ..delivery(bytes, 110)
+            })
+            .await
+            .unwrap()
+            .1
+            .unwrap();
+        assert!(receipt.windows(8).any(|s| s == b"accepted"));
+    }
+    let initial = b"\x82\x07\x0a";
+    let moved = b"\x82\x0a\x0a";
+    for (up, t) in [(1, initial), (2, moved)] {
+        live.commit(status(&report(412, up, EMPTY, t)))
+            .await
+            .unwrap();
+        assert_eq!(losses(&pool).await, []);
+    }
+    live.commit(status(&report(412, 3, EMPTY, moved)))
+        .await
+        .unwrap();
+    assert_eq!(
+        losses(&pool).await,
+        [("t".into(), serde_json::json!([[7, 9]]))]
+    );
+}
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn delayed_reset_pages_prior_decisions_before_expanding_their_intervals(pool: PgPool) {
+    let (mapping, policy) = provision(&pool).await;
+    let mut host = Commissioning::new("lab".into(), vec![]).unwrap();
+    let mut live = application_connection(&pool, &mut host, &mapping, &policy).await;
+    let window = |n| [0x82, 0x18, n, 0x18, n];
+    for up in [1, 2] {
+        live.commit(status(&report(411, up, EMPTY, &window(24))))
+            .await
+            .unwrap();
+    }
+    for n in 25..=90 {
+        live.commit(status(&report(412, 1, EMPTY, &window(n))))
+            .await
+            .unwrap();
+    }
+    live.commit(status(&report(412, 2, EMPTY, &window(90))))
+        .await
+        .unwrap();
+    let mut expected: Vec<_> = (24..90)
+        .map(|n| ("t".into(), serde_json::json!([[n, n]])))
+        .collect();
+    assert_eq!(losses(&pool).await, expected);
+    let receipt = live.commit(delivery(RESET, 120)).await.unwrap().1.unwrap();
+    assert!(receipt.windows(8).any(|s| s == b"accepted"));
+    for up in [3, 4] {
+        live.commit(status(&report(412, up, EMPTY, &window(92))))
+            .await
+            .unwrap();
+    }
+    // The first 64 prior decisions explain T24–87. Do not settle
+    // through the next two decisions until they have been inspected.
+    expected.push(("t".into(), serde_json::json!([[0, 23]])));
+    assert_eq!(losses(&pool).await, expected);
+    expected.push(("t".into(), serde_json::json!([[90, 91]])));
+    for up in [5, 6] {
+        live.commit(status(&report(412, up, EMPTY, &window(92))))
+            .await
+            .unwrap();
+        assert_eq!(losses(&pool).await, expected);
+    }
+}

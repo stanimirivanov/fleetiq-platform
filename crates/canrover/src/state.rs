@@ -344,7 +344,9 @@ impl QueueWindow {
         self.oldest > old.oldest
             || match (self.drops, old.drops) {
                 (Some(_), None) => true,
-                (Some((a, b)), Some((x, y))) => a <= x && b >= y && (a, b) != (x, y),
+                (Some((start, end)), Some((old_start, old_end))) => {
+                    start <= old_start && end >= old_end && (start, end) != (old_start, old_end)
+                }
                 _ => false,
             }
     }
