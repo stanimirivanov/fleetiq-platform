@@ -1,0 +1,109 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO ingestion.canrover_sequence_checks (\n            tenant_id,\n            evidence_id,\n            ring,\n            oldest,\n            next_sequence,\n            drop_from,\n            drop_to)\n        VALUES\n            (\n                $1,\n                $2,\n                'e',\n                $3,\n                $4,\n                $5,\n                $6),\n            (\n                $1,\n                $2,\n                't',\n                $7,\n                $8,\n                $9,\n                $10)\n        RETURNING tenant_id,\n            evidence_id,\n            ring,\n            oldest,\n            next_sequence,\n            drop_from,\n            drop_to\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "tenant_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_sequence_checks",
+            "name": "tenant_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "evidence_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_sequence_checks",
+            "name": "evidence_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "ring",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_sequence_checks",
+            "name": "ring"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "oldest",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_sequence_checks",
+            "name": "oldest"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "next_sequence",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_sequence_checks",
+            "name": "next_sequence"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "drop_from",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_sequence_checks",
+            "name": "drop_from"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "drop_to",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_sequence_checks",
+            "name": "drop_to"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "27e8ee8d69f4700c1c79a764eda7a6a4f9e857b48187c0c72bfd6d7d4652300d"
+}

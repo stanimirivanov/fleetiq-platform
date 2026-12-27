@@ -418,6 +418,13 @@ async fn check_sequences(
                 $8,
                 $9,
                 $10)
+        RETURNING tenant_id,
+            evidence_id,
+            ring,
+            oldest,
+            next_sequence,
+            drop_from,
+            drop_to
         ",
         tenant,
         evidence_id,
@@ -430,10 +437,31 @@ async fn check_sequences(
         windows.telemetry.drops.map(|(start, _)| i64::from(start)),
         windows.telemetry.drops.map(|(_, end)| i64::from(end)),
     )
-    .execute(db)
+    .fetch_all(db)
     .await
     .map_err(|_| Unavailable)?;
-    (rows.rows_affected() == 2).then_some(()).ok_or(Denied)
+    // The primary key guarantees distinct rings for this status.
+    // Check the returned projection before allowing either to settle.
+    if rows.len() != 2 {
+        return Err(Denied);
+    }
+    for row in rows {
+        let expected = match row.ring.as_str() {
+            "e" => &windows.events,
+            "t" => &windows.telemetry,
+            _ => return Err(Denied),
+        };
+        if row.tenant_id != tenant
+            || row.evidence_id != evidence_id
+            || row.oldest != i64::from(expected.oldest)
+            || row.next_sequence != i64::from(expected.next)
+            || row.drop_from != expected.drops.map(|(start, _)| i64::from(start))
+            || row.drop_to != expected.drops.map(|(_, end)| i64::from(end))
+        {
+            return Err(Denied);
+        }
+    }
+    Ok(())
 }
 
 async fn latest(

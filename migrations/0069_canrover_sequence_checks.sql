@@ -200,14 +200,16 @@ BEGIN
         NEW.checked_until := NEW.oldest;
     ELSIF prior.evidence_id >= NEW.evidence_id OR prior.boot > NEW.boot THEN
         RAISE EXCEPTION 'Out of order CANRover status' USING ERRCODE = '23514';
-    -- Birth can precede its queued reset. Only a higher reset than
-    -- the initial tracking boot restarts the cursor at zero.
-    ELSIF NEW.epoch_boot > prior.epoch_boot AND NEW.epoch_boot > (
-        SELECT boot FROM ingestion.canrover_sequence_checks
+    -- A late reset invalidates older coverage even in the initial
+    -- tracking boot. Preserve the initial floor unless the ring
+    -- restarted after tracking began.
+    ELSIF NEW.epoch_boot > prior.epoch_boot THEN
+        SELECT CASE WHEN NEW.epoch_boot > boot THEN 0 ELSE oldest END
+        INTO STRICT NEW.checked_until
+        FROM ingestion.canrover_sequence_checks
         WHERE tenant_id = NEW.tenant_id AND device_asset_id = NEW.device_asset_id
             AND org = NEW.org AND did = NEW.did AND ring = NEW.ring
-        ORDER BY evidence_id LIMIT 1) THEN
-        NEW.checked_until := 0;
+        ORDER BY evidence_id LIMIT 1;
     ELSE
         NEW.observed_boot := prior.boot;
         stop_at := least(prior.oldest, NEW.oldest);

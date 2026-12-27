@@ -63,6 +63,7 @@ def inspect_views(db):
     role = "reader_" + uuid.uuid4().hex
     rows = sql(db, f"""BEGIN;
         CREATE ROLE {role} NOLOGIN;
+        GRANT {role} TO CURRENT_USER WITH SET TRUE;
         GRANT USAGE ON SCHEMA ingestion TO {role};
         GRANT SELECT ON ingestion.canrover_loss_events, ingestion.canrover_drop_reports,
             ingestion.canrover_drop_ranges TO {role};

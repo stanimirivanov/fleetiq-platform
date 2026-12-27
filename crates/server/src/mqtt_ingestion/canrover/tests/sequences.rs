@@ -398,6 +398,33 @@ async fn a_suppressed_second_ring_rolls_back_both_checks_and_the_status(pool: Pg
         .execute(&pool)
         .await
         .unwrap();
+    // A changed but still legal window must also veto the status.
+    sqlx::raw_sql(indoc::indoc! { r"
+        CREATE FUNCTION ingestion.change_t ()
+            RETURNS TRIGGER
+            LANGUAGE plpgsql
+            AS $$
+        BEGIN
+            NEW.oldest := 0;
+            RETURN NEW;
+        END
+        $$;
+
+        CREATE TRIGGER alter_t
+            BEFORE INSERT ON ingestion.canrover_sequence_checks
+            FOR EACH ROW
+            WHEN (NEW.ring = 't')
+            EXECUTE FUNCTION ingestion.change_t ();
+    " })
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(live.commit(status(&confirm)).await.unwrap_err(), Rejected);
+    assert_eq!(losses(&pool).await, []);
+    sqlx::query!("DROP TRIGGER alter_t ON ingestion.canrover_sequence_checks")
+        .execute(&pool)
+        .await
+        .unwrap();
     assert_eq!(live.commit(status(&confirm)).await.unwrap().1, None);
     assert_eq!(
         losses(&pool).await,
@@ -652,6 +679,23 @@ async fn database_rejects_impossible_queue_projections_before_settlement(pool: P
 async fn reset_before_tracking_excludes_older_receipts_but_preserves_the_initial_floor(
     pool: PgPool,
 ) {
+    initial_reset(pool, ResetOrder::BeforeTracking).await;
+}
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn delayed_initial_reset_invalidates_older_coverage_only_from_the_initial_floor(
+    pool: PgPool,
+) {
+    initial_reset(pool, ResetOrder::AfterSettlement).await;
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ResetOrder {
+    BeforeTracking,
+    AfterSettlement,
+}
+
+async fn initial_reset(pool: PgPool, order: ResetOrder) {
     let (mapping, policy) = provision(&pool).await;
     let mut host = Commissioning::new("lab".into(), vec![]).unwrap();
     let mut live = application_connection(&pool, &mut host, &mapping, &policy).await;
@@ -666,7 +710,6 @@ async fn reset_before_tracking_excludes_older_receipts_but_preserves_the_initial
     for (topic, bytes) in [
         ("fms/v1/demo/dev/CR1-000017/diag", &diag[..]),
         (EVENT, prior.as_slice()),
-        (EVENT, RESET),
     ] {
         let receipt = live
             .commit(Delivery {
@@ -677,6 +720,10 @@ async fn reset_before_tracking_excludes_older_receipts_but_preserves_the_initial
             .unwrap()
             .1
             .unwrap();
+        assert!(receipt.windows(8).any(|s| s == b"accepted"));
+    }
+    if order == ResetOrder::BeforeTracking {
+        let receipt = live.commit(delivery(RESET, 110)).await.unwrap().1.unwrap();
         assert!(receipt.windows(8).any(|s| s == b"accepted"));
     }
     let initial = b"\x82\x07\x0a";
@@ -690,6 +737,18 @@ async fn reset_before_tracking_excludes_older_receipts_but_preserves_the_initial
     live.commit(status(&report(412, 3, EMPTY, moved)))
         .await
         .unwrap();
+    if order == ResetOrder::AfterSettlement {
+        assert_eq!(losses(&pool).await, []);
+        let receipt = live.commit(delivery(RESET, 120)).await.unwrap().1.unwrap();
+        assert!(receipt.windows(8).any(|s| s == b"accepted"));
+        live.commit(status(&report(412, 4, EMPTY, moved)))
+            .await
+            .unwrap();
+        assert_eq!(losses(&pool).await, []);
+        live.commit(status(&report(412, 5, EMPTY, moved)))
+            .await
+            .unwrap();
+    }
     assert_eq!(
         losses(&pool).await,
         [("t".into(), serde_json::json!([[7, 9]]))]

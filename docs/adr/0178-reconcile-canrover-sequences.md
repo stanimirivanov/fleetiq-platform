@@ -31,7 +31,9 @@ READ COMMITTED. Append each eligible status and both decisions atomically
 under the existing route fence. Scope progress by tenant, registered
 device, org, DID and ring. Begin at the first eligible oldest. Exclude
 receipts and drops from before the latest applicable reset even when
-that reset preceded the first eligible report. A higher
+that reset preceded the first eligible report. A delayed reset at or
+before the initial tracking boot invalidates older coverage. Recheck
+from the first eligible oldest in that case. A higher
 creating boot with an accepted queue.reset starts its named ring at zero.
 Use the latest such boot as a lower bound on evidence even when its
 birth preceded the reset event. When statuses precede a delayed reset,
