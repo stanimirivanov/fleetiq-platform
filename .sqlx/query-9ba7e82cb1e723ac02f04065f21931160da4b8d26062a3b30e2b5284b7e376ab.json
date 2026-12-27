@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO ingestion.canrover_quarantine (\n            tenant_id,\n            device_asset_id,\n            channel_id,\n            route_revision,\n            authority,\n            org,\n            did,\n            topic,\n            received_at_ms,\n            payload,\n            reason,\n            boot,\n            ring_sequence,\n            stable_bytes,\n            message_id,\n            ring)\n        SELECT q.tenant_id,\n            q.device_asset_id,\n            q.channel_id,\n            q.route_revision,\n            q.authority,\n            q.org,\n            q.did,\n            q.topic,\n            q.received_at_ms,\n            q.payload,\n            'repeat',\n            q.boot,\n            q.ring_sequence,\n            q.stable_bytes,\n            q.message_id,\n            'e'\n        FROM ingestion.canrover_quarantine q\n            JOIN ingestion.canrover_outcomes o USING (tenant_id, message_id)\n        WHERE q.tenant_id = 'tenant-a'\n            AND q.ring = 't'\n            AND q.boot = 412\n            AND q.ring_sequence = 1129\n            AND q.reason = 'stored'\n            AND o.outcome = 'quarantined'\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "9ba7e82cb1e723ac02f04065f21931160da4b8d26062a3b30e2b5284b7e376ab"
+}

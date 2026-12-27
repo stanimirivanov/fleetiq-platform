@@ -1,7 +1,7 @@
 //! Check the exact wrapper before trusting any of its original record claims.
 use super::{
     BootEvidence, BootProfile, BootRecord, Damage, EventContent, EventIdentity, Map, NonZeroU32,
-    Rejection, StableBytes,
+    QueueRing, Rejection, StableBytes,
 };
 
 use crate::BootEvent;
@@ -95,10 +95,10 @@ impl BootEvent<'_> {
     }
 }
 
-fn ring(map: &Map<'_>) -> Option<&'static str> {
+fn ring(map: &Map<'_>) -> Option<QueueRing> {
     match map.text("ring")? {
-        "e" => Some("e"),
-        "t" => Some("t"),
+        "e" => Some(QueueRing::Event),
+        "t" => Some(QueueRing::Telemetry),
         _ => None,
     }
 }
@@ -129,7 +129,7 @@ impl EventIdentity<'_> {
     }
 
     fn matches_claims(self, map: &Map<'_>) -> bool {
-        [("org", self.org), ("did", self.did), ("ring", self.ring)]
+        [("org", self.org), ("did", self.did), ("ring", self.ring())]
             .iter()
             .all(|&(key, expected)| map.get(key).is_none() || map.text(key) == Some(expected))
     }
@@ -137,7 +137,8 @@ impl EventIdentity<'_> {
     fn stored(self, raw: &[u8]) -> Result<EventContent, Damage> {
         // NORLOG_MAX_DATA bounds every format. In particular, do not treat
         // a little-endian NOR record marker as a future FMSQ version.
-        if raw.len() > 1024 || raw.starts_with(b"RL") {
+        // Even a future layout needs a version and a nonempty body.
+        if !(2..=1024).contains(&raw.len()) || raw.starts_with(b"RL") {
             return Err(Damage::Malformed);
         }
         if raw.first() != Some(&1) {
@@ -146,8 +147,8 @@ impl EventIdentity<'_> {
         let (header, body) = raw.split_first_chunk::<24>().ok_or(Damage::Malformed)?;
         let [_, kind, clock, flags, b0, b1, b2, b3, s0, s1, s2, s3, ..] = *header;
         let ring = match kind {
-            1 | 2 => "e",
-            3 | 4 => "t",
+            1 | 2 => QueueRing::Event,
+            3 | 4 => QueueRing::Telemetry,
             _ => return Err(Damage::Identity),
         };
         if self.ring != ring
@@ -169,7 +170,9 @@ impl EventIdentity<'_> {
     fn normal(self, raw: &[u8]) -> Result<EventContent, Damage> {
         let parsed = Map::parse(raw);
         let complete = parsed.is_some();
-        let map = parsed.unwrap_or_else(|| Map::readable_prefix(raw));
+        let map = parsed
+            .or_else(|| Map::readable_prefix(raw))
+            .ok_or(Damage::Malformed)?;
         if map.get("pv").is_some() && map.version().is_none() {
             return Err(Damage::Version);
         }
@@ -184,7 +187,7 @@ impl EventIdentity<'_> {
         }
         let kind = map.text("mt");
         match (self.ring, kind) {
-            ("e", Some("evt" | "alm")) => {
+            (QueueRing::Event, Some("evt" | "alm")) => {
                 if (map.get("src").is_some() && map.text("src") != Some("dev"))
                     || (kind == Some("alm")
                         && map.get("by").is_some()
@@ -193,7 +196,7 @@ impl EventIdentity<'_> {
                     return Err(Damage::Identity);
                 }
             }
-            ("t", Some("tlm" | "diag")) => {}
+            (QueueRing::Telemetry, Some("tlm" | "diag")) => {}
             (_, None) if map.get("mt").is_none() => return Ok(EventContent::Unreadable),
             _ => return Err(Damage::Identity),
         }

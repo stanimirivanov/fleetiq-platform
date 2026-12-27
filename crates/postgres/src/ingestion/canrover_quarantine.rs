@@ -74,7 +74,7 @@ pub struct DamagedEvent<'a> {
     pub boot: Option<NonZeroU32>,
     /// Original sequence if readable.
     pub sequence: Option<u32>,
-    /// Complete deterministic digest input if available.
+    /// Exact digest input if available, including opaque recovery content.
     pub stable: Option<&'a [u8]>,
 }
 

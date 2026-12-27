@@ -224,6 +224,89 @@ fn change(mut wire: Vec<u8>, field: &[u8], byte: u8) -> Vec<u8> {
 }
 
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn equal_boot_and_sequence_on_distinct_rings_keep_independent_outcomes(pool: PgPool) {
+    let (mapping, policy) = provision(&pool).await;
+    let mut host = Commissioning::new("lab".into(), vec![]).unwrap();
+    let mut live = connection(&pool, &mut host, &mapping, &policy);
+    live.subscribed(false).await.unwrap();
+    let frame = boot("publish_cbor_hex");
+    let (_, receipt) = live.commit(delivery(&frame, 100)).await.unwrap();
+    assert_eq!(receipt.unwrap(), expected_ack());
+    drop(live);
+
+    let mut live = with_worker(
+        &pool,
+        &mut host,
+        &mapping,
+        &policy,
+        reject_snapshot,
+        &GuestRejection(1),
+    );
+    live.subscribed(true).await.unwrap();
+    let mut raw = stored_boot();
+    raw[1] = 3;
+    let wire = change(wrap(&raw, true), b"dringa", b't');
+    let expected = quarantine::quarantine_ack("e767afe8c8527b9f8612bece80c3a4dc");
+    let (_, receipt) = live.commit(recovery(&wire, 110)).await.unwrap();
+    assert_eq!(receipt.unwrap(), change(expected, b"\x85a", b't'));
+    assert_winner(&pool, &frame).await;
+
+    // Copy the T winner as E without changing its original message ID.
+    let error = sqlx::query!(
+        r"
+        INSERT INTO ingestion.canrover_quarantine (
+            tenant_id,
+            device_asset_id,
+            channel_id,
+            route_revision,
+            authority,
+            org,
+            did,
+            topic,
+            received_at_ms,
+            payload,
+            reason,
+            boot,
+            ring_sequence,
+            stable_bytes,
+            message_id,
+            ring)
+        SELECT q.tenant_id,
+            q.device_asset_id,
+            q.channel_id,
+            q.route_revision,
+            q.authority,
+            q.org,
+            q.did,
+            q.topic,
+            q.received_at_ms,
+            q.payload,
+            'repeat',
+            q.boot,
+            q.ring_sequence,
+            q.stable_bytes,
+            q.message_id,
+            'e'
+        FROM ingestion.canrover_quarantine q
+            JOIN ingestion.canrover_outcomes o USING (tenant_id, message_id)
+        WHERE q.tenant_id = 'tenant-a'
+            AND q.ring = 't'
+            AND q.boot = 412
+            AND q.ring_sequence = 1129
+            AND q.reason = 'stored'
+            AND o.outcome = 'quarantined'
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap_err();
+    assert_eq!(
+        error.as_database_error().unwrap().constraint(),
+        Some("ck_canrover_quarantine_id")
+    );
+}
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
 async fn bad_recoveries_preserve_each_alert_without_poisoning_ordinary_delivery(pool: PgPool) {
     let (mapping, policy) = provision(&pool).await;
     let mut host = Commissioning::new("lab".into(), vec![]).unwrap();
@@ -249,6 +332,7 @@ async fn bad_recoveries_preserve_each_alert_without_poisoning_ordinary_delivery(
         change(stored.clone(), b"bsq\x19\x04", 0x70),
         wrap(&[], false),
         wrap(&stored_boot()[..24], true),
+        wrap(&[2], true),
         wrap(&[&stored_boot()[..], &[0, 0, 0]].concat(), true),
         wrap(
             &[
@@ -268,6 +352,12 @@ async fn bad_recoveries_preserve_each_alert_without_poisoning_ordinary_delivery(
             &change(raw[..raw.len() - 1].to_vec(), b"ab\x19\x01", 0x9d),
             false,
         ),
+        // Noncanonical inner maps still expose contradictory or ambiguous
+        // claims. A valid outer digest cannot override them.
+        wrap(&hex("a2626d7463657674616201"), false),
+        wrap(&hex("a2627371190469627076820200"), false),
+        wrap(&hex("a2616219019c616219019d"), false),
+        wrap(&hex("a2627076820100627076820200"), false),
         wrap(&[0x80; 1100], false),
         wrap(&[2; 1025], true),
     ];

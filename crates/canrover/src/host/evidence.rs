@@ -1,7 +1,8 @@
 //! Distinguish a bad stable record from damage to this publication alone.
 mod recovery;
 use super::{
-    BootProfile, EventIdentity, Format, MAX_BYTES, Map, Mismatch, Rejection, StableBytes, boot,
+    BootProfile, EventIdentity, Format, MAX_BYTES, Map, Mismatch, QueueRing, Rejection,
+    StableBytes, boot,
 };
 use std::num::NonZeroU32;
 
@@ -25,7 +26,7 @@ pub enum BootEvidence<'a> {
         /// Closed, non-sensitive diagnostic.
         reason: Damage,
         /// Original ring if readable, without authority.
-        ring: Option<&'static str>,
+        ring: Option<QueueRing>,
         /// Readable creating boot, without authority.
         boot: Option<NonZeroU32>,
         /// Readable sequence, without authority.
@@ -52,7 +53,7 @@ pub enum EventContent {
     Other,
 }
 
-/// Original event identity and comparison evidence, independent of guest success.
+/// Original record identity and comparison evidence, independent of guest success.
 pub struct BootRecord<'a> {
     identity: EventIdentity<'a>,
     history: bool,
@@ -61,7 +62,7 @@ pub struct BootRecord<'a> {
 }
 
 impl BootRecord<'_> {
-    /// Original event identity within the caller's commissioned device.
+    /// Original record identity within the caller's commissioned device.
     pub fn identity(&self) -> EventIdentity<'_> {
         self.identity
     }
@@ -104,7 +105,7 @@ impl BootProfile<'_> {
         let Some(map) = Map::parse(payload) else {
             return Ok(BootEvidence::Damaged {
                 reason: Damage::Malformed,
-                ring: topic.ends_with("/evt").then_some("e"),
+                ring: topic.ends_with("/evt").then_some(QueueRing::Event),
                 boot: None,
                 sequence: None,
                 stable: None,
@@ -119,7 +120,7 @@ impl BootProfile<'_> {
         let damaged = |reason| {
             Ok(BootEvidence::Damaged {
                 reason,
-                ring: Some("e"),
+                ring: Some(QueueRing::Event),
                 boot,
                 sequence,
                 stable: Some(StableBytes::from_map(&map)?),
@@ -148,7 +149,7 @@ impl BootProfile<'_> {
             identity: EventIdentity {
                 org: self.org,
                 did: self.did,
-                ring: "e",
+                ring: QueueRing::Event,
                 boot,
                 sequence,
             },

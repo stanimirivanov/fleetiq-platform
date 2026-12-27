@@ -28,9 +28,10 @@ ordinary handler before they can win acceptance.
 For stored recovery, keep the body inside its byte string during isolated
 execution. Check the [v1 queue layout](https://github.com/dannypm/CANRover/blob/cd8a61068cdb5c573c13933947fbb4cfdf6633b9/docs/modules/fmsq.md)
 and one bounded CBOR body without interpreting observations. Reject NOR
-record framing. Unknown queue versions remain opaque within the record
-limit. They still require the outer major, identity and digest. A worker
-failure withholds both effects even for damaged content.
+record framing. Unknown queue versions stay opaque but require at least
+a version and a nonempty body within the record limit. The outer major,
+identity and digest still apply. A worker failure withholds both effects
+even for damaged content.
 
 Extend [the outcome ledger](0173-preserve-canrover-quarantine.md) with
 [migration 0064](../../migrations/0064_canrover_recovery.sql). Use the

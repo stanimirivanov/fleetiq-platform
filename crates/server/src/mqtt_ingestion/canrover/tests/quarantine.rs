@@ -799,7 +799,8 @@ async fn insert_unpaired_copy(db: &mut PgConnection) -> Result<u64, sqlx::Error>
             topic,
             received_at_ms,
             payload,
-            reason)
+            reason,
+            ring)
         SELECT tenant_id,
             device_asset_id,
             channel_id,
@@ -810,7 +811,8 @@ async fn insert_unpaired_copy(db: &mut PgConnection) -> Result<u64, sqlx::Error>
             'fms/v1/demo/dev/CR1-000017/evt',
             10,
             ''::bytea,
-            'malformed'
+            'malformed',
+            'e'
         FROM ingestion.protocol_route_revisions
         WHERE tenant_id = 'tenant-a'
         "

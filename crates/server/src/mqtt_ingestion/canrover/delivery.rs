@@ -4,7 +4,7 @@ use super::{
 };
 use fleetiq_canrover::{
     BootEvent, BootEvidence, BootProfile, BootRecord, Damage as WireDamage, EventContent,
-    StableBytes,
+    QueueRing, StableBytes,
 };
 use fleetiq_domain::UnixTimeMillis;
 use fleetiq_ingestion::mqtt::canrover::{Candidate, Ring};
@@ -14,11 +14,10 @@ use fleetiq_postgres::{
 use fleetiq_protocol_sdk::live_wire::{LiveDisposition, LiveRequest, LiveResponse};
 use std::time::UNIX_EPOCH;
 
-fn original_ring(tag: &str) -> Result<Ring, Failure> {
-    match tag {
-        "e" => Ok(Ring::Event),
-        "t" => Ok(Ring::Telemetry),
-        _ => Err(Rejected),
+fn original_ring(ring: QueueRing) -> Ring {
+    match ring {
+        QueueRing::Event => Ring::Event,
+        QueueRing::Telemetry => Ring::Telemetry,
     }
 }
 
@@ -113,12 +112,7 @@ impl<E: BootTurn, S> Connection<'_, E, S> {
                     sequence,
                     stable: stable.as_ref().map(StableBytes::as_bytes),
                 }
-                .stage_damage(
-                    &self.pool,
-                    &candidate,
-                    damage,
-                    ring.map(original_ring).transpose()?,
-                )
+                .stage_damage(&self.pool, &candidate, damage, ring.map(original_ring))
                 .await
                 .map_err(authorization)?;
                 let proof = self
@@ -184,7 +178,7 @@ impl<E: BootTurn, S> Connection<'_, E, S> {
     ) -> Result<(Committed, Option<Vec<u8>>), Failure> {
         let route = &self.mapping.route.route;
         let key = event.identity();
-        let ring = original_ring(key.ring())?;
+        let ring = original_ring(key.queue_ring());
         let id = ring
             .message_id(
                 &route.tenant_id,

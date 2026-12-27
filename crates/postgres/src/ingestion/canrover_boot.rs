@@ -11,22 +11,22 @@ use fleetiq_telemetry::AcceptedMessageId;
 use sqlx::{PgConnection, PgPool};
 use std::{fmt, num::NonZeroU32};
 
-/// Host-verified event identity and comparison bytes. Only a successful
+/// Host-verified record identity and comparison bytes. Only a successful
 /// isolated boot turn can propose acceptance.
 pub struct BootPublication<'a> {
     /// Caller-assigned v1 record identity under the commissioned scope.
     pub id: &'a AcceptedMessageId,
     /// Original creating boot.
     pub boot: NonZeroU32,
-    /// Original ring E sequence.
+    /// Sequence within the original event or telemetry ring.
     pub sequence: u32,
     /// Host arrival time of this delivery.
     pub received: UnixTimeMillis,
     /// Exact inbound publication.
     pub payload: &'a [u8],
-    /// Original backlog flag.
+    /// Original backlog flag, false for recovery.
     pub history: bool,
-    /// Complete deterministic comparison bytes.
+    /// Complete stable comparison bytes, including opaque recovery content.
     pub stable: &'a [u8],
 }
 

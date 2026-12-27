@@ -86,13 +86,22 @@ pub struct BootProfile<'a> {
     pub artifact_sha256: [u8; 32],
 }
 
+/// Original device queue named by the FMS wire identity.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum QueueRing {
+    /// Events and device alarms.
+    Event,
+    /// Telemetry and diagnostics.
+    Telemetry,
+}
+
 /// Original queue key within a tenant's registered device assignment.
 /// Ordinary events always use E. Recovery also identifies T records.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct EventIdentity<'a> {
     org: &'a str,
     did: &'a str,
-    ring: &'static str,
+    ring: QueueRing,
     boot: NonZeroU32,
     sequence: u32,
 }
@@ -110,15 +119,23 @@ impl EventIdentity<'_> {
 
     /// Wire name of the original ring.
     pub const fn ring(&self) -> &'static str {
+        match self.ring {
+            QueueRing::Event => "e",
+            QueueRing::Telemetry => "t",
+        }
+    }
+
+    /// Original queue, independent of the delivery topic.
+    pub const fn queue_ring(&self) -> QueueRing {
         self.ring
     }
 
-    /// Boot in which the device created the event.
+    /// Boot in which the device created the record.
     pub fn boot(&self) -> NonZeroU32 {
         self.boot
     }
 
-    /// Original sequence within the event ring.
+    /// Original sequence within the original queue.
     pub fn sequence(&self) -> u32 {
         self.sequence
     }
@@ -185,7 +202,7 @@ impl EventIdentity<'_> {
     fn receipt(self, outcome: ReceiptOutcome, stable: &StableBytes) -> Vec<u8> {
         // Canonical key order: mt, pv, acks. No publication fields on an ack.
         let mut bytes = b"\xa3bmtcackbpv\x82\x01\x00dacks\x81\x85a".to_vec();
-        bytes.extend(self.ring.as_bytes());
+        bytes.extend(self.ring().as_bytes());
         push_uint(&mut bytes, self.boot.get());
         push_uint(&mut bytes, self.sequence);
         bytes.extend_from_slice(match outcome {
@@ -309,7 +326,7 @@ impl BootProfile<'_> {
             identity: EventIdentity {
                 org: self.org,
                 did: self.did,
-                ring: "e",
+                ring: QueueRing::Event,
                 boot,
                 sequence,
             },

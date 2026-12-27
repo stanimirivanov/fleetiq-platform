@@ -160,13 +160,21 @@ impl<'a> Map<'a> {
         input.0.is_empty().then_some(Self(pairs))
     }
 
-    // Only a veto on quarantine of otherwise unreadable recovery bytes.
-    // Never use partial evidence to establish identity or accept a record.
+    // A non-map cannot name another record. For a truncated map, inspect
+    // complete pairs only when they account for every byte after the head.
+    // A key-order error, duplicate or unread suffix can hide a contradiction.
+    // This evidence may veto quarantine but can never establish acceptance.
     #[cfg(not(target_arch = "wasm32"))]
-    pub(super) fn readable_prefix(bytes: &'a [u8]) -> Self {
+    pub(super) fn readable_prefix(bytes: &'a [u8]) -> Option<Self> {
+        if *bytes.first()? >> 5 != 5 {
+            return Some(Self(Vec::new()));
+        }
+        let mut body = Cursor(bytes);
+        body.head(5)?;
         let mut pairs = Vec::new();
         let _complete = Cursor(bytes).map(0, |pair| pairs.push(pair));
-        Self(pairs)
+        let read: usize = pairs.iter().map(|pair| pair.encoded.len()).sum();
+        (read == body.0.len()).then_some(Self(pairs))
     }
 
     #[cfg(not(target_arch = "wasm32"))]

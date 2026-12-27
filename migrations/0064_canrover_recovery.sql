@@ -28,6 +28,8 @@ ALTER TABLE ingestion.canrover_quarantine
     DROP CONSTRAINT ck_canrover_quarantine_id;
 
 ALTER TABLE ingestion.canrover_quarantine
+    -- Only pre-migration copies were guaranteed to be event publications.
+    ALTER COLUMN ring DROP DEFAULT,
     ADD CONSTRAINT ck_canrover_quarantine_scope CHECK (
         metadata.is_valid_identifier(authority)
         AND org COLLATE "C" ~ '^[a-z0-9-]{2,16}$'
@@ -46,7 +48,7 @@ ALTER TABLE ingestion.canrover_quarantine
             AND message_id IS NOT NULL AND ring IS NOT NULL AND boot IS NOT NULL
             AND ring_sequence IS NOT NULL AND stable_bytes IS NOT NULL
             AND (reason <> 'invalid_boot' OR ring = 'e')
-            AND (reason <> 'stored' OR (octet_length(stable_bytes) <= 1024
+            AND (reason <> 'stored' OR (octet_length(stable_bytes) BETWEEN 2 AND 1024
                 AND octet_length(payload) <= 1103))
             AND (topic NOT LIKE '%/recover' OR octet_length(payload) <= 1133))),
     -- Both rings use the 0062 original-key encoding. Topic is not identity.
