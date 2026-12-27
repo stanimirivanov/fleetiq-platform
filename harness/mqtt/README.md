@@ -280,3 +280,86 @@ checks. Omitting replay failed at the expected Inspect assertion. This
 software-only result covers the specified synthetic route. Installed rollout,
 broker policy qualification, TCP/UDP changes and physical Teltonika or
 CANRover qualification remain outside this drill.
+
+## Run the isolated CANRover transport drill
+
+Use the [trial prerequisites](#run-the-trial), the pinned Rust toolchain and
+a Linux account with access to the disposable internal Docker network. Set
+`FLEETIQ_DEPLOY` to the deployment clone. The driver reads the same pinned
+Compose model and configuration from Git. It edits only temporary copies.
+
+```sh
+python3 -B harness/mqtt/canrover.py
+cargo test --locked -p fleetiq-mqtt --test transport
+cargo build --locked -p fleetiq-mqtt --example canrover
+python3 -IBu harness/mqtt/fms.py "${CARGO_TARGET_DIR:-target}/debug/examples/canrover"
+```
+
+Require exit zero, both publisher levels and the final cleanup line. Follow
+the [project cleanup procedure](#run-the-trial) on failure. Keep the independent
+gateway trial and its 1,024-byte ingest packet ceiling unchanged.
+
+Each publisher gets a new lab, CA and distinct device and normaliser certificates
+with fixed effective client IDs. The synthetic DID repeats only across isolated
+brokers. The [Dynamic Security plugin](https://mosquitto.org/documentation/dynamic-security/)
+checks literal subscriptions separately from send and delivery rights. Deny
+all three by default. A static read ACL alone can return successful SUBACK
+for a filter whose deliveries it blocks. Require explicit denial of missing
+client certificates, foreign and reversed rights, shared and wildcard filters.
+
+1. Connect the [MQTT 5 subscriber](../../crates/mqtt/src/canrover.rs) with
+   Clean Start false, 86,400-second expiry, manual ACK and Receive Maximum
+   one. Require all eight fresh QoS 1 grants. Preserve the published retain
+   flag and request snapshots only on new subscriptions. Treat all retained
+   state as snapshots for this drill. No liveness inference is possible.
+2. Connect a clean MQTT 3.1.1 or 5.0 publisher with a retained status Will.
+   Subscribe to the exact acknowledgement topic at QoS 1. Compare every
+   delivery with the scripted topic, flags and bytes. Check retained metadata
+   and status and a QoS 0 live copy without receipts. Roll back the boot event
+   behind a commit barrier. Require silence through a PINGRESP, disconnection
+   and identical DUP redelivery after graceful broker restart and session
+   resumption.
+3. Commit under the controlled handler, authorize the immediate QoS 1
+   non-retained CBOR receipt and require its successful broker PUBACK before
+   separately authorizing subscriber PUBACK. Check exact receipts for the
+   boot, telemetry, alarm, diagnostics and recovery examples. The loopback
+   peer observes both outgoing packets directly and tests interrupted replies,
+   revoked settlement, partial grants and overload.
+4. Exercise 1,133-byte normal and 1,103-byte stored recovery envelopes with
+   opaque synthetic bodies. Check 1,400 bytes at level 4 and 16,384 at level 5,
+   rejecting one extra payload byte. Reject a retained event at the subscriber.
+   Separately queue an event, stop Mosquitto and remove only the diagnostic
+   subscription grant. After restart require failure before any callback.
+   With the owner stopped, inspect the disposable session for both the
+   specific refusal and the unsettled event.
+
+### FMS software limits and recovery
+
+| Boundary | Qualification limit |
+|---|---|
+| Device payload | 512–16,384 configurable bytes |
+| Whole MQTT packet | 16,489 bytes including up to 105 bytes framing. A 16,490-byte frame must receive disconnect reason 0x95 |
+| Per subscriber, rolling second | 16 incoming publications and 32,768 payload bytes |
+| Per subscriber, rolling second | 8 receipt attempts and 2,048 payload bytes, at most 512 bytes each |
+| Local work | One active callback, one waiting input, one request, two control events and one outgoing publication in flight |
+| Time | Five seconds for connection and subscription, five seconds per delivery from arrival |
+| Broker | One in flight, 32 queued messages and 524,288 queued bytes, persistent database on the lab RAM volume |
+
+The host accepts no optional PUBLISH properties. Non-retained records require
+QoS 1 except for the extra live copy. Both windows survive reconnects on the
+same subscriber object and reset on process restart. These are test limits.
+Do not infer sustained capacity or crash survival.
+
+For [#755](https://github.com/stanimirivanov/fleetiq-platform/issues/755),
+compose the handler with [commissioning](../../docs/operations/protocol-route-commissioning.md#canrover-test-route)
+on each connection. Check the original assignment before opening a session,
+commit through the pinned route and hold a fresh permit through each effect.
+Cancel the entire connection on authority loss. Bound retries to transient
+failures. Isolate mismatched checkpoints, interrupted exchanges, denials and
+overload for reconciliation. Never replay a saved receipt automatically.
+Fence both directions and retire the assignment on rollback.
+
+This [#753](https://github.com/stanimirivanov/fleetiq-platform/issues/753) drill
+uses a scripted commit decision and precomputed responses. It establishes
+transport behavior only. Decoder validation, PostgreSQL custody, simulator
+integration, deployment and hardware qualification remain separate.

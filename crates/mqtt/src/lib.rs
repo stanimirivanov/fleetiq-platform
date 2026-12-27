@@ -1,5 +1,6 @@
-//! Single-owner MQTT 5 transport for the synthetic software gateway.
+//! Single-owner MQTT 5 transport for independent software profiles.
 //! Every poller, delivery and confirmation dies with its connection.
+pub mod canrover;
 mod session;
 mod store;
 
@@ -145,8 +146,13 @@ async fn serve(config: Config, handler: &mut impl Handler) -> Result<(), Failure
         uplink.strip_suffix("/up").ok_or(Failure::Configuration)?
     );
     let scope = format!("{host}:{port}/{uplink}");
-    let store = store::Store::open(&session_dir, scope.clone(), client_id.clone(), &uplink)
-        .map_err(|_| Failure::Session)?;
+    let store = store::Store::open(
+        &session_dir,
+        scope.clone(),
+        client_id.clone(),
+        Some(&uplink),
+    )
+    .map_err(|_| Failure::Session)?;
     let mut options = MqttOptions::new(client_id, (host, port));
     options
         .set_transport(Transport::tls(ca, Some((certificate, private_key)), None))
