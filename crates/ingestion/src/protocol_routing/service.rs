@@ -18,6 +18,10 @@ pub struct PinnedProtocolSession {
     snapshot: ProtocolSessionRoute,
 }
 impl PinnedProtocolSession {
+    pub(crate) const fn registration(&self) -> (&RegisteredIdentityChannel, &DeviceIdentityClaim) {
+        (&self.channel, &self.claim)
+    }
+
     /// Returns the exact device, generation and content selected by the host.
     pub const fn snapshot(&self) -> &ProtocolSessionRoute {
         &self.snapshot

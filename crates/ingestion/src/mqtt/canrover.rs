@@ -1,0 +1,324 @@
+//! Opt-in `CANRover` FMS v1 host authority. No socket, payload parsing or
+//! persistence decisions belong to this guard.
+mod policy;
+pub use policy::{Access, BrokerPolicy, Grant, Mapping, Norm, Peer, Publication, Subscriber};
+
+use super::{MqttAuthorizationError, valid_label};
+use crate::{
+    PinnedProtocolSession, ProtocolRoutingRepository, ProtocolRoutingService,
+    RegisteredIdentityChannel,
+};
+use MqttAuthorizationError::{Denied, Unavailable};
+use fleetiq_protocol_sdk::DeviceIdentityClaim;
+use std::{collections::HashSet, fmt, sync::Arc};
+
+struct Entry {
+    mapping: Mapping,
+    pin: PinnedProtocolSession,
+}
+
+/// Local subscriber epoch. Keep this with the original connection's callbacks.
+pub struct Session(Arc<Entry>);
+
+/// One authorized input for decoder selection only.
+pub struct Candidate {
+    entry: Arc<Entry>,
+    topic: String,
+    response: Response,
+}
+
+#[derive(PartialEq, Eq)]
+enum Response {
+    None,
+    BrokerOnly,
+    ReceiptEligible,
+}
+
+impl fmt::Debug for Session {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Session").finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for Candidate {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Candidate").finish_non_exhaustive()
+    }
+}
+
+impl Candidate {
+    /// Original assignment. Cloning the mapping grants no authority.
+    pub fn mapping(&self) -> &Mapping {
+        &self.entry.mapping
+    }
+}
+
+/// Single trusted owner of one synthetic device on a private broker.
+pub struct Commissioning {
+    broker: String,
+    retired: HashSet<String>,
+    state: State,
+}
+
+enum State {
+    Disabled,
+    Disconnected(Arc<Entry>),
+    Active(Arc<Entry>),
+}
+
+impl fmt::Debug for Commissioning {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Commissioning").finish_non_exhaustive()
+    }
+}
+
+impl Commissioning {
+    /// Start disabled with the broker's complete durable DID retirement list.
+    /// # Errors
+    /// Denies malformed configuration.
+    pub fn new(broker: String, retired: Vec<String>) -> Result<Self, MqttAuthorizationError> {
+        if !valid_label(&broker) || !retired.iter().all(|did| policy::valid_did(did)) {
+            return Err(Denied);
+        }
+        Ok(Self {
+            broker,
+            retired: retired.into_iter().collect(),
+            state: State::Disabled,
+        })
+    }
+
+    /// Immediately fence callbacks and pending effects. A fresh commission
+    /// with the same assignment may resume the broker's durable session.
+    pub fn disconnect(&mut self) {
+        if let State::Active(entry) = &self.state {
+            self.state = State::Disconnected(Arc::clone(entry));
+        }
+    }
+
+    /// Retire the device topics. Fence the broker first and persist retirement
+    /// before any restart. No later assignment may inherit this DID.
+    pub fn revoke(&mut self) {
+        if let State::Active(old) | State::Disconnected(old) = &self.state {
+            self.retired.insert(old.mapping.device.client_id.clone());
+        }
+        self.state = State::Disabled;
+    }
+
+    fn current(&self, expected: &Arc<Entry>) -> Result<&Entry, MqttAuthorizationError> {
+        match &self.state {
+            State::Active(active) if Arc::ptr_eq(active, expected) => Ok(active),
+            _ => Err(Denied),
+        }
+    }
+
+    async fn recheck<R: ProtocolRoutingRepository>(
+        &mut self,
+        routing: &ProtocolRoutingService<R>,
+        expected: &Arc<Entry>,
+    ) -> Result<(), MqttAuthorizationError> {
+        let entry = self.current(expected)?;
+        match routing.revalidate(&entry.pin).await {
+            Ok(true) => Ok(()),
+            Ok(false) => {
+                self.revoke();
+                Err(Denied)
+            }
+            Err(_) => {
+                self.disconnect();
+                Err(Unavailable)
+            }
+        }
+    }
+
+    /// Check the full effective broker policy and independently resolve the
+    /// commissioned DID using the trusted issuer, tenant, channel and release.
+    /// # Errors
+    /// Missing or divergent authority denies access. Storage errors fail closed.
+    pub async fn commission<R: ProtocolRoutingRepository>(
+        &mut self,
+        routing: &ProtocolRoutingService<R>,
+        mapping: Mapping,
+        policy: &BrokerPolicy,
+        subscriber: Subscriber<'_>,
+    ) -> Result<Session, MqttAuthorizationError> {
+        // FMS has no generation on the wire. Fence before the first await,
+        // including on cancellation. Only unchanged ownership may resume.
+        self.disconnect();
+        if matches!(&self.state, State::Disconnected(old) if old.mapping != mapping) {
+            self.revoke();
+        }
+        if self.broker != subscriber.broker
+            || self.retired.contains(&mapping.device.client_id)
+            || !mapping.matches(subscriber, policy)
+        {
+            self.revoke();
+            return Err(Denied);
+        }
+        let route = &mapping.route.route;
+        let channel = RegisteredIdentityChannel {
+            tenant_id: route.tenant_id.clone(),
+            channel_id: route.channel_id.clone(),
+            authority: Some(mapping.authority.clone()),
+            selection: route.selection.clone().ok_or(Denied)?,
+        };
+        let claim = DeviceIdentityClaim::new("canrover".into(), mapping.device.client_id.clone())
+            .map_err(|_| Denied)?;
+        let Some(pin) = routing
+            .resolve(channel, claim)
+            .await
+            .map_err(|_| Unavailable)?
+            .filter(|pin| pin.snapshot() == &mapping.route)
+        else {
+            self.revoke();
+            return Err(Denied);
+        };
+        let entry = Arc::new(Entry { mapping, pin });
+        self.state = State::Active(Arc::clone(&entry));
+        Ok(Session(entry))
+    }
+
+    /// Resolve the original topic on the issuing connection only.
+    /// # Errors
+    /// Denies foreign deliveries, stale sessions and unavailable authority.
+    pub async fn resolve<R: ProtocolRoutingRepository>(
+        &mut self,
+        routing: &ProtocolRoutingService<R>,
+        session: &Session,
+        publication: Publication<'_>,
+    ) -> Result<Candidate, MqttAuthorizationError> {
+        if !self.current(&session.0)?.mapping.accepts(publication) {
+            return Err(Denied);
+        }
+        self.recheck(routing, &session.0).await?;
+        Ok(Candidate {
+            entry: Arc::clone(&session.0),
+            topic: publication.topic.to_owned(),
+            response: match (publication.qos, publication.retained) {
+                (0, _) => Response::None,
+                (_, true) => Response::BrokerOnly,
+                _ => Response::ReceiptEligible,
+            },
+        })
+    }
+}
+
+/// Live broker fence, issued only to the transaction handling this delivery.
+#[derive(Debug)]
+pub struct CommitAuthority<'a>(&'a Candidate);
+
+impl CommitAuthority<'_> {
+    /// Original trusted scope for rechecking admission after locking the head.
+    pub fn registration(&self) -> (&RegisteredIdentityChannel, &DeviceIdentityClaim) {
+        self.0.entry.pin.registration()
+    }
+
+    /// Exact expected ownership and admitted release for the database check.
+    pub fn mapping(&self) -> &Mapping {
+        self.0.mapping()
+    }
+}
+
+/// The trusted store must compare the complete pinned route under lock and
+/// commit only the staged work for this input. Drop before commit must roll
+/// back. Cancellation during commit leaves an uncertain outcome. Withhold
+/// live effects and confirm the exact work on a newly authorized retry.
+pub trait RouteCommit: Send {
+    /// # Errors
+    /// Deny stale authority. Report unavailable on failed or uncertain commit.
+    fn commit(
+        self,
+        authority: CommitAuthority<'_>,
+    ) -> impl Future<Output = Result<(), MqttAuthorizationError>> + Send;
+}
+
+/// Original input after a confirmed transaction. Carries no live authority
+/// or statement about the application's disposition of the payload.
+#[derive(Debug)]
+pub struct Committed(Candidate);
+
+/// One requested live operation. Each requires a separate current check.
+#[derive(Debug, Clone, Copy)]
+pub enum Effect {
+    /// Publish an independently eligible application receipt.
+    Receipt,
+    /// Settle the inbound `QoS` 1 transfer.
+    Settle,
+    /// Publish one separately granted output.
+    Publish(Norm),
+}
+
+/// Keep the commission borrowed through the single bounded operation.
+/// Never cache a destination or use a permit on another connection.
+pub struct Permit<'a> {
+    _entry: &'a Entry,
+    topic: String,
+}
+
+impl fmt::Debug for Permit<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Permit").finish_non_exhaustive()
+    }
+}
+
+impl Permit<'_> {
+    /// Exact publication destination or original input for settlement.
+    pub fn topic(&self) -> &str {
+        &self.topic
+    }
+}
+
+impl Commissioning {
+    /// Recheck the broker epoch and consume the transaction. An optional
+    /// payload DID can only veto an existing assignment.
+    /// # Errors
+    /// Denies stale authority and conflicting claims. On uncertainty, withhold
+    /// all effects until a freshly authorized retry confirms the outcome.
+    pub async fn commit(
+        &mut self,
+        candidate: Candidate,
+        claimed_did: Option<&str>,
+        transaction: impl RouteCommit,
+    ) -> Result<Committed, MqttAuthorizationError> {
+        self.current(&candidate.entry)?;
+        if claimed_did.is_some_and(|did| did != candidate.mapping().device.client_id) {
+            return Err(Denied);
+        }
+        if let Err(error) = transaction.commit(CommitAuthority(&candidate)).await {
+            match error {
+                Denied => self.revoke(),
+                Unavailable => self.disconnect(),
+            }
+            return Err(error);
+        }
+        Ok(Committed(candidate))
+    }
+
+    /// Check the current database snapshot immediately before a live effect.
+    /// Only the trusted handler knows which committed outcomes merit receipts.
+    /// # Errors
+    /// Rejects missing action rights, stale authority or repository failure.
+    pub async fn authorize<R: ProtocolRoutingRepository>(
+        &mut self,
+        routing: &ProtocolRoutingService<R>,
+        committed: &Committed,
+        effect: Effect,
+    ) -> Result<Permit<'_>, MqttAuthorizationError> {
+        let candidate = &committed.0;
+        self.recheck(routing, &candidate.entry).await?;
+        let entry = self.current(&candidate.entry)?;
+        let topic = match effect {
+            Effect::Receipt if candidate.response == Response::ReceiptEligible => {
+                format!("{}ack", entry.mapping.prefix())
+            }
+            Effect::Settle if candidate.response != Response::None => candidate.topic.clone(),
+            Effect::Publish(output) if entry.mapping.norm.contains(&output) => {
+                entry.mapping.norm_topic(output)
+            }
+            _ => return Err(Denied),
+        };
+        Ok(Permit {
+            _entry: entry,
+            topic,
+        })
+    }
+}

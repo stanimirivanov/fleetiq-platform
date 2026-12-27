@@ -183,3 +183,4 @@ introducing a new record.
 | [0167](0167-authorize-mqtt-delivery-and-receipts.md) | Authorize MQTT delivery and receipts | Proposed |
 | [0168](0168-preserve-mqtt-first-receipt.md) | Preserve MQTT first receipt | Proposed |
 | [0169](0169-isolate-synthetic-gateway-exports.md) | Isolate synthetic gateway exports | Proposed |
+| [0170](0170-fence-canrover-route-authority.md) | Fence CANRover route authority | Proposed |

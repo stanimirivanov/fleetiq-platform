@@ -184,6 +184,11 @@ application receipt. Fenced replay validates origin-backed work independently.
 retries and queue loss. Replay has no guaranteed tenant fairness bound.
 This software profile does not qualify physical devices.
 
+The opt-in [CANRover test route](../operations/protocol-route-commissioning.md#canrover-test-route)
+checks independent broker grants, registered routing, commit authority and
+each live effect for one synthetic device. The route library opens no listener.
+CANRover transport, isolated decoding and durable event handling remain separate.
+
 ## WebAssembly protocol components
 
 The Wasmtime integration implements:

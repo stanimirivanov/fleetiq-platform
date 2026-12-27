@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT h.revision\n            FROM ingestion.protocol_route_heads h\n                JOIN metadata.asset_external_identifiers i ON i.tenant_id = h.tenant_id\n                    AND i.asset_id = h.device_asset_id\n            WHERE h.tenant_id = $1\n                AND h.device_asset_id = $2\n                AND h.channel_id = $3\n                AND i.identifier_kind = 'canrover'\n                AND i.authority = $4\n                AND i.identifier_value = $5 FOR SHARE OF h,\n                i\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "revision",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.protocol_route_heads",
+            "name": "revision"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "3f23a2b40321a155e655f9a92f296bdfc5baf411f6305ceee45b9eff2334de7d"
+}

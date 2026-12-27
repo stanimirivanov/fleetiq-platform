@@ -233,7 +233,7 @@ async fn distinct_keys_with_identical_measurements_complete_once_each(pool: PgPo
     }
 }
 
-async fn blocked_backend(pool: &PgPool, blocker: i32, lock_type: &str) -> i32 {
+pub(super) async fn blocked_backend(pool: &PgPool, blocker: i32, lock_type: &str) -> i32 {
     loop {
         let waiting_pid = sqlx::query_scalar!(
             r#"
