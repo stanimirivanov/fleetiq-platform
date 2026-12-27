@@ -65,6 +65,7 @@ pub struct BootRecord<'a> {
     history: bool,
     stable: StableBytes,
     content: EventContent,
+    published_ms: Option<i64>,
 }
 
 impl BootRecord<'_> {
@@ -86,6 +87,12 @@ impl BootRecord<'_> {
     /// The host checks content independently of the worker result.
     pub fn content(&self) -> EventContent {
         self.content
+    }
+
+    /// UTC Unix milliseconds from this publication only. Recovery has no
+    /// publication clock. Never use this field for acquisition or equality.
+    pub fn published_ms(&self) -> Option<i64> {
+        self.published_ms
     }
 
     /// Return a validated queue report only for a device event, including
@@ -177,6 +184,11 @@ impl BootProfile<'_> {
             stable: StableBytes::from_map(&map)?,
             history: map.get("h") == Some(&[0xf5]),
             content: event_content(&map),
+            published_ms: map
+                .unsigned("tp")
+                .map(i64::try_from)
+                .transpose()
+                .map_err(|_| Format)?,
         }))
     }
 }

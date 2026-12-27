@@ -10,6 +10,9 @@ pub struct ApplicationRecord<'a> {
     pub clock: &'a str,
     /// Age of the last synchronization in seconds when UTC was available.
     pub age: Option<u32>,
+    /// Device clock correspondence (milliseconds since this boot, Unix
+    /// milliseconds). The event timestamp itself is independent of this pair.
+    pub anchor: Option<(u32, i64)>,
     /// Generic event, device alarm or diagnostic evidence.
     pub kind: ApplicationKind<'a>,
 }
@@ -99,7 +102,24 @@ impl<'a> ApplicationRecord<'a> {
             }
             _ => return Err(Rejection::Mismatch),
         };
+        // Details are optional on the event envelope. Only a complete
+        // device pair validated against this boot can locate other records.
+        let anchor = match kind {
+            ApplicationKind::Event {
+                key: "clock.anchor",
+                slot: "dev",
+                ..
+            } if map.get("d").is_some() => {
+                let d = map.get("d").and_then(Map::parse).ok_or(Format)?;
+                Some((
+                    d.number("m").ok_or(Format)?,
+                    i64::try_from(d.unsigned("t").ok_or(Format)?).map_err(|_| Format)?,
+                ))
+            }
+            _ => None,
+        };
         Ok(Self {
+            anchor,
             source_ms: i64::try_from(
                 map.unsigned("m")
                     .or_else(|| map.unsigned("t"))

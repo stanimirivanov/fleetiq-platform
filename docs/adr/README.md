@@ -192,3 +192,4 @@ introducing a new record.
 | [0176](0176-consume-canrover-application-work.md) | Consume CANRover application work | Proposed |
 | [0177](0177-reconcile-canrover-device-alarms.md) | Reconcile CANRover device alarms | Proposed |
 | [0178](0178-reconcile-canrover-sequences.md) | Reconcile CANRover sequences | Proposed |
+| [0179](0179-resolve-canrover-acquisition-times.md) | Resolve CANRover acquisition times | Proposed |

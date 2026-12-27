@@ -213,8 +213,11 @@ together. [Device alarm reconciliation](../operations/protocol-route-commissioni
 preserves history across status changes and reboots.
 [Sequence reconciliation](../operations/protocol-route-commissioning.md#sequence-reconciliation)
 records bounded loss intervals after two eligible reports, independent
-of consumer progress. Equipment alarms, telemetry acceptance, external
-loss delivery, catalogue decoding and clock correction remain separate.
+of consumer progress. [Boot clock evidence](../operations/protocol-route-commissioning.md#boot-clock-evidence)
+resolves event, alarm and diagnostic acquisition times and supplies
+bounded telemetry estimates. Equipment alarms, telemetry acceptance,
+external loss delivery, catalogue decoding and revision publication
+remain separate.
 
 ## WebAssembly protocol components
 

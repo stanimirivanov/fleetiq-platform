@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            WITH event AS (\n                INSERT INTO ingestion.canrover_events (\n                    tenant_id,\n                    message_id,\n                    device_asset_id,\n                    channel_id,\n                    route_revision,\n                    authority,\n                    org,\n                    did,\n                    ring,\n                    boot,\n                    ring_sequence,\n                    topic,\n                    qos,\n                    history,\n                    stable_bytes,\n                    execution_policy,\n                    execution_sha256,\n                    device_alarm,\n                    report_ring,\n                    drop_from,\n                    drop_to,\n                    drop_records,\n                    drop_stuck,\n                    clock_source,\n                    source_ms,\n                    clock_age_seconds,\n                    anchor_m,\n                    anchor_t,\n                    published_at_ms,\n                    outcome)\n                VALUES (\n                    $1,\n                    $2,\n                    $3,\n                    $4,\n                    $5,\n                    $6,\n                    $7,\n                    $8,\n                    $15,\n                    $9,\n                    $10,\n                    $11,\n                    1,\n                    $12,\n                    $13,\n                    1,\n                    $14,\n                    $16,\n                    $17,\n                    $18,\n                    $19,\n                    $20,\n                    $21,\n                    $22,\n                    $23,\n                    $24,\n                    $25,\n                    $26,\n                    $27,\n                    'accepted')\n            RETURNING tenant_id,\n                message_id)\n            INSERT INTO ingestion.canrover_application_work (\n                tenant_id,\n                message_id,\n                status)\n            SELECT tenant_id,\n                message_id,\n                'pending'\n            FROM event\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Int8",
+        "Text",
+        "Text",
+        "Text",
+        "Int8",
+        "Int8",
+        "Text",
+        "Bool",
+        "Bytea",
+        "Bytea",
+        "Text",
+        "Bool",
+        "Text",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Text",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "66578595ac456b0137bf9fa385ccaff969d814c76748fa7b9e4e0f0ebca2768e"
+}

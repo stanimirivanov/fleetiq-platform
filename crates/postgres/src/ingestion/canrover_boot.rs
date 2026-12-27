@@ -28,6 +28,29 @@ pub struct BootPublication<'a> {
     pub history: bool,
     /// Complete stable comparison bytes, including opaque recovery content.
     pub stable: &'a [u8],
+    /// Required for accepted input. Quarantine cannot supply timing.
+    pub time: Option<CanroverTime<'a>>,
+}
+
+/// Validated FMS §4.7 evidence from one admitted device record.
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub struct CanroverTime<'a> {
+    /// Original clock source, including `none`.
+    pub clock: &'a str,
+    /// UTC Unix milliseconds or unsigned milliseconds since boot.
+    pub source_ms: i64,
+    /// Age since synchronization in seconds, absent before sync.
+    pub age: Option<u32>,
+    /// Same-boot correspondence (monotonic milliseconds, UTC milliseconds).
+    pub anchor: Option<(u32, i64)>,
+    /// First publication only. Recovery carries no publication time.
+    pub published_ms: Option<i64>,
+}
+
+impl fmt::Debug for CanroverTime<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CanroverTime").finish_non_exhaustive()
+    }
 }
 
 impl fmt::Debug for BootPublication<'_> {
@@ -192,7 +215,7 @@ impl BootPublication<'_> {
             candidate,
             Ring::Event,
             proposal,
-            |_, bytes, history, stable| {
+            |_, bytes, history, stable, _| {
                 verify(bytes, history, stable).then_some(if history.is_some() {
                     RecordDisposition::Accepted
                 } else {
@@ -215,7 +238,13 @@ impl BootPublication<'_> {
         candidate: &Candidate,
         ring: Ring,
         proposed: Option<RecordDisposition>,
-        verify: impl FnOnce(&str, &[u8], Option<bool>, &[u8]) -> Option<RecordDisposition>,
+        verify: impl FnOnce(
+            &str,
+            &[u8],
+            Option<bool>,
+            &[u8],
+            Option<CanroverTime<'_>>,
+        ) -> Option<RecordDisposition>,
     ) -> Result<(PostgresCanroverCommit, BootOutcome), MqttAuthorizationError> {
         let mapping = candidate.mapping();
         let topic = candidate.topic();
@@ -264,11 +293,13 @@ impl BootPublication<'_> {
             }
         }
         let winner = self.winner(&mut tx, mapping, ring).await?;
+        let time = winner.time()?;
         let first = verify(
             &winner.topic,
             &winner.payload,
             winner.history,
             &winner.stable,
+            time,
         )
         .ok_or(Denied)?;
         if first.reason() != winner.reason
@@ -278,7 +309,8 @@ impl BootPublication<'_> {
             || winner.device_alarm != winner.history.map(|_| first == RecordDisposition::AcceptedAlarm)
             || winner.queue() != first.queue()
             || (inserted
-                && (winner.topic != topic
+                && (time != self.time
+                    || winner.topic != topic
                     || winner.received != self.received.get()
                     || winner.payload != self.payload
                     || winner.history.is_some_and(|h| h != self.history)
@@ -330,6 +362,12 @@ impl BootPublication<'_> {
                 e.drop_to AS "drop_to?",
                 e.drop_records AS "drop_records?",
                 e.drop_stuck AS "drop_stuck?",
+                e.clock_source AS "clock_source?",
+                e.source_ms AS "source_ms?",
+                e.clock_age_seconds AS "clock_age_seconds?",
+                e.anchor_m AS "anchor_m?",
+                e.anchor_t AS "anchor_t?",
+                e.published_at_ms AS "published_at_ms?",
                 e.execution_sha256 AS "execution?",
                 e.stable_bytes AS "stable!",
                 e.topic AS "topic!",
@@ -357,6 +395,12 @@ impl BootPublication<'_> {
             UNION ALL
             SELECT q.payload,
                 q.received_at_ms,
+                NULL,
+                NULL,
+                NULL,
+                NULL,
+                NULL,
+                NULL,
                 NULL,
                 NULL,
                 NULL,
@@ -494,6 +538,7 @@ impl BootPublication<'_> {
     ) -> Result<(), MqttAuthorizationError> {
         let route = &mapping.route.route;
         let queue = kind.queue();
+        let time = self.time.ok_or(Denied)?;
         let execution = replay_fingerprint();
         let written = sqlx::query!(
             r"
@@ -522,6 +567,12 @@ impl BootPublication<'_> {
                     drop_to,
                     drop_records,
                     drop_stuck,
+                    clock_source,
+                    source_ms,
+                    clock_age_seconds,
+                    anchor_m,
+                    anchor_t,
+                    published_at_ms,
                     outcome)
                 VALUES (
                     $1,
@@ -547,6 +598,12 @@ impl BootPublication<'_> {
                     $19,
                     $20,
                     $21,
+                    $22,
+                    $23,
+                    $24,
+                    $25,
+                    $26,
+                    $27,
                     'accepted')
             RETURNING tenant_id,
                 message_id)
@@ -579,7 +636,13 @@ impl BootPublication<'_> {
             queue.first,
             queue.last,
             queue.records,
-            queue.stuck
+            queue.stuck,
+            time.clock,
+            time.source_ms,
+            time.age.map(i64::from),
+            time.anchor.map(|(m, _)| i64::from(m)),
+            time.anchor.map(|(_, t)| t),
+            time.published_ms
         )
         .execute(db)
         .await
@@ -604,10 +667,32 @@ struct Winner {
     drop_to: Option<i64>,
     drop_records: Option<i64>,
     drop_stuck: Option<i64>,
+    clock_source: Option<String>,
+    source_ms: Option<i64>,
+    clock_age_seconds: Option<i64>,
+    anchor_m: Option<i64>,
+    anchor_t: Option<i64>,
+    published_at_ms: Option<i64>,
     execution: Option<Vec<u8>>,
 }
 
 impl Winner {
+    fn time(&self) -> Result<Option<CanroverTime<'_>>, MqttAuthorizationError> {
+        // Quarantine and pre-0070 winners have no projected clock. They
+        // retain their original evidence and receipt checks on upgrade.
+        if self.clock_source.is_none() {
+            return Ok(None);
+        }
+        let unsigned = |value| u32::try_from(value).map_err(|_| Denied);
+        Ok(Some(CanroverTime {
+            clock: self.clock_source.as_deref().ok_or(Denied)?,
+            source_ms: self.source_ms.ok_or(Denied)?,
+            age: self.clock_age_seconds.map(unsigned).transpose()?,
+            anchor: self.anchor_m.map(unsigned).transpose()?.zip(self.anchor_t),
+            published_ms: self.published_at_ms,
+        }))
+    }
+
     fn queue(&self) -> QueueFields<'_> {
         QueueFields {
             ring: self.report_ring.as_deref(),

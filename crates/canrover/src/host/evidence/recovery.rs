@@ -80,6 +80,7 @@ impl BootProfile<'_> {
         BootEvidence::Identified(BootRecord {
             identity,
             history: false,
+            published_ms: None,
             stable,
             content,
         })

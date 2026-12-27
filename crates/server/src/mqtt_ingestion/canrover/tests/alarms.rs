@@ -51,7 +51,7 @@ async fn pinned_activation_and_recovery_share_one_durable_handoff(pool: PgPool) 
     }
 }
 
-const CLEAR: &[u8] = b"\xadab\x19\x01\x9cakkcan.bus_offam\x19\x04\x00bbyfdevicebmtcalmbpv\x82\x01\x00bsq\x19\x04lbstgclearedbtq\xa1csrcdnonecaid\x19\x04kcbus\x00csev\x03csrccdev";
+pub(super) const CLEAR: &[u8] = b"\xadab\x19\x01\x9cakkcan.bus_offam\x19\x04\x00bbyfdevicebmtcalmbpv\x82\x01\x00bsq\x19\x04lbstgclearedbtq\xa1csrcdnonecaid\x19\x04kcbus\x00csev\x03csrccdev";
 
 async fn restart(pool: &PgPool) -> CanroverConsumer {
     CanroverConsumer::open(
