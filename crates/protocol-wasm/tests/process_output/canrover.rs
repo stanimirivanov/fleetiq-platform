@@ -848,3 +848,6 @@ fn isolated_device_anchor_must_match_the_creating_boot_and_wire_ranges() {
         assert!(denied.stdout.is_empty() && denied.stderr.is_empty());
     }
 }
+
+#[path = "canrover/battery.rs"]
+mod battery;

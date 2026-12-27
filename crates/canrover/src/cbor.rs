@@ -195,9 +195,7 @@ impl<'a> Map<'a> {
 
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn binary(&self, name: &str) -> Option<&'a [u8]> {
-        let mut input = Cursor(self.get(name)?);
-        let len = usize::try_from(input.head(2)?).ok()?;
-        input.take(len)
+        binary(self.get(name)?)
     }
 
     pub(super) fn number(&self, name: &str) -> Option<u32> {
@@ -228,9 +226,17 @@ pub(super) fn single_body(bytes: &[u8]) -> bool {
 // These are subspans of an already checked, deterministic publication.
 // Never reserve capacity from a wire count.
 pub(super) fn array(bytes: &[u8]) -> Option<Vec<&[u8]>> {
+    bounded_array(bytes, bytes.len())
+}
+
+pub(super) fn bounded_array(bytes: &[u8], limit: usize) -> Option<Vec<&[u8]>> {
     let mut input = Cursor(bytes);
+    let count = usize::try_from(input.head(4)?).ok()?;
+    if count > limit || count > input.0.len() {
+        return None;
+    }
     let mut items = Vec::new();
-    for _ in 0..input.head(4)? {
+    for _ in 0..count {
         let start = input.0;
         input.value(0)?;
         items.push(start.get(..start.len() - input.0.len())?);
@@ -244,4 +250,42 @@ pub(super) fn text(bytes: &[u8]) -> Option<&str> {
 
 pub(super) fn number(bytes: &[u8]) -> Option<u32> {
     u32::try_from(Cursor(bytes).head(0)?).ok()
+}
+
+#[cfg(any(not(target_arch = "wasm32"), feature = "battery-catalogue"))]
+pub(super) fn binary(bytes: &[u8]) -> Option<&[u8]> {
+    let mut input = Cursor(bytes);
+    let len = usize::try_from(input.head(2)?).ok()?;
+    input.take(len)
+}
+
+// Compare bounded position fields only. The checked CBOR span remains
+// authoritative, including its original precision and integer/float kind.
+#[cfg(any(not(target_arch = "wasm32"), feature = "battery-catalogue"))]
+pub(super) fn coordinate(bytes: &[u8]) -> Option<f64> {
+    let (&tag, digits) = bytes.split_first()?;
+    match tag {
+        0x00..=0x1b => Some(f64::from(number(bytes)?)),
+        0x20..=0x3b => Some(-1.0 - f64::from(u32::try_from(Cursor(bytes).head(1)?).ok()?)),
+        0xf9 => {
+            // The publication check already excluded infinities and NaNs.
+            let bits = u16::from_be_bytes(digits.try_into().ok()?);
+            let exponent = (bits >> 10) & 31;
+            let fraction = bits & 1023;
+            let magnitude = if exponent == 0 {
+                f64::from(fraction) / 16_777_216.0
+            } else {
+                let power = f64::from_bits((u64::from(exponent) + 1023 - 15) << 52);
+                power * (1.0 + f64::from(fraction) / 1024.0)
+            };
+            Some(if bits & 0x8000 == 0 {
+                magnitude
+            } else {
+                -magnitude
+            })
+        }
+        0xfa => Some(f64::from(f32::from_be_bytes(digits.try_into().ok()?))),
+        0xfb => Some(f64::from_be_bytes(digits.try_into().ok()?)),
+        _ => None,
+    }
 }

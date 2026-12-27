@@ -1,11 +1,13 @@
 //! Host verification uses the immutable input, never a guest reconstruction.
 mod application;
+mod battery;
 mod evidence;
 use crate::{
     QueueRing, boot,
     cbor::{MAX_BYTES, Map},
 };
 pub use application::{ApplicationKind, ApplicationRecord};
+pub use battery::{BatteryEvidence, TelemetryDelivery};
 pub use evidence::{BootEvidence, BootRecord, Damage, EventContent};
 use fleetiq_protocol_sdk::{
     live_wire::{LiveRequest, LiveResponse},
@@ -302,6 +304,23 @@ impl BootProfile<'_> {
         execution: [u8; 32],
         consumed: usize,
     ) -> Result<(), Rejection> {
+        self.verify_execution(request, execution, consumed)?;
+        if matches!(
+            self.suffix(topic),
+            Some("evt" | "alm" | "diag" | "recover" | "status" | "meta")
+        ) {
+            Ok(())
+        } else {
+            Err(Mismatch)
+        }
+    }
+
+    fn verify_execution(
+        &self,
+        request: &LiveRequest,
+        execution: [u8; 32],
+        consumed: usize,
+    ) -> Result<(), Rejection> {
         if request.policy != 1
             || request.execution != replay_fingerprint()
             || request.execution != execution
@@ -316,10 +335,7 @@ impl BootProfile<'_> {
         {
             return Err(Format);
         }
-        if !matches!(
-            self.suffix(topic),
-            Some("evt" | "alm" | "diag" | "recover" | "status" | "meta")
-        ) || request.package_id != "canrover.fms"
+        if request.package_id != "canrover.fms"
             || request.package_version != "1"
             || request.artifact.is_empty()
             || request.artifact.len() > 8 * 1024 * 1024
@@ -383,6 +399,9 @@ macro_rules! redacted {
     )+};
 }
 redacted!(
+    crate::battery::Layout<'_>,
+    crate::battery::DenseRow<'_>,
+    BatteryEvidence<'_>,
     ApplicationKind<'_>,
     ApplicationRecord<'_>,
     EventIdentity<'_>,

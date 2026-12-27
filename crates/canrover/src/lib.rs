@@ -1,8 +1,10 @@
-//! Bounded `CANRover` FMS v1 event, alarm, diagnostic, state and recovery validation.
+//! Bounded `CANRover` FMS v1 validation and synthetic battery catalogue decoding.
 #[cfg(any(not(target_arch = "wasm32"), feature = "application-records"))]
 mod application;
 #[cfg(any(not(target_arch = "wasm32"), feature = "application-records"))]
 pub use application::QueueReport;
+#[cfg(any(not(target_arch = "wasm32"), feature = "battery-catalogue"))]
+pub mod battery;
 mod boot;
 mod cbor;
 mod state;
@@ -14,8 +16,8 @@ mod component;
 mod host;
 #[cfg(not(target_arch = "wasm32"))]
 pub use host::{
-    ApplicationKind, ApplicationRecord, BootEvent, BootEvidence, BootProfile, BootRecord, Damage,
-    EventContent, EventIdentity, Rejection, StableBytes,
+    ApplicationKind, ApplicationRecord, BatteryEvidence, BootEvent, BootEvidence, BootProfile,
+    BootRecord, Damage, EventContent, EventIdentity, Rejection, StableBytes, TelemetryDelivery,
 };
 
 /// Original device queue named by the FMS wire identity.

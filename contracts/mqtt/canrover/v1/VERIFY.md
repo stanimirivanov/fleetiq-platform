@@ -232,3 +232,74 @@ unverifiable damage, growing and overlapping drops, early and delayed
 resets, fragmentation, tenant isolation and transaction failure. Follow the
 [commissioning guide](../../../../docs/operations/protocol-route-commissioning.md#sequence-reconciliation)
 for operating limits.
+
+## Synthetic battery catalogue
+
+Run the [isolated boot commands](#isolated-boot-event) on Linux. They also
+exercise the [native properties](../../../../crates/canrover/tests/battery.rs),
+[real battery worker](../../../../crates/protocol-wasm/tests/process_output/canrover/battery.rs)
+and unchanged released WIT. See [ADR 0180](../../../../docs/adr/0180-verify-canrover-battery-samples.md)
+for the separate evidence model.
+
+The [decoding guide](https://github.com/dannypm/CANRover/blob/cd8a61068cdb5c573c13933947fbb4cfdf6633b9/docs/server/06-decoding.md)
+and [protocol directory](https://github.com/dannypm/CANRover/tree/cd8a61068cdb5c573c13933947fbb4cfdf6633b9/docs/protocol)
+supply these synthetic files at the approved draft revision. Keep their
+original JSON bytes. The local hex files encode the raw examples in
+deterministic CBOR with binary CAN data.
+
+| Input | SHA-256 of JSON |
+|---|---|
+| [example-battery v1](battery/example-battery-v1.catalogue.json) | `8d39fc0069945c35bcc883603297b5aea801f75db62ddd31864a3f19ee13caaf` |
+| [Raw](battery/tlm-battery-raw.json) | `bb16333e3994c7ea12750e6db2b0682ebd06ce26e3edaa07cc22e18ec587978c` |
+| [Dense](battery/tlm-battery-decoded.json) | `4871104f96b80187ba7485bf0c88ce5d0e76e219df0b5750297816212acd7647` |
+| [Historical raw](battery/tlm-battery-raw-hist-unsynced.json) | `1d33ab306d648004c3f5fcbea43e0ed70afe98aa1fa89df2d39c24e2c0f713e3` |
+| [Sparse](battery/tlm-battery-decoded-estimated.json) | `b55da997e0c69729e634a40456e019ea6f5f587d69aafc9a9dbc75d495e3db0c` |
+
+Check the local encodings independently from the Rust decoder.
+
+```sh
+sha256sum contracts/mqtt/canrover/v1/battery/*.json
+python3 -B - <<'PY'
+import json
+from harness.mqtt.canrover import PROFILE, cbor, typed_record
+for name in ("tlm-battery-raw", "tlm-battery-raw-hist-unsynced"):
+    base = PROFILE / "battery" / name
+    raw = typed_record(json.loads(base.with_suffix(".json").read_bytes()))
+    if cbor(raw) != bytes.fromhex(base.with_suffix(".hex").read_text()):
+        raise SystemExit(f"{name} encoding differs")
+    print(name, "OK")
+PY
+```
+
+- The tests build `fleetiq-canrover` with `--features battery-catalogue`
+  in its own target directory. Use an isolated test assignment of
+  `canrover.fms` release `1` with the exact admitted digest, policy 1,
+  `identity-v1`, empty state and identification off. Never overwrite an
+  existing release. Verify authorization before invoking the worker.
+  Give `BootProfile::validate_battery` the original device topic, QoS,
+  retain flag, unchanged request and complete live response. Admit
+  non-retained live QoS 1 or 0 without `h`, or history QoS 1 with `h=true`.
+  No test transfer grants custody or a receipt.
+- Expect 21 observations from 22 dense samples, including 81 %, 51.12 V,
+  −42.5 A, 27 Cel and 12345.6 kW.h. The second current has raw 32767
+  and remains a quality 3 null. Compare `layout(i)` by supplied column,
+  including the quality exception at row 1, column 2. Reordering the
+  header moves that exception with the catalogue index. Short frames
+  leave unpopulated cells. Unknown IDs and extended aliases stay raw.
+  Match [the pinned row algorithm](https://github.com/dannypm/CANRover/blob/cd8a61068cdb5c573c13933947fbb4cfdf6633b9/tools/protocol_check.py#L258-L276)
+  by starting a row when the numeric ID repeats. Include the extended
+  flag in signal lookup. Require an oldest offset of zero or, for a
+  position alone with a current fix, a UTC base equal to that fix time.
+- Compare all eleven sparse samples with `layout(&[])` at 0, 2, 4 and 6 ms.
+  Original `m0=18500` and `tq.src=none` survive. The estimated UTC in
+  the decoded example belongs to later host clock resolution. Select
+  sparse form for on-change samples. Keep raw position and clock evidence
+  with the first publication and host-selected route and arrival.
+- This build supports one raw part for slot `a1` on bus zero, or position
+  alone. Reject other slots, decoded device inputs, reserved flag bits,
+  out-of-bound identifiers, malformed clocks and position maps, and
+  incomplete or altered worker proposals. Respect the commissioned byte
+  limit and existing worker budgets. Limit frames, samples including
+  nulls, and comparison cells including sparse entries to 1,200 each.
+  Reject the entire result on overflow. Keep unsupported batches for
+  review at the host. Stop using the test artifact to roll back.
