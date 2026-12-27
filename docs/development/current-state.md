@@ -215,9 +215,11 @@ preserves history across status changes and reboots.
 records bounded loss intervals after two eligible reports, independent
 of consumer progress. [Boot clock evidence](../operations/protocol-route-commissioning.md#boot-clock-evidence)
 resolves event, alarm and diagnostic acquisition times and supplies
-bounded telemetry estimates. Equipment alarms, telemetry acceptance,
-external loss delivery, catalogue decoding and revision publication
-remain separate.
+bounded telemetry estimates. The opt-in
+[synthetic battery decoder](../../contracts/mqtt/canrover/v1/VERIFY.md#synthetic-battery-catalogue)
+verifies isolated observations against raw frames and retains separate FMS
+evidence. Equipment alarms, telemetry acceptance, external loss delivery
+and revision publication remain separate.
 
 ## WebAssembly protocol components
 

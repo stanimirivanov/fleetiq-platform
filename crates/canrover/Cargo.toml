@@ -9,6 +9,8 @@ rust-version.workspace = true
 [features]
 # Commission separately from the original boot-only artifact.
 application-records = []
+# Separate opt-in synthetic telemetry artifact.
+battery-catalogue = []
 
 [lib]
 crate-type = ["cdylib", "rlib"]
