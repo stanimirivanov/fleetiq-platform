@@ -1,7 +1,5 @@
 //! Only the live delivery owns its admission, commit and receipt decision.
-use super::{
-    BootTurn, Committed, Connection, Delivery, Failure, Rejected, Unavailable, authorization,
-};
+use super::{BootTurn, Committed, Connection, Delivery, Failure, Rejected, authorization};
 use fleetiq_canrover::{
     BootEvent, BootEvidence, BootProfile, BootRecord, Damage as WireDamage, EventContent,
     QueueRing, StableBytes,
@@ -12,7 +10,6 @@ use fleetiq_postgres::{
     BootOutcome, BootPublication, Damage, DamagedEvent, PermanentFailure, RecordDisposition,
 };
 use fleetiq_protocol_sdk::live_wire::{LiveDisposition, LiveRequest, LiveResponse};
-use std::time::UNIX_EPOCH;
 
 fn original_ring(ring: QueueRing) -> Ring {
     match ring {
@@ -38,20 +35,8 @@ impl<E: BootTurn, S> Connection<'_, E, S> {
         candidate: Candidate,
         input: Delivery<'_>,
     ) -> Result<(Committed, Option<Vec<u8>>), Failure> {
-        let mapping = self.mapping;
-        let release = &mapping.route.release;
-        let millis = input
-            .received
-            .duration_since(UNIX_EPOCH)
-            .map_err(|_| Unavailable)?
-            .as_millis();
-        let received = UnixTimeMillis::new(i64::try_from(millis).map_err(|_| Unavailable)?);
-        let profile = BootProfile {
-            org: &mapping.org,
-            did: &mapping.device.client_id,
-            max_payload: self.max_payload,
-            artifact_sha256: *release.artifact_digest().as_bytes(),
-        };
+        let received = super::received(&input)?;
+        let profile = super::profile(self.mapping, self.max_payload);
         let evidence = profile
             .evidence(input.topic, input.payload)
             .map_err(|_| Rejected)?;
@@ -99,12 +84,7 @@ impl<E: BootTurn, S> Connection<'_, E, S> {
                 sequence,
                 stable,
             } => {
-                let damage = match reason {
-                    WireDamage::Malformed => Damage::Malformed,
-                    WireDamage::Identity => Damage::Identity,
-                    WireDamage::Version => Damage::Version,
-                    WireDamage::Publication => Damage::Publication,
-                };
+                let damage = damage(reason);
                 let tx = DamagedEvent {
                     received,
                     payload: input.payload,
@@ -135,7 +115,7 @@ impl<E: BootTurn, S> Connection<'_, E, S> {
         .await
     }
 
-    async fn checked_turn(
+    pub(super) async fn checked_turn(
         &self,
         profile: &BootProfile<'_>,
         topic: &str,
@@ -234,5 +214,14 @@ impl<E: BootTurn, S> Connection<'_, E, S> {
             BootOutcome::Quarantined => event.quarantined_receipt(),
         };
         Ok((committed, Some(receipt)))
+    }
+}
+
+pub(super) fn damage(reason: WireDamage) -> Damage {
+    match reason {
+        WireDamage::Malformed => Damage::Malformed,
+        WireDamage::Identity => Damage::Identity,
+        WireDamage::Version => Damage::Version,
+        WireDamage::Publication => Damage::Publication,
     }
 }

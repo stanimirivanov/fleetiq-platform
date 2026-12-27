@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT topic\n        FROM ingestion.canrover_quarantine\n            JOIN ingestion.canrover_operator_alerts USING (tenant_id, delivery_id)\n        WHERE octet_length(payload) = 0\n            AND status = 'pending'\n        ORDER BY delivery_id\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "topic",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_quarantine",
+            "name": "topic"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "33842d8f6965a813f0d24d5a84295389f0dca8bced24b8da225fd9a34e94eb35"
+}

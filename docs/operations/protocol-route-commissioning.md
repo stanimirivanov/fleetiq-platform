@@ -246,8 +246,8 @@ isolated synthetic lab. It adds no command, automatic listener or fallback.
 It accepts a valid `device.boot` on non-retained QoS 1 `evt` or via
 [normal recovery](#recovery-delivery).
 It also preserves damaged event publications as described below.
-The default `serve` stops on other deliveries, including retained state,
-without settlement. Keep the original journal. The [simulator drill](../../harness/mqtt/README.md#prove-the-first-canrover-receipt)
+The default `serve` also handles [retained device state](#retained-device-state).
+It stops on unsupported channels without settlement. Keep the original journal. The [simulator drill](../../harness/mqtt/README.md#prove-the-first-canrover-receipt)
 uses `serve_with_snapshots` in its disposable database only. Its trusted
 callback stages opaque retained metadata and status in a lab table under
 the same transaction fence. Require current settlement authority after
@@ -259,7 +259,7 @@ separate.
    image and ledger before migration. The server's new internal dependency
    changes the locked worker fingerprint even with this profile disabled.
    Follow [replay compatibility](protocol-replay.md#upgrades-and-compatibility).
-2. Apply the complete chain through 0064 with the migration owner. Give the
+2. Apply the complete chain through 0065 with the migration owner. Give the
    test subscriber the commissioning reads and row locks above, schema check
    and artifact reads, plus SELECT and INSERT on `ingestion.accepted_messages`,
    `ingestion.canrover_events`, `ingestion.canrover_application_work`,
@@ -343,3 +343,45 @@ handler. Leave it unsettled and reconcile offline.
 Run the [isolated recovery drill](../../harness/mqtt/README.md#verify-canrover-recovery)
 before resuming the route. On failure keep both directions fenced and
 preserve outcomes, device queues and pending alerts as for boot rollback.
+
+### Retained device state
+
+Follow [ADR 0175](../adr/0175-reconcile-canrover-state.md) in the private
+synthetic lab only. Drain writers before migration 0065. Schedule the
+exclusive quarantine constraint scan. Add SELECT and INSERT on
+`ingestion.canrover_snapshots`, identity sequence usage and the
+[adapter writer permissions](mqtt-ingestion.md#install-and-authorize)
+for `ingestion.mqtt_subscriber_evidence`. Protect metadata and damage
+as sensitive raw input, including modem and SIM identifiers. Keep them
+out of HTTP, logs and reports. The guest bytes changed. Use a fresh lab
+catalogue and admit the exact new version 1 artifact before commissioning.
+An older boot-only guest cannot validate state. Fence the route on
+rollback, retain all evidence and use the matching ledger and worker.
+
+Call `CanroverSubscriber::state_reader` before `serve`. Supply a fresh
+broker audit and a trusted Unix millisecond clock to each `read`. The
+reader checks the exact active assignment and admission in a repeatable
+snapshot. It can observe a disconnect until the owner closes or revokes
+the assignment. Do not grant the reader to application consumers.
+
+- Check `metadata` for current per-slot origin, template references and
+  entry CRC. The view drops earlier boot data and replaces removed slots.
+  An edited or device-only list needs independent verification. Commands
+  and future on-device catalogue decoding remain outside this pilot.
+- Treat the first retained report as a possible snapshot. Subsequent
+  progress may still be broker-queued. The view reports device claims
+  only. A Will waits ten seconds from its original host receipt. A newer
+  birth supersedes it immediately. Clean shutdown appears at once.
+- Expire at twice the reported heartbeat (60–3,600 seconds, default 900).
+  Carry the previous period within a boot. A same-boot metadata change
+  observed after the initial snapshot also counts as progress. A missing
+  report, an uncertain clock or stale evidence cannot establish health.
+  State has no measurement age. The [existing adapter evidence](ingestion-diagnostics.md#mqtt-adapter-evidence)
+  expires separately after 60 seconds. Keep one adapter per tenant and
+  communication device. Never share this scope with the gateway.
+- Investigate `queue_stuck_since` against the original journal and receipt
+  path. A newer full status without the reason clears it. Wills and
+  expiry leave the alert outstanding. The raising and clearing reports
+  retain the durable operator transitions. No notification sender runs.
+- Run the [state drill](../../harness/mqtt/README.md#verify-canrover-state)
+  and the callback and guest suites before using this assignment.

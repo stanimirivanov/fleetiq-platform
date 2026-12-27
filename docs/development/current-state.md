@@ -202,8 +202,11 @@ shares the original outcome across topics and quarantines verified stored
 bytes on either ring. External alert delivery remains separate.
 The [simulator drill](../../harness/mqtt/README.md#prove-the-first-canrover-receipt)
 verifies both publisher versions through receipt loss, restart and
-confirmation of the same pending event. Application consumption, device
-state interpretation and catalogue decoding remain separate.
+confirmation of the same pending event. The private
+[retained state view](../operations/protocol-route-commissioning.md#retained-device-state)
+orders device reports, tracks per-slot list evidence and reconciles queue
+alerts independently of subscriber connectivity. Application consumption
+and catalogue decoding remain separate.
 
 ## WebAssembly protocol components
 

@@ -1,9 +1,13 @@
 //! Mutable subscriber evidence is independent of immutable acceptance and replay.
-use super::PostgresIngestionDiagnostics;
+use super::{PostgresCanroverCommit, PostgresIngestionDiagnostics};
 use crate::error::{PostgresRepositoryError, classify_database_error};
 use fleetiq_domain::{AssetId, TenantId};
+use fleetiq_ingestion::mqtt::{
+    MqttAuthorizationError::{self, Denied, Unavailable},
+    canrover::{AdapterPermit, Mapping},
+};
 use fleetiq_ingestion::{MqttBinding, MqttConnectionEvidence, MqttConnectionState};
-use sqlx::{PgConnection, PgPool};
+use sqlx::{Executor, PgConnection, PgPool, Postgres, Transaction};
 
 /// Fenced writer for one subscriber attempt. Never supplied to a replay worker.
 #[derive(Clone, Debug)]
@@ -24,6 +28,37 @@ impl PostgresIngestionDiagnostics {
         binding: &MqttBinding,
     ) -> Result<MqttConnection, PostgresRepositoryError> {
         let route = &binding.fields().route.route;
+        self.allocate(&self.pool, &route.tenant_id, &route.device_asset_id)
+            .await
+    }
+
+    /// Allocate an independent adapter generation during FMS preflight.
+    /// # Errors
+    /// Denies changed rights or retirement and reports unavailable storage.
+    pub async fn begin_canrover_connection(
+        &self,
+        permit: AdapterPermit<'_>,
+    ) -> Result<CanroverConnection, MqttAuthorizationError> {
+        let mut tx = adapter_transaction(&self.pool, &permit).await?;
+        let mapping = permit.mapping();
+        let route = &mapping.route.route;
+        let writer = self
+            .allocate(&mut *tx, &route.tenant_id, &route.device_asset_id)
+            .await
+            .map_err(|_| Unavailable)?;
+        tx.commit().await.map_err(|_| Unavailable)?;
+        Ok(CanroverConnection {
+            writer,
+            mapping: std::sync::Arc::new(mapping.clone()),
+        })
+    }
+
+    async fn allocate<'e>(
+        &self,
+        db: impl Executor<'e, Database = Postgres>,
+        tenant: &TenantId,
+        device: &AssetId,
+    ) -> Result<MqttConnection, PostgresRepositoryError> {
         let generation = sqlx::query_scalar!(
             r"
             INSERT INTO ingestion.mqtt_subscriber_evidence AS e (
@@ -47,16 +82,16 @@ impl PostgresIngestionDiagnostics {
                     observed_at = EXCLUDED.observed_at
                 RETURNING generation
             ",
-            route.tenant_id.as_str(),
-            route.device_asset_id.as_str()
+            tenant.as_str(),
+            device.as_str()
         )
-        .fetch_one(&self.pool)
+        .fetch_one(db)
         .await
         .map_err(classify_database_error)?;
         Ok(MqttConnection {
             pool: self.pool.clone(),
-            tenant: route.tenant_id.clone(),
-            device: route.device_asset_id.clone(),
+            tenant: tenant.clone(),
+            device: device.clone(),
             generation,
         })
     }
@@ -68,6 +103,14 @@ impl MqttConnection {
     /// # Errors
     /// Returns a persistence error if the observation cannot be submitted.
     pub async fn observe(&self, state: MqttConnectionState) -> Result<(), PostgresRepositoryError> {
+        self.observe_on(&self.pool, state).await
+    }
+
+    async fn observe_on<'e>(
+        &self,
+        db: impl Executor<'e, Database = Postgres>,
+        state: MqttConnectionState,
+    ) -> Result<(), PostgresRepositoryError> {
         let state = match state {
             MqttConnectionState::Connecting => return Ok(()),
             MqttConnectionState::Connected => "connected",
@@ -92,7 +135,7 @@ impl MqttConnection {
             self.generation,
             state
         )
-        .execute(&self.pool)
+        .execute(db)
         .await
         .map_err(classify_database_error)?;
         Ok(())
@@ -140,4 +183,58 @@ pub(super) async fn read(
             field: "mqtt_subscriber_evidence",
             message: "invalid generation or observation expiry".into(),
         })
+}
+
+/// Generation-fenced FMS writer. A positive observation additionally
+/// requires a current live session and an unchanged database assignment.
+#[derive(Clone)]
+pub struct CanroverConnection {
+    writer: MqttConnection,
+    mapping: std::sync::Arc<Mapping>,
+}
+
+async fn adapter_transaction(
+    pool: &PgPool,
+    permit: &AdapterPermit<'_>,
+) -> Result<Transaction<'static, Postgres>, MqttAuthorizationError> {
+    let mut tx = pool.begin().await.map_err(|_| Unavailable)?;
+    PostgresCanroverCommit::lock_assignment(&mut tx, permit.mapping(), permit.registration())
+        .await?;
+    Ok(tx)
+}
+
+impl CanroverConnection {
+    /// Record a SUBACK or keepalive on the original connection.
+    /// # Errors
+    /// Denies stale authority and reports unavailable storage.
+    pub async fn subscribed(
+        &self,
+        permit: AdapterPermit<'_>,
+    ) -> Result<(), MqttAuthorizationError> {
+        if permit.mapping() != self.mapping.as_ref() {
+            return Err(Denied);
+        }
+        let mut tx = adapter_transaction(&self.writer.pool, &permit).await?;
+        self.writer
+            .observe_on(&mut *tx, MqttConnectionState::Subscribed)
+            .await
+            .map_err(|_| Unavailable)?;
+        tx.commit().await.map_err(|_| Unavailable)
+    }
+
+    /// Close only this generation, including after local authority is gone.
+    /// # Errors
+    /// Reports unavailable storage.
+    pub async fn disconnected(&self) -> Result<(), MqttAuthorizationError> {
+        self.writer
+            .observe(MqttConnectionState::Disconnected)
+            .await
+            .map_err(|_| Unavailable)
+    }
+}
+
+impl std::fmt::Debug for CanroverConnection {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CanroverConnection").finish_non_exhaustive()
+    }
 }

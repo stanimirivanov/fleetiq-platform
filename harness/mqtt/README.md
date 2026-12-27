@@ -462,3 +462,24 @@ After subscriber restart it resends the same recovered E1 boot and the
 one immutable boot and pending work item, no replay, and one pending alert
 per stored arrival. A subsequent snapshot confirms subscriber progress.
 This models loss at the peer and does not qualify firmware or a live device.
+
+## Verify CANRover state
+
+Use the [boot build and private lab prerequisites](#prove-the-first-canrover-receipt)
+with a writable executable temporary directory. The state drill uses the
+independent synthetic publisher. It needs no simulator checkout. Keep the
+original opaque boot and recovery drills separate.
+
+```sh
+python3 -IBu harness/mqtt/state.py "${CARGO_TARGET_DIR:-target}/debug"
+```
+
+Require exit zero and both publisher cleanup lines. The driver verifies
+the [six synthetic examples](../../contracts/mqtt/canrover/v1/state-examples.json)
+against the independent encoder. It restores a retained Will, publishes
+metadata, a newer birth and a stuck queue, then resumes the durable session.
+A duplicate, delayed Will and a mismatched claim precede the heartbeat
+that clears the alert. Check subscriber generations, stored evidence,
+quarantine and receipt silence. Follow the [cleanup guidance](#run-the-trial)
+for the disposable project and database. Remove only owned temporary
+`fms-state-*` and `fms-worker-*` directories after interruption.

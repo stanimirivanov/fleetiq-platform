@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM ingestion.canrover_snapshots",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "1aecdb11c737312cccf0fce08a0714048ede48e49042a38743112a6560d4d55d"
+}

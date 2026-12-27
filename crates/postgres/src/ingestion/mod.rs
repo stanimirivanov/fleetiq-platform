@@ -3,8 +3,10 @@
 mod accepted_message_log;
 mod canrover_boot;
 mod canrover_quarantine;
+mod canrover_state;
 pub use canrover_boot::{BootOutcome, BootPublication, RecordDisposition};
 pub use canrover_quarantine::{Damage, DamagedEvent, PermanentFailure};
+pub use canrover_state::{CanroverSnapshots, RetainedReport, StateUpdate};
 mod decoded_observation_log;
 mod protocol_package_catalog;
 
@@ -28,4 +30,4 @@ pub use replay::{MqttAcceptance, PostgresReplayError, PostgresReplayRepository};
 mod diagnostics;
 mod mqtt_evidence;
 pub use diagnostics::PostgresIngestionDiagnostics;
-pub use mqtt_evidence::MqttConnection;
+pub use mqtt_evidence::{CanroverConnection, MqttConnection};

@@ -70,6 +70,7 @@ impl Candidate {
 
 /// Single trusted owner of one synthetic device on a private broker.
 pub struct Commissioning {
+    assignment: Arc<()>,
     broker: String,
     retired: HashSet<String>,
     state: State,
@@ -99,6 +100,7 @@ impl Commissioning {
             broker,
             retired: retired.into_iter().collect(),
             state: State::Disabled,
+            assignment: Arc::new(()),
         })
     }
 
@@ -113,6 +115,7 @@ impl Commissioning {
     /// Retire the device topics. Fence the broker first and persist retirement
     /// before any restart. No later assignment may inherit this DID.
     pub fn revoke(&mut self) {
+        self.assignment = Arc::new(());
         if let State::Active(old) | State::Disconnected(old) = &self.state {
             self.retired.insert(old.mapping.device.client_id.clone());
         }
@@ -395,5 +398,92 @@ impl Ring {
             ],
         )
         .ok_or(Denied)
+    }
+}
+
+/// Read-only assignment for the trusted normaliser. Holds no live effect
+/// authority. Survives adapter disconnect, expires on retirement or owner drop.
+pub struct StateScope {
+    entry: Arc<Entry>,
+    broker: String,
+    assignment: std::sync::Weak<()>,
+}
+
+impl fmt::Debug for StateScope {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("StateScope").finish_non_exhaustive()
+    }
+}
+
+impl Commissioning {
+    /// Bind an observer to the exact authenticated assignment.
+    /// # Errors
+    /// Denies a foreign or disconnected session.
+    pub fn state_scope(&self, session: &Session) -> Result<StateScope, MqttAuthorizationError> {
+        self.current(&session.0)?;
+        Ok(StateScope {
+            entry: Arc::clone(&session.0),
+            broker: self.broker.clone(),
+            assignment: Arc::downgrade(&self.assignment),
+        })
+    }
+}
+
+impl StateScope {
+    /// Require current, independently audited grants before reading the view.
+    /// The store must also verify the original pin on its read snapshot.
+    /// # Errors
+    /// Denies changed rights or retirement.
+    pub fn authorize(&self, policy: &BrokerPolicy) -> Result<&Mapping, MqttAuthorizationError> {
+        let mapping = &self.entry.mapping;
+        let subscriber = Subscriber {
+            broker: &self.broker,
+            peer: &mapping.normaliser,
+            tenant: &mapping.route.route.tenant_id,
+            channel: &mapping.route.route.channel_id,
+        };
+        if self.assignment.upgrade().is_none() || !mapping.matches(subscriber, policy) {
+            return Err(Denied);
+        }
+        Ok(mapping)
+    }
+
+    /// Original lookup for revalidation on a consistent database snapshot.
+    pub fn registration(&self) -> (&RegisteredIdentityChannel, &DeviceIdentityClaim) {
+        self.entry.pin.registration()
+    }
+}
+
+/// Authority for a single adapter observation, borrowed from the live owner.
+/// Cannot be retained across disconnect or used for settlement.
+pub struct AdapterPermit<'a>(&'a Entry);
+
+impl Commissioning {
+    /// Borrow the active connection for one adapter operation.
+    /// # Errors
+    /// Denies a foreign, disconnected or superseded session.
+    pub fn adapter_permit(
+        &self,
+        session: &Session,
+    ) -> Result<AdapterPermit<'_>, MqttAuthorizationError> {
+        self.current(&session.0).map(AdapterPermit)
+    }
+}
+
+impl AdapterPermit<'_> {
+    /// Exact preflight assignment.
+    pub fn mapping(&self) -> &Mapping {
+        &self.0.mapping
+    }
+
+    /// Recheck the original pin under lock before recording connectivity.
+    pub fn registration(&self) -> (&RegisteredIdentityChannel, &DeviceIdentityClaim) {
+        self.0.pin.registration()
+    }
+}
+
+impl fmt::Debug for AdapterPermit<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AdapterPermit").finish_non_exhaustive()
     }
 }

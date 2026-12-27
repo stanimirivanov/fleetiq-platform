@@ -198,7 +198,9 @@ fn with_worker<'a, S, E>(
     execution: &'a E,
 ) -> Connection<'a, E, S> {
     Connection {
-        stage_snapshot,
+        stage_snapshot: Some(stage_snapshot),
+        seen: super::state::Seen::default(),
+        adapter: None,
         pool: pool.clone(),
         routing: Routing::new(PostgresProtocolRoutingRepository::new(pool.clone())),
         host,
@@ -711,6 +713,7 @@ async fn denied_assignments_never_open_a_broker_session(pool: PgPool) {
         max_payload: 1400,
         pool: pool.clone(),
         execution: IsolatedLive::new(pool.clone(), dir.join("must-not-run")),
+        adapter: None,
     };
     let mut incomplete = policy.clone();
     incomplete.grants.clear();
@@ -950,3 +953,5 @@ async fn suspension_fences_snapshot_commit_and_settlement(pool: PgPool) {
 mod quarantine;
 
 mod recovery;
+
+mod state;

@@ -78,6 +78,10 @@ pub trait Handler {
     /// Fail closed on any mismatch with independent authority.
     async fn subscribed(&mut self, resumed: bool) -> Result<(), Failure>;
 
+    /// Advisory broker keepalive after subscription. Coalesced while busy
+    /// and cancelled immediately by a delivery or disconnect.
+    async fn refresh(&self) {}
+
     /// Resolve and commit this input. Return a deterministic CBOR receipt
     /// only for an eligible terminal outcome. The transport treats it as opaque.
     /// # Errors

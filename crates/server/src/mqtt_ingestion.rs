@@ -1,6 +1,8 @@
 //! Explicit single-gateway composition. The historical worker has no broker handle.
 mod canrover;
-pub use canrover::CanroverSubscriber;
+pub use canrover::{
+    CanroverDeviceState, CanroverMetadata, CanroverStateReader, CanroverSubscriber, DeviceEvidence,
+};
 mod config;
 
 use crate::tcp_ingestion::executor::{IsolatedLive, installed_worker};
