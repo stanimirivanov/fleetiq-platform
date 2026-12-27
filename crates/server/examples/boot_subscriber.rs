@@ -135,13 +135,14 @@ async fn run() -> Result<(), Box<dyn Error>> {
         session_dir: "session".into(),
     };
     let policy = policy()?;
-    let mut live = CanroverSubscriber::open(config, identity, &mapping, vec![], database).await?;
     let mut termination =
         tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    let mut live = CanroverSubscriber::open(config, identity, &mapping, vec![], database).await?;
     let result = tokio::select! {
         biased;
         result = live.serve_with_snapshots(&policy, stage) => result,
         _signal = termination.recv() => Ok(()),
+        () = tokio::time::sleep(Duration::from_secs(60)) => Err(Failure::Unavailable),
     };
     live.close().await?;
     Ok(result?)
@@ -149,8 +150,8 @@ async fn run() -> Result<(), Box<dyn Error>> {
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
-    match tokio::time::timeout(Duration::from_secs(60), run()).await {
-        Ok(Ok(())) => ExitCode::SUCCESS,
-        _ => ExitCode::FAILURE,
+    match run().await {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(_) => ExitCode::FAILURE,
     }
 }

@@ -1,4 +1,6 @@
 """One real CANRover boot across application receipt loss and restart."""
+from contextlib import contextmanager
+from dataclasses import dataclass
 from hashlib import sha256
 import json
 import os
@@ -14,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from canrover import RECORDS, cbor, entry, receipt
 from fms import ACK, DEVICE, PREFIX, admission, configure, publish, publisher
 from ingest import (component, database, field, laboratory, no_receipt, process, puback,
-                    read, require, send, sql, stop, until)
+                    read, receipt_number, require, send, sql, stop, until)
 from simulator import connect_sender, simulator
 
 REVISION = "54ba891688e06854f1173b5b67725a9a2dd21897"
@@ -24,14 +26,18 @@ EVENT = PREFIX + "evt"
 
 
 def check_receipt(packet, version):
-    header, body = packet
-    topic = field(ACK)
-    number = body[len(topic):len(topic) + 2]
-    props = b"\0" if version == "5.0" else b""
-    require(header == 0x32 and len(number) == 2 and number != b"\0\0"
-            and body == topic + number + props + receipt([entry(BOOT, "accepted")]),
-            "matching CANRover application receipt")
-    return number
+    return receipt_number(packet, version, ACK, receipt([entry(BOOT, "accepted")]))
+
+
+@contextmanager
+def subscriber(command, env, lab):
+    with process(command, env, cwd=lab) as live:
+        try:
+            yield live
+        finally:
+            # Even a failed assertion must drain the isolated worker. The
+            # process owner retains a hard kill fallback if shutdown times out.
+            stop(live)
 
 
 def inventory(policy):
@@ -163,17 +169,31 @@ def observed(db, evidence):
                  ORDER BY 1, 2""", "\n".join(sorted(evidence)))
 
 
-def exchange(sender, listener, lab, host, version, db, first, fault):
+@dataclass(frozen=True, repr=False)
+class Endpoint:
+    lab: Path
+    host: str
+    version: str
+    listener: socket.socket
+
+    def publisher(self):
+        return publisher(self.lab, self.host, 5 if self.version == "5.0" else 4)
+
+    def connect(self):
+        return connect_sender(self.listener, self.lab, self.host, self.version, principal=DEVICE,
+                              client_id=DEVICE, topic=ACK, keep_alive=180)
+
+
+def exchange(sender, endpoint, db, first, fault):
     with sender.start("publish" if first is None else "resume") as child:
-        with connect_sender(listener, lab, host, version, principal=DEVICE, client_id=DEVICE,
-                            topic=ACK, keep_alive=180) as (peer, broker):
+        with endpoint.connect() as (peer, broker):
             sender.verify("pending")
-            relay_boot(peer, broker, version)
+            relay_boot(peer, broker, endpoint.version)
             ack = read(broker)
             puback(broker, 2, packet=ack)
             send(peer, *ack)
             packet = read(broker)
-            number = check_receipt(packet, version)
+            number = check_receipt(packet, endpoint.version)
             first = history(db, first)
             sender.verify("pending")
             if fault != "drop":
@@ -187,42 +207,41 @@ def exchange(sender, listener, lab, host, version, db, first, fault):
         return sender.result(child, "accepted"), first
 
 
-def exercise(cli, state, lab, binaries, db, url, host, listener, version, omit):
+def exercise(cli, state, endpoint, binaries, db, url, omit):
+    lab = endpoint.lab
     # The live worker must be a regular file beside the calling executable.
     for source in (binaries / "examples/boot_subscriber", binaries / "fleetiq-protocol-live"):
         shutil.copy(source, state / source.name)
     (lab / "session").mkdir()
     sql(db, "CREATE SCHEMA lab; CREATE TABLE lab.snapshots (topic text NOT NULL, payload bytea NOT NULL);")
-    sender = BootSender(cli, state, lab, version, listener.getsockname()[1])
+    sender = BootSender(cli, state, lab, endpoint.version, endpoint.listener.getsockname()[1])
     first = None
     evidence = []
-    level = 5 if version == "5.0" else 4
     for attempt, fault in enumerate(("drop", "wrong-digest", "drop" if omit else "forward"), 1):
         # The single-record CLI does not send birth traffic. Precede it with
         # retained snapshots from the independent same-device publisher.
         (lab / "inventory.json").write_text(json.dumps(inventory(json.loads((lab / "acl").read_text()))))
-        with publisher(lab, host, level) as peer:
+        with endpoint.publisher() as peer:
             evidence.append(snapshot(peer, "meta", attempt, True))
             evidence.append(snapshot(peer, "status", attempt, True))
-        with process([state / "boot_subscriber", host], {"DATABASE_URL": url}, cwd=lab) as live:
+        with subscriber([state / "boot_subscriber", endpoint.host], {"DATABASE_URL": url}, lab):
             observed(db, evidence)
             if first is None:
                 require(sql(db, COUNTS) == "0|0|0|0", "no event from retained state")
             else:
                 history(db, first)
                 sender.verify("pending")
-            status, first = exchange(sender, listener, lab, host, version, db, first, fault)
+            status, first = exchange(sender, endpoint, db, first, fault)
             # With one in flight the marker can reach the same subscriber only
             # after the boot PUBACK. A queued copy cannot explain the next receipt.
-            with publisher(lab, host, level) as peer:
+            with endpoint.publisher() as peer:
                 evidence.append(snapshot(peer, "status", attempt, False))
                 observed(db, evidence)
                 no_receipt(peer[0])
-            stop(live)
         history(db, first)
         if fault != "forward":
             require(status == "pending", "premature boot release")
-        print(version, fault, "broker PUBACK accepted, sender", status, "events 1, work pending 1")
+        print(endpoint.version, fault, "broker PUBACK accepted, sender", status, "events 1, work pending 1")
     if status == "accepted":
         with sender.start("resume") as child:
             require(sender.result(child, "none") == "accepted", "terminal restart")
@@ -250,8 +269,9 @@ def main():
                     configure(lab)
                     compose("up", "-d", "--wait", "broker")
                     admission(lab, host)
-                    results.append(exercise(cli, Path(state), lab, binaries, db, url, host, listener,
-                                            version, bool(sys.argv[2:])))
+                    endpoint = Endpoint(lab, host, version, listener)
+                    results.append(exercise(cli, Path(state), endpoint, binaries, db, url,
+                                            bool(sys.argv[2:])))
             print(version, "cleanup passed")
     require(results == ["accepted", "accepted"], "missing boot receipt after restart")
 

@@ -60,7 +60,9 @@ class BootTests(unittest.TestCase):
                     sender.sendall(packet)
                     if packet == frame:
                         relay_boot(relay, broker, version)
-                        self.assertEqual(peer.recv(1024), packet)
+                        broker.shutdown(socket.SHUT_WR)
+                        with peer.makefile("rb") as stream:
+                            self.assertEqual(stream.read(len(packet) + 1), packet)
                     else:
                         with self.assertRaisesRegex(SystemExit, "PUBLISH"):
                             relay_boot(relay, broker, version)
@@ -76,3 +78,18 @@ class BootTests(unittest.TestCase):
         saved["pending"]["sq"] += 1
         with self.assertRaisesRegex(SystemExit, "checkpoint"):
             check_state(saved, "a" * 64, "pending")
+
+    def test_interrupted_drill_requests_graceful_subscriber_shutdown(self):
+        import sys
+        from boot import subscriber
+        from ingest import expect_line
+
+        child = """import signal, sys
+signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+print('ready', flush=True)
+signal.pause()"""
+        with self.assertRaisesRegex(RuntimeError, "interrupted"):
+            with subscriber([sys.executable, "-Ic", child], {}, None) as live:
+                expect_line(live.stdout, b"ready")
+                raise RuntimeError("interrupted")
+        self.assertEqual(live.returncode, 0)
