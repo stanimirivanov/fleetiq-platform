@@ -544,7 +544,10 @@ unassessed. Never substitute current connectivity.
 
 A trusted normaliser evaluating synthetic batches also needs SELECT on
 `ingestion.canrover_boot_clocks` and EXECUTE on
-`ingestion.canrover_batch_time`. Supply the same host-selected scope,
+`ingestion.canrover_batch_time`. From 0071, grant that trusted normaliser
+SELECT on `ingestion.canrover_normalisations` for prior frame spans.
+The function keeps its caller's privileges. Keep the independent application
+role on its existing restricted views. Supply the same host-selected scope,
 creating boot, original source, base milliseconds, age, first receipt,
 provisioning time and complete frame offsets in order. Never use device
 claims to select ownership. No row means stop and reconcile. Retain the
@@ -573,7 +576,8 @@ exact migration ledger. Keep previous guests on their original assignments.
    earlier subscribers on this assignment.
 2. Keep the previous subscriber and clock permissions. Grant this private
    writer SELECT and INSERT on `ingestion.canrover_normalisations` and
-   `ingestion.canrover_outbox` and usage on the turn identity sequence.
+   `ingestion.canrover_outbox`, EXECUTE on `ingestion.canrover_frame_span`
+   for the generated offset column and usage on the turn identity sequence.
    Keep the application role restricted to its existing handoff. The
    outbox contains internal source evidence, including raw frame data.
    Never forward its JSON directly to an application or broker.

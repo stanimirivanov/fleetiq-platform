@@ -90,6 +90,32 @@ ALTER TABLE ingestion.canrover_quarantine
         AND (ring_sequence IS NULL OR ring_sequence BETWEEN 0 AND 4294967295));
 COMMENT ON TABLE ingestion.canrover_quarantine IS 'Each authorized damaged or divergent copy with its own immutable alert. No QoS 0 receipt.';
 
+-- A known boot ends at the latest frame, including an unknown CAN ID.
+-- Validate the offsets consumed by clock resolution at the write boundary.
+-- A position-only batch has span zero. SQL NULL denotes unusable evidence.
+CREATE FUNCTION ingestion.canrover_frame_span(frames jsonb) RETURNS bigint
+LANGUAGE plpgsql IMMUTABLE STRICT AS $$
+DECLARE
+    frame jsonb;
+    span bigint := 0;
+BEGIN
+    IF jsonb_typeof(frames) <> 'array' OR jsonb_array_length(frames) > 1200 THEN
+        RETURN NULL;
+    END IF;
+    FOR frame IN SELECT value FROM jsonb_array_elements(frames) LOOP
+        IF (jsonb_typeof(frame->'dt') = 'number' AND (frame->>'dt') ~ '^[0-9]{1,10}$') IS NOT TRUE THEN
+            RETURN NULL;
+        END IF;
+        span := greatest(span, (frame->>'dt')::bigint);
+        IF span > 4294967295 THEN
+            RETURN NULL;
+        END IF;
+    END LOOP;
+    RETURN span;
+END;
+$$;
+COMMENT ON FUNCTION ingestion.canrover_frame_span(jsonb) IS 'Maximum original u32 offset in milliseconds for at most 1200 battery frames. NULL rejects unverified input.';
+
 -- Append the equipment state and its replay inputs in device lock order.
 -- Gaps in the global identity after rollback have no protocol meaning.
 -- Only a batch carries a revision. The worker evidence and the exact clock
@@ -102,6 +128,7 @@ CREATE TABLE ingestion.canrover_normalisations (
     context jsonb NOT NULL,
     equipment jsonb NOT NULL,
     revision jsonb,
+    frame_span_ms bigint GENERATED ALWAYS AS (ingestion.canrover_frame_span(revision->'frames')) STORED,
     message_count integer NOT NULL,
     CONSTRAINT pk_canrover_normalisations PRIMARY KEY (tenant_id, message_id),
     CONSTRAINT uq_canrover_normalisation_order UNIQUE (tenant_id, turn_id),
@@ -109,7 +136,9 @@ CREATE TABLE ingestion.canrover_normalisations (
         REFERENCES ingestion.canrover_events (tenant_id, normalisation_id) ON DELETE RESTRICT,
     CONSTRAINT ck_canrover_normalisation CHECK (
         catalogue = '778f39368af46d84'
-        AND context @> '{"version":1,"worker":{"turn":{"identity":null,"state":[],"replies":[]}}}'
+        AND context @> '{"version":1,"worker":{"turn":{"identity":null}}}'
+        AND context#>'{worker,turn,state}' IS NOT DISTINCT FROM '[]'::jsonb
+        AND context#>'{worker,turn,replies}' IS NOT DISTINCT FROM '[]'::jsonb
         AND context ?& ARRAY['artifact','resolution','template']
         AND jsonb_typeof(context->'artifact') = 'array'
         AND jsonb_array_length(context->'artifact') = 32
@@ -124,8 +153,9 @@ CREATE TABLE ingestion.canrover_normalisations (
         -- At most one revision, 65,536 timeline decisions and no more
         -- than 65,536 newly reported IDs (grouped before publication).
         AND message_count BETWEEN 0 AND 131073
-        AND ((revision IS NULL AND context @> '{"resolution":null,"template":null,"worker":{"turn":{"outputs":[]}}}')
-            OR (revision IS NOT NULL AND message_count > 0
+        AND ((revision IS NULL AND context @> '{"resolution":null,"template":null}'
+                AND context#>'{worker,turn,outputs}' IS NOT DISTINCT FROM '[]'::jsonb)
+            OR (revision IS NOT NULL AND message_count > 0 AND frame_span_ms IS NOT NULL
                 AND revision @> '{"mt":"tlm","rev":1,"src":"a1","bus":0,"cat":"778f39368af46d84"}'
                 AND revision ?& ARRAY['frames','samples','lost','t0','tq','b','sq','history','pos_cbor']
                 AND jsonb_typeof(revision->'frames') = 'array'
@@ -146,6 +176,7 @@ ALTER TABLE ingestion.canrover_events
         REFERENCES ingestion.canrover_normalisations (tenant_id, message_id)
         ON DELETE RESTRICT DEFERRABLE INITIALLY DEFERRED;
 COMMENT ON TABLE ingestion.canrover_normalisations IS 'Immutable first decoded revision and post-turn open alarms. Replay the pinned context in turn order to recover all state.';
+COMMENT ON COLUMN ingestion.canrover_normalisations.frame_span_ms IS 'Verified maximum offset in milliseconds, zero for position alone and NULL for a diagnostic. Add only to a known batch base.';
 COMMENT ON COLUMN ingestion.canrover_normalisations.context IS 'Versioned isolated evidence, selected time basis in Unix milliseconds and applicable template. Diagnostic witnesses have no measurements.';
 COMMENT ON COLUMN ingestion.canrover_normalisations.revision IS 'Exact signed samples, units, qualities, frame provenance and resolved UTC acquisition milliseconds. NULL only for diagnostic gap witnesses.';
 
@@ -266,17 +297,13 @@ BEGIN
             -- The last acquisition of a known batch is its final frame,
             -- including for a formerly estimated boot with a late anchor.
             -- Never use the original estimate as a known acquisition.
-            SELECT greatest(a.acquisition_ms + coalesce(span_ms, 0), a.anchor_t) INTO lo
+            SELECT greatest(a.acquisition_ms + coalesce(n.frame_span_ms, 0), a.anchor_t) INTO lo
             FROM ingestion.canrover_acquisition_times a
                 LEFT JOIN ingestion.canrover_normalisations n USING (tenant_id, message_id)
-                CROSS JOIN LATERAL (
-                    SELECT max((f->>'dt')::bigint) AS span_ms
-                    FROM jsonb_array_elements(n.revision->'frames') f
-                ) frames
             WHERE a.tenant_id = p_tenant AND a.device_asset_id = p_device
                 AND a.org = p_org AND a.did = p_did AND a.boot < p_boot
                 AND (a.acquisition_ms IS NOT NULL OR a.anchor_t IS NOT NULL)
-            ORDER BY a.boot DESC, greatest(a.acquisition_ms + coalesce(span_ms, 0), a.anchor_t) DESC
+            ORDER BY a.boot DESC, greatest(a.acquisition_ms + coalesce(n.frame_span_ms, 0), a.anchor_t) DESC
             LIMIT 1;
             lo := coalesce(lo, p_provisioned);
             SELECT least(a.acquisition_ms, a.origin_ms, a.anchor_t) INTO hi

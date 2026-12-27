@@ -243,17 +243,10 @@ fn event_source(map: &Map<'_>) -> bool {
 
 fn event_content(map: &Map<'_>) -> EventContent {
     if map.text("mt") == Some("tlm") {
-        // Unsupported slots, forms and exhausted decoder bounds require
-        // review. They cannot earn custody as a permanent rejection.
-        // The entire stable envelope is available. Missing mandatory fields
-        // cannot be repaired by publishing with a different clock or flag.
-        if (map.get("p").is_none() && map.get("pos").is_none())
-            || map.get("p") == Some(&[0x80])
-            || boot::acquisition(map, "t0", "m0").is_none()
-        {
-            EventContent::InvalidApplication
-        } else if crate::battery::decode(map).is_some() {
+        if crate::battery::decode(map).is_some() {
             EventContent::Battery
+        } else if crate::battery::permanent_failure(map) {
+            EventContent::InvalidApplication
         } else {
             EventContent::Other
         }

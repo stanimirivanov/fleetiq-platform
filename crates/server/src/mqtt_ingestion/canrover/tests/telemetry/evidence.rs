@@ -169,7 +169,16 @@ async fn database_rejects_missing_worker_and_null_revision_evidence(pool: PgPool
     live.commit(input(&first, LIVE, 1, 50)).await.unwrap();
     // Deliberately replay an invalid row. The shape check must reject it
     // before either a duplicate key or a missing original can be considered.
-    for field in ["worker", "resolution", "frames", "samples", "t0"] {
+    for field in [
+        "worker",
+        "resolution",
+        "frames",
+        "samples",
+        "t0",
+        "state",
+        "replies",
+        "dt",
+    ] {
         let error = sqlx::query(indoc::indoc! {r"
             INSERT INTO ingestion.canrover_normalisations (
                 tenant_id,
@@ -182,9 +191,17 @@ async fn database_rejects_missing_worker_and_null_revision_evidence(pool: PgPool
             SELECT tenant_id,
                 message_id,
                 catalogue,
-                context - $1::text,
+                CASE WHEN $1::text IN ('state', 'replies') THEN
+                    jsonb_set(context, ARRAY['worker', 'turn', $1], '[1]')
+                ELSE
+                    context - $1::text
+                END,
                 equipment,
-                jsonb_set(revision, ARRAY[$1], 'null', FALSE),
+                CASE WHEN $1 = 'dt' THEN
+                    jsonb_set(revision, '{frames,0,dt}', '-1')
+                ELSE
+                    jsonb_set(revision, ARRAY[$1], 'null', FALSE)
+                END,
                 message_count
             FROM ingestion.canrover_normalisations
             WHERE tenant_id = 'tenant-a'
@@ -199,4 +216,51 @@ async fn database_rejects_missing_worker_and_null_revision_evidence(pool: PgPool
         );
     }
     winner(&pool, &first, false, 1).await;
+}
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn malformed_raw_parts_are_distinct_from_uncommissioned_forms(pool: PgPool) {
+    let (mapping, policy) = provision(&pool).await;
+    let mut host = Commissioning::new("lab".into(), vec![]).unwrap();
+    let mut live = connection(&pool, &mut host, &mapping, &policy);
+    live.records = telemetry();
+    live.subscribed(false).await.unwrap();
+    let raw = batch(1, 4);
+    let at = raw.windows(3).position(|k| k == b"bmt").unwrap();
+    for (sequence, parts) in [
+        (1, "f6"),                                                 // null parts
+        (2, "81a2636275730063737263626131"),                       // no f
+        (3, "81a36166f6636275730063737263626131"),                 // null f
+        (4, "81a361668184190302006001636275730063737263626131"),   // text frame data
+        (5, "81a361668184190302004001636275730063737263626132"),   // different slot
+        (6, "81a36166818519030200400108636275730063737263626131"), // reserved flag
+        (
+            7,
+            "81a36166818419030200401a00010000636275730063737263626131",
+        ), // count beyond u16
+    ] {
+        let mut wire = batch(sequence, 4);
+        wire.splice(6..at, hex(parts));
+        let result = live.commit(input(&wire, LIVE, 1, 50)).await;
+        if sequence <= 4 {
+            let (proof, reply) = result.unwrap();
+            assert!(reply.unwrap().windows(11).any(|s| s == b"quarantined"));
+            live.authorize(&proof, Effect::Receipt(ACK)).await.unwrap();
+        } else {
+            assert_eq!(result.unwrap_err(), Rejected);
+        }
+    }
+    let alerts: Vec<i64> = sqlx::query_scalar(indoc::indoc! {r"
+        SELECT ring_sequence
+        FROM ingestion.canrover_quarantine
+            JOIN ingestion.canrover_operator_alerts USING (tenant_id, delivery_id)
+        WHERE reason = 'invalid_application'
+            AND status = 'pending'
+        ORDER BY ring_sequence
+        "})
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(alerts, [1, 2, 3, 4]);
+    assert_eq!(counts(&pool).await, (0, 0, 0, 0));
 }

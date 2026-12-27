@@ -230,6 +230,73 @@ fn validate(map: &Map<'_>) -> Option<()> {
     boot::acquisition(map, "t0", "m0")
 }
 
+// A failed decoder alone cannot distinguish malformed content from
+// unsupported forms, future flag bits or resource limits. Only the host
+// may prove a permanent failure under the original identity.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn permanent_failure(map: &Map<'_>) -> bool {
+    if map.get("rev").is_some() {
+        return false;
+    }
+    if validate(map).is_none() {
+        return true;
+    }
+    let Some(parts) = map.get("p") else {
+        return map.get("pos").is_none();
+    };
+    let Some(parts) = bounded_array(parts, 1) else {
+        // More than one source is outside the commissioned subset.
+        return !matches!(parts.first(), Some(0x80..=0x9b));
+    };
+    let [part] = parts.as_slice() else {
+        return true;
+    };
+    let Some(part) = Map::parse(part) else {
+        return true;
+    };
+    if ["cat", "i", "r", "qx", "s"]
+        .iter()
+        .any(|key| part.get(key).is_some())
+    {
+        return false;
+    }
+    let (Some(slot), Some(bus)) = (part.text("src"), part.number("bus")) else {
+        return true;
+    };
+    if slot != SLOT || bus != BUS {
+        return false;
+    }
+    let Some(bytes) = part.get("f") else {
+        return true;
+    };
+    let Some(frames) = bounded_array(bytes, LIMIT) else {
+        return !matches!(bytes.first(), Some(0x80..=0x9b));
+    };
+    let mut has_base = false;
+    for bytes in frames {
+        if let Some(fields) = bounded_array(bytes, 5)
+            && let [_, _, _, count, tail @ ..] = fields.as_slice()
+        {
+            // Deterministic CBOR integers encoded in four or eight bytes
+            // exceed the catalogue's u16 count. Never claim custody on a
+            // representation limit or a flag reserved for a future form.
+            if matches!(count.first(), Some(0x1a | 0x1b))
+                || tail.first().is_some_and(|flags| {
+                    number(flags)
+                        .is_some_and(|bits| bits & !u32::from(EXTENDED | CAN_FD | ON_CHANGE) != 0)
+                })
+            {
+                return false;
+            }
+        }
+        let Some(frame) = Frame::parse(bytes, map.unsigned("t0")) else {
+            return true;
+        };
+        has_base |= frame.offset_ms == 0;
+    }
+    !has_base
+}
+
 pub(crate) fn decode<'a>(map: &Map<'a>) -> Option<Batch<'a>> {
     validate(map)?;
     let frames = frames(map)?;
