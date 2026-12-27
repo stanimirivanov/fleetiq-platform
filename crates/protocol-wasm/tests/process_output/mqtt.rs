@@ -9,6 +9,10 @@ use std::{fs, path::PathBuf, process::Command};
 use wit_component::ComponentEncoder;
 
 fn build() -> Vec<u8> {
+    build_guest("fleetiq-mqtt-gateway", "fleetiq_mqtt_gateway.wasm")
+}
+
+pub(super) fn build_guest(package: &str, filename: &str) -> Vec<u8> {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let target = root.join("target/mqtt-guest");
     for operation in ["clippy", "build"] {
@@ -22,7 +26,7 @@ fn build() -> Vec<u8> {
                 "--target",
                 "wasm32-unknown-unknown",
                 "-p",
-                "fleetiq-mqtt-gateway",
+                package,
                 "--target-dir",
             ])
             .arg(&target);
@@ -36,8 +40,7 @@ fn build() -> Vec<u8> {
             String::from_utf8_lossy(&output.stderr)
         );
     }
-    let module =
-        fs::read(target.join("wasm32-unknown-unknown/release/fleetiq_mqtt_gateway.wasm")).unwrap();
+    let module = fs::read(target.join("wasm32-unknown-unknown/release").join(filename)).unwrap();
     ComponentEncoder::default()
         .module(&module)
         .unwrap()

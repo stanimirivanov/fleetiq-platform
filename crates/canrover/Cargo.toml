@@ -1,0 +1,24 @@
+[package]
+name = "fleetiq-canrover"
+version = "0.1.0"
+publish = false
+edition.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wit-bindgen.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+fleetiq-protocol-sdk = { path = "../protocol-sdk" }
+sha2.workspace = true
+
+[dev-dependencies]
+fleetiq-test-support = { path = "../test-support" }
+hegel.workspace = true
+
+[lints]
+workspace = true

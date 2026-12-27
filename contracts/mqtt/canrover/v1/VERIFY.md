@@ -62,3 +62,69 @@ both MQTT versions. The identity suffix is `["e",412,1129]` and the digest is
 receipt. The mixed example also contains a diagnostic outcome. A boot-only
 commit needs just the boot entry. Keep this check separate from runtime
 and physical qualification.
+
+## Isolated boot event
+
+On Linux with the pinned Rust toolchain and Wasm target, run from the root
+
+```sh
+cargo test --locked -p fleetiq-canrover
+cargo test --locked -p fleetiq-protocol-wasm --test process_output --test released_guest
+cargo xtask verify --group wasm-release-workers
+```
+
+The [worker tests](../../../../crates/protocol-wasm/tests/process_output/canrover.rs)
+build the component from source and admit it as `identity-v1`. The
+[adapter](../../../../crates/canrover/src/lib.rs) builds a Wasm guest and a
+separate native verifier. Only the guest runs inside Wasmtime. Its input
+is one complete CBOR publication with empty state. A successful turn
+consumes the entire frame, preserves empty state and produces no claim,
+observations or replies. Replay produces the same empty result.
+Identification fails even on a valid event.
+
+Before invocation the trusted host must [authorize the route](../../../../docs/operations/protocol-route-commissioning.md#canrover-test-route),
+check the exact non-retained QoS 1 `evt` delivery and device limit, and
+select the admitted `canrover.fms` release `1` by its verified digest.
+Use `identify = false`. Give `BootProfile::validate_live` the commissioned
+organisation, DID, payload limit and independent artifact digest, original
+topic, unchanged request and complete bounded response. Keep tenant and
+device asset scope alongside the result. Reauthorize at commit and before
+every live effect. No durable acceptance or receipt follows from this test.
+
+- The guest accepts only major 1 `evt` / `device.boot` from `dev` at
+  severity zero, with unsigned 32-bit boot and sequence. A detail map,
+  when present, must contain reset cause, nonempty firmware text and an
+  unsigned slot. Compatible minor extensions remain opaque. Ring E follows
+  from the message kind. Conflicting ring, organisation or DID claims fail.
+- Process at most 16,384 bytes and eight container levels including the root.
+  The native gate also enforces the commissioned 512–16,384 byte limit.
+  Require definite lengths, shortest encodings, strictly ordered nonempty
+  ASCII text keys and UTF-8 without controls. Allow integers, finite floats,
+  text, bytes, arrays, maps, booleans and null. Reject tags and other simple
+  values. Worker fuel, memory, process and deadline limits remain unchanged.
+- Compare all stable bytes before using the 16-byte digest. The eight
+  golden preimages include telemetry and alarms only as byte checks.
+  `StableBytes::from_publication` checks encoding and the types of `tp` and
+  `h`. It grants no event semantics or authority. The [properties](../../../../crates/canrover/tests/stable_bytes.rs)
+  exercise nested names, binary content, array order and numeric types.
+
+### Lossless evidence and the WIT gap
+
+Keep the original publication alongside stable bytes. A nested null,
+an absent key, an original quality code, integer and floating representations
+and time evidence remain distinct in these bytes. Only the original retains
+outer `tp` and `h`. For E1 the acquisition evidence is `m = 850` milliseconds
+since boot 412 with `tq.src = none`. Publication UTC supplies no acquisition
+anchor. With GNSS or NTP require `t` and clock age. Check device UTC fields
+against the [pinned schema](https://github.com/dannypm/CANRover/blob/cd8a61068cdb5c573c13933947fbb4cfdf6633b9/docs/protocol/schemas/fms-v1.schema.json)
+range of 2020 through the start of 2100. The host owns reception, processing
+and later clock resolution.
+
+The [released WIT](../../../../crates/protocol-wasm/wit/protocol-package.wit)
+carries input bytes but cannot project every source distinction back as
+observations. Its three qualities cannot express all FMS codes, its value
+has no null or binary variant and one optional recorded timestamp cannot
+express boot-relative time and clock quality. Review a separate lossless
+evidence model before [catalogue decoding](https://github.com/stanimirivanov/fleetiq-platform/issues/764).
+Do not synthesize signals or tunnel evidence through state or replies.
+See [ADR 0171](../../../../docs/adr/0171-validate-canrover-boot-evidence.md).

@@ -81,6 +81,12 @@ pub(super) const PACKAGE_POLICIES: &[ExternalPackagePolicy] = &[
         build: NONE,
     },
     ExternalPackagePolicy {
+        name: "fleetiq-canrover",
+        normal: &["wit-bindgen", "sha2"],
+        development: &["hegeltest"],
+        build: NONE,
+    },
+    ExternalPackagePolicy {
         name: "fleetiq-custom-protocol-example",
         normal: &["wit-bindgen"],
         development: NONE,

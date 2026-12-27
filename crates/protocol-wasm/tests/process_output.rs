@@ -454,3 +454,6 @@ fn released_guest_admits_and_returns_a_complete_bounded_live_turn() {
 
 #[path = "process_output/mqtt.rs"]
 mod mqtt;
+
+#[path = "process_output/canrover.rs"]
+mod canrover;

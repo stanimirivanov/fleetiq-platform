@@ -33,6 +33,7 @@
 | `fleetiq-protocol-wasm` | Adapter | Wasmtime component admission and invocation |
 | `fleetiq-server` | Composition root | Process configuration, inbound HTTP, and concrete wiring |
 | `fleetiq-mqtt` | Adapter | Private MQTT 5 subscriber, single-owner checkpoint and live responses |
+| `fleetiq-canrover` | Adapter | Import-free FMS boot guest and native wire evidence checks |
 | `fleetiq-mqtt-gateway` | Adapter | Import-free synthetic gateway v1 payload decoder |
 | `fleetiq-teltonika` | Adapter | Bounded vendor wire parser and import-free Teltonika guest |
 | `fleetiq-custom-protocol-example` | Tooling | Import-free, source-built custom protocol guest and authoring example |
@@ -328,6 +329,8 @@ remains denied. The two existing fixed out-of-line bindings modules are
 `packages/teltonika/src/component/bindings.rs` (issue #321).
 [Proposed ADR 0169](../adr/0169-isolate-synthetic-gateway-exports.md) adds only
 `packages/mqtt-gateway/src/component/bindings.rs`, subject to owner review.
+[Proposed ADR 0171](../adr/0171-validate-canrover-boot-evidence.md) covers
+only `crates/canrover/src/component/bindings.rs` under the same review.
 
 `cargo xtask architecture` parses Rust attributes with Syn and rejects other
 allow/expect/cfg_attr allowances. The generated file must contain only the
@@ -438,3 +441,22 @@ It declares no MSRV and builds with the pinned compiler. Review it with
 rumqttc upgrades and the ordinary advisory gates. Removing these tests
 removes these edges and their exact policy entries. No new package, version
 or runtime feature is required. The lockfile still changes replay identity.
+
+## CANRover boot adapter
+
+The Wasm build uses the same crates.io `wit-bindgen` 0.64.1 with macros
+and realloc (MIT or Apache-2.0, also available with LLVM exception).
+The native build uses the protocol SDK and existing `sha2` 0.11.3
+(MIT or Apache-2.0, Rust 1.88) to verify the exact input and artifact.
+Only development uses shared test settings and `hegeltest` 0.54.7
+(MIT, Rust 1.86). All three keep default features off. The pinned Rust
+toolchain builds the generator. No new external version or feature enters
+the lock. Keep these dependencies under workspace license and advisory
+checks and review generated glue on every generator change.
+
+The Wasm adapter consumes this crate only in tests. No host dependency
+enters the guest and no production binary loads it automatically. Using a
+generic value decoder would lose original pair boundaries. Removing the
+profile removes the member, test edge, precise policy entries and generated
+module allowance. Follow the [replay upgrade procedure](../operations/protocol-replay.md#upgrades-and-compatibility)
+on adoption and rollback because the application lockfile changes.
