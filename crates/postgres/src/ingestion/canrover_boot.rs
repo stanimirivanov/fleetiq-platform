@@ -154,6 +154,8 @@ struct QueueFields<'a> {
 
 impl BootPublication<'_> {
     /// Stage a new event or check the committed winner under READ COMMITTED.
+    /// The host must verify the original bytes, history and any stored
+    /// timing projection. Pre-0070 winners have no projected clock.
     /// Always transfer the returned transaction to the same candidate's
     /// commissioning guard. Staging alone never releases a receipt.
     ///
@@ -164,15 +166,16 @@ impl BootPublication<'_> {
         &self,
         pool: &PgPool,
         candidate: &Candidate,
-        matches_original: impl FnOnce(&[u8], bool) -> bool,
+        matches_original: impl FnOnce(&[u8], bool, Option<CanroverTime<'_>>) -> bool,
     ) -> Result<PostgresCanroverCommit, MqttAuthorizationError> {
         let (tx, outcome) = self
             .stage_delivery(
                 pool,
                 candidate,
                 Some(BootOutcome::Accepted),
-                |bytes, history, stable| {
-                    stable == self.stable && history.is_some_and(|h| matches_original(bytes, h))
+                |bytes, history, stable, time| {
+                    stable == self.stable
+                        && history.is_some_and(|h| matches_original(bytes, h, time))
                 },
             )
             .await?;
@@ -184,7 +187,8 @@ impl BootPublication<'_> {
 
     /// Compete for the first disposition, then verify the entire winner under a
     /// fresh snapshot. The host revalidates the original publication against
-    /// its own stable bytes and accepted history flag (absent for quarantine).
+    /// its own stable bytes, accepted history flag and clock projection.
+    /// Quarantine has neither flag nor time. Legacy events lack only time.
     /// With no proposed outcome, only a conflict with an existing winner
     /// may be staged. Commit with the same candidate before using the result.
     /// # Errors
@@ -194,7 +198,7 @@ impl BootPublication<'_> {
         pool: &PgPool,
         candidate: &Candidate,
         proposed: Option<BootOutcome>,
-        verify: impl FnOnce(&[u8], Option<bool>, &[u8]) -> bool,
+        verify: impl FnOnce(&[u8], Option<bool>, &[u8], Option<CanroverTime<'_>>) -> bool,
     ) -> Result<(PostgresCanroverCommit, BootOutcome), MqttAuthorizationError> {
         let mapping = candidate.mapping();
         let topic = format!(
@@ -215,8 +219,8 @@ impl BootPublication<'_> {
             candidate,
             Ring::Event,
             proposal,
-            |_, bytes, history, stable, _| {
-                verify(bytes, history, stable).then_some(if history.is_some() {
+            |_, bytes, history, stable, time| {
+                verify(bytes, history, stable, time).then_some(if history.is_some() {
                     RecordDisposition::Accepted
                 } else {
                     RecordDisposition::Quarantined(PermanentFailure::InvalidBoot)
@@ -229,6 +233,8 @@ impl BootPublication<'_> {
     /// Compete across delivery topics. Revalidate the winner on its own
     /// topic, even when the new copy used a different wrapper. Stored bytes
     /// and stable maps have distinct meanings even if byte-identical.
+    /// Verify any stored timing against the winner's own publication.
+    /// Quarantine and pre-0070 events have no projected clock.
     /// # Errors
     /// Denies inconsistent evidence and unsupported new records. Only the
     /// same candidate's confirmed outer commit permits a live response.
@@ -292,7 +298,7 @@ impl BootPublication<'_> {
                 }
             }
         }
-        let winner = self.winner(&mut tx, mapping, ring).await?.ok_or(Denied)?;
+        let winner = self.winner(&mut tx, mapping, ring).await?;
         let time = winner.time()?;
         let first = verify(
             &winner.topic,
@@ -348,7 +354,7 @@ impl BootPublication<'_> {
         db: &mut PgConnection,
         mapping: &Mapping,
         ring: Ring,
-    ) -> Result<Option<Winner>, MqttAuthorizationError> {
+    ) -> Result<Winner, MqttAuthorizationError> {
         let route = &mapping.route.route;
         sqlx::query_as!(
             Winner,
@@ -444,9 +450,9 @@ impl BootPublication<'_> {
             i64::from(self.sequence),
             ring.tag()
         )
-        .fetch_optional(db)
+        .fetch_one(db)
         .await
-        .map_err(|_| Unavailable)
+        .map_err(|error| Winner::lookup_error(&error))
     }
 
     // All unique arbiters resolve to the same tenant and original record.
@@ -602,6 +608,14 @@ struct Winner {
 }
 
 impl Winner {
+    // A successful key claim requires complete evidence on the fresh read.
+    fn lookup_error(error: &sqlx::Error) -> MqttAuthorizationError {
+        match error {
+            sqlx::Error::RowNotFound => Denied,
+            _ => Unavailable,
+        }
+    }
+
     fn time(&self) -> Result<Option<CanroverTime<'_>>, MqttAuthorizationError> {
         // Quarantine and pre-0070 winners have no projected clock. They
         // retain their original evidence and receipt checks on upgrade.

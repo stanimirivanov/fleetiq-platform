@@ -21,7 +21,10 @@ stores the first source value, clock, age, publication time and any
 device anchor pair with the accepted record. Require the existing isolated
 turn and verify the host projection against the original stable bytes,
 including for normal recovery. Recovery has no publication time. Keep
-the first publication and host receipt immutable across retries.
+the first publication and host receipt immutable across retries. Rebuild
+all Rust hosts with the new `BootPublication` timing field and verifier
+argument. Verify any projected clock against the winner's own bytes,
+including through the boot-only staging helpers.
 A slot event or event without correspondence supplies no device anchor.
 
 Resolve at read time under one snapshot. Match tenant, communication
