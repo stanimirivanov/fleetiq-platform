@@ -1,0 +1,64 @@
+{
+  "name": "T-stored-unencodable",
+  "status": "proposed",
+  "source": "dannypm/CANRover@c3b0703f2e04d45bc7dae24c303abff9d8d25db8",
+  "case": "The 24-byte FMSQ v1 header is readable. The body is a CBOR empty array (80 hex) where fmsmsg_publish requires a map. The original bytes can be quarantined.",
+  "encoding": "Use deterministic CBOR. In the display objects, raw, digest and the final acknowledgement entry field are byte strings shown in lowercase hex. Other strings are CBOR text.",
+  "org": "demo",
+  "did": "CR1-000017",
+  "identity": [
+    "t",
+    411,
+    16952
+  ],
+  "header_hex": "010300009b010000384200004448000000000000ffffffff",
+  "body_hex": "80",
+  "digest_input_hex": "010300009b010000384200004448000000000000ffffffff80",
+  "sha256": "d76475f097ad3c956c87a27f6ddcff43f6624f2ca57e0c065678ceb5d78ebaf1",
+  "receipt_digest_hex": "d76475f097ad3c956c87a27f6ddcff43",
+  "recovery": {
+    "topic": "fms/v1/demo/dev/CR1-000017/recover",
+    "qos": 1,
+    "retain": false,
+    "recovery_display": {
+      "pv": [
+        1,
+        0
+      ],
+      "mt": "recover",
+      "ring": "t",
+      "b": 411,
+      "sq": 16952,
+      "stored": true,
+      "raw": "010300009b010000384200004448000000000000ffffffff80",
+      "digest": "d76475f097ad3c956c87a27f6ddcff43"
+    },
+    "recovery_cbor_hex": "a8616219019b626d74677265636f766572627076820100627371194238637261775819010300009b010000384200004448000000000000ffffffff806472696e6761746664696765737450d76475f097ad3c956c87a27f6ddcff436673746f726564f5",
+    "payload_bytes": 99,
+    "payload_sha256": "ce9a639d22a651580f81ff1d4ae45b958fa243662dad4b00156b5b571a6f303c"
+  },
+  "receipt": {
+    "topic": "fms/v1/demo/dev/CR1-000017/ack",
+    "qos": 1,
+    "retain": false,
+    "receipt_display": {
+      "pv": [
+        1,
+        0
+      ],
+      "mt": "ack",
+      "acks": [
+        [
+          "t",
+          411,
+          16952,
+          "quarantined",
+          "d76475f097ad3c956c87a27f6ddcff43"
+        ]
+      ]
+    },
+    "receipt_cbor_hex": "a3626d746361636b6270768201006461636b738185617419019b1942386b71756172616e74696e656450d76475f097ad3c956c87a27f6ddcff43",
+    "payload_bytes": 58,
+    "payload_sha256": "88351d770a0f0aeaed335e70eb72b2610e279ca21a72755b7c86c36bb3bb3b25"
+  }
+}
