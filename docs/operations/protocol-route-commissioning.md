@@ -447,7 +447,9 @@ scans of the event, quarantine, result and snapshot tables and a new
 snapshot index. Retain all prior evidence. Use a fresh synthetic assignment
 and newly admitted application component. Start with a current non-Will
 status before relying on the active set. Earlier status rows lack this
-projection. Keep the existing transport rights and worker grants.
+projection. The handoff view appends `device_alarm` for direct and recovered
+alarms. Older inputs default to false. Keep the existing transport rights
+and worker grants. The result guard reads only the handoff view.
 
 For authorized internal reads, grant SELECT only on the following views
 to a trusted, tenant-filtering reader. Keep underlying evidence private.

@@ -5,6 +5,10 @@
 -- Derive the ring from the ordinary topic. Recovery uses its verified inner
 -- record, never the outer topic or an inferred history flag.
 ALTER TABLE ingestion.canrover_events
+    ADD COLUMN device_alarm boolean NOT NULL DEFAULT FALSE,
+    ADD CONSTRAINT ck_canrover_alarm_origin CHECK (
+        (device_alarm AND ring = 'e' AND (topic LIKE '%/alm' OR topic LIKE '%/recover'))
+        OR (NOT device_alarm AND topic NOT LIKE '%/alm')),
     DROP CONSTRAINT ck_canrover_events_boot,
     ADD CONSTRAINT ck_canrover_events_boot CHECK (
         metadata.is_valid_identifier(authority)
@@ -19,6 +23,18 @@ ALTER TABLE ingestion.canrover_events
         AND execution_policy = 1 AND octet_length(execution_sha256) = 32 AND outcome = 'accepted');
 
 COMMENT ON TABLE ingestion.canrover_events IS 'Immutable accepted events, device alarms and diagnostics, including recovered originals. The raw log retains first arrival and publication.';
+
+COMMENT ON COLUMN ingestion.canrover_events.device_alarm IS 'Host-verified original kind. Older assignments could only accept events and diagnostics.';
+
+-- Append the verified discriminator so the restricted worker can check
+-- both directions without reading private tables or parsing CBOR in SQL.
+CREATE OR REPLACE VIEW ingestion.canrover_application_inputs AS
+SELECT w.tenant_id, w.message_id, e.device_asset_id, e.org, e.did,
+    e.ring, e.boot, e.ring_sequence, e.topic, e.history, e.stable_bytes,
+    m.received_at_ms, e.device_alarm
+FROM ingestion.canrover_application_work w
+    JOIN ingestion.canrover_events e USING (tenant_id, message_id)
+    JOIN ingestion.accepted_messages m USING (tenant_id, message_id, device_asset_id);
 
 -- Keep malformed or conflicting device alarm copies under the same guard.
 ALTER TABLE ingestion.canrover_quarantine
@@ -51,6 +67,10 @@ CREATE FUNCTION ingestion.valid_canrover_alarm(alarm_key text, bus smallint)
     RETURN alarm_key IS NOT NULL AND octet_length(alarm_key) <= 64
         AND alarm_key COLLATE "C" ~ '^[a-z][a-z0-9_]*([.][a-z0-9_]+)*$'
         AND alarm_key NOT LIKE 'data.%'
+        AND alarm_key NOT IN ('device.boot', 'device.shutdown', 'can.id_lost', 'queue.dropped', 'queue.reset',
+            'queue.error', 'clock.step', 'clock.anchor', 'modem.recovery', 'fota.state', 'cfg.changed', 'cfg.reverted',
+            'sec.auth_fail', 'sec.cmd_reject', 'sec.tls_fail', 'clock.unsynced', 'queue.full', 'queue.stuck',
+            'device.error', 'fota.running', 'service.unlocked', 'power.loss')
         AND (bus IS NOT NULL OR alarm_key NOT LIKE 'can.%')
         AND (bus IS NULL OR bus BETWEEN 0 AND 15);
 COMMENT ON FUNCTION ingestion.valid_canrover_alarm(text, smallint) IS 'Structural device key and optional bus checks shared by reports and transitions.';
@@ -93,8 +113,8 @@ BEGIN
     IF NOT EXISTS (
         SELECT 1 FROM ingestion.canrover_application_inputs i
         WHERE i.tenant_id = NEW.tenant_id AND i.message_id = NEW.message_id
-            AND i.ring = 'e' AND i.ring_sequence >= NEW.alarm_id
-            AND (i.topic LIKE '%/alm' OR i.topic LIKE '%/recover')
+            AND i.device_alarm = (NEW.alarm_id IS NOT NULL)
+            AND (NOT i.device_alarm OR i.ring_sequence >= NEW.alarm_id)
     ) THEN
         RAISE EXCEPTION 'invalid device alarm input' USING ERRCODE = '23514';
     END IF;
@@ -103,7 +123,7 @@ END;
 $$;
 COMMENT ON FUNCTION ingestion.guard_canrover_alarm_result() IS 'Require an E alarm or recovery with an activation at or before this transition.';
 CREATE TRIGGER canrover_alarm_result_guard BEFORE INSERT ON ingestion.canrover_application_results
-    FOR EACH ROW WHEN (NEW.alarm_id IS NOT NULL) EXECUTE FUNCTION ingestion.guard_canrover_alarm_result();
+    FOR EACH ROW EXECUTE FUNCTION ingestion.guard_canrover_alarm_result();
 
 -- Keep the first delivery provenance, even when a newer status has already
 -- reconciled the condition. Only the activation itself has sq = aid.

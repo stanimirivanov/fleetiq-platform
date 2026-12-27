@@ -77,6 +77,8 @@ pub struct CanroverAlarmReport<'a> {
 
 impl<'a> CanroverAlarmReport<'a> {
     /// Preserve the original boot, exclusive E frontier and activation IDs.
+    /// The trusted host supplies the bounded, validated list from the
+    /// same publication. PostgreSQL rechecks the persisted invariants.
     #[must_use]
     pub fn new(
         boot: std::num::NonZeroU32,

@@ -20,10 +20,16 @@ fn original_ring(ring: QueueRing) -> Ring {
 
 fn disposition(scope: Records, content: EventContent) -> Option<RecordDisposition> {
     let failure = match content {
-        EventContent::Application | EventContent::InvalidApplication if scope == Records::Boot => {
+        EventContent::Application
+        | EventContent::DeviceAlarm
+        | EventContent::InvalidApplication
+            if scope == Records::Boot =>
+        {
             return None;
         }
-        EventContent::Boot | EventContent::Application => return Some(RecordDisposition::Accepted),
+        EventContent::Boot | EventContent::Application | EventContent::DeviceAlarm => {
+            return Some(RecordDisposition::Accepted);
+        }
         EventContent::InvalidApplication => PermanentFailure::InvalidApplication,
         EventContent::Other => return None,
         EventContent::Stored => PermanentFailure::Stored,
@@ -181,6 +187,7 @@ impl<E: BootTurn, S> Connection<'_, E, S> {
             received,
             payload: input.payload,
             history: event.history(),
+            device_alarm: event.content() == EventContent::DeviceAlarm,
             stable: event.stable().as_bytes(),
         };
         let proposed = disposition(self.records, event.content());

@@ -26,6 +26,8 @@ pub struct BootPublication<'a> {
     pub payload: &'a [u8],
     /// Original backlog flag, false for recovery.
     pub history: bool,
+    /// Whether the verified original is a device alarm, including inside recovery.
+    pub device_alarm: bool,
     /// Complete stable comparison bytes, including opaque recovery content.
     pub stable: &'a [u8],
 }
@@ -433,6 +435,7 @@ impl BootPublication<'_> {
                     stable_bytes,
                     execution_policy,
                     execution_sha256,
+                    device_alarm,
                     outcome)
                 VALUES (
                     $1,
@@ -452,6 +455,7 @@ impl BootPublication<'_> {
                     $13,
                     1,
                     $14,
+                    $16,
                     'accepted')
             RETURNING tenant_id,
                 message_id)
@@ -478,7 +482,8 @@ impl BootPublication<'_> {
             self.history,
             self.stable,
             execution.as_slice(),
-            ring.tag()
+            ring.tag(),
+            self.device_alarm
         )
         .execute(db)
         .await

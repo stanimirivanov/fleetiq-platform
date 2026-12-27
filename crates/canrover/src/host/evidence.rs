@@ -43,8 +43,10 @@ pub enum BootEvidence<'a> {
 pub enum EventContent {
     /// A valid boot still requires guest success.
     Boot,
-    /// Other validated event, device alarm or diagnostic. Requires the extended guest.
+    /// Other validated event or diagnostic. Requires the extended guest.
     Application,
+    /// Device alarm, including a verified original inside a recovery.
+    DeviceAlarm,
     /// Permanent failure in an event, device alarm or diagnostic outside the boot subset.
     InvalidApplication,
     /// Permanent failure independent of replaceable publication fields.
@@ -185,9 +187,11 @@ fn event_content(map: &Map<'_>) -> EventContent {
         } else {
             EventContent::InvalidBoot
         }
-    } else if crate::application::validate(map).is_some() {
-        EventContent::Application
-    } else {
+    } else if crate::application::validate(map).is_none() {
         EventContent::InvalidApplication
+    } else if map.text("mt") == Some("alm") {
+        EventContent::DeviceAlarm
+    } else {
+        EventContent::Application
     }
 }

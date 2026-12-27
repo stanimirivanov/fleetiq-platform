@@ -12,55 +12,67 @@ async fn database_rejects_duplicate_activation_ids_in_one_list(pool: PgPool) {
     live.commit(status(&heartbeat(2, 1132, true)))
         .await
         .unwrap();
-    let error = sqlx::query!(
-        r"
-        INSERT INTO ingestion.canrover_snapshots (
-            tenant_id,
-            device_asset_id,
-            channel_id,
-            route_revision,
-            authority,
-            org,
-            did,
-            topic,
-            received_at_ms,
-            payload,
-            execution_sha256,
-            advanced,
-            heartbeat_seconds,
-            alarm_boot,
-            event_next,
-            alarm_ids,
-            alarm_keys,
-            alarm_buses)
-        SELECT tenant_id,
-            device_asset_id,
-            channel_id,
-            route_revision,
-            authority,
-            org,
-            did,
-            topic,
-            received_at_ms,
-            payload,
-            execution_sha256,
-            advanced,
-            heartbeat_seconds,
-            alarm_boot,
-            event_next,
-            alarm_ids || alarm_ids,
-            alarm_keys || alarm_keys,
-            alarm_buses || alarm_buses
-        FROM ingestion.canrover_snapshots
-        "
-    )
-    .execute(&pool)
-    .await
-    .unwrap_err();
-    assert_eq!(
-        error.as_database_error().unwrap().constraint(),
-        Some("ck_canrover_snapshot_alarms")
-    );
+    for (ids, keys, buses) in [
+        (
+            vec![1131_i64, 1131],
+            vec!["can.bus_off", "can.bus_off"],
+            vec![0_i16, 0],
+        ),
+        (vec![1131], vec!["device.boot"], vec![0]),
+    ] {
+        let error = sqlx::query!(
+            r"
+            INSERT INTO ingestion.canrover_snapshots (
+                tenant_id,
+                device_asset_id,
+                channel_id,
+                route_revision,
+                authority,
+                org,
+                did,
+                topic,
+                received_at_ms,
+                payload,
+                execution_sha256,
+                advanced,
+                heartbeat_seconds,
+                alarm_boot,
+                event_next,
+                alarm_ids,
+                alarm_keys,
+                alarm_buses)
+            SELECT tenant_id,
+                device_asset_id,
+                channel_id,
+                route_revision,
+                authority,
+                org,
+                did,
+                topic,
+                received_at_ms,
+                payload,
+                execution_sha256,
+                advanced,
+                heartbeat_seconds,
+                alarm_boot,
+                event_next,
+                $1,
+                $2,
+                $3
+            FROM ingestion.canrover_snapshots
+            ",
+            &ids,
+            &keys as &[&str],
+            &buses,
+        )
+        .execute(&pool)
+        .await
+        .unwrap_err();
+        assert_eq!(
+            error.as_database_error().unwrap().constraint(),
+            Some("ck_canrover_snapshot_alarms")
+        );
+    }
 }
 
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
@@ -79,7 +91,12 @@ async fn an_alarm_result_requires_its_e_input_and_a_possible_activation_sequence
     })
     .await
     .unwrap();
-    for (ring, id) in [("t", 1131_i64), ("e", 1132)] {
+    for (ring, id, key, bus, event) in [
+        ("t", Some(1131_i64), Some("can.bus_off"), Some(0_i16), None),
+        ("e", Some(1132), Some("can.bus_off"), Some(0), None),
+        ("e", None, None, None, Some("queue.error")),
+        ("e", Some(1131), Some("queue.error"), Some(0), None),
+    ] {
         let mut tx = pool.begin().await.unwrap();
         let error = sqlx::query!(
             r"
@@ -93,7 +110,8 @@ async fn an_alarm_result_requires_its_e_input_and_a_possible_activation_sequence
                 severity,
                 alarm_key,
                 alarm_id,
-                alarm_bus)
+                alarm_bus,
+                event_key)
             SELECT tenant_id,
                 message_id,
                 1,
@@ -101,15 +119,19 @@ async fn an_alarm_result_requires_its_e_input_and_a_possible_activation_sequence
                 1000,
                 'dev',
                 3,
-                'can.bus_off',
+                $3,
                 $2,
-                0
+                $4,
+                $5
             FROM ingestion.canrover_application_inputs
             WHERE tenant_id = 'tenant-a'
                 AND ring = $1
             ",
             ring,
-            id
+            id,
+            key,
+            bus,
+            event
         )
         .execute(&mut *tx)
         .await

@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO ingestion.canrover_application_results (\n                tenant_id,\n                message_id,\n                generation,\n                clock_source,\n                source_ms,\n                source_slot,\n                severity,\n                alarm_key,\n                alarm_id,\n                alarm_bus,\n                event_key)\n            SELECT tenant_id,\n                message_id,\n                1,\n                'none',\n                1000,\n                'dev',\n                3,\n                $3,\n                $2,\n                $4,\n                $5\n            FROM ingestion.canrover_application_inputs\n            WHERE tenant_id = 'tenant-a'\n                AND ring = $1\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8",
+        "Text",
+        "Int2",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "02cd9a4afcbbc954732d4d48af69c34343fa26fa0e8b3ad54c57a84c0855e4b7"
+}

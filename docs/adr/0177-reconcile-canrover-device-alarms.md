@@ -27,8 +27,10 @@ record against the original E winner, including across event and alarm
 topics. Keep the existing custody and lease transactions.
 
 [Migration 0068](../../migrations/0068_canrover_device_alarms.sql)
-checks the E input and activation sequence before projecting immutable
-results as device alarm history. Within the tenant,
+records whether the host verified a device alarm, including on recovery.
+A result must agree with this input kind. PostgreSQL rejects reserved
+non-alarm keys and activation IDs beyond the input E sequence. Project
+immutable results as device alarm history. Within the tenant,
 registered device and commissioned org and DID, pair by boot and aid.
 Require matching key and bus so a contradictory clear cannot dismiss a
 different condition. Device input never creates an equipment alarm.

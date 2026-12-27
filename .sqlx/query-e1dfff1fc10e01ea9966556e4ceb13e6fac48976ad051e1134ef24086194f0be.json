@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            WITH event AS (\n                INSERT INTO ingestion.canrover_events (\n                    tenant_id,\n                    message_id,\n                    device_asset_id,\n                    channel_id,\n                    route_revision,\n                    authority,\n                    org,\n                    did,\n                    ring,\n                    boot,\n                    ring_sequence,\n                    topic,\n                    qos,\n                    history,\n                    stable_bytes,\n                    execution_policy,\n                    execution_sha256,\n                    device_alarm,\n                    outcome)\n                VALUES (\n                    $1,\n                    $2,\n                    $3,\n                    $4,\n                    $5,\n                    $6,\n                    $7,\n                    $8,\n                    $15,\n                    $9,\n                    $10,\n                    $11,\n                    1,\n                    $12,\n                    $13,\n                    1,\n                    $14,\n                    $16,\n                    'accepted')\n            RETURNING tenant_id,\n                message_id)\n            INSERT INTO ingestion.canrover_application_work (\n                tenant_id,\n                message_id,\n                status)\n            SELECT tenant_id,\n                message_id,\n                'pending'\n            FROM event\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Int8",
+        "Text",
+        "Text",
+        "Text",
+        "Int8",
+        "Int8",
+        "Text",
+        "Bool",
+        "Bytea",
+        "Bytea",
+        "Text",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e1dfff1fc10e01ea9966556e4ceb13e6fac48976ad051e1134ef24086194f0be"
+}

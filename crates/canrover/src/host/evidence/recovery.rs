@@ -27,7 +27,7 @@ impl BootProfile<'_> {
         if !topic.ends_with("/recover")
             || !matches!(
                 record.content,
-                EventContent::Boot | EventContent::Application
+                EventContent::Boot | EventContent::Application | EventContent::DeviceAlarm
             )
             || request.unread != record.stable.as_bytes()
         {
@@ -96,7 +96,7 @@ impl BootEvent<'_> {
             && map.binary("raw") == Some(self.stable.as_bytes())
             && matches!(
                 self.identity.recovered_content(map, len, &self.stable),
-                Ok(EventContent::Boot | EventContent::Application)
+                Ok(EventContent::Boot | EventContent::Application | EventContent::DeviceAlarm)
             )
     }
 }

@@ -68,18 +68,11 @@ fn event(map: &Map<'_>) -> Option<()> {
     (!key.starts_with("data.")).then_some(())?;
     state::slot(map.text("src")?)?;
     let severity = map.number("sev")?;
-    let valid = match key {
-        // Device alarms cannot be sent as events.
-        "can.bus_off" | "can.error_passive" | "can.open_failed" | "can.no_frames" => false,
-        "device.shutdown" | "clock.anchor" => severity == 0,
-        "can.id_lost" | "clock.step" | "cfg.changed" => severity == 1,
-        "queue.dropped" | "queue.reset" | "modem.recovery" | "cfg.reverted" | "sec.auth_fail"
-        | "sec.cmd_reject" | "sec.tls_fail" => severity == 2,
-        "queue.error" => severity == 3,
-        "fota.state" => severity <= 3,
-        _ => severity <= 4,
-    };
-    valid.then_some(())?;
+    state::alarm_severity(key).is_none().then_some(())?;
+    state::event_severity(key)
+        .unwrap_or(0..=4)
+        .contains(&severity)
+        .then_some(())?;
     if key == "queue.dropped" {
         // Acceptance closes this range at the sender (§4.8.3). There
         // may be gaps, so recs need not equal the inclusive span.

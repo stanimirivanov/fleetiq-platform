@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO ingestion.canrover_snapshots (\n                tenant_id,\n                device_asset_id,\n                channel_id,\n                route_revision,\n                authority,\n                org,\n                did,\n                topic,\n                received_at_ms,\n                payload,\n                execution_sha256,\n                advanced,\n                heartbeat_seconds,\n                alarm_boot,\n                event_next,\n                alarm_ids,\n                alarm_keys,\n                alarm_buses)\n            SELECT tenant_id,\n                device_asset_id,\n                channel_id,\n                route_revision,\n                authority,\n                org,\n                did,\n                topic,\n                received_at_ms,\n                payload,\n                execution_sha256,\n                advanced,\n                heartbeat_seconds,\n                alarm_boot,\n                event_next,\n                $1,\n                $2,\n                $3\n            FROM ingestion.canrover_snapshots\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "TextArray",
+        "Int2Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "aae6441064c359588afabb8bfd6b791675cc004b1e681d2469f4eb42e2e8b045"
+}

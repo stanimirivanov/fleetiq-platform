@@ -153,6 +153,26 @@ pub(super) fn slot(value: &str) -> Option<()> {
 
 // One registry covers events, alarms and status reasons (§4.3.5).
 // A compatible addition has no key-specific semantics on this host.
+pub(super) fn event_severity(name: &str) -> Option<std::ops::RangeInclusive<u32>> {
+    match name {
+        "device.boot" | "device.shutdown" | "clock.anchor" => Some(0..=0),
+        "can.id_lost" | "clock.step" | "cfg.changed" => Some(1..=1),
+        "queue.dropped" | "queue.reset" | "modem.recovery" | "cfg.reverted" | "sec.auth_fail"
+        | "sec.cmd_reject" | "sec.tls_fail" => Some(2..=2),
+        "queue.error" => Some(3..=3),
+        "fota.state" => Some(0..=3),
+        _ => None,
+    }
+}
+
+pub(super) fn alarm_severity(name: &str) -> Option<u32> {
+    match name {
+        "can.bus_off" | "can.open_failed" => Some(3),
+        "can.error_passive" | "can.no_frames" => Some(2),
+        _ => None,
+    }
+}
+
 pub(super) fn check_alarm(name: &str, bus: Option<u32>, severity: Option<u32>) -> Option<()> {
     key(name)?;
     if name.starts_with("data.")
@@ -162,17 +182,24 @@ pub(super) fn check_alarm(name: &str, bus: Option<u32>, severity: Option<u32>) -
     {
         return None;
     }
-    let expected = match name {
-        "can.bus_off" | "can.open_failed" => 3,
-        "can.error_passive" | "can.no_frames" => 2,
-        "device.boot" | "device.shutdown" | "can.id_lost" | "queue.dropped" | "queue.reset"
-        | "queue.error" | "clock.step" | "clock.anchor" | "modem.recovery" | "fota.state"
-        | "cfg.changed" | "cfg.reverted" | "sec.auth_fail" | "sec.cmd_reject" | "sec.tls_fail"
-        | "clock.unsynced" | "queue.full" | "queue.stuck" | "device.error" | "fota.running"
-        | "service.unlocked" | "power.loss" => return None,
-        _ => return Some(()),
-    };
-    severity.is_none_or(|value| value == expected).then_some(())
+    if event_severity(name).is_some()
+        || matches!(
+            name,
+            "clock.unsynced"
+                | "queue.full"
+                | "queue.stuck"
+                | "device.error"
+                | "fota.running"
+                | "service.unlocked"
+                | "power.loss"
+        )
+    {
+        return None;
+    }
+    severity
+        .zip(alarm_severity(name))
+        .is_none_or(|(actual, expected)| actual == expected)
+        .then_some(())
 }
 
 fn status<'a>(map: &Map<'a>, boot: NonZeroU32) -> Option<(Snapshot, Option<AlarmSnapshot<'a>>)> {
