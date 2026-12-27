@@ -47,6 +47,16 @@ impl fmt::Debug for Candidate {
 }
 
 impl Candidate {
+    /// Permanently remove application receipt rights from this delivery.
+    /// A broker-only disposition must still commit under the original fence.
+    #[must_use]
+    pub fn without_receipt(mut self) -> Self {
+        if self.response == Response::ReceiptEligible {
+            self.response = Response::BrokerOnly;
+        }
+        self
+    }
+
     /// Exact authorized delivery topic, independent of payload claims.
     pub fn topic(&self) -> &str {
         &self.topic

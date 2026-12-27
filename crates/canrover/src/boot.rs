@@ -17,7 +17,7 @@ fn details(bytes: &[u8]) -> Option<()> {
 
 // Pinned FMS schema's utcms interval. An acquisition before clock
 // synchronization stays monotonic even if publication has a UTC clock.
-fn utc(map: &Map<'_>, name: &str) -> Option<()> {
+pub(super) fn utc(map: &Map<'_>, name: &str) -> Option<()> {
     (1_577_836_800_000..=4_102_444_800_000)
         .contains(&map.timestamp(name)?)
         .then_some(())

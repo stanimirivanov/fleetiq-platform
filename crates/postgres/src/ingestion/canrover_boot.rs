@@ -1,6 +1,6 @@
 //! A boot is already decoded and needs application delivery, not a second
 //! decoder queue. The original route revision pins the successful admission.
-use super::PostgresCanroverCommit;
+use super::{DamagedEvent, PostgresCanroverCommit, canrover_quarantine::Reason};
 use fleetiq_domain::UnixTimeMillis;
 use fleetiq_ingestion::mqtt::{
     MqttAuthorizationError::{self, Denied, Unavailable},
@@ -11,8 +11,8 @@ use fleetiq_telemetry::AcceptedMessageId;
 use sqlx::{PgConnection, PgPool};
 use std::{fmt, num::NonZeroU32};
 
-/// Evidence from the host's validated boot turn. The host checks any winning
-/// publication against this input before transferring the transaction.
+/// Host-verified event identity and comparison bytes. Only a successful
+/// isolated boot turn can propose acceptance.
 pub struct BootPublication<'a> {
     /// Caller-assigned v1 record identity under the commissioned scope.
     pub id: &'a AcceptedMessageId,
@@ -36,6 +36,15 @@ impl fmt::Debug for BootPublication<'_> {
     }
 }
 
+/// A terminal disposition, effective only after the outer commit succeeds.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BootOutcome {
+    /// Complete boot event and pending application delivery.
+    Accepted,
+    /// Permanent rejection or divergent copy with pending operator alert.
+    Quarantined,
+}
+
 impl BootPublication<'_> {
     /// Stage a new event or check the committed winner under READ COMMITTED.
     /// Always transfer the returned transaction to the same candidate's
@@ -50,9 +59,37 @@ impl BootPublication<'_> {
         candidate: &Candidate,
         matches_original: impl FnOnce(&[u8], bool) -> bool,
     ) -> Result<PostgresCanroverCommit, MqttAuthorizationError> {
+        let (tx, outcome) = self
+            .stage_delivery(
+                pool,
+                candidate,
+                Some(BootOutcome::Accepted),
+                |bytes, history, stable| {
+                    stable == self.stable && history.is_some_and(|h| matches_original(bytes, h))
+                },
+            )
+            .await?;
+        if outcome != BootOutcome::Accepted {
+            return Err(Denied);
+        }
+        Ok(tx)
+    }
+
+    /// Compete for the first disposition, then verify the entire winner under a
+    /// fresh snapshot. The host revalidates the original publication against
+    /// its own stable bytes and accepted history flag (absent for quarantine).
+    /// With no proposed outcome, only a conflict with an existing winner
+    /// may be staged. Commit with the same candidate before using the result.
+    /// # Errors
+    /// Denies incomplete or inconsistent evidence. Drop rolls back all writes.
+    pub async fn stage_delivery(
+        &self,
+        pool: &PgPool,
+        candidate: &Candidate,
+        proposed: Option<BootOutcome>,
+        verify: impl FnOnce(&[u8], Option<bool>, &[u8]) -> bool,
+    ) -> Result<(PostgresCanroverCommit, BootOutcome), MqttAuthorizationError> {
         let mapping = candidate.mapping();
-        let route = &mapping.route.route;
-        let tenant = route.tenant_id.as_str();
         let topic = format!(
             "fms/v1/{}/dev/{}/evt",
             mapping.org, mapping.device.client_id
@@ -61,16 +98,81 @@ impl BootPublication<'_> {
             return Err(Denied);
         }
         let mut tx = pool.begin().await.map_err(|_| Unavailable)?;
-        let inserted = self.reserve(&mut tx, mapping).await?;
+        let tenant = mapping.route.route.tenant_id.as_str();
+        let inserted = match proposed {
+            Some(outcome) => self.claim(&mut tx, tenant, outcome).await?,
+            None => false,
+        };
+        let copy = DamagedEvent {
+            received: self.received,
+            payload: self.payload,
+            boot: Some(self.boot),
+            sequence: Some(self.sequence),
+            stable: Some(self.stable),
+        };
         if inserted {
-            self.insert(&mut tx, mapping, &topic).await?;
+            match proposed.ok_or(Denied)? {
+                BootOutcome::Accepted => {
+                    if !self.reserve(&mut tx, mapping).await? {
+                        return Err(Denied);
+                    }
+                    self.insert(&mut tx, mapping, &topic).await?;
+                }
+                BootOutcome::Quarantined => {
+                    copy.insert(&mut tx, candidate, Reason::InvalidBoot(self.id))
+                        .await?;
+                }
+            }
         }
-        let winner = sqlx::query!(
-            r"
-            SELECT m.payload,
-                m.received_at_ms,
-                e.history,
-                e.execution_sha256
+        let winner = self.winner(&mut tx, mapping, &topic).await?;
+        if !verify(&winner.payload, winner.history, &winner.stable)
+            || (inserted
+                && (winner.received != self.received.get()
+                    || winner.payload != self.payload
+                    || winner.history.is_some_and(|h| h != self.history)
+                    || winner
+                        .execution
+                        .is_some_and(|hash| hash != replay_fingerprint())))
+        {
+            return Err(Denied);
+        }
+        let same = winner.stable == self.stable;
+        let outcome = if same {
+            let proposed = proposed.ok_or(Denied)?;
+            if winner.history.is_some() != (proposed == BootOutcome::Accepted) {
+                return Err(Denied);
+            }
+            if !inserted && proposed == BootOutcome::Quarantined {
+                copy.insert(&mut tx, candidate, Reason::Repeat(self.id))
+                    .await?;
+            }
+            proposed
+        } else {
+            if inserted {
+                return Err(Denied);
+            }
+            copy.insert(&mut tx, candidate, Reason::Conflict(self.id))
+                .await?;
+            BootOutcome::Quarantined
+        };
+        Ok((PostgresCanroverCommit::new(tx), outcome))
+    }
+
+    async fn winner(
+        &self,
+        db: &mut PgConnection,
+        mapping: &Mapping,
+        topic: &str,
+    ) -> Result<Winner, MqttAuthorizationError> {
+        let route = &mapping.route.route;
+        sqlx::query_as!(
+            Winner,
+            r#"
+            SELECT m.payload AS "payload!",
+                m.received_at_ms AS "received!",
+                e.history AS "history?",
+                e.execution_sha256 AS "execution?",
+                e.stable_bytes AS "stable!"
             FROM ingestion.canrover_events e
                 JOIN ingestion.accepted_messages m USING (tenant_id, message_id, device_asset_id)
                 JOIN ingestion.canrover_application_work w USING (tenant_id, message_id)
@@ -87,14 +189,38 @@ impl BootPublication<'_> {
                 AND e.ring_sequence = $10
                 AND e.topic = $11
                 AND e.qos = 1
-                AND e.stable_bytes = $12
                 AND e.outcome = 'accepted'
                 AND e.execution_policy = 1
                 AND w.status = 'pending'
                 AND m.protocol_package_id = 'canrover.fms'
                 AND m.protocol_package_version = '1'
-            ",
-            tenant,
+            UNION ALL
+            SELECT q.payload,
+                q.received_at_ms,
+                NULL,
+                NULL,
+                q.stable_bytes
+            FROM ingestion.canrover_quarantine q
+                JOIN ingestion.canrover_operator_alerts a USING (tenant_id, delivery_id)
+            WHERE q.tenant_id = $1
+                AND q.first_message_id = $2
+                AND q.device_asset_id = $3
+                AND q.channel_id = $4
+                AND q.route_revision = $5
+                AND q.authority = $6
+                AND q.org = $7
+                AND q.did = $8
+                AND q.boot = $9
+                AND q.ring_sequence = $10
+                AND q.topic = $11
+                AND a.status = 'pending'
+                AND NOT EXISTS (
+                    SELECT 1
+                    FROM ingestion.accepted_messages
+                    WHERE tenant_id = $1
+                        AND message_id = $2)
+            "#,
+            route.tenant_id.as_str(),
             self.id.as_str(),
             route.device_asset_id.as_str(),
             route.channel_id.as_str(),
@@ -104,23 +230,48 @@ impl BootPublication<'_> {
             &mapping.device.client_id,
             i64::from(self.boot.get()),
             i64::from(self.sequence),
-            topic,
-            self.stable
+            topic
         )
-        .fetch_optional(&mut *tx)
+        .fetch_optional(db)
         .await
         .map_err(|_| Unavailable)?
-        .ok_or(Denied)?;
-        if !matches_original(&winner.payload, winner.history)
-            || (inserted
-                && (winner.received_at_ms != self.received.get()
-                    || winner.payload != self.payload
-                    || winner.history != self.history
-                    || winner.execution_sha256 != replay_fingerprint()))
-        {
-            return Err(Denied);
-        }
-        Ok(PostgresCanroverCommit::new(tx))
+        .ok_or(Denied)
+    }
+
+    // All unique arbiters resolve to the same tenant and original record.
+    // Wait here, then read the complete winner in a fresh statement.
+    async fn claim(
+        &self,
+        db: &mut PgConnection,
+        tenant: &str,
+        outcome: BootOutcome,
+    ) -> Result<bool, MqttAuthorizationError> {
+        let outcome = match outcome {
+            BootOutcome::Accepted => "accepted",
+            BootOutcome::Quarantined => "quarantined",
+        };
+        Ok(sqlx::query!(
+            r"
+            INSERT INTO ingestion.canrover_outcomes (
+                tenant_id,
+                message_id,
+                outcome)
+            VALUES (
+                $1,
+                $2,
+                $3)
+            ON CONFLICT
+                DO NOTHING
+            ",
+            tenant,
+            self.id.as_str(),
+            outcome
+        )
+        .execute(db)
+        .await
+        .map_err(|_| Unavailable)?
+        .rows_affected()
+            == 1)
     }
 
     async fn reserve(
@@ -248,4 +399,12 @@ impl BootPublication<'_> {
         }
         Ok(())
     }
+}
+
+struct Winner {
+    payload: Vec<u8>,
+    stable: Vec<u8>,
+    received: i64,
+    history: Option<bool>,
+    execution: Option<Vec<u8>>,
 }

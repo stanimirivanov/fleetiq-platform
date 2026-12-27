@@ -49,6 +49,18 @@ impl IsolatedLive {
         state: &[u8],
         identify: bool,
     ) -> Result<(LiveRequest, LiveResponse), LiveExecutionFailure> {
+        self.invoke_as(release, unread, state, identify, serde_json::to_vec)
+            .await
+    }
+
+    pub(crate) async fn invoke_as<R: serde::de::DeserializeOwned + Send + 'static>(
+        &self,
+        release: &ProtocolPackageRelease,
+        unread: &[u8],
+        state: &[u8],
+        identify: bool,
+        encode: impl FnOnce(&LiveRequest) -> serde_json::Result<Vec<u8>>,
+    ) -> Result<(LiveRequest, R), LiveExecutionFailure> {
         use LiveExecutionFailure::{Rejected, Unavailable};
         if unread.is_empty() || unread.len() > 65536 || state.len() > 16384 {
             return Err(Rejected);
@@ -76,7 +88,7 @@ impl IsolatedLive {
             state: state.to_vec(),
             identify,
         };
-        let bytes = serde_json::to_vec(&request).map_err(|_| Rejected)?;
+        let bytes = encode(&request).map_err(|_| Rejected)?;
         if bytes.len() as u64 > REPLAY_REQUEST_LIMIT {
             return Err(Rejected);
         }
@@ -85,7 +97,7 @@ impl IsolatedLive {
         let (sender, receiver) = oneshot::channel();
         let _guard = Cancellation(Some(cancel));
         tokio::spawn(async move {
-            let result = supervise::<LiveResponse>(path, bytes, cancelled).await;
+            let result = supervise::<R>(path, bytes, cancelled).await;
             drop(permit);
             // A cancelled caller may have already dropped the receiver.
             drop(sender.send(result));

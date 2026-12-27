@@ -1,0 +1,74 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT m.payload AS original,\n            m.received_at_ms,\n            q.payload AS conflicting,\n            q.digest,\n            q.received_at_ms AS later\n        FROM ingestion.accepted_messages m\n            JOIN ingestion.canrover_quarantine q USING (tenant_id, message_id)\n            JOIN ingestion.canrover_operator_alerts a USING (tenant_id, delivery_id)\n        WHERE m.tenant_id = 'tenant-a'\n            AND q.reason = 'conflict'\n            AND a.status = 'pending'\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "original",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "ingestion.accepted_messages",
+            "name": "payload"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "received_at_ms",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.accepted_messages",
+            "name": "received_at_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "conflicting",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_quarantine",
+            "name": "payload"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "digest",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_quarantine",
+            "name": "digest"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "later",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_quarantine",
+            "name": "received_at_ms"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "97981398cc4963296b6a82d5029c1886ddc330f9f65d54f9cc68de627cbf6c2f"
+}

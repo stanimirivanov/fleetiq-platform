@@ -194,6 +194,10 @@ validates an admitted CANRover guest and exact receipt inputs. The opt-in
 [boot subscriber](../operations/protocol-route-commissioning.md#boot-acceptance)
 commits the first publication and pending application delivery together.
 It confirms authorized journal retries against complete stable bytes.
+[Quarantine](../operations/protocol-route-commissioning.md#damaged-event-delivery)
+retains damaged copies and pending operator alerts. A verified permanent
+boot failure or conflict earns its own quarantine receipt. Unverifiable
+damage leaves the key free. External alert delivery remains separate.
 The [simulator drill](../../harness/mqtt/README.md#prove-the-first-canrover-receipt)
 verifies both publisher versions through receipt loss, restart and
 confirmation of the same pending event. Application consumption, device

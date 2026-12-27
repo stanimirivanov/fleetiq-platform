@@ -1,12 +1,13 @@
 //! Live-child execution. Recovery retains its separate reply-free envelope.
 use crate::{
-    ProtocolSessionTurn, ReplayExecutionError, WasmSandbox,
+    ProtocolComponentInvocationError, ProtocolFrameProcessingError, ProtocolSessionTurn,
+    ProtocolSessionTurnError, ReplayExecutionError, WasmSandbox,
     worker::{self, TurnInputs},
 };
 use fleetiq_protocol_host::StagedReply;
 use fleetiq_protocol_sdk::{
     FramingInput, ReplyRelease,
-    live_wire::{LiveReply, LiveRequest, LiveResponse, LiveTurn},
+    live_wire::{LiveDisposition, LiveReply, LiveRequest, LiveResponse, LiveTurn},
     replay_wire::ReplayOutput,
 };
 
@@ -15,6 +16,17 @@ use fleetiq_protocol_sdk::{
 /// Rejects limits, identity, admission or execution failures without guest text.
 /// Incomplete framing returns no identity, state, output or reply proposals.
 pub fn live_turn(request: LiveRequest) -> Result<LiveResponse, ReplayExecutionError> {
+    match classify_live_turn(request)? {
+        LiveDisposition::Processed(response) => Ok(response),
+        LiveDisposition::PackageRejected { .. } => Err(ReplayExecutionError::Rejected),
+    }
+}
+
+/// Distinguish an explicit package rejection from a failed execution.
+/// # Errors
+/// Returns the same failures as [`live_turn`] except for complete, stateless
+/// processing rejections with no identity proposal.
+pub fn classify_live_turn(request: LiveRequest) -> Result<LiveDisposition, ReplayExecutionError> {
     use ReplayExecutionError::{Rejected, Unavailable};
     worker::validate_request(
         request.execution,
@@ -32,20 +44,42 @@ pub fn live_turn(request: LiveRequest) -> Result<LiveResponse, ReplayExecutionEr
     let component = sandbox
         .admit_identity_protocol_component(package, &request.artifact, worker::admission_policy())
         .map_err(|_| Rejected)?;
+    let stateless = !request.identify && request.state.is_empty();
     let TurnInputs {
         budgets,
         gate,
         mut input,
         mut state,
     } = TurnInputs::new(&request.unread, request.state)?;
-    let result = sandbox
-        .run_component_session_turn(component.protocol(), budgets, &gate, &mut state, &mut input)
-        .map_err(|_| Rejected)?;
+    let result = match sandbox.run_component_session_turn(
+        component.protocol(),
+        budgets,
+        &gate,
+        &mut state,
+        &mut input,
+    ) {
+        Ok(turn) => turn,
+        Err(ProtocolSessionTurnError::Processing {
+            source:
+                ProtocolFrameProcessingError::Invocation(
+                    ProtocolComponentInvocationError::PackageRejected { code, .. },
+                ),
+            frame,
+            ..
+        }) if stateless && frame.as_bytes() == request.unread => {
+            return Ok(LiveDisposition::PackageRejected {
+                execution: request.execution,
+                consumed: frame.as_bytes().len(),
+                code,
+            });
+        }
+        Err(_) => return Err(Rejected),
+    };
     let ProtocolSessionTurn::Processed(turn) = result else {
-        return Ok(LiveResponse {
+        return Ok(LiveDisposition::Processed(LiveResponse {
             execution: request.execution,
             turn: None,
-        });
+        }));
     };
     let identity = if request.identify {
         // An identifying turn must start with an empty pre-state. The
@@ -71,7 +105,7 @@ pub fn live_turn(request: LiveRequest) -> Result<LiveResponse, ReplayExecutionEr
         .collect::<Result<Vec<_>, _>>()
         .map_err(|_| Rejected)?;
     let replies = replies.into_iter().map(proposal).collect();
-    Ok(LiveResponse {
+    Ok(LiveDisposition::Processed(LiveResponse {
         execution: request.execution,
         turn: Some(LiveTurn {
             consumed,
@@ -80,7 +114,7 @@ pub fn live_turn(request: LiveRequest) -> Result<LiveResponse, ReplayExecutionEr
             outputs,
             replies,
         }),
-    })
+    }))
 }
 
 fn proposal(reply: StagedReply) -> LiveReply {

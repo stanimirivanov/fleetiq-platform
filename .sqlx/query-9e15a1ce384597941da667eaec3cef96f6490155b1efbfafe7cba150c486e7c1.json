@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT q.payload\n        FROM ingestion.canrover_quarantine q\n            JOIN ingestion.canrover_operator_alerts a USING (tenant_id, delivery_id)\n        WHERE q.tenant_id = 'tenant-a'\n            AND a.status = 'pending'\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "payload",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_quarantine",
+            "name": "payload"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "9e15a1ce384597941da667eaec3cef96f6490155b1efbfafe7cba150c486e7c1"
+}

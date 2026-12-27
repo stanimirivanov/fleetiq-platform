@@ -3,7 +3,7 @@ use super::{
     ADMISSION_BINARY, DECODE_BINARY, LIVE_BINARY, live_request, replay_request, run_released_worker,
 };
 use fleetiq_canrover::{BootEvent, BootProfile, StableBytes};
-use fleetiq_protocol_sdk::live_wire::LiveRequest;
+use fleetiq_protocol_sdk::live_wire::{LiveDisposition, LiveRequest};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::process::Command;
@@ -446,4 +446,41 @@ fn boot_receipt_and_first_publication_comparison_use_the_event_ring() {
             "a3626d746361636b6270768201006461636b738185616519019c190469686163636570746564505becc32e691fe8edfcb53cc772ad56d8"
         ))
     );
+}
+
+#[test]
+fn only_an_explicit_guest_rejection_can_report_damaged_content() {
+    let artifact = build();
+    let mut frame = hex(&boot_vector()["publish_cbor_hex"]);
+    frame.pop().unwrap();
+    let mut request = request(&artifact, &frame);
+    let classify = |input: &LiveRequest| {
+        run_released_worker(
+            &mut Command::new(LIVE_BINARY),
+            serde_json::to_vec(&json!({"classify":input})).unwrap(),
+        )
+    };
+    let rejection = classify(&request);
+    assert_eq!(rejection.status.code(), Some(0));
+    assert_eq!(rejection.stderr, b"");
+    assert_eq!(
+        serde_json::from_slice::<Value>(&rejection.stdout).unwrap(),
+        json!({"PackageRejected":{"execution":request.execution,"consumed":frame.len(),"code":1}})
+    );
+    request.unread = hex(&boot_vector()["publish_cbor_hex"]);
+    let intact = classify(&request);
+    assert_eq!(intact.status.code(), Some(0));
+    assert_eq!(intact.stderr, b"");
+    let LiveDisposition::Processed(response) = serde_json::from_slice(&intact.stdout).unwrap()
+    else {
+        panic!("intact boot must complete the live turn");
+    };
+    let expected = profile(&artifact);
+    let event = expected.validate_live(EVENT, &request, response).unwrap();
+    assert_identity(&event, 412, 1129);
+    request.unread = frame;
+    request.artifact = vec![0];
+    let failed = classify(&request);
+    assert_eq!(failed.status.code(), Some(2));
+    assert!(failed.stdout.is_empty() && failed.stderr.is_empty());
 }
