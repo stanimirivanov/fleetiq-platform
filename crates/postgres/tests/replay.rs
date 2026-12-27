@@ -681,6 +681,8 @@ async fn replay_work_is_visible_to_retention_protection(pool: PgPool) {
     assert!(!terminal.replay);
 }
 
+#[path = "replay/canrover.rs"]
+mod canrover;
 #[path = "replay/lease_fencing.rs"]
 mod lease_fencing;
 #[path = "replay/mqtt.rs"]

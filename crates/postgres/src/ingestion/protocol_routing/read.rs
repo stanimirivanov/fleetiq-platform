@@ -50,8 +50,8 @@ pub(super) async fn find(
     .transpose()
 }
 impl PostgresProtocolRoutingRepository {
-    pub(super) async fn lookup(
-        &self,
+    pub(super) async fn lookup<'c>(
+        executor: impl sqlx::PgExecutor<'c>,
         channel: &RegisteredIdentityChannel,
         claim: &DeviceIdentityClaim,
     ) -> Result<Option<ProtocolSessionRoute>, PostgresRepositoryError> {
@@ -115,7 +115,7 @@ impl PostgresProtocolRoutingRepository {
             world,
             PROTOCOL_ADMISSION_POLICY
         )
-        .fetch_optional(&self.pool)
+        .fetch_optional(executor)
         .await
         .map_err(classify_database_error)?
         .map(RouteRow::session)

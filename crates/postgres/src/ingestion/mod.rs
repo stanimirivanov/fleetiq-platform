@@ -16,7 +16,7 @@ mod protocol_artifact_store;
 pub use protocol_artifact_store::PostgresProtocolArtifactStore;
 
 mod protocol_routing;
-pub use protocol_routing::PostgresProtocolRoutingRepository;
+pub use protocol_routing::{PostgresCanroverCommit, PostgresProtocolRoutingRepository};
 
 mod replay;
 pub use replay::{MqttAcceptance, PostgresReplayError, PostgresReplayRepository};

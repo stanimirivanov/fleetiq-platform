@@ -1,4 +1,5 @@
 //! Host-assigned identity for the MQTT gateway profile.
+pub mod canrover;
 mod commissioning;
 use crate::InvalidReplay;
 pub use commissioning::{

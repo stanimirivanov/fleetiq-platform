@@ -1,4 +1,6 @@
 //! Serialized commissioning and current routing snapshots for ingestion.
+mod canrover;
+pub use canrover::PostgresCanroverCommit;
 mod read;
 mod write;
 use crate::error::{PostgresRepositoryError, classify_database_error, corrupt};
@@ -48,7 +50,7 @@ impl ProtocolRoutingRepository for PostgresProtocolRoutingRepository {
         channel: &RegisteredIdentityChannel,
         claim: &DeviceIdentityClaim,
     ) -> Result<Option<ProtocolSessionRoute>, Self::Error> {
-        self.lookup(channel, claim).await
+        Self::lookup(&self.pool, channel, claim).await
     }
 }
 struct RouteRow {

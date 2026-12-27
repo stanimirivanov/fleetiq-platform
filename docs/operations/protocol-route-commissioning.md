@@ -170,3 +170,67 @@ bounded queues, restart and rollback. Verify a synthetic event reaches Inspect,
 wrong trust and tenant fail, and TCP still works. Keep publishers disabled
 until these checks pass. Follow the [security policy](../../SECURITY.md#mqtt-gateway-trust-and-incident-response)
 for suspected compromise.
+
+## CANRover test route
+
+The [FMS v1.0 profile](../../contracts/mqtt/canrover/v1/README.md#transport-and-authority)
+has a separate opt-in [ingestion guard](../../crates/ingestion/src/mqtt/canrover.rs).
+Use one isolated synthetic device and one trusted host. Keep the broker and
+host configuration under separate control. A compromised broker or inaccurate
+grant inventory can forge publications or receipts. A forwarded PUBLISH
+cannot prove who sent it. See [ADR 0170](../adr/0170-fence-canrover-route-authority.md).
+
+1. With traffic fenced, register a communication device and the exact DID
+   under kind `canrover` and an explicit issuer. Admit the selected release
+   and activate its channel with the usual protected commissioning commands.
+   Pin the full route snapshot. Never infer a tenant from the organisation.
+2. Start `Commissioning` with the verified broker trust domain and complete
+   retired DID list. Configure the organisation, unique device principal with
+   DID as client ID, distinct normaliser principal and fixed client ID, issuer,
+   route and allowed `norm` outputs. Leave outputs empty by default.
+3. Independently audit effective broker rights including restored sessions.
+   Verify mutual TLS, exclusive client ownership, exact subscriptions and
+   delivery. Supply all eight device publish and normaliser receive pairs,
+   the reverse pair for `ack`, and only the selected normaliser publication
+   rights. No command, bridge, wildcard or application reader belongs on this
+   dedicated route. Refuse activation on incomplete evidence.
+4. Call `commission` with this evidence and the authenticated subscriber's
+   broker, identity, tenant and channel. Keep the resulting session with its
+   connection. Call `resolve` with original topic, QoS and retain flag. Supply
+   only a validated optional DID at commit. A conflicting claim vetoes work.
+5. The trusted handler owns validation and durable disposition. Stage only
+   this input's work in an outer READ COMMITTED transaction on the same
+   database. Pass it through `PostgresCanroverCommit` to `commit`. On denial
+   or uncertainty withhold all effects. Recheck each action with `authorize`
+   immediately before the bounded operation. Keep its permit through that
+   operation. Use only its destination on the originating connection. The
+   route check alone cannot establish application receipt eligibility.
+
+On disconnect call `disconnect` and discard queued callbacks and replies.
+An unavailable repository requires a fresh commission and outcome check.
+On revocation, reassignment, policy loss or rollback, first block both
+directions at the broker and stop new work. Drain bounded operations, call
+`revoke`, disconnect both peers, remove retained and queued broker traffic
+and subscriptions, and durably record the retired DID before restarting.
+Preserve accepted history and isolate pending records for reconciliation.
+Never redirect retries. Use fresh device topics and credentials for a new
+assignment. The guard cannot observe external changes between checks or
+cancel an operation already started under valid authority.
+
+### Synthetic verification
+
+Run `cargo test --locked -p fleetiq-postgres --test replay canrover` on a
+disposable migrated database. The suite uses a fixture admission and controlled
+transaction writes. It exercises route authority independently of the future
+decoder, subscriber and event store.
+
+For a separate broker check use the [pinned disposable lab](../../harness/mqtt/README.md#run-the-trial)
+with fresh synthetic certificates, client IDs fixed by certificate identity,
+and exact FMS grants in its temporary ACL. Verify an event and receipt in both
+directions, denied cross-device and reversed writes, and separate `norm`
+publication. After the next event reaches the normaliser, remove its `ack`
+write grant and reload the ACL before attempting the reply on the existing
+connection. Require MQTT 5 denial (0x87) and no receipt before the device's
+PINGRESP. Check actual delivery as well as SUBACK. The lab's static ACL can
+accept a subscription while denying delivery. This probe cannot establish
+exact subscription admission, restored queue safety or transport qualification.
