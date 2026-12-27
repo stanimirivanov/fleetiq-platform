@@ -169,7 +169,10 @@ impl BootProfile<'_> {
 fn event_source(map: &Map<'_>) -> bool {
     map.text("src").is_some_and(|slot| {
         crate::state::slot(slot).is_some()
-            && (map.text("k") != Some("device.boot") || slot == "dev")
+            && match map.text("k") {
+                None | Some("device.boot") => slot == "dev",
+                Some(key) => !key.starts_with("data."),
+            }
     })
 }
 

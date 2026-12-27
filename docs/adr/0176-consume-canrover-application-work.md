@@ -24,7 +24,9 @@ the verified inner bytes of [normal recovery](0174-settle-canrover-recovery.md).
 Allow generic device events on E and diagnostics on T. Retain the original
 source slot and event key, even for an unknown minor addition. Treat
 device-reported quarantine and drop counts as separate cumulative facts.
-Keep missing counts absent. Leave key-specific business processing and
+Keep missing counts absent. Reserve `data.*` for the normaliser. Validate
+the ring, range, count and stuck subset before accepting a final drop report
+because acceptance closes that range at the device. Leave key-specific business processing and
 clock corrections to their owning capabilities.
 
 [Migration 0066](../../migrations/0066_canrover_application_records.sql)
@@ -42,7 +44,8 @@ Use the database clock and a thirty-second lease. Skip locked work. Order
 claims by eligibility only. Do not infer event order or contiguous receipt
 from completion order.
 
-Write the local application projection and retire the exact lease in one
+Apply the trusted host decoder to the lease's private input. Only this
+decoder projects the stable bytes. Write the local application projection and retire the exact lease in one
 transaction. Recheck expiry after the effect. Reciprocal references require
 both result and completion for the same tenant, record and generation.
 Retain the stable input by reference, including unknown details and original

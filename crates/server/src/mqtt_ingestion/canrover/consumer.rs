@@ -1,11 +1,12 @@
 //! Tenant-scoped `FleetIQ` application consumption, independent of MQTT.
 use super::{
-    Failure, PgConnectOptions, PgPool, PgPoolOptions, Rejected, Unavailable, authorization,
+    Failure, MqttAuthorizationError, PgConnectOptions, PgPool, PgPoolOptions, Unavailable,
+    authorization,
 };
 use fleetiq_canrover::{ApplicationKind, ApplicationRecord, QueueRing};
 use fleetiq_domain::TenantId;
 use fleetiq_ingestion::mqtt::canrover::Ring;
-use fleetiq_postgres::{CanroverClaim, CanroverEffect, CanroverResult};
+use fleetiq_postgres::{CanroverClaim, CanroverEffect, CanroverInput, CanroverResult};
 use std::{fmt, time::Duration};
 
 /// Trusted, opt-in `FleetIQ` worker for one tenant. Holds no subscriber,
@@ -59,7 +60,10 @@ impl CanroverConsumer {
 }
 
 pub(super) async fn complete(claim: &CanroverClaim) -> Result<(), Failure> {
-    let input = claim.input();
+    claim.complete(project).await.map_err(authorization)
+}
+
+fn project(input: &CanroverInput) -> Result<CanroverResult<'_>, MqttAuthorizationError> {
     let ring = match input.ring {
         Ring::Event => QueueRing::Event,
         Ring::Telemetry => QueueRing::Telemetry,
@@ -72,7 +76,7 @@ pub(super) async fn complete(claim: &CanroverClaim) -> Result<(), Failure> {
         input.boot,
         input.sequence,
     )
-    .map_err(|_| Rejected)?;
+    .map_err(|_| MqttAuthorizationError::Denied)?;
     let effect = match record.kind {
         ApplicationKind::Event {
             key,
@@ -93,13 +97,10 @@ pub(super) async fn complete(claim: &CanroverClaim) -> Result<(), Failure> {
             quarantined,
         },
     };
-    claim
-        .complete(CanroverResult {
-            clock: record.clock,
-            source_ms: record.source_ms,
-            age: record.age,
-            effect,
-        })
-        .await
-        .map_err(authorization)
+    Ok(CanroverResult {
+        clock: record.clock,
+        source_ms: record.source_ms,
+        age: record.age,
+        effect,
+    })
 }

@@ -155,6 +155,33 @@ versus zero. Suppress progress after the business insert, reclaim an expired
 lease and suspend the tenant. Expect no partial effects or stale completion.
 A later journal retry still earns its receipt and creates no new work.
 
-These checks exercise separate boundaries. Follow the
+Also race a blocked claim and cross a database deadline inside an insert.
+Check that only unlocked work completes, the expired effect rolls back and
+the next owner can finish once. Malformed final drop reports must receive
+quarantine on ordinary and normal recovery paths. Equipment events with
+missing keys and normaliser-only events cannot reserve a device key.
+
+Use the [application drill](../../../../harness/mqtt/application.py) for the
+joint check. Follow the [MQTT laboratory prerequisites](../../../../harness/mqtt/README.md)
+with a disposable loopback PostgreSQL cluster that allows creating databases
+and roles. Set `FLEETIQ_DEPLOY` to the checkout containing the pinned lab
+fixture. Keep the two guest builds in separate target directories.
+
+```sh
+cargo build --locked -p fleetiq-canrover --target wasm32-unknown-unknown --release --target-dir target/application-guest --features application-records
+cargo build --locked -p fleetiq-protocol-wasm -p fleetiq-server --bins
+cargo build --locked -p fleetiq-protocol-wasm --example componentize
+cargo build --locked -p fleetiq-server --example boot_subscriber --example application_consumer
+python3 -IBu harness/mqtt/application.py "${CARGO_TARGET_DIR:-target}/debug"
+```
+
+For both MQTT 3.1.1 and 5.0 expect five accepted receipts with four pending
+inputs and no running application. Check the original and duplicate boot,
+two diagnostics and the unknown event. After broker and subscriber shutdown,
+run a separate process twice under the temporary handoff role. Verify its
+private table access is denied and the four results still match the source
+list after the second start. Check cleanup of the role, database and lab.
+
+Follow the
 [commissioning procedure](../../../../docs/operations/protocol-route-commissioning.md#application-catch-up)
 before operating the synthetic profile. They provide no physical verdict.

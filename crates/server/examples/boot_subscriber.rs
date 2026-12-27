@@ -1,5 +1,5 @@
 //! Private lab composition for the one-boot interoperability drill. Run only
-//! through the boot, recovery or state drill with its disposable database and broker.
+//! through the boot, recovery, state or application drill with its disposable database and broker.
 use fleetiq_domain::{ExternalIdentifierAuthority, TenantId};
 use fleetiq_ingestion::{
     ProtocolAdmissionWorld, ProtocolChannelId, ProtocolRouteSelection, ProtocolRoutingRepository,
@@ -139,10 +139,10 @@ async fn run() -> Result<(), Box<dyn Error>> {
         tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     let mut live = CanroverSubscriber::open(config, identity, &mapping, vec![], database).await?;
     let run = async {
-        if env::args().nth(2).as_deref() == Some("--state") {
-            live.serve(&policy).await
-        } else {
-            live.serve_with_snapshots(&policy, stage).await
+        match env::args().nth(2).as_deref() {
+            Some("--state") => live.serve(&policy).await,
+            Some("--application") => live.serve_application(&policy).await,
+            _ => live.serve_with_snapshots(&policy, stage).await,
         }
     };
     let result = tokio::select! {

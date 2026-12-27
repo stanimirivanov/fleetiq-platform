@@ -35,13 +35,12 @@ fn event(map: &Map<'_>) -> Option<()> {
         return boot::validate(map).map(|_| ());
     }
     state::key(key)?;
+    (!key.starts_with("data.")).then_some(())?;
     state::slot(map.text("src")?)?;
     let severity = map.number("sev")?;
     let valid = match key {
-        // A registered normaliser event or device alarm cannot be sent as
-        // a device event. Unknown minor-version event keys remain generic.
-        "data.lost" | "data.unknown_id" | "can.bus_off" | "can.error_passive"
-        | "can.open_failed" | "can.no_frames" => false,
+        // Device alarms cannot be sent as events.
+        "can.bus_off" | "can.error_passive" | "can.open_failed" | "can.no_frames" => false,
         "device.shutdown" | "clock.anchor" => severity == 0,
         "can.id_lost" | "clock.step" | "cfg.changed" => severity == 1,
         "queue.dropped" | "queue.reset" | "modem.recovery" | "cfg.reverted" | "sec.auth_fail"
@@ -51,10 +50,47 @@ fn event(map: &Map<'_>) -> Option<()> {
         _ => severity <= 4,
     };
     valid.then_some(())?;
+    if key == "queue.dropped" {
+        // Acceptance closes this range at the sender (§4.8.3). There
+        // may be gaps, so recs need not equal the inclusive span.
+        return drop_report(&Map::parse(map.get("d")?)?);
+    }
     if let Some(details) = map.get("d") {
-        Map::parse(details)?;
+        let d = Map::parse(details)?;
+        match key {
+            "clock.anchor" => {
+                (d.number("b")? == map.number("b")?).then_some(())?;
+                d.number("m")?;
+                boot::utc(&d, "t")?;
+            }
+            "queue.reset" => {
+                matches!(d.text("ring")?, "e" | "t").then_some(())?;
+                d.get("why")?;
+            }
+            "can.id_lost" => {
+                d.number("bus")?;
+                d.number("id")?;
+            }
+            "sec.auth_fail" => matches!(d.text("iface")?, "usb" | "console").then_some(())?,
+            "cfg.changed" => {
+                matches!(d.text("by")?, "usb" | "cmd").then_some(())?;
+                d.get("keys")?;
+                d.get("cfg")?;
+            }
+            _ => {}
+        }
     }
     Some(())
+}
+
+fn drop_report(d: &Map<'_>) -> Option<()> {
+    matches!(d.text("ring")?, "e" | "t").then_some(())?;
+    let span = d.number("to")?.checked_sub(d.number("from")?)?;
+    let count = d.number("recs")?;
+    if d.get("stuck").is_some() && !(1..=count).contains(&d.number("stuck")?) {
+        return None;
+    }
+    (count > 0 && count - 1 <= span).then_some(())
 }
 
 fn counters(map: &Map<'_>, names: &[&str]) -> Option<()> {

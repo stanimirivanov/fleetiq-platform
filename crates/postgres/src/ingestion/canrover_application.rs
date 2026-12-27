@@ -172,18 +172,19 @@ impl CanroverClaim {
         Ok(Some(claim))
     }
 
-    /// The immutable input for this generation only.
-    pub const fn input(&self) -> &CanroverInput {
-        &self.input
-    }
-
+    /// Run the trusted host's stateless decoder on this claim's own input.
+    /// A function pointer cannot capture a result from another delivery.
     /// Lock the exact generation before applying its local business effect.
     /// Recheck expiry after the insert. Both writes roll back on any failure.
     /// # Errors
     /// Denies stale ownership, inactive tenants and mismatched projections.
     /// On uncertain commit resume with [`Self::next`]. A committed result
     /// can never be selected again.
-    pub async fn complete(&self, result: CanroverResult<'_>) -> Result<(), MqttAuthorizationError> {
+    pub async fn complete(
+        &self,
+        project: fn(&CanroverInput) -> Result<CanroverResult<'_>, MqttAuthorizationError>,
+    ) -> Result<(), MqttAuthorizationError> {
+        let result = project(&self.input)?;
         let mut tx = self.pool.begin().await.map_err(|_| Unavailable)?;
         active(&mut tx, &self.tenant).await?;
         let owned = sqlx::query_scalar!(

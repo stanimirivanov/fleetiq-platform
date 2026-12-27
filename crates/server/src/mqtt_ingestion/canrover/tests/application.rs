@@ -313,3 +313,156 @@ async fn diagnostic_custody_requires_a_successful_turn_and_the_correct_topic(poo
     assert_eq!(counts(&pool).await, (0, 0, 0, 0));
     assert!(!consumer(&pool, "tenant-a").consume_one().await.unwrap());
 }
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn missing_slot_keys_and_normaliser_events_cannot_claim_a_device_identity(pool: PgPool) {
+    let (mapping, policy) = provision(&pool).await;
+    let mut host = Commissioning::new("lab".into(), vec![]).unwrap();
+    let mut live = connection(&pool, &mut host, &mapping, &policy);
+    live.subscribed(false).await.unwrap();
+    for scope in [Records::Boot, Records::Application] {
+        live.records = scope;
+        for raw in [
+            &b"\xa8ab\x19\x01\x9cam\x19\x03\xe8bmtcevtbpv\x82\x01\x00bsq\x19\x04ibtq\xa1csrcdnonecsev\x02csrcba3"[..],
+            &b"\xa9ab\x19\x01\x9cak\x03am\x19\x03\xe8bmtcevtbpv\x82\x01\x00bsq\x19\x04ibtq\xa1csrcdnonecsev\x02csrcba3"[..],
+            &b"\xa9ab\x19\x01\x9cakkdata.futuream\x19\x03\xe8bmtcevtbpv\x82\x01\x00bsq\x19\x04ibtq\xa1csrcdnonecsev\x02csrccdev"[..],
+        ] {
+            for (topic, bytes) in [(EVENT, raw), (RECOVER, &recovery::wrap(raw, false))] {
+                let (proof, receipt) = live.commit(Delivery {topic,..delivery(bytes, 100)}).await.unwrap();
+                assert!(receipt.is_none());
+                assert!(live.authorize(&proof, Effect::Receipt(ACK)).await.is_err());
+            }
+        }
+    }
+    let (_, receipt) = live
+        .commit(delivery(&boot("publish_cbor_hex"), 150))
+        .await
+        .unwrap();
+    assert_eq!(receipt.unwrap(), expected_ack());
+}
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn invalid_loss_report_cannot_close_a_drop_range(pool: PgPool) {
+    let (mapping, policy) = provision(&pool).await;
+    let mut host = Commissioning::new("lab".into(), vec![]).unwrap();
+    let mut live = connection(&pool, &mut host, &mapping, &policy);
+    live.records = Records::Application;
+    live.subscribed(false).await.unwrap();
+    let raw = b"\xaaab\x19\x01\x9cad\xa5bto\x09dfrom\x07drecs\x02dringaxestuck\x01akmqueue.droppedam\x19\x03\xe8bmtcevtbpv\x82\x01\x00bsq\x19\x04ibtq\xa1csrcdnonecsev\x02csrccdev";
+    let expected = quarantine::quarantine_ack("43c3c9e9040abce182154db8db8c187c");
+    for (topic, bytes) in [(RECOVER, recovery::wrap(raw, false)), (EVENT, raw.to_vec())] {
+        let (_, receipt) = live
+            .commit(Delivery {
+                topic,
+                ..delivery(&bytes, 100)
+            })
+            .await
+            .unwrap();
+        assert_eq!(receipt.unwrap(), expected);
+    }
+    assert_eq!(counts(&pool).await, (0, 0, 0, 0));
+}
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn concurrent_consumers_skip_locked_work_then_catch_up(pool: PgPool) {
+    publish_offline(&pool).await;
+    let mut other = pool.begin().await.unwrap();
+    let locked = sqlx::query_scalar!(
+        r"
+        SELECT message_id
+        FROM ingestion.canrover_application_progress
+        WHERE tenant_id = 'tenant-a'
+        ORDER BY available_at,
+            message_id
+        FOR UPDATE
+        LIMIT 3
+        "
+    )
+    .fetch_all(&mut *other)
+    .await
+    .unwrap();
+    assert_eq!(locked.len(), 3);
+    let worker = CanroverConsumer::open(
+        (*pool.connect_options()).clone(),
+        TenantId::new("tenant-a").unwrap(),
+    )
+    .await
+    .unwrap();
+    assert!(worker.consume_one().await.unwrap());
+    assert!(!worker.consume_one().await.unwrap());
+    assert_eq!(result_count(&pool).await, 1);
+    other.rollback().await.unwrap();
+    for _ in locked {
+        assert!(worker.consume_one().await.unwrap());
+    }
+    assert_eq!(result_count(&pool).await, 4);
+}
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn deadline_crossed_after_the_insert_rolls_back_the_business_effect(pool: PgPool) {
+    let (mapping, policy) = provision(&pool).await;
+    let mut host = Commissioning::new("lab".into(), vec![]).unwrap();
+    let mut live = connection(&pool, &mut host, &mapping, &policy);
+    live.subscribed(false).await.unwrap();
+    let (_, receipt) = live
+        .commit(delivery(&boot("publish_cbor_hex"), 100))
+        .await
+        .unwrap();
+    assert_eq!(receipt.unwrap(), expected_ack());
+    // Wait for the database's exact first deadline *inside* the insert.
+    // The sequence survives rollback and proves the insert actually ran.
+    sqlx::raw_sql(indoc::indoc! { r"
+        CREATE SEQUENCE ingestion.effect_witness;
+
+        CREATE FUNCTION ingestion.short_lease ()
+            RETURNS TRIGGER
+            LANGUAGE plpgsql
+            AS $$
+        BEGIN
+            NEW.available_at := clock_timestamp() + INTERVAL '2 seconds';
+            RETURN NEW;
+        END;
+        $$;
+
+        CREATE TRIGGER short_lease
+            BEFORE UPDATE ON ingestion.canrover_application_progress
+            FOR EACH ROW
+            WHEN (NEW.generation = 1 AND NEW.available_at IS NOT NULL)
+            EXECUTE FUNCTION ingestion.short_lease ();
+
+        CREATE FUNCTION ingestion.wait_for_expiry ()
+            RETURNS TRIGGER
+            LANGUAGE plpgsql
+            AS $$
+        BEGIN
+            PERFORM nextval('ingestion.effect_witness');
+            PERFORM pg_sleep_until (available_at)
+            FROM ingestion.canrover_application_progress
+            WHERE tenant_id = NEW.tenant_id
+                AND message_id = NEW.message_id;
+            RETURN NEW;
+        END;
+        $$;
+
+        CREATE TRIGGER wait_for_expiry
+            AFTER INSERT ON ingestion.canrover_application_results
+            FOR EACH ROW
+            WHEN (NEW.generation = 1)
+            EXECUTE FUNCTION ingestion.wait_for_expiry ();
+    " })
+    .execute(&pool)
+    .await
+    .unwrap();
+    let app = consumer(&pool, "tenant-a");
+    assert_eq!(app.consume_one().await.unwrap_err(), Rejected);
+    assert!(
+        sqlx::query_scalar::<_, bool>("SELECT is_called FROM ingestion.effect_witness")
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+    );
+    assert_eq!(result_count(&pool).await, 0);
+    assert!(app.consume_one().await.unwrap());
+    assert!(!app.consume_one().await.unwrap());
+    assert_eq!(result_count(&pool).await, 1);
+}
