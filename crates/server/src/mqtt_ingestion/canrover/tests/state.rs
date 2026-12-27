@@ -435,7 +435,10 @@ async fn same_boot_metadata_replaces_slots_and_counts_only_applicable_progress(p
         .await
         .unwrap();
     assert_eq!(now.device, DeviceEvidence::Reported(Mode::Online));
-    assert!(now.metadata.unwrap().lists.is_empty());
+    assert_eq!(
+        now.metadata.unwrap().lists,
+        Vec::<fleetiq_canrover::IdList>::new()
+    );
     assert_eq!(now.received, Some(UnixTimeMillis::new(30)));
     assert_eq!(
         reader
