@@ -51,6 +51,13 @@ pub(super) const PACKAGE_POLICIES: &[PackagePolicy] = &[
         build: NONE,
     },
     PackagePolicy {
+        name: "fleetiq-canrover",
+        role: CrateRole::Adapter,
+        normal: &["fleetiq-protocol-sdk"],
+        development: &["fleetiq-test-support"],
+        build: NONE,
+    },
+    PackagePolicy {
         name: "fleetiq-custom-protocol-example",
         role: CrateRole::Tooling,
         normal: NONE,
@@ -180,7 +187,7 @@ pub(super) const PACKAGE_POLICIES: &[PackagePolicy] = &[
             "fleetiq-protocol-sdk",
             "fleetiq-telemetry",
         ],
-        development: NONE,
+        development: &["fleetiq-canrover"],
         build: NONE,
     },
     PackagePolicy {

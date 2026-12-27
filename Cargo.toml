@@ -3,6 +3,7 @@ members = [
     "crates/archive",
     "crates/access",
     "crates/analytics",
+    "crates/canrover",
     "crates/domain",
     "crates/history",
     "crates/identity",

@@ -15,7 +15,9 @@ use fleetiq_protocol_wasm::{
 };
 use serde_json::json;
 use std::{
+    fs,
     io::{Read, Write as _},
+    path::PathBuf,
     process::{Command, Output, Stdio},
     thread,
     time::{Duration, Instant},
@@ -452,5 +454,45 @@ fn released_guest_admits_and_returns_a_complete_bounded_live_turn() {
     assert_eq!(output.stderr.as_slice(), b"");
 }
 
+fn build_guest(package: &str, filename: &str) -> Vec<u8> {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let target = root.join("target/mqtt-guest");
+    for operation in ["clippy", "build"] {
+        let mut command = Command::new(env!("CARGO"));
+        command
+            .current_dir(&root)
+            .args([
+                operation,
+                "--locked",
+                "--release",
+                "--target",
+                "wasm32-unknown-unknown",
+                "-p",
+                package,
+                "--target-dir",
+            ])
+            .arg(&target);
+        if operation == "clippy" {
+            command.args(["--", "-D", "warnings"]);
+        }
+        let output = command.output().expect("pinned guest toolchain must run");
+        assert!(
+            output.status.success(),
+            "guest {operation} failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    let module = fs::read(target.join("wasm32-unknown-unknown/release").join(filename)).unwrap();
+    ComponentEncoder::default()
+        .module(&module)
+        .unwrap()
+        .validate(true)
+        .encode()
+        .unwrap()
+}
+
 #[path = "process_output/mqtt.rs"]
 mod mqtt;
+
+#[path = "process_output/canrover.rs"]
+mod canrover;

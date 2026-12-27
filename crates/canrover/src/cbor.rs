@@ -1,0 +1,194 @@
+//! Deterministic FMS CBOR. Keep encoded spans so extensions never pass
+//! through a lossy value or a second encoder.
+pub(super) const MAX_BYTES: usize = 16_384;
+const MAX_DEPTH: u8 = 8;
+
+struct Cursor<'a>(&'a [u8]);
+
+impl<'a> Cursor<'a> {
+    fn take(&mut self, n: usize) -> Option<&'a [u8]> {
+        let (bytes, rest) = self.0.split_at_checked(n)?;
+        self.0 = rest;
+        Some(bytes)
+    }
+
+    fn byte(&mut self) -> Option<u8> {
+        self.take(1)?.first().copied()
+    }
+
+    fn argument(&mut self, info: u8) -> Option<u64> {
+        let (n, min) = match info {
+            0..=23 => return Some(u64::from(info)),
+            24 => (1, 24),
+            25 => (2, 256),
+            26 => (4, 65_536),
+            27 => (8, 1 << 32),
+            _ => return None,
+        };
+        let value = self
+            .take(n)?
+            .iter()
+            .fold(0_u64, |v, b| (v << 8) | u64::from(*b));
+        (value >= min).then_some(value)
+    }
+
+    fn head(&mut self, major: u8) -> Option<u64> {
+        let first = self.byte()?;
+        (first >> 5 == major).then_some(())?;
+        self.argument(first & 31)
+    }
+
+    fn text(&mut self) -> Option<&'a str> {
+        let n = usize::try_from(self.head(3)?).ok()?;
+        let text = std::str::from_utf8(self.take(n)?).ok()?;
+        (!text.chars().any(char::is_control)).then_some(text)
+    }
+
+    fn value(&mut self, depth: u8) -> Option<()> {
+        let first = *self.0.first()?;
+        let major = first >> 5;
+        match major {
+            0 | 1 => {
+                self.head(major)?;
+            }
+            2 => {
+                let n = usize::try_from(self.head(2)?).ok()?;
+                self.take(n)?;
+            }
+            3 => {
+                self.text()?;
+            }
+            4 if depth < MAX_DEPTH => {
+                for _ in 0..self.head(4)? {
+                    self.value(depth + 1)?;
+                }
+            }
+            5 if depth < MAX_DEPTH => self.map(depth, |_| {})?,
+            7 if matches!(first, 0xf4..=0xf6) => {
+                self.byte()?;
+            }
+            7 if matches!(first, 0xf9..=0xfb) => {
+                self.byte()?;
+                let preferred = match first {
+                    0xf9 => u16::from_be_bytes(self.take(2)?.try_into().ok()?) & 0x7c00 != 0x7c00,
+                    0xfa => {
+                        let value = f32::from_be_bytes(self.take(4)?.try_into().ok()?);
+                        value.is_finite() && !fits_narrower(f64::from(value), 15, 10)
+                    }
+                    _ => {
+                        let value = f64::from_be_bytes(self.take(8)?.try_into().ok()?);
+                        value.is_finite() && !fits_narrower(value, 127, 23)
+                    }
+                };
+                preferred.then_some(())?;
+            }
+            _ => return None,
+        }
+        Some(())
+    }
+
+    fn map(&mut self, depth: u8, mut visit: impl FnMut(Pair<'a>)) -> Option<()> {
+        let mut previous = None;
+        for _ in 0..self.head(5)? {
+            #[cfg(not(target_arch = "wasm32"))]
+            let start = self.0;
+            let name = self.text()?;
+            if !name.is_ascii() || name.is_empty() {
+                return None;
+            }
+            // Preferred text headers increase with length. Strict order
+            // also excludes duplicates, including in extension maps.
+            let order = (name.len(), name);
+            if previous.is_some_and(|last| last >= order) {
+                return None;
+            }
+            previous = Some(order);
+            let value = self.0;
+            self.value(depth + 1)?;
+            visit(Pair {
+                name,
+                value: value.get(..value.len() - self.0.len())?,
+                #[cfg(not(target_arch = "wasm32"))]
+                encoded: start.get(..start.len() - self.0.len())?,
+            });
+        }
+        Some(())
+    }
+}
+
+// For finite IEEE binary values, both the highest and lowest set bits
+// must fit. Subnormal results lose one fraction bit per exponent step
+// below the minimum normal exponent. Widening f32 to f64 is exact.
+fn fits_narrower(value: f64, bias: i32, fraction_bits: i32) -> bool {
+    if value == 0.0 {
+        return true;
+    }
+    let magnitude = value.abs().to_bits();
+    let [high, low, ..] = magnitude.to_be_bytes();
+    let exponent = i32::from(u16::from_be_bytes([high, low]) >> 4) - 1023;
+    let lost = (1 - bias - exponent).max(0);
+    exponent <= bias
+        && lost <= fraction_bits
+        && i64::from(magnitude.trailing_zeros()) >= i64::from(52 - fraction_bits + lost)
+}
+
+struct Pair<'a> {
+    name: &'a str,
+    value: &'a [u8],
+    #[cfg(not(target_arch = "wasm32"))]
+    encoded: &'a [u8],
+}
+
+pub(super) struct Map<'a>(Vec<Pair<'a>>);
+
+impl<'a> Map<'a> {
+    pub(super) fn publication(bytes: &'a [u8]) -> Option<Self> {
+        let map = Self::parse(bytes)?;
+        if map.get("tp").is_some() {
+            map.timestamp("tp")?;
+        }
+        matches!(map.get("h"), None | Some([0xf4 | 0xf5])).then_some(map)
+    }
+
+    pub(super) fn parse(bytes: &'a [u8]) -> Option<Self> {
+        if bytes.len() > MAX_BYTES {
+            return None;
+        }
+        let mut input = Cursor(bytes);
+        let mut pairs = Vec::new();
+        input.map(0, |pair| pairs.push(pair))?;
+        input.0.is_empty().then_some(Self(pairs))
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn stable_pairs(&self) -> impl Iterator<Item = &'a [u8]> {
+        self.0
+            .iter()
+            .filter(|pair| !matches!(pair.name, "tp" | "h"))
+            .map(|pair| pair.encoded)
+    }
+
+    pub(super) fn get(&self, name: &str) -> Option<&'a [u8]> {
+        self.0.iter().find(|p| p.name == name).map(|p| p.value)
+    }
+
+    pub(super) fn text(&self, name: &str) -> Option<&'a str> {
+        Cursor(self.get(name)?).text()
+    }
+
+    pub(super) fn number(&self, name: &str) -> Option<u32> {
+        u32::try_from(Cursor(self.get(name)?).head(0)?).ok()
+    }
+
+    pub(super) fn timestamp(&self, name: &str) -> Option<u64> {
+        Cursor(self.get(name)?).head(0)
+    }
+
+    pub(super) fn version(&self) -> Option<()> {
+        let [0x82, 1, minor @ ..] = self.get("pv")? else {
+            return None;
+        };
+        Cursor(minor).head(0)?;
+        Some(())
+    }
+}

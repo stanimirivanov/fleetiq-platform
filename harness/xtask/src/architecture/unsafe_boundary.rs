@@ -9,11 +9,13 @@ const OWNERS: &[&str] = &[
     OWNER,
     "packages/teltonika/src/component.rs",
     "packages/mqtt-gateway/src/component.rs",
+    "crates/canrover/src/component.rs",
 ];
 const GENERATED: &[&str] = &[
     "examples/custom-protocol/src/component/bindings.rs",
     "packages/teltonika/src/component/bindings.rs",
     "packages/mqtt-gateway/src/component/bindings.rs",
+    "crates/canrover/src/component/bindings.rs",
 ];
 const GENERATED_ALLOWANCE_REASON: &str = "Generated canonical ABI exports use unsafe, allocate buffers with capacity equal to length, and transfer ownership with mem::forget";
 const GLUE: &str = r#"wit_bindgen::generate!({path:"../../crates/protocol-wasm/wit",world:"identity-protocol-package"});use super::Package;export!(Package);"#;
@@ -275,6 +277,21 @@ mod tests {
         assert_allowance_rejected("packages/mqtt-gateway/src/lib.rs", ALLOWANCE);
         assert_allowance_rejected(owner, &ALLOWANCE.replace("mod bindings;", "mod decoder;"));
         assert_allowance_rejected(owner, &format!("mod nested {{ {ALLOWANCE} }}"));
+    }
+
+    #[test]
+    fn canrover_allowance_is_limited_to_the_generated_module() {
+        let owner = "crates/canrover/src/component.rs";
+        assert_eq!(inspect(owner, ALLOWANCE).unwrap(), 1);
+        for module in ["lib", "host", "cbor", "boot"] {
+            assert_allowance_rejected(&format!("crates/canrover/src/{module}.rs"), ALLOWANCE);
+        }
+        assert_allowance_rejected(owner, &ALLOWANCE.replace("mod bindings;", "mod boot;"));
+        assert_allowance_rejected(owner, &format!("mod nested {{ {ALLOWANCE} }}"));
+        assert_allowance_rejected(
+            owner,
+            &ALLOWANCE.replace("mod bindings;", "mod bindings {}"),
+        );
     }
 
     #[test]

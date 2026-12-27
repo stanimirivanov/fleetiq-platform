@@ -22,7 +22,22 @@ use super::*;
 // The synthetic gateway guest owns wasm32-only wit-bindgen for its generated exports.
 // The MQTT adapter owns three normal edges and three loopback TLS test edges.
 // Its connection schedules add development-only Hegel and Flume.
-const REVIEWED_EXTERNAL_EDGES: usize = 96;
+// The CANRover adapter adds generated exports, native SHA-256 and test-only Hegel.
+const REVIEWED_EXTERNAL_EDGES: usize = 96 + 3;
+
+#[test]
+fn canrover_adds_only_three_edges_to_the_reviewed_inventory() {
+    let (mut edges, violations) = external_edges(&metadata());
+    assert_eq!(violations, BTreeSet::new());
+    for (name, class) in [
+        ("wit-bindgen", DependencyClass::Normal),
+        ("sha2", DependencyClass::Normal),
+        ("hegeltest", DependencyClass::Development),
+    ] {
+        assert!(edges.remove(&DependencyEdge::new("fleetiq-canrover", name, class)));
+    }
+    assert_eq!(edges.len(), 96);
+}
 
 #[test]
 fn mqtt_schedule_dependencies_stay_test_only() {
