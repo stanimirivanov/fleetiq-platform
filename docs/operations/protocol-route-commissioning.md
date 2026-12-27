@@ -408,9 +408,10 @@ automatic background service, broker reader or external effect is enabled.
    `diag` or their verified normal recoveries even with the worker stopped.
 3. Give the trusted FleetIQ application role schema usage and ledger reads,
    SELECT on `metadata.tenants` and UPDATE only on its `runtime_lock_guard`
-   for tenant locks. Grant SELECT on `ingestion.canrover_application_inputs`
-   and `ingestion.canrover_application_progress`, UPDATE on progress
-   `generation` and `available_at`, and INSERT on
+   for tenant locks. Permit execution of `ingestion.canrover_lease_time()`
+   but no function ownership or replacement. Grant SELECT on
+   `ingestion.canrover_application_inputs` and `ingestion.canrover_application_progress`,
+   UPDATE on progress `generation` and `available_at`, and INSERT on
    `ingestion.canrover_application_results`. Keep this internal role private.
    It can process multiple tenants. Only the trusted host selects the
    tenant per worker. Grant no broker access, direct device tables,

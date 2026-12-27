@@ -117,16 +117,17 @@ impl CanroverClaim {
                     message_id
                 FROM ingestion.canrover_application_progress
                 WHERE tenant_id = $1
-                    AND available_at <= statement_timestamp()
-                ORDER BY available_at,
-                    message_id
-                FOR UPDATE
-                    SKIP LOCKED
-                LIMIT 1)
+                    AND available_at <= (
+                        SELECT ingestion.canrover_lease_time ())
+                    ORDER BY available_at,
+                        message_id
+                    FOR UPDATE
+                        SKIP LOCKED
+                    LIMIT 1)
             UPDATE
                 ingestion.canrover_application_progress p
             SET generation = p.generation + 1,
-                available_at = clock_timestamp() + INTERVAL '30 seconds'
+                available_at = ingestion.canrover_lease_time () + INTERVAL '30 seconds'
             FROM ready
                 JOIN ingestion.canrover_application_inputs i USING (tenant_id, message_id)
             WHERE p.tenant_id = $1
@@ -194,7 +195,7 @@ impl CanroverClaim {
             WHERE tenant_id = $1
                 AND message_id = $2
                 AND generation = $3
-                AND available_at > clock_timestamp()
+                AND available_at > ingestion.canrover_lease_time ()
             FOR UPDATE
             ",
             self.tenant.as_str(),
@@ -216,7 +217,7 @@ impl CanroverClaim {
             WHERE tenant_id = $1
                 AND message_id = $2
                 AND generation = $3
-                AND available_at > clock_timestamp()
+                AND available_at > ingestion.canrover_lease_time ()
             ",
             self.tenant.as_str(),
             self.id.as_str(),

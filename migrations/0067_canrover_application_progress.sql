@@ -60,6 +60,11 @@ ALTER TABLE ingestion.canrover_application_work ADD CONSTRAINT fk_canrover_appli
     REFERENCES ingestion.canrover_application_progress (tenant_id, message_id)
     ON DELETE RESTRICT DEFERRABLE INITIALLY DEFERRED;
 
+-- Sample actual database time even when a transaction spans a deadline.
+CREATE FUNCTION ingestion.canrover_lease_time() RETURNS timestamptz LANGUAGE sql VOLATILE
+    RETURN pg_catalog.clock_timestamp();
+COMMENT ON FUNCTION ingestion.canrover_lease_time() IS 'Current database instant shared by CANRover lease checks and the transition guard.';
+
 -- Enforce monotonic ownership even on direct writes. Only the current,
 -- unexpired generation may complete. Completion cannot be reset.
 CREATE FUNCTION ingestion.guard_canrover_progress() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -67,9 +72,9 @@ BEGIN
     IF NEW.tenant_id <> OLD.tenant_id OR NEW.message_id <> OLD.message_id
         OR OLD.available_at IS NULL
         OR (NEW.available_at IS NOT NULL AND
-            (OLD.available_at > clock_timestamp() OR NEW.generation <> OLD.generation + 1))
+            (OLD.available_at > ingestion.canrover_lease_time() OR NEW.generation <> OLD.generation + 1))
         OR (NEW.available_at IS NULL AND
-            (OLD.available_at <= clock_timestamp() OR NEW.generation <> OLD.generation)) THEN
+            (OLD.available_at <= ingestion.canrover_lease_time() OR NEW.generation <> OLD.generation)) THEN
         RAISE EXCEPTION 'Invalid CANRover application lease transition' USING ERRCODE = '23514';
     END IF;
     RETURN NEW;

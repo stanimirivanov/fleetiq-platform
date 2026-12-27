@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            WITH ready AS (\n                SELECT tenant_id,\n                    message_id\n                FROM ingestion.canrover_application_progress\n                WHERE tenant_id = $1\n                    AND available_at <= statement_timestamp()\n                ORDER BY available_at,\n                    message_id\n                FOR UPDATE\n                    SKIP LOCKED\n                LIMIT 1)\n            UPDATE\n                ingestion.canrover_application_progress p\n            SET generation = p.generation + 1,\n                available_at = clock_timestamp() + INTERVAL '30 seconds'\n            FROM ready\n                JOIN ingestion.canrover_application_inputs i USING (tenant_id, message_id)\n            WHERE p.tenant_id = $1\n                AND i.tenant_id = p.tenant_id\n                AND p.message_id = i.message_id\n            RETURNING p.message_id,\n                p.generation,\n                i.org AS \"org!\",\n                i.did AS \"did!\",\n                i.ring AS \"ring!\",\n                i.boot AS \"boot!\",\n                i.ring_sequence AS \"sequence!\",\n                i.stable_bytes AS \"stable!\"\n            ",
+  "query": "\n            WITH ready AS (\n                SELECT tenant_id,\n                    message_id\n                FROM ingestion.canrover_application_progress\n                WHERE tenant_id = $1\n                    AND available_at <= (\n                        SELECT ingestion.canrover_lease_time ())\n                    ORDER BY available_at,\n                        message_id\n                    FOR UPDATE\n                        SKIP LOCKED\n                    LIMIT 1)\n            UPDATE\n                ingestion.canrover_application_progress p\n            SET generation = p.generation + 1,\n                available_at = ingestion.canrover_lease_time () + INTERVAL '30 seconds'\n            FROM ready\n                JOIN ingestion.canrover_application_inputs i USING (tenant_id, message_id)\n            WHERE p.tenant_id = $1\n                AND i.tenant_id = p.tenant_id\n                AND p.message_id = i.message_id\n            RETURNING p.message_id,\n                p.generation,\n                i.org AS \"org!\",\n                i.did AS \"did!\",\n                i.ring AS \"ring!\",\n                i.boot AS \"boot!\",\n                i.ring_sequence AS \"sequence!\",\n                i.stable_bytes AS \"stable!\"\n            ",
   "describe": {
     "columns": [
       {
@@ -108,5 +108,5 @@
       true
     ]
   },
-  "hash": "7ed6af9eedc96407271a4f83f34fb40977fcd08bdac93cdb02a7187646cd80bb"
+  "hash": "a88117d155d3c17d66602196c3258a1db8a86ab7db708bf6aa47224773e449b3"
 }

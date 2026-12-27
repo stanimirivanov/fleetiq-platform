@@ -43,11 +43,17 @@ def isolated_database(binaries, artifact):
             role = db["PGDATABASE"]
             require(re.fullmatch("mqtt_[a-f0-9]{32}", role), "disposable database")
             secret = secrets.token_hex(24)
-            sql(db, f"CREATE ROLE {role} LOGIN PASSWORD '{secret}';")
+            try:
+                sql(db, f"CREATE ROLE {role} LOGIN PASSWORD '{secret}';")
+            except BaseException:
+                # A lost response cannot establish ownership.
+                print("Check uncertain disposable role " + role, file=sys.stderr)
+                raise
             created = True
             sql(db, f"""GRANT USAGE ON SCHEMA public, metadata, ingestion TO {role};
                 GRANT SELECT ON public._sqlx_migrations, metadata.tenants,
                     ingestion.canrover_application_inputs, ingestion.canrover_application_progress TO {role};
+                GRANT EXECUTE ON FUNCTION ingestion.canrover_lease_time() TO {role};
                 GRANT UPDATE (runtime_lock_guard) ON metadata.tenants TO {role};
                 GRANT UPDATE (generation, available_at) ON ingestion.canrover_application_progress TO {role};
                 GRANT INSERT ON ingestion.canrover_application_results TO {role};""")
@@ -56,7 +62,8 @@ def isolated_database(binaries, artifact):
                        has_table_privilege('ingestion.canrover_events', 'SELECT'),
                        has_table_privilege('ingestion.canrover_quarantine', 'SELECT'),
                        has_table_privilege('ingestion.canrover_application_work', 'SELECT'),
-                       has_column_privilege('metadata.tenants', 'is_active', 'UPDATE')""") == "f|f|f|f|f",
+                       has_schema_privilege('ingestion', 'CREATE'),
+                       has_column_privilege('metadata.tenants', 'is_active', 'UPDATE')""") == "f|f|f|f|f|f",
                     "restricted login")
             worker_url = f"postgresql://{role}:{secret}@{db['PGHOST']}:{db['PGPORT']}/{role}"
             yield db, url, worker_url

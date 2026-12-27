@@ -409,46 +409,45 @@ async fn deadline_crossed_after_the_insert_rolls_back_the_business_effect(pool: 
         .await
         .unwrap();
     assert_eq!(receipt.unwrap(), expected_ack());
-    // Wait for the database's exact first deadline *inside* the insert.
+    // This test owns its database. Freeze its clock at enqueue, then
+    // advance to the exact first deadline only after inserting the effect.
     // The sequence survives rollback and proves the insert actually ran.
     sqlx::raw_sql(indoc::indoc! { r"
         CREATE SEQUENCE ingestion.effect_witness;
 
-        CREATE FUNCTION ingestion.short_lease ()
-            RETURNS TRIGGER
-            LANGUAGE plpgsql
+        CREATE TABLE ingestion.test_clock AS
+        SELECT available_at AS epoch
+        FROM ingestion.canrover_application_progress;
+
+        CREATE OR REPLACE FUNCTION ingestion.canrover_lease_time ()
+            RETURNS timestamptz
+            LANGUAGE sql
+            VOLATILE
             AS $$
-        BEGIN
-            NEW.available_at := clock_timestamp() + INTERVAL '2 seconds';
-            RETURN NEW;
-        END;
+            SELECT epoch + CASE WHEN is_called THEN
+                    INTERVAL '30 seconds'
+                ELSE
+                    INTERVAL '0 seconds'
+                END
+            FROM ingestion.test_clock
+            CROSS JOIN ingestion.effect_witness;
         $$;
 
-        CREATE TRIGGER short_lease
-            BEFORE UPDATE ON ingestion.canrover_application_progress
-            FOR EACH ROW
-            WHEN (NEW.generation = 1 AND NEW.available_at IS NOT NULL)
-            EXECUTE FUNCTION ingestion.short_lease ();
-
-        CREATE FUNCTION ingestion.wait_for_expiry ()
+        CREATE FUNCTION ingestion.advance_clock ()
             RETURNS TRIGGER
             LANGUAGE plpgsql
             AS $$
         BEGIN
             PERFORM nextval('ingestion.effect_witness');
-            PERFORM pg_sleep_until (available_at)
-            FROM ingestion.canrover_application_progress
-            WHERE tenant_id = NEW.tenant_id
-                AND message_id = NEW.message_id;
             RETURN NEW;
         END;
         $$;
 
-        CREATE TRIGGER wait_for_expiry
+        CREATE TRIGGER advance_clock
             AFTER INSERT ON ingestion.canrover_application_results
             FOR EACH ROW
             WHEN (NEW.generation = 1)
-            EXECUTE FUNCTION ingestion.wait_for_expiry ();
+            EXECUTE FUNCTION ingestion.advance_clock ();
     " })
     .execute(&pool)
     .await
