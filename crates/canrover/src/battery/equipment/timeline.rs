@@ -1,8 +1,11 @@
 //! Reconcile decisive observations in acquisition order. Delivery order
 //! decides only which alarm numbers have already been assigned.
-use super::{Alarm, Decision, Rule, Transition, time::Point};
+use super::{Alarm, Decision, Rule, Transition, Winners, time::Point};
 use crate::{BatteryEvidence, TelemetryDelivery, battery::Value};
-use std::{collections::BTreeMap, num::NonZeroU32};
+use std::{
+    collections::BTreeMap,
+    ops::Bound::{Excluded, Included},
+};
 
 struct Evidence {
     decision: Decision,
@@ -23,12 +26,7 @@ pub(super) struct Timeline {
 }
 
 impl Timeline {
-    pub(super) fn observe(
-        &mut self,
-        batch: &BatteryEvidence<'_>,
-        time: super::time::Time,
-        received: impl Fn(NonZeroU32, u32) -> bool,
-    ) -> Result<Vec<Alarm>, super::Error> {
+    pub(super) fn check_capacity(&self, batch: &BatteryEvidence<'_>) -> Result<(), super::Error> {
         // Check the whole batch before mutation. The observation bound
         // also keeps every allocated alarm number representable.
         let additions: usize = batch
@@ -39,6 +37,15 @@ impl Timeline {
         if self.count + additions > 65_536 {
             return Err(super::Error::Capacity);
         }
+        Ok(())
+    }
+
+    pub(super) fn observe(
+        &mut self,
+        batch: &BatteryEvidence<'_>,
+        time: super::time::Time,
+        winners: &Winners,
+    ) -> Vec<Alarm> {
         let latest = batch
             .frames()
             .iter()
@@ -70,12 +77,26 @@ impl Timeline {
                 self.count += 1;
             }
         }
+        let changes = self.reconcile(winners);
         self.newest = self.newest.max(latest);
-        // A position-only or unrelated batch can close a T gap.
+        changes
+    }
+
+    // A position-only or unrelated batch can close a T gap.
+    pub(super) fn reconcile(&mut self, winners: &Winners) -> Vec<Alarm> {
         let mut episodes = Vec::new();
         for (&rule, trail) in &self.rules {
             let mut active: Option<Episode> = None;
             for (&at, evidence) in trail {
+                // Until confirmed live, a missing position can hide a
+                // clear. Leave the prefix pending and evaluate the suffix
+                // independently, including any decisive live activation.
+                if active
+                    .as_ref()
+                    .is_some_and(|run| !run.live && !connected(winners, run.last, at))
+                {
+                    active = None;
+                }
                 if evidence.decision == Decision::Clear {
                     if let Some(mut run) = active.take() {
                         run.end = Some(at);
@@ -87,9 +108,8 @@ impl Timeline {
                     active.get_or_insert(Episode::new(at, rule));
                 }
                 if let Some(run) = &mut active {
-                    if evidence.live {
-                        run.witness.get_or_insert(at);
-                    }
+                    run.last = at;
+                    run.live |= evidence.live;
                     run.published = run.published.or(evidence.published);
                 }
             }
@@ -97,7 +117,7 @@ impl Timeline {
                 episodes.push(run);
             }
         }
-        Ok(self.publish(episodes, &received))
+        self.publish(episodes)
     }
 
     fn already_published(&self, rule: Rule, at: Point) -> bool {
@@ -109,41 +129,7 @@ impl Timeline {
                 .is_some_and(|(&(key, _), &end)| key == rule && at <= end)
     }
 
-    fn publish(
-        &mut self,
-        mut episodes: Vec<Episode>,
-        received: &impl Fn(NonZeroU32, u32) -> bool,
-    ) -> Vec<Alarm> {
-        episodes.retain_mut(|run| {
-            let Some(witness) = run.witness else {
-                return true;
-            };
-            let Some(trail) = self.rules.get(&run.rule) else {
-                return false;
-            };
-            // A missing intervening batch may contain a clear. Only join
-            // the contiguous suffix to the live witness until it arrives.
-            let mut start = None;
-            let mut next = witness;
-            for (&point, evidence) in trail.range(run.start..=witness).rev() {
-                if point.boot == next.boot
-                    && (point.sequence.min(next.sequence)..point.sequence.max(next.sequence))
-                        .any(|sq| !received(point.boot, sq))
-                {
-                    break;
-                }
-                if evidence.decision == Decision::Activate {
-                    start = Some(point);
-                }
-                next = point;
-            }
-            if let Some(at) = start {
-                run.start = at;
-                true
-            } else {
-                false
-            }
-        });
+    fn publish(&mut self, mut episodes: Vec<Episode>) -> Vec<Alarm> {
         episodes.sort_by_key(|run| (run.start, run.rule));
         let mut changes = Vec::new();
         for run in episodes {
@@ -159,13 +145,17 @@ impl Timeline {
                 aid
             } else {
                 // Incomplete backlog evidence awaits a clear or a live witness.
-                if run.witness.is_none() && run.end.is_none() {
+                if !run.live && run.end.is_none() {
                     continue;
                 }
                 self.last_aid += 1;
                 self.last_aid
             };
-            let history = run.witness.is_none();
+            // A live hold can confirm a still-open low. If the clear
+            // was already in the past when we discovered that low,
+            // both messages belong to history.
+            let history = !run.live
+                || (run.published.is_none() && run.end.is_some_and(|end| Some(end) <= self.newest));
             let mark = |at, transition, evidence: &Evidence| Alarm {
                 aid,
                 rule,
@@ -205,7 +195,8 @@ struct Episode {
     start: Point,
     rule: Rule,
     end: Option<Point>,
-    witness: Option<Point>,
+    live: bool,
+    last: Point,
     published: Option<u32>,
 }
 
@@ -215,8 +206,25 @@ impl Episode {
             start,
             rule,
             end: None,
-            witness: None,
+            live: false,
+            last: start,
             published: None,
         }
     }
+}
+
+// T normally continues across boots. A gap or reset is not proof of
+// continuity. Inspect retained winners, never iterate an untrusted u32 span.
+fn connected(winners: &Winners, left: Point, right: Point) -> bool {
+    let a = (left.boot, left.sequence);
+    let b = (right.boot, right.sequence);
+    let (first, last) = (a.min(b), a.max(b));
+    let mut previous = first.1;
+    winners
+        .range((Excluded(first), Included(last)))
+        .all(|(&(_, sequence), _)| {
+            let adjacent = previous.checked_add(1) == Some(sequence);
+            previous = sequence;
+            adjacent
+        })
 }

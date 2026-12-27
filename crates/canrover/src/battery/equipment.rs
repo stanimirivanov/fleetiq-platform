@@ -208,10 +208,13 @@ pub enum Current<'a> {
     Unknown(&'a Alarm),
 }
 
+type Position = (NonZeroU32, u32);
+type Winners = BTreeMap<Position, Vec<u8>>;
+
 /// Synthetic equipment history for one tenant-owned commissioned device.
 pub struct Equipment<'a> {
     profile: &'a BootProfile<'a>,
-    winners: BTreeMap<(NonZeroU32, u32), Vec<u8>>,
+    winners: Winners,
     reported: BTreeSet<CanId>,
     estimates: BTreeMap<NonZeroU32, u64>,
     timeline: timeline::Timeline,
@@ -255,6 +258,51 @@ impl<'a> Equipment<'a> {
         }
     }
 
+    fn candidate(
+        &self,
+        identity: crate::EventIdentity<'_>,
+        stable: &[u8],
+    ) -> Result<Option<Position>, Error> {
+        if self.profile.org != identity.organisation()
+            || self.profile.did != identity.device_id()
+            || identity.queue_ring() != crate::QueueRing::Telemetry
+        {
+            return Err(Error::Scope);
+        }
+        let key = (identity.boot(), identity.sequence());
+        if let Some(winner) = self.winners.get(&key) {
+            return if winner == stable {
+                Ok(None)
+            } else {
+                Err(Error::Conflict)
+            };
+        }
+        if self.winners.len() >= 4096 {
+            return Err(Error::Capacity);
+        }
+        Ok(Some(key))
+    }
+
+    /// Include a verified diagnostic winner sharing the T sequence.
+    /// Its presence may settle a gap between measurements. Its contents
+    /// and clock never supply equipment observations or CAN freshness.
+    /// # Errors
+    /// Rejects E events, foreign devices, conflicts and exhausted bounds.
+    pub fn include_diagnostic(
+        &mut self,
+        diagnostic: &crate::BootEvent<'_>,
+    ) -> Result<Changes, Error> {
+        let stable = diagnostic.stable().as_bytes();
+        let Some(key) = self.candidate(diagnostic.identity(), stable)? else {
+            return Ok(Changes::default());
+        };
+        self.winners.insert(key, stable.to_vec());
+        Ok(Changes {
+            alarms: self.timeline.reconcile(&self.winners),
+            ..Changes::default()
+        })
+    }
+
     /// Evaluate only complete, verified first revisions.
     /// # Errors
     /// Rejects inconsistent assignment, missing time or exhausted bounds.
@@ -264,22 +312,13 @@ impl<'a> Equipment<'a> {
         clock: Clock,
         schedule: Option<&Schedule>,
     ) -> Result<Changes, Error> {
-        let identity = batch.identity();
-        if self.profile.org != identity.organisation()
-            || self.profile.did != identity.device_id()
-            || self.profile.artifact_sha256 != batch.artifact_sha256()
-        {
+        if self.profile.artifact_sha256 != batch.artifact_sha256() {
             return Err(Error::Scope);
         }
-        let key = (identity.boot(), identity.sequence());
         let stable = batch.stable().as_bytes();
-        if let Some(winner) = self.winners.get(&key) {
-            return if winner == stable {
-                Ok(Changes::default())
-            } else {
-                Err(Error::Conflict)
-            };
-        }
+        let Some(key) = self.candidate(batch.identity(), stable)? else {
+            return Ok(Changes::default());
+        };
         let mut unknown: Vec<_> = batch
             .frames()
             .iter()
@@ -298,26 +337,26 @@ impl<'a> Equipment<'a> {
             })
             .filter(|id| !self.reported.contains(id) && fresh.insert(*id))
             .collect();
-        if self.winners.len() >= 4096 || self.reported.len() + fresh.len() > 65_536 {
+        if self.reported.len() + fresh.len() > 65_536 {
             return Err(Error::Capacity);
         }
         let time = clock.resolve(batch, self.estimates.get(&key.0).copied())?;
         let mut sources = self.sources.clone();
+        let lost = sources.observe(batch, time, schedule)?;
+        self.timeline.check_capacity(batch)?;
+        self.winners.insert(key, stable.to_vec());
         let changes = Changes {
-            lost: sources.observe(batch, time, schedule)?,
+            lost,
             events: ids
                 .chunks(8)
                 .map(|ids| UnknownIds { ids: ids.to_vec() })
                 .collect(),
-            alarms: self.timeline.observe(batch, time, |boot, sequence| {
-                (boot, sequence) == key || self.winners.contains_key(&(boot, sequence))
-            })?,
+            alarms: self.timeline.observe(batch, time, &self.winners),
         };
         if let Some(origin) = time.estimate_origin {
             self.estimates.insert(key.0, origin);
         }
         self.sources = sources;
-        self.winners.insert(key, stable.to_vec());
         self.reported.extend(fresh);
         Ok(changes)
     }

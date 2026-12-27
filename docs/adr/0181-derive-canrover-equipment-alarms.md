@@ -32,18 +32,23 @@ charge in the hysteresis band can confirm a preceding low. Order by
 [frame acquisition](0179-resolve-canrover-acquisition-times.md), boot,
 original monotonic milliseconds where available, T sequence, frame ordinal
 and catalogue rule. For estimates use the boot's first lower bound as
-the common ordering origin, then original monotonic time. Keep each
-individually clipped UTC estimate and clock basis on its transition.
+the common ordering origin, then original monotonic time. Keep that
+order for later monotonic batches resolved by an anchor in the same boot.
+Retain each frame's resolved UTC and clock basis on its transition.
 
 Use the newest frame of the slot to distinguish late observations from
 live evidence. Group successive activations up to the first decisive
 clear. A completed episode without a live witness yields a history-only
-pair. Keep an incomplete historical run pending until a clear or live
-activation establishes its meaning. A run extending an open alarm back
-to an earlier frame emits a replacement activation with its original
-number. Within one boot, wait for missing T positions between a proposed
-earlier start and the live witness. A pending batch can still contain a
-clear. A gap that telemetry alone cannot settle can delay a correction.
+pair. A live reading in the hysteresis band can confirm a still-open
+condition. An episode first discovered after its clear is historical.
+A run extending an open alarm back to an earlier frame emits a replacement
+activation with its original number.
+
+Wait for missing T positions before joining unconfirmed history to a
+later observation, including across normal reboots. A missing batch can
+contain a clear. Evaluate decisive live readings beyond a gap independently.
+A verified diagnostic can account for a T position without supplying a
+measurement. Unresolved gaps and sequence resets can delay corrections.
 Preserve already published intervals against delayed interior
 samples. A repeat of the same acquisition evidence cannot allocate a
 second number. Keep this identity independent of [device alarms](0177-reconcile-canrover-device-alarms.md).

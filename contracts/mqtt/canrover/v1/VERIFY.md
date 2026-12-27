@@ -318,7 +318,8 @@ cargo nextest run --locked --all-features -p fleetiq-server --profile ci -E 'tes
 - Charge at 20% stays clear. Activate at 19.5%, hold at 21.5% and clear at
   22%. Verify both temperature bits separately and fault mode 4 at its own
   sparse offset. Keep the same alarm number on clear and start correction.
-  Check history-only pairs and delayed clears inside completed episodes.
+  Check history-only pairs, delayed clears, split backlogs across a reboot
+  and monotonic order when an anchor arrives after an estimate.
 - Supply the current authorized metadata and the independently known
   template to `Schedule::matching`. Without both pass no schedule. With a
   1 s period and a 10 s keep-alive, samples at 0 and 5 ms expire strictly
@@ -331,6 +332,9 @@ cargo nextest run --locked --all-features -p fleetiq-server --profile ci -E 'tes
 - Follow [ADR 0181](../../../../docs/adr/0181-derive-canrover-equipment-alarms.md).
   Rebuild a private candidate from the assignment's original verified
   winners in commit order, with their selected clock and list evidence.
+  Include verified T diagnostics through `Equipment::include_diagnostic`
+  to settle sequence gaps. An E event can never fill one. Keep diagnostic
+  counters and timestamps out of measurement and freshness decisions.
   Retain the sparse additions with the revision, then alarms in order and
   data events in order. The eventual host supplies normaliser event and
   publication clocks and commits the entire result under current authority.
@@ -339,7 +343,7 @@ cargo nextest run --locked --all-features -p fleetiq-server --profile ci -E 'tes
   [FMS deduplication](https://github.com/dannypm/CANRover/blob/cd8a61068cdb5c573c13933947fbb4cfdf6633b9/docs/server/07-fms-contract.md#72-storing-keys-and-duplicates).
   Discard an uncommitted candidate on failure. Never resume from an empty
   state after a failure or a reboot.
-- This synthetic evaluation admits at most 4096 batches, 65536 distinct
+- This synthetic evaluation admits at most 4096 T winners, 65536 distinct
   unknown identifiers and 65536 rule observations. Verify [capacity and
   retry boundaries](../../../../crates/canrover/tests/battery/limits.rs)
   with the native battery tests. The 1200-sample budget includes sparse losses.

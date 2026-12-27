@@ -117,10 +117,12 @@ impl Clock {
         Ok(Time {
             base,
             quality,
-            estimate_origin: if let TimeQuality::Estimated { lo_ms, .. } = quality {
-                Some(prior_origin.unwrap_or(lo_ms))
-            } else {
-                None
+            estimate_origin: match quality {
+                TimeQuality::Estimated { lo_ms, .. } => Some(prior_origin.unwrap_or(lo_ms)),
+                // An anchor can arrive between two first revisions of
+                // the same boot. Preserve their shared monotonic order.
+                TimeQuality::Anchored { .. } => prior_origin,
+                TimeQuality::Gnss(_) | TimeQuality::Ntp(_) => None,
             },
             boot: batch.identity().boot(),
             sequence: batch.identity().sequence(),
