@@ -292,7 +292,7 @@ impl BootPublication<'_> {
                 }
             }
         }
-        let winner = self.winner(&mut tx, mapping, ring).await?;
+        let winner = self.winner(&mut tx, mapping, ring).await?.ok_or(Denied)?;
         let time = winner.time()?;
         let first = verify(
             &winner.topic,
@@ -348,7 +348,7 @@ impl BootPublication<'_> {
         db: &mut PgConnection,
         mapping: &Mapping,
         ring: Ring,
-    ) -> Result<Winner, MqttAuthorizationError> {
+    ) -> Result<Option<Winner>, MqttAuthorizationError> {
         let route = &mapping.route.route;
         sqlx::query_as!(
             Winner,
@@ -446,8 +446,7 @@ impl BootPublication<'_> {
         )
         .fetch_optional(db)
         .await
-        .map_err(|_| Unavailable)?
-        .ok_or(Denied)
+        .map_err(|_| Unavailable)
     }
 
     // All unique arbiters resolve to the same tenant and original record.
@@ -540,82 +539,8 @@ impl BootPublication<'_> {
         let queue = kind.queue();
         let time = self.time.ok_or(Denied)?;
         let execution = replay_fingerprint();
-        let written = sqlx::query!(
-            r"
-            WITH event AS (
-                INSERT INTO ingestion.canrover_events (
-                    tenant_id,
-                    message_id,
-                    device_asset_id,
-                    channel_id,
-                    route_revision,
-                    authority,
-                    org,
-                    did,
-                    ring,
-                    boot,
-                    ring_sequence,
-                    topic,
-                    qos,
-                    history,
-                    stable_bytes,
-                    execution_policy,
-                    execution_sha256,
-                    device_alarm,
-                    report_ring,
-                    drop_from,
-                    drop_to,
-                    drop_records,
-                    drop_stuck,
-                    clock_source,
-                    source_ms,
-                    clock_age_seconds,
-                    anchor_m,
-                    anchor_t,
-                    published_at_ms,
-                    outcome)
-                VALUES (
-                    $1,
-                    $2,
-                    $3,
-                    $4,
-                    $5,
-                    $6,
-                    $7,
-                    $8,
-                    $15,
-                    $9,
-                    $10,
-                    $11,
-                    1,
-                    $12,
-                    $13,
-                    1,
-                    $14,
-                    $16,
-                    $17,
-                    $18,
-                    $19,
-                    $20,
-                    $21,
-                    $22,
-                    $23,
-                    $24,
-                    $25,
-                    $26,
-                    $27,
-                    'accepted')
-            RETURNING tenant_id,
-                message_id)
-            INSERT INTO ingestion.canrover_application_work (
-                tenant_id,
-                message_id,
-                status)
-            SELECT tenant_id,
-                message_id,
-                'pending'
-            FROM event
-            ",
+        let written = sqlx::query_file!(
+            "src/ingestion/insert_canrover_event.sql",
             route.tenant_id.as_str(),
             self.id.as_str(),
             route.device_asset_id.as_str(),

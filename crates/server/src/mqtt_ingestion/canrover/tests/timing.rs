@@ -278,8 +278,8 @@ async fn database_rejects_partial_pairs_and_inconsistent_source_quality(pool: Pg
         .unwrap();
     for invalid in [
         serde_json::json!({"anchor_t": null}),
-        serde_json::json!({"anchor_m": 4294967296_i64}),
-        serde_json::json!({"source_ms": 4102444800001_i64}),
+        serde_json::json!({"anchor_m": 4_294_967_296_i64}),
+        serde_json::json!({"source_ms": 4_102_444_800_001_i64}),
         serde_json::json!({"clock_age_seconds": null}),
         serde_json::json!({"clock_source": "none"}),
         serde_json::json!({"published_at_ms": -1}),

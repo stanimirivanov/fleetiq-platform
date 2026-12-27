@@ -133,7 +133,7 @@ async fn before_and_after_sync_preserve_offsets_and_previous_boot_bounds(pool: P
     assert_eq!(next.time_basis, "est");
     assert_eq!(next.lo, Some(1_798_105_687_600));
     assert_eq!(next.t0, 1_798_105_687_670);
-    assert!(next.sample_ms.is_empty());
+    assert_eq!(next.sample_ms, Vec::<i64>::new());
 }
 
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
