@@ -70,10 +70,15 @@ pub struct StateUpdate {
 pub struct CanroverAlarmReport<'a> {
     boot: i64,
     next: i64,
-    queues: Option<[CanroverWindow; 2]>,
+    queues: Option<Queues>,
     ids: Vec<i64>,
     keys: Vec<&'a str>,
     buses: Vec<Option<i16>>,
+}
+
+struct Queues {
+    events: CanroverWindow,
+    telemetry: CanroverWindow,
 }
 
 /// One validated FMS queue projection from the non-Will status.
@@ -117,7 +122,7 @@ impl<'a> CanroverAlarmReport<'a> {
     /// both windows from the same authorized status as the alarm list.
     #[must_use]
     pub fn with_queues(mut self, events: CanroverWindow, telemetry: CanroverWindow) -> Self {
-        self.queues = Some([events, telemetry]);
+        self.queues = Some(Queues { events, telemetry });
         self
     }
 }
@@ -384,7 +389,7 @@ async fn check_sequences(
     db: &mut PgConnection,
     tenant: &str,
     evidence_id: i64,
-    windows: &[CanroverWindow; 2],
+    windows: &Queues,
 ) -> Result<(), MqttAuthorizationError> {
     let rows = sqlx::query!(
         r"
@@ -416,14 +421,14 @@ async fn check_sequences(
         ",
         tenant,
         evidence_id,
-        i64::from(windows[0].oldest),
-        i64::from(windows[0].next),
-        windows[0].drops.map(|(start, _)| i64::from(start)),
-        windows[0].drops.map(|(_, end)| i64::from(end)),
-        i64::from(windows[1].oldest),
-        i64::from(windows[1].next),
-        windows[1].drops.map(|(start, _)| i64::from(start)),
-        windows[1].drops.map(|(_, end)| i64::from(end)),
+        i64::from(windows.events.oldest),
+        i64::from(windows.events.next),
+        windows.events.drops.map(|(start, _)| i64::from(start)),
+        windows.events.drops.map(|(_, end)| i64::from(end)),
+        i64::from(windows.telemetry.oldest),
+        i64::from(windows.telemetry.next),
+        windows.telemetry.drops.map(|(start, _)| i64::from(start)),
+        windows.telemetry.drops.map(|(_, end)| i64::from(end)),
     )
     .execute(db)
     .await

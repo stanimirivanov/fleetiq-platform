@@ -19,6 +19,7 @@ ALTER TABLE ingestion.canrover_events
             AND (drop_from IS NULL AND drop_to IS NULL AND drop_records IS NULL AND drop_stuck IS NULL
             OR (drop_from IS NOT NULL AND drop_to IS NOT NULL
             AND drop_from BETWEEN 0 AND drop_to AND drop_to <= 4294967295
+            AND (report_ring <> 'e' OR drop_to < ring_sequence)
             AND drop_records IS NOT NULL AND drop_records BETWEEN 1 AND least(4294967295, drop_to - drop_from + 1)
             AND drop_stuck IS NOT NULL AND drop_stuck BETWEEN 0 AND drop_records))));
 COMMENT ON COLUMN ingestion.canrover_events.report_ring IS 'Affected ring in an accepted queue.reset or queue.dropped event. NULL drop fields with a report ring indicate reset.';
@@ -44,6 +45,7 @@ CREATE TABLE ingestion.canrover_sequence_checks (
     ring text NOT NULL,
     boot bigint NOT NULL,
     epoch_boot bigint NOT NULL,
+    observed_boot bigint NOT NULL,
     oldest bigint NOT NULL,
     next_sequence bigint NOT NULL,
     drop_from bigint,
@@ -55,7 +57,7 @@ CREATE TABLE ingestion.canrover_sequence_checks (
         REFERENCES ingestion.canrover_snapshots (tenant_id, evidence_id) ON DELETE RESTRICT,
     CONSTRAINT ck_canrover_sequence_window CHECK (
         ring IN ('e', 't') AND oldest BETWEEN 0 AND next_sequence
-        AND epoch_boot BETWEEN 0 AND boot
+        AND epoch_boot BETWEEN 0 AND observed_boot AND observed_boot <= boot
         AND next_sequence BETWEEN 0 AND 4294967295 AND checked_until BETWEEN 0 AND 4294967295
         AND (drop_from IS NULL AND drop_to IS NULL
             OR drop_from IS NOT NULL AND drop_to IS NOT NULL
@@ -65,11 +67,16 @@ CREATE TABLE ingestion.canrover_sequence_checks (
 COMMENT ON TABLE ingestion.canrover_sequence_checks IS 'Immutable normaliser evidence for one ring of an ordered live status. No receipt or application authority.';
 COMMENT ON COLUMN ingestion.canrover_sequence_checks.checked_until IS 'Exclusive settled frontier. A journal rewind never reopens a settled interval.';
 COMMENT ON COLUMN ingestion.canrover_sequence_checks.epoch_boot IS 'Creating boot of the last accepted reset since tracking began. Zero includes earlier creating boots.';
+COMMENT ON COLUMN ingestion.canrover_sequence_checks.observed_boot IS 'Boot of the eligible status used as the first observation. Distinguishes reused positions after a late reset.';
 COMMENT ON COLUMN ingestion.canrover_sequence_checks.lost IS 'Disjoint unexpected gaps after two eligible reports. Empty means no event.';
 
 -- Read just the previous decision even after subscriber restart.
 CREATE INDEX ix_canrover_sequence_head ON ingestion.canrover_sequence_checks
     (tenant_id, device_asset_id, org, did, ring, evidence_id DESC);
+-- Revisit only losses observed since a delayed reset's creating boot.
+CREATE INDEX ix_canrover_prior_loss ON ingestion.canrover_sequence_checks
+    (tenant_id, device_asset_id, org, did, ring, observed_boot, epoch_boot)
+    WHERE NOT isempty(lost);
 -- The two sources of drop coverage can overlap and arrive in either order.
 CREATE INDEX ix_canrover_open_drop ON ingestion.canrover_sequence_checks
     (tenant_id, device_asset_id, org, did, ring, drop_from, drop_to, boot)
@@ -101,7 +108,7 @@ CREATE FUNCTION ingestion.canrover_epoch(
 $$;
 COMMENT ON FUNCTION ingestion.canrover_epoch(text, text, text, text, text, bigint) IS 'Highest reset boot after the initial tracking boot for this device and queue. Replayed resets are idempotent.';
 
--- Read at most one ordered page of evidence, never one row per missing
+-- Aggregate at most one ordered page of evidence, never one row per missing
 -- number. A full page settles through its last covered position. Further
 -- spans cannot open a hole before that cut. Stop before a 65th gap so
 -- even deliberately fragmented input has a bounded durable result.
@@ -109,34 +116,50 @@ CREATE FUNCTION ingestion.canrover_gap_page(
     probe ingestion.canrover_sequence_checks, start_at bigint, stop_at bigint)
     RETURNS TABLE (frontier bigint, gaps int8multirange) LANGUAGE sql STABLE AS $$
     WITH page AS MATERIALIZED (
-        SELECT ring_sequence AS lo, ring_sequence + 1 AS hi
+        (SELECT ring_sequence AS lo, ring_sequence + 1 AS hi
         FROM ingestion.canrover_events
         WHERE tenant_id = probe.tenant_id AND device_asset_id = probe.device_asset_id
             AND org = probe.org AND did = probe.did AND ring = probe.ring
             AND boot BETWEEN probe.epoch_boot AND probe.boot AND ring_sequence >= start_at AND ring_sequence < stop_at
+        ORDER BY ring_sequence LIMIT 4096)
         UNION ALL
-        SELECT ring_sequence, ring_sequence + 1
+        (SELECT ring_sequence, ring_sequence + 1
         FROM ingestion.canrover_quarantine
         WHERE tenant_id = probe.tenant_id AND device_asset_id = probe.device_asset_id
             AND org = probe.org AND did = probe.did AND ring = probe.ring
             AND boot BETWEEN probe.epoch_boot AND probe.boot AND ring_sequence >= start_at AND ring_sequence < stop_at
             AND first_message_id IS NOT NULL
+        ORDER BY ring_sequence LIMIT 4096)
         UNION ALL
-        SELECT drop_from, drop_to + 1
+        (SELECT drop_from, drop_to + 1
         FROM ingestion.canrover_sequence_checks
         WHERE tenant_id = probe.tenant_id AND device_asset_id = probe.device_asset_id
             AND org = probe.org AND did = probe.did AND ring = probe.ring
             AND boot BETWEEN probe.epoch_boot AND probe.boot AND drop_to >= start_at AND drop_from < stop_at
+        ORDER BY drop_from, drop_to LIMIT 4096)
         UNION ALL
-        SELECT drop_from, drop_to + 1
+        (SELECT drop_from, drop_to + 1
         FROM ingestion.canrover_events
         WHERE tenant_id = probe.tenant_id AND device_asset_id = probe.device_asset_id
             AND org = probe.org AND did = probe.did AND report_ring = probe.ring
             AND boot BETWEEN probe.epoch_boot AND probe.boot AND drop_to >= start_at AND drop_from < stop_at
+        ORDER BY drop_from, drop_to LIMIT 4096)
+        UNION ALL
+        -- Status can outrun the E reset. Do not repeat losses already
+        -- observed in this boot, or let old losses mask reused numbers.
+        (SELECT lower(span), upper(span)
+        FROM ingestion.canrover_sequence_checks
+            CROSS JOIN LATERAL unnest(lost) AS span
+        WHERE probe.epoch_boot > 0 AND tenant_id = probe.tenant_id AND device_asset_id = probe.device_asset_id
+            AND org = probe.org AND did = probe.did AND ring = probe.ring
+            AND observed_boot >= probe.epoch_boot AND epoch_boot < probe.epoch_boot
+            AND NOT isempty(lost) AND lost && int8multirange(int8range(start_at, stop_at))
+            AND span && int8range(start_at, stop_at)
+        ORDER BY lower(span), upper(span) LIMIT 4096)
         UNION ALL
         SELECT probe.drop_from, probe.drop_to + 1
         WHERE probe.drop_to >= start_at AND probe.drop_from < stop_at
-        ORDER BY lo LIMIT 4096
+        ORDER BY lo, hi LIMIT 4096
     ), coverage AS (
         SELECT CASE WHEN count(*) = 4096 THEN least(stop_at, max(hi)) ELSE stop_at END AS cut,
             coalesce(range_agg(int8range(lo, hi)), '{}'::int8multirange) AS covered
@@ -175,6 +198,7 @@ BEGIN
     ORDER BY evidence_id DESC LIMIT 1;
 
     NEW.lost := '{}';
+    NEW.observed_boot := NEW.boot;
     NEW.epoch_boot := ingestion.canrover_epoch(NEW.tenant_id, NEW.device_asset_id,
         NEW.org, NEW.did, NEW.ring, NEW.boot);
     IF prior.evidence_id IS NULL THEN
@@ -184,6 +208,7 @@ BEGIN
     ELSIF NEW.epoch_boot > prior.epoch_boot THEN
         NEW.checked_until := 0;
     ELSE
+        NEW.observed_boot := prior.boot;
         stop_at := least(prior.oldest, NEW.oldest);
         NEW.checked_until := prior.checked_until;
         IF stop_at > prior.checked_until THEN
@@ -204,7 +229,7 @@ CREATE TRIGGER canrover_sequence_checks_immutable BEFORE UPDATE OR DELETE ON ing
 -- One stable, bounded event per reporting status and affected ring.
 -- The wire contract uses inclusive ends, unlike PostgreSQL integer ranges.
 CREATE VIEW ingestion.canrover_loss_events AS
-SELECT tenant_id, device_asset_id, org, did, evidence_id, ring, boot, epoch_boot,
+SELECT tenant_id, device_asset_id, org, did, evidence_id, ring, boot, epoch_boot, observed_boot,
     'data.lost'::text AS event_key, 2 AS severity,
     (SELECT jsonb_agg(jsonb_build_array(lower(span), upper(span) - 1) ORDER BY lower(span))
         FROM unnest(lost) AS span) AS sq

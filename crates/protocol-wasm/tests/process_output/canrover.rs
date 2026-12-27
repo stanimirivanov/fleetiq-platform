@@ -775,6 +775,7 @@ fn application_guest_checks_diagnostics_and_future_events_without_effects() {
         replace(&event, b"device.fail", b"device..bad"),
         replace(&event, b"kdevice.fail", b"kdata.future"),
         replace(report, b"dringae", b"dringax"),
+        replace(report, b"bsq\x19\x04i", b"bsq\x09"),
         replace(reset, b"dringat", b"dringax"),
         replace(reset, b"cwhy", b"cbad"),
         replace(report, b"estuck\x01", b"estuck\x03"),

@@ -75,20 +75,24 @@ impl RecordDisposition {
     /// All accepted kinds require a successful isolated application turn.
     #[must_use]
     pub const fn accepted(self) -> bool {
-        !matches!(self, Self::Quarantined(_))
+        matches!(self.outcome(), BootOutcome::Accepted)
     }
 
-    fn outcome(self) -> BootOutcome {
+    const fn outcome(self) -> BootOutcome {
         match self {
             Self::Quarantined(_) => BootOutcome::Quarantined,
-            _ => BootOutcome::Accepted,
+            Self::Accepted | Self::AcceptedAlarm | Self::Reset(_) | Self::Dropped { .. } => {
+                BootOutcome::Accepted
+            }
         }
     }
 
     fn reason(self) -> &'static str {
         match self {
             Self::Quarantined(failure) => failure.reason(),
-            _ => "accepted",
+            Self::Accepted | Self::AcceptedAlarm | Self::Reset(_) | Self::Dropped { .. } => {
+                "accepted"
+            }
         }
     }
 

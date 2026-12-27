@@ -506,7 +506,9 @@ views. Limit historical inspection to one assignment and epoch.
 - `ingestion.canrover_loss_events` gives one durable `data.lost` per
   affected status and ring with inclusive pairs in `sq`. Investigate
   database restore history, the original committed outcomes and the
-  device journal. Preserve late arrivals separately. This view makes
+  device journal. Compare `observed_boot` with the confirming `boot`
+  when the reset event arrived after its status. Preserve late arrivals
+  separately. This view makes
   no broker delivery claim.
 
 On uncertainty fence the assignment, preserve the broker session,

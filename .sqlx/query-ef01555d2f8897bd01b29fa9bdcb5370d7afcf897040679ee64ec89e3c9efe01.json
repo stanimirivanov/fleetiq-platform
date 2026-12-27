@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT outstanding::text AS \"outstanding!\",\n                confirmed::text AS \"confirmed!\"\n            FROM ingestion.canrover_drop_ranges\n            WHERE tenant_id = 'tenant-a'\n                AND device_asset_id = 'device-a'\n                AND ring = 't'\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "outstanding!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "confirmed!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "ef01555d2f8897bd01b29fa9bdcb5370d7afcf897040679ee64ec89e3c9efe01"
+}

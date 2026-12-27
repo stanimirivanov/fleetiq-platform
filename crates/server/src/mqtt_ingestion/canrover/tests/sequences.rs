@@ -26,9 +26,10 @@ fn report(boot: u16, up: u8, e: &[u8], t: &[u8]) -> Vec<u8> {
 }
 
 async fn losses(pool: &PgPool) -> Vec<(String, serde_json::Value)> {
-    sqlx::query_as(indoc::indoc! { r"
-        SELECT ring,
-            sq
+    sqlx::query!(
+        r#"
+        SELECT ring AS "ring!",
+            sq AS "sq!"
         FROM ingestion.canrover_loss_events
         WHERE tenant_id = 'tenant-a'
             AND device_asset_id = 'device-a'
@@ -38,10 +39,14 @@ async fn losses(pool: &PgPool) -> Vec<(String, serde_json::Value)> {
             AND severity = 2
         ORDER BY evidence_id,
             ring
-    " })
+        "#
+    )
     .fetch_all(pool)
     .await
     .unwrap()
+    .into_iter()
+    .map(|row| (row.ring, row.sq))
+    .collect()
 }
 
 const EMPTY: &[u8] = b"\x82\x00\x00";
@@ -178,17 +183,20 @@ async fn growing_drop_ranges_suppress_only_their_union_and_only_acceptance_close
         .unwrap();
     assert!(receipt.windows(11).any(|s| s == b"quarantined"));
     let ranges = async || {
-        sqlx::query_as::<_, (String, String)>(indoc::indoc! { r"
-            SELECT outstanding::text,
-                confirmed::text
+        let row = sqlx::query!(
+            r#"
+            SELECT outstanding::text AS "outstanding!",
+                confirmed::text AS "confirmed!"
             FROM ingestion.canrover_drop_ranges
             WHERE tenant_id = 'tenant-a'
                 AND device_asset_id = 'device-a'
                 AND ring = 't'
-        " })
+            "#
+        )
         .fetch_one(&pool)
         .await
-        .unwrap()
+        .unwrap();
+        (row.outstanding, row.confirmed)
     };
     assert_eq!(ranges().await, ("{[3,6)}".into(), "{}".into()));
     // Same E key as the rejected report. Even valid details cannot
@@ -220,16 +228,21 @@ async fn growing_drop_ranges_suppress_only_their_union_and_only_acceptance_close
     }
     // The span includes holes. Never infer a third drop, add a repeated
     // report, or identify a specific failed NOR write without evidence.
-    let counts = sqlx::query_as::<_, (i64, i64)>(indoc::indoc! { r"
-        SELECT records,
-            stuck
+    let counts: Vec<_> = sqlx::query!(
+        r#"
+        SELECT records AS "records!",
+            stuck AS "stuck!"
         FROM ingestion.canrover_drop_reports
         WHERE tenant_id = 'tenant-a'
             AND ring = 't'
-    " })
+        "#
+    )
     .fetch_all(&pool)
     .await
-    .unwrap();
+    .unwrap()
+    .into_iter()
+    .map(|row| (row.records, row.stuck))
+    .collect();
     assert_eq!(counts, [(2, 1)]);
 }
 
@@ -449,4 +462,188 @@ async fn another_tenants_identical_device_cannot_fill_a_hole_or_move_a_cursor(po
         losses(&pool).await,
         [("e".into(), serde_json::json!([[1129, 1129]]))]
     );
+}
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn delayed_reset_rechecks_old_boot_evidence_without_repeating_new_boot_losses(pool: PgPool) {
+    let (mapping, policy) = provision(&pool).await;
+    let mut host = Commissioning::new("lab".into(), vec![]).unwrap();
+    let mut live = application_connection(&pool, &mut host, &mapping, &policy).await;
+    // The old boot explains T0. The first loss in boot 412 covers T1–2.
+    let old = b"\x84\x00\x01\x00\x00";
+    let moved = b"\x82\x03\x03";
+    for (boot, up, window) in [
+        (411, 1, &old[..]),
+        (411, 2, old),
+        (412, 1, moved),
+        (412, 2, moved),
+    ] {
+        live.commit(status(&report(boot, up, EMPTY, window)))
+            .await
+            .unwrap();
+    }
+    let mut expected = vec![("t".into(), serde_json::json!([[1, 2]]))];
+    assert_eq!(losses(&pool).await, expected);
+    let receipt = live.commit(delivery(RESET, 120)).await.unwrap().1.unwrap();
+    assert!(receipt.windows(8).any(|s| s == b"accepted"));
+    live.commit(status(&report(412, 3, EMPTY, moved)))
+        .await
+        .unwrap();
+    assert_eq!(losses(&pool).await, expected);
+    expected.push(("t".into(), serde_json::json!([[0, 0]])));
+    for up in [4, 5] {
+        live.commit(status(&report(412, up, EMPTY, moved)))
+            .await
+            .unwrap();
+        assert_eq!(losses(&pool).await, expected);
+    }
+}
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn a_drop_report_cannot_explain_its_own_or_later_event_positions(pool: PgPool) {
+    let (mapping, policy) = provision(&pool).await;
+    let mut host = Commissioning::new("lab".into(), vec![]).unwrap();
+    let mut live = application_connection(&pool, &mut host, &mapping, &policy).await;
+    for up in [1, 2] {
+        live.commit(status(&report(412, up, b"\x82\x19\x04i\x19\x04l", EMPTY)))
+            .await
+            .unwrap();
+    }
+    let impossible = b"\xaaab\x19\x01\x9cad\xa5bto\x19\x04kdfrom\x19\x04jdrecs\x02dringaeestuck\x01akmqueue.droppedam\x19\x03\xe8bmtcevtbpv\x82\x01\x00bsq\x19\x04ibtq\xa1csrcdnonecsev\x02csrccdev";
+    let receipt = live
+        .commit(delivery(impossible, 120))
+        .await
+        .unwrap()
+        .1
+        .unwrap();
+    assert!(receipt.windows(11).any(|s| s == b"quarantined"));
+    for up in [3, 4] {
+        live.commit(status(&report(412, up, b"\x82\x19\x04l\x19\x04l", EMPTY)))
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        losses(&pool).await,
+        [("e".into(), serde_json::json!([[1130, 1131]]))]
+    );
+}
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn confirming_status_waits_for_the_terminal_commit_and_sees_its_receipt(pool: PgPool) {
+    let (mapping, policy) = provision(&pool).await;
+    let mut a = Commissioning::new("lab".into(), vec![]).unwrap();
+    let mut b = Commissioning::new("lab".into(), vec![]).unwrap();
+    let mut first = application_connection(&pool, &mut a, &mapping, &policy).await;
+    let mut second = application_connection(&pool, &mut b, &mapping, &policy).await;
+    let base = b"\x82\x19\x04i\x19\x04k";
+    let moved = b"\x82\x19\x04k\x19\x04k";
+    for (up, e) in [(1, base), (2, base), (3, moved)] {
+        second
+            .commit(status(&report(412, up, e, EMPTY)))
+            .await
+            .unwrap();
+    }
+    let mut controller = pool.begin().await.unwrap();
+    sqlx::query("LOCK TABLE ingestion.canrover_application_work IN SHARE MODE")
+        .execute(&mut *controller)
+        .await
+        .unwrap();
+    let holder = sqlx::query_scalar!("SELECT pg_backend_pid() AS \"pid!\"")
+        .fetch_one(&mut *controller)
+        .await
+        .unwrap();
+    let frame = boot("publish_cbor_hex");
+    let confirm = report(412, 4, moved, EMPTY);
+    tokio::time::timeout(Duration::from_secs(20), async {
+        let winner = first.commit(delivery(&frame, 100));
+        let check = second.commit(status(&confirm));
+        tokio::pin!(winner, check);
+        let writer = tokio::select! {
+            _result = &mut winner => panic!("premature receipt"),
+            pid = blocked(&pool, holder, "relation") => pid,
+        };
+        tokio::select! {
+            _result = &mut winner => panic!("premature receipt"),
+            _result = &mut check => panic!("premature loss decision"),
+            _pid = blocked(&pool, writer, "advisory") => {}
+        }
+        controller.commit().await.unwrap();
+        let (one, two) = tokio::join!(winner, check);
+        assert_eq!(one.unwrap().1.unwrap(), expected_ack());
+        assert_eq!(two.unwrap().1, None);
+    })
+    .await
+    .expect("status must wait for the first terminal writer");
+    assert_eq!(
+        losses(&pool).await,
+        [("e".into(), serde_json::json!([[1130, 1130]]))]
+    );
+}
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn database_rejects_impossible_queue_projections_before_settlement(pool: PgPool) {
+    let (mapping, policy) = provision(&pool).await;
+    let mut host = Commissioning::new("lab".into(), vec![]).unwrap();
+    // The boot assignment records status without running sequence checks.
+    let mut live = connection(&pool, &mut host, &mapping, &policy);
+    live.stage_snapshot = None;
+    live.subscribed(false).await.unwrap();
+    for up in [1, 2] {
+        live.commit(status(&report(412, up, EMPTY, EMPTY)))
+            .await
+            .unwrap();
+    }
+    let invalid = sqlx::query!(
+        r"
+        INSERT INTO ingestion.canrover_sequence_checks (
+            tenant_id,
+            evidence_id,
+            ring,
+            oldest,
+            next_sequence)
+        SELECT tenant_id,
+            evidence_id,
+            't',
+            2,
+            1
+        FROM ingestion.canrover_snapshots
+        WHERE tenant_id = 'tenant-a'
+            AND advanced
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap_err();
+    assert_eq!(
+        invalid.as_database_error().unwrap().constraint(),
+        Some("ck_canrover_sequence_window")
+    );
+    live.records = Records::Application;
+    let receipt = live.commit(delivery(DROP, 100)).await.unwrap().1.unwrap();
+    for invalid in [
+        serde_json::json!({"drop_stuck": 3}),
+        serde_json::json!({"report_ring": "e", "drop_to": 1129}),
+    ] {
+        let rejected = sqlx::query!(
+            r"
+            INSERT INTO ingestion.canrover_events
+            SELECT (jsonb_populate_record(e, $1)).*
+            FROM ingestion.canrover_events e
+            WHERE tenant_id = 'tenant-a'
+            ",
+            invalid
+        )
+        .execute(&pool)
+        .await
+        .unwrap_err();
+        assert_eq!(
+            rejected.as_database_error().unwrap().constraint(),
+            Some("ck_canrover_queue_event")
+        );
+    }
+    assert_eq!(
+        live.commit(delivery(DROP, 101)).await.unwrap().1.unwrap(),
+        receipt
+    );
+    assert_eq!(losses(&pool).await, []);
 }

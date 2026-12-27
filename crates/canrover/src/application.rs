@@ -142,6 +142,11 @@ pub(super) fn queue_report(map: &Map<'_>) -> Option<QueueReport> {
     // may be gaps, so recs need not equal the inclusive span.
     let first = d.number("from")?;
     let last = d.number("to")?;
+    // The device queues the final report after the drops. Only E
+    // positions are comparable to the reporter's own E sequence.
+    if ring == crate::QueueRing::Event && last >= map.number("sq")? {
+        return None;
+    }
     let records = d.number("recs")?;
     let stuck = if d.get("stuck").is_some() {
         let count = d.number("stuck")?;

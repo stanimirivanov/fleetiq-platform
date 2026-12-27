@@ -32,19 +32,24 @@ under the existing route fence. Scope progress by tenant, registered
 device, org, DID and ring. Begin at the first eligible oldest. A higher
 creating boot with an accepted queue.reset starts its named ring at zero.
 Use the latest such boot as a lower bound on evidence even when its
-birth preceded the reset event. Ordinary reboots continue both sequences.
+birth preceded the reset event. When statuses precede a delayed reset,
+keep losses first observed since that boot as coverage during the new
+scan. Earlier losses can recur at reused positions. Ordinary reboots
+continue both sequences.
 
 Settle only positions below both the previous eligible oldest and the
 current one. Journal rewinds never reopen settled intervals. Subtract
 the [first terminal outcomes](0173-preserve-canrover-quarantine.md) from
 all channels of that ring and the union of open and final drops, including
 the current status. Unverifiable damage leaves a hole. Only an accepted
-queue.dropped can confirm a range. Keep actual counts and stuck subsets
+queue.dropped can confirm a range. An E range must end before the E
+report itself. T positions are independent. Keep actual counts and stuck subsets
 separate from its width. The pin identifies neither individual failed NOR
 writes nor which positions were stuck.
 
-Store disjoint intervals with the checkpoint. Bound each decision to
-4,096 coverage entries and 64 missing intervals. Resume any remainder
+Store disjoint intervals with the checkpoint. Bound the aggregate to
+4,096 coverage entries and the result to 64 missing intervals. Order
+by both endpoints to break ties between growing ranges. Resume any remainder
 at the next eligible observation and recheck intervening arrivals. A
 nonempty result is one immutable data.lost event with inclusive endpoints
 and a stable tenant, status and ring key. It carries no device receipt,
@@ -54,8 +59,10 @@ broker delivery or application authority.
 
 The [operating procedure](../operations/protocol-route-commissioning.md#sequence-reconciliation)
 requires a fresh synthetic assignment. Dense or fragmented histories may
-need further live observations to catch up. Read-only aggregate inspection
-can cost more as history grows. Retain all evidence through rollback.
+need further live observations to catch up. The number of index entries
+visited while filtering expired ranges or prior epochs can grow with
+history, as can the cost of read-only aggregate inspection. Retain
+all evidence through rollback.
 Telemetry acceptance, external delivery and physical qualification remain
 separate.
 
