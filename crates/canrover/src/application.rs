@@ -34,7 +34,9 @@ pub(super) fn validate(map: &Map<'_>) -> Option<()> {
 }
 
 pub(super) fn device_source(map: &Map<'_>) -> bool {
-    map.text("src") == Some("dev") && map.text("by") == Some("device")
+    map.text("src") == Some("dev")
+        && map.text("by") == Some("device")
+        && map.text("k").is_none_or(|key| !key.starts_with("data."))
 }
 
 fn alarm(map: &Map<'_>) -> Option<()> {

@@ -259,7 +259,7 @@ separate.
    image and ledger before migration. The server's new internal dependency
    changes the locked worker fingerprint even with this profile disabled.
    Follow [replay compatibility](protocol-replay.md#upgrades-and-compatibility).
-2. Apply the complete chain through 0067 with the migration owner.
+2. Apply the complete chain through 0068 with the migration owner.
    Include the [application handoff grants](#application-catch-up). Give the
    test subscriber the commissioning reads and row locks above, schema check
    and artifact reads, plus SELECT and INSERT on `ingestion.accepted_messages`,

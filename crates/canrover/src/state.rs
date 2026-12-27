@@ -267,7 +267,7 @@ fn queues_and_alarms<'a>(map: &Map<'a>, boot: NonZeroU32) -> Option<AlarmSnapsho
     if optional_number(&q, "pct").ok()?.is_some_and(|n| n > 100) {
         return None;
     }
-    let next = |ring| {
+    let queue_next = |ring| {
         let positions = array(q.get(ring)?)?;
         if !matches!(positions.len(), 2 | 4) {
             return None;
@@ -279,8 +279,8 @@ fn queues_and_alarms<'a>(map: &Map<'a>, boot: NonZeroU32) -> Option<AlarmSnapsho
         // Never close device alarms from an impossible E window.
         (ring != "e" || number(positions.first()?)? <= next).then_some(next)
     };
-    next("t")?;
-    let next = next("e")?;
+    queue_next("t")?;
+    let next = queue_next("e")?;
     let mut listed = std::collections::BTreeMap::new();
     for alarm in array(map.get("alm")?)? {
         let fields = array(alarm)?;

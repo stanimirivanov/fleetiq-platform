@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DROP TRIGGER change_kind ON ingestion.canrover_events",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "c3431a2d7cfdb12c72febe645f017cafd74b126d068ab92b3c861d1126ea51ec"
+}

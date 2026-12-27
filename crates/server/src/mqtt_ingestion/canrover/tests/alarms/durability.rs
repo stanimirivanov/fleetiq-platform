@@ -5,10 +5,7 @@ use super::*;
 async fn database_rejects_duplicate_activation_ids_in_one_list(pool: PgPool) {
     let (mapping, policy) = provision(&pool).await;
     let mut host = Commissioning::new("lab".into(), vec![]).unwrap();
-    let mut live = connection(&pool, &mut host, &mapping, &policy);
-    live.records = Records::Application;
-    live.stage_snapshot = None;
-    live.subscribed(false).await.unwrap();
+    let mut live = application_connection(&pool, &mut host, &mapping, &policy).await;
     live.commit(status(&heartbeat(2, 1132, true)))
         .await
         .unwrap();
@@ -261,4 +258,48 @@ async fn seed_second(pool: &PgPool, channel: &RegisteredIdentityChannel) {
     .unwrap();
     let artifact = ProtocolArtifact::new(ARTIFACT.into()).unwrap();
     crate::tcp_ingestion::register_guest(pool, channel, &artifact).await;
+}
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn changing_the_recovered_alarm_kind_prevents_custody_and_receipt(pool: PgPool) {
+    let (mapping, policy) = provision(&pool).await;
+    let mut host = Commissioning::new("lab".into(), vec![]).unwrap();
+    let mut live = connection(&pool, &mut host, &mapping, &policy);
+    live.records = Records::Application;
+    live.subscribed(false).await.unwrap();
+    // A recovery has no outer event/diagnostic/alarm discriminator. Force
+    // the opposite projection while preserving all original bytes.
+    sqlx::raw_sql(indoc::indoc! { r"
+        CREATE FUNCTION ingestion.change_kind ()
+            RETURNS TRIGGER
+            LANGUAGE plpgsql
+            AS $$
+        BEGIN
+            NEW.device_alarm := FALSE;
+            RETURN NEW;
+        END
+        $$;
+
+        CREATE TRIGGER change_kind
+            BEFORE INSERT ON ingestion.canrover_events
+            FOR EACH ROW
+            EXECUTE FUNCTION ingestion.change_kind ();
+    " })
+    .execute(&pool)
+    .await
+    .unwrap();
+    let wrapped = wrap_activation(&vector("E2-alarm", "digest_input_hex"));
+    let recovered = || Delivery {
+        topic: RECOVER,
+        ..alarm(&wrapped)
+    };
+    assert_eq!(live.commit(recovered()).await.unwrap_err(), Rejected);
+    assert_eq!(counts(&pool).await, (0, 0, 0, 0));
+    sqlx::query!("DROP TRIGGER change_kind ON ingestion.canrover_events")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(live.commit(recovered()).await.unwrap().1.is_some());
+    assert!(restart(&pool).await.consume_one().await.unwrap());
+    assert_eq!(timeline(&pool).await, [TRANSITIONS[0]]);
 }

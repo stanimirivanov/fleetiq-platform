@@ -170,7 +170,9 @@ after each completion. Check the E boundary, stale reports, Will, expiry,
 equipment rejection, a conflicting copy and overlapping IDs across devices
 and reboots. Check identical coordinates in independent tenants. Reject
 duplicate reported IDs, reserved keys, wrong result kinds and impossible
-result coordinates in PostgreSQL. Expect one result per original
+result coordinates in PostgreSQL. Rewriting the kind on a recovered
+alarm must roll back custody and prevent a receipt. A normaliser-only
+key cannot claim E on either path. Expect one result per original
 transition and no reopening.
 
 Use the [application drill](../../../../harness/mqtt/application.py) for the

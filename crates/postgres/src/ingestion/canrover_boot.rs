@@ -26,8 +26,6 @@ pub struct BootPublication<'a> {
     pub payload: &'a [u8],
     /// Original backlog flag, false for recovery.
     pub history: bool,
-    /// Whether the verified original is a device alarm, including inside recovery.
-    pub device_alarm: bool,
     /// Complete stable comparison bytes, including opaque recovery content.
     pub stable: &'a [u8],
 }
@@ -50,23 +48,31 @@ pub enum BootOutcome {
 /// Complete first result to verify against immutable evidence.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RecordDisposition {
-    /// Validated record with one pending application handoff.
+    /// Validated event or diagnostic with one pending application handoff.
     Accepted,
+    /// Verified device alarm with the same handoff, including inside recovery.
+    AcceptedAlarm,
     /// Damaged content with a pending operator alert.
     Quarantined(PermanentFailure),
 }
 
 impl RecordDisposition {
+    /// Both accepted kinds require a successful isolated application turn.
+    #[must_use]
+    pub const fn accepted(self) -> bool {
+        matches!(self, Self::Accepted | Self::AcceptedAlarm)
+    }
+
     fn outcome(self) -> BootOutcome {
         match self {
-            Self::Accepted => BootOutcome::Accepted,
+            Self::Accepted | Self::AcceptedAlarm => BootOutcome::Accepted,
             Self::Quarantined(_) => BootOutcome::Quarantined,
         }
     }
 
     fn reason(self) -> &'static str {
         match self {
-            Self::Accepted => "accepted",
+            Self::Accepted | Self::AcceptedAlarm => "accepted",
             Self::Quarantined(failure) => failure.reason(),
         }
     }
@@ -183,11 +189,18 @@ impl BootPublication<'_> {
         };
         if inserted {
             match proposed.ok_or(Denied)? {
-                RecordDisposition::Accepted => {
+                kind @ (RecordDisposition::Accepted | RecordDisposition::AcceptedAlarm) => {
                     if !self.reserve(&mut tx, mapping).await? {
                         return Err(Denied);
                     }
-                    self.insert(&mut tx, mapping, topic, ring).await?;
+                    self.insert(
+                        &mut tx,
+                        mapping,
+                        topic,
+                        ring,
+                        kind == RecordDisposition::AcceptedAlarm,
+                    )
+                    .await?;
                 }
                 RecordDisposition::Quarantined(failure) => {
                     copy.insert(
@@ -209,7 +222,10 @@ impl BootPublication<'_> {
         )
         .ok_or(Denied)?;
         if first.reason() != winner.reason
-            || (first == RecordDisposition::Accepted) != winner.history.is_some()
+            || first.accepted() != winner.history.is_some()
+            // The outer recovery topic cannot establish the original kind.
+            // Recheck the committed projection even for a conflicting retry.
+            || winner.device_alarm != winner.history.map(|_| first == RecordDisposition::AcceptedAlarm)
             || (inserted
                 && (winner.topic != topic
                     || winner.received != self.received.get()
@@ -257,6 +273,7 @@ impl BootPublication<'_> {
             SELECT m.payload AS "payload!",
                 m.received_at_ms AS "received!",
                 e.history AS "history?",
+                e.device_alarm AS "device_alarm?",
                 e.execution_sha256 AS "execution?",
                 e.stable_bytes AS "stable!",
                 e.topic AS "topic!",
@@ -284,6 +301,7 @@ impl BootPublication<'_> {
             UNION ALL
             SELECT q.payload,
                 q.received_at_ms,
+                NULL,
                 NULL,
                 NULL,
                 q.stable_bytes,
@@ -411,6 +429,7 @@ impl BootPublication<'_> {
         mapping: &Mapping,
         topic: &str,
         ring: Ring,
+        device_alarm: bool,
     ) -> Result<(), MqttAuthorizationError> {
         let route = &mapping.route.route;
         let execution = replay_fingerprint();
@@ -483,7 +502,7 @@ impl BootPublication<'_> {
             self.stable,
             execution.as_slice(),
             ring.tag(),
-            self.device_alarm
+            device_alarm
         )
         .execute(db)
         .await
@@ -502,5 +521,6 @@ struct Winner {
     stable: Vec<u8>,
     received: i64,
     history: Option<bool>,
+    device_alarm: Option<bool>,
     execution: Option<Vec<u8>>,
 }

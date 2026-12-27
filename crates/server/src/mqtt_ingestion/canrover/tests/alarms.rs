@@ -53,6 +53,23 @@ async fn pinned_activation_and_recovery_share_one_durable_handoff(pool: PgPool) 
 
 const CLEAR: &[u8] = b"\xadab\x19\x01\x9cakkcan.bus_offam\x19\x04\x00bbyfdevicebmtcalmbpv\x82\x01\x00bsq\x19\x04lbstgclearedbtq\xa1csrcdnonecaid\x19\x04kcbus\x00csev\x03csrccdev";
 
+async fn application_connection<'a>(
+    pool: &PgPool,
+    host: &'a mut Commissioning,
+    mapping: &'a Mapping,
+    policy: &'a BrokerPolicy,
+) -> Connection<
+    'a,
+    EmptyTurn,
+    impl AsyncFnMut(&mut PgConnection, Delivery<'_>) -> Result<(), Failure>,
+> {
+    let mut live = connection(pool, host, mapping, policy);
+    live.records = Records::Application;
+    live.stage_snapshot = None;
+    live.subscribed(false).await.unwrap();
+    live
+}
+
 async fn restart(pool: &PgPool) -> CanroverConsumer {
     CanroverConsumer::open(
         (*pool.connect_options()).clone(),
@@ -183,10 +200,7 @@ async fn newer_status_still_wins_when_the_clear_completes_first(pool: PgPool) {
 async fn outage(pool: PgPool, clear_first: bool) {
     let (mapping, policy) = provision(&pool).await;
     let mut host = Commissioning::new("lab".into(), vec![]).unwrap();
-    let mut live = connection(&pool, &mut host, &mapping, &policy);
-    live.records = Records::Application;
-    live.stage_snapshot = None;
-    live.subscribed(false).await.unwrap();
+    let mut live = application_connection(&pool, &mut host, &mapping, &policy).await;
     let active = vector("E2-alarm", "publish_cbor_hex");
     let listed = heartbeat(3, 1132, true);
     for bytes in [&active[..], CLEAR] {
@@ -246,10 +260,7 @@ async fn outage(pool: PgPool, clear_first: bool) {
 async fn stale_reports_will_and_expiry_cannot_clear_a_listed_alarm(pool: PgPool) {
     let (mapping, policy) = provision(&pool).await;
     let mut host = Commissioning::new("lab".into(), vec![]).unwrap();
-    let mut live = connection(&pool, &mut host, &mapping, &policy);
-    live.records = Records::Application;
-    live.stage_snapshot = None;
-    live.subscribed(false).await.unwrap();
+    let mut live = application_connection(&pool, &mut host, &mapping, &policy).await;
     let reader = state::reader(&live);
     let listed = heartbeat(3, 1132, true);
     for bytes in [
@@ -443,7 +454,15 @@ async fn equipment_authority_and_guest_rejection_cannot_claim_a_device_alarm(poo
     let mut equip = vector("E2-alarm", "digest_input_hex");
     let at = equip.windows(7).position(|k| k == b"fdevice").unwrap();
     equip.splice(at..at + 7, *b"eequip");
+    let mut reserved = vector("E2-alarm", "digest_input_hex");
+    let at = reserved
+        .windows(11)
+        .position(|k| k == b"can.bus_off")
+        .unwrap();
+    reserved[at..at + 11].copy_from_slice(b"data.future");
     for (topic, bytes) in [
+        (ALARM, reserved.clone()),
+        (RECOVER, wrap_activation(&reserved)),
         (ALARM, equip.clone()),
         (RECOVER, wrap_activation(&equip)),
         (EVENT, active.clone()),
@@ -490,10 +509,7 @@ async fn equipment_authority_and_guest_rejection_cannot_claim_a_device_alarm(poo
 async fn an_older_publication_and_a_different_bus_cannot_clear_a_condition(pool: PgPool) {
     let (mapping, policy) = provision(&pool).await;
     let mut host = Commissioning::new("lab".into(), vec![]).unwrap();
-    let mut live = connection(&pool, &mut host, &mapping, &policy);
-    live.records = Records::Application;
-    live.stage_snapshot = None;
-    live.subscribed(false).await.unwrap();
+    let mut live = application_connection(&pool, &mut host, &mapping, &policy).await;
     for (next, listed, time) in [
         (1132, true, 1_798_106_430_300_u64),
         (1133, false, 1_798_106_430_200),
@@ -519,10 +535,7 @@ mod durability;
 async fn a_new_minor_alarm_can_replace_a_known_one_without_inventing_a_bus(pool: PgPool) {
     let (mapping, policy) = provision(&pool).await;
     let mut host = Commissioning::new("lab".into(), vec![]).unwrap();
-    let mut live = connection(&pool, &mut host, &mapping, &policy);
-    live.records = Records::Application;
-    live.stage_snapshot = None;
-    live.subscribed(false).await.unwrap();
+    let mut live = application_connection(&pool, &mut host, &mapping, &policy).await;
     live.commit(status(&heartbeat(2, 1132, true)))
         .await
         .unwrap();
