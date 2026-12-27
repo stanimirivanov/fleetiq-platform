@@ -117,7 +117,7 @@ def sql(env, statement):
 
 
 @contextmanager
-def database(binaries, artifact):
+def database(binaries, artifact, *, canrover=False):
     url = urlsplit(os.environ["DATABASE_URL"])
     require(url.scheme in ("postgres", "postgresql") and url.hostname in ("127.0.0.1", "localhost")
             and url.username and not url.query and not url.fragment, "expected local PostgreSQL URL")
@@ -125,12 +125,20 @@ def database(binaries, artifact):
                PGUSER=unquote(url.username), PGPASSWORD=unquote(url.password or ""), PGDATABASE="postgres")
     name = "mqtt_" + uuid.uuid4().hex
     database_url = url._replace(path="/" + name).geturl()
-    sql(env, f"CREATE DATABASE {name} TEMPLATE template0;")
+    try:
+        sql(env, f"CREATE DATABASE {name} TEMPLATE template0;")
+    except BaseException:
+        # A lost response cannot establish ownership, even if CREATE committed.
+        print("Check uncertain disposable database " + name, file=sys.stderr)
+        raise
     try:
         db = dict(env, PGDATABASE=name)
         run_quiet("migrate", [binaries / "fleetiq-server", "migrate"], env={"DATABASE_URL": database_url},
                   stdout=subprocess.PIPE, timeout=60)
-        sql(db, "\\set artifact " + artifact.hex() + "\n" + (HERE / "ingest.sql").read_text())
+        package, kind, device = (("canrover.fms", "canrover", "CR1-000017") if canrover
+                                 else ("synthetic.mqtt-gateway", "gateway", "gw01"))
+        sql(db, f"\\set package {package}\n\\set kind {kind}\n\\set device {device}\n"
+            + "\\set artifact " + artifact.hex() + "\n" + (HERE / "ingest.sql").read_text())
         yield db, database_url
     finally:
         try:
@@ -159,15 +167,15 @@ def configure(lab, address, digest, *, principal="alpha"):
 
 
 @contextmanager
-def process(command, env):
-    child = subprocess.Popen(command, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                             stderr=subprocess.PIPE, bufsize=0)
-    try:
-        yield child
-    finally:
-        if child.poll() is None:
-            child.kill()
-        child.wait()
+def process(command, env, *, cwd=None):
+    with subprocess.Popen(command, env=env, cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, bufsize=0) as child:
+        try:
+            yield child
+        finally:
+            if child.poll() is None:
+                child.kill()
+            child.wait()
 
 
 def stop(child):
@@ -231,12 +239,16 @@ def puback(client, number, denied=False, *, packet=None):
 
 
 def check_receipt(packet, version, event):
+    return receipt_number(packet, version, RECEIPT, bytes.fromhex(event["matching_receipt"]))
+
+
+def receipt_number(packet, version, destination, expected):
     header, body = packet
-    topic = field(RECEIPT)
+    topic = field(destination)
     number = body[len(topic):len(topic) + 2]
     properties = b"\0" if version == "5.0" else b""
     require(header == 0x32 and len(number) == 2 and number != b"\0\0"
-            and body == topic + number + properties + bytes.fromhex(event["matching_receipt"]),
+            and body == topic + number + properties + expected,
             "matching application receipt")
     return number
 
@@ -251,9 +263,10 @@ def no_receipt(client):
     require(read(client) == (0xd0, b""), "unexpected receipt before PINGRESP")
 
 
-def component(lab, binaries):
-    module = Path("target/mqtt-guest/wasm32-unknown-unknown/release/fleetiq_mqtt_gateway.wasm")
-    path = lab / "gateway.wasm"
+def component(lab, binaries, *, canrover=False):
+    name = "fleetiq_canrover.wasm" if canrover else "fleetiq_mqtt_gateway.wasm"
+    module = Path("target/mqtt-guest/wasm32-unknown-unknown/release") / name
+    path = lab / name
     run_quiet("componentize", [binaries / "examples/componentize", module, path],
               env={}, stdout=subprocess.PIPE, timeout=30)
     artifact = path.read_bytes()

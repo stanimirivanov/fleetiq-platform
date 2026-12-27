@@ -244,9 +244,14 @@ exact subscription admission, restored queue safety or transport qualification.
 Use the Linux `fleetiq_server::CanroverSubscriber` library only in the
 isolated synthetic lab. It adds no command, automatic listener or fallback.
 It supports only non-retained QoS 1 `evt` with a valid `device.boot`.
-Isolate this input for the drill. Other deliveries, including retained
-state, stop this handler without settlement. Keep the original journal.
-Quarantine, state processing and application consumption remain separate.
+The default `serve` stops on other deliveries, including retained state,
+without settlement. Keep the original journal. The [simulator drill](../../harness/mqtt/README.md#prove-the-first-canrover-receipt)
+uses `serve_with_snapshots` in its disposable database only. Its trusted
+callback stages opaque retained metadata and status in a lab table under
+the same transaction fence. Require current settlement authority after
+commit. Never send an application receipt for these snapshots or infer
+liveness. Quarantine, state processing and application consumption remain
+separate.
 
 1. Fence writers. Drain pending TCP and gateway replay with the old matching
    image and ledger before migration. The server's new internal dependency

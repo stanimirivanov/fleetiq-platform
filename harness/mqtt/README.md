@@ -363,3 +363,83 @@ This [#753](https://github.com/stanimirivanov/fleetiq-platform/issues/753) drill
 uses a scripted commit decision and precomputed responses. It establishes
 transport behavior only. Decoder validation, PostgreSQL custody, simulator
 integration, deployment and hardware qualification remain separate.
+
+## Prove the first CANRover receipt
+
+Run [boot.py](boot.py) from the platform root on Linux. Use the
+[private trial prerequisites](#run-the-trial), Node 24.18.0, pnpm 12.30.1,
+the cached production dependencies, OpenSSL, tar, psql, the pinned Rust
+toolchain and its Wasm target. Use disk-backed, executable `/var/tmp`.
+Supply `DATABASE_URL` privately for a disposable PostgreSQL 18.6 cluster
+on IPv4 loopback with database creation rights. Migrate the build database
+first. Do not use shared brokers, existing sender state or field credentials.
+
+The driver reads [simulator 54ba891688e06854f1173b5b67725a9a2dd21897](https://github.com/stanimirivanov/fleetiq-simulator/commit/54ba891688e06854f1173b5b67725a9a2dd21897)
+and the [deployment lab fixture](https://github.com/stanimirivanov/fleetiq-deploy/commit/54bb44e1324962f99537307d3e5025df7d17f2e0)
+from local Git objects. Both checkouts stay untouched. Each version gets
+a fresh internal broker, private CA, session, migrated database and spool.
+The driver installs the pinned CLI offline with lifecycle scripts disabled.
+
+```sh
+export FLEETIQ_DEPLOY=../fleetiq-deploy
+export FLEETIQ_SIMULATOR=../fleetiq-simulator
+cargo build --locked -p fleetiq-canrover --target wasm32-unknown-unknown --release --target-dir target/mqtt-guest
+cargo build --locked -p fleetiq-protocol-wasm -p fleetiq-server --bins
+cargo build --locked -p fleetiq-protocol-wasm --example componentize
+cargo build --locked -p fleetiq-server --example boot_subscriber
+python3 -B harness/mqtt/canrover.py
+python3 -IB -m unittest discover -s harness/mqtt -v
+python3 -IBu harness/mqtt/boot.py "${CARGO_TARGET_DIR:-target}/debug"
+python3 -IBu harness/mqtt/boot.py "${CARGO_TARGET_DIR:-target}/debug" --omit-receipt
+```
+
+The exact sender invocation inside the extracted simulator is
+`node src/cli.ts canrover-boot --config "$state/config.json" --allow-test-target "127.0.0.1:$port"`.
+The harness chooses the bound ephemeral port. The private config carries
+the same port, version, fresh CA and device key pair. Only `action` changes
+from `publish` to `resume`. The fault gate authenticates the exact device
+certificate, verifies the internal broker certificate and forwards the
+same identity, clean CONNECT, exact QoS 1 subscription and unaltered E1
+publication. The broker has no published port.
+
+1. Admit the freshly wrapped guest, register the device and pin its route
+   and artifact. Probe denials and audit the lab ACL before using the
+   [real subscriber](../../crates/server/examples/boot_subscriber.rs).
+   The [single-event sender](https://github.com/stanimirivanov/fleetiq-simulator/blob/54ba891688e06854f1173b5b67725a9a2dd21897/docs/canrover-boot.md)
+   omits birth traffic. Before each attempt the independent publisher sends
+   synthetic retained metadata and status using the same device identity
+   while the sender is stopped. On MQTT 5 require reason 0x10 before the
+   first subscription. Check both snapshots in the lab table before E1.
+2. Forward the real broker PUBACK. Check the exact single-entry accepted
+   receipt against the [pinned fixture](../../contracts/mqtt/canrover/v1/VERIFY.md)
+   and query committed history independently. Drop this reply. Require
+   sender exit 3, accepted PUBACK and the original pending checkpoint.
+   With one message in flight, a subsequent status marker reaching the
+   subscriber establishes settlement of the boot before shutdown.
+3. Restart both processes with their original checkpoints. Alter one digest
+   byte on the return hop and require the record to stay pending. Restart
+   again and forward the matching reply unchanged. Require receipt PUBACK,
+   sender exit 0 and a cleared pending slot. A further resume must recover
+   acceptance without a new PUBACK. At each step compare the original
+   publication, stable bytes, arrival time, route and execution fingerprint.
+
+### Synthetic result and cleanup
+
+On 2026-12-27 both 3.1.1 and 5.0 returned three successful broker PUBACKs.
+The sender stayed pending twice and released on the third application
+reply. Each database held one raw message, one accepted event, one pending
+application delivery and zero protocol replay items. No application consumer
+ran. This establishes software custody only. Keep the independent transport,
+controlled responder and gateway drills separate. Installation, physical
+qualification, device state interpretation and later processing remain open.
+
+Require both cleanup lines, exit 0 and `Both CANRover simulator versions and cleanup passed`.
+The negative control drops the third receipt too. Both versions must remain
+pending and clean up before exit 1 with
+`MQTT drill failed: missing boot receipt after restart`. Any other failure
+is inconclusive. The driver stops owned children, removes the lab project
+and checks its inventory, drops the UUID database and deletes temporary
+source, certificate and state directories. After interruption follow the
+[project cleanup guidance](#run-the-trial). Inspect only this run's reported
+database and owned `fms-state-*`, `fms-boot-*` or `mqtt-source-*` directories.
+Never publish private files or captures.
