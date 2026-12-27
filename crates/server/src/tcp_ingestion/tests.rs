@@ -1,6 +1,7 @@
 //! Real socket/SQL tests compose production policy and adapters.
 mod fixtures;
 use super::*;
+pub(crate) use fixtures::seed_guest;
 use fixtures::*;
 use fleetiq_ingestion::{
     LiveExecutor, LiveReplayRepository, RegisteredIdentityChannel, ReplayTick, ReplayWorker,

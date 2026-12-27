@@ -40,7 +40,7 @@ pub(super) async fn seed(pool: &sqlx::PgPool) -> RegisteredIdentityChannel {
     seed_guest(pool, &channel, &artifact, "serial", "registered").await;
     channel
 }
-pub(super) async fn seed_guest(
+pub(crate) async fn seed_guest(
     pool: &sqlx::PgPool,
     channel: &RegisteredIdentityChannel,
     artifact: &ProtocolArtifact,
@@ -108,10 +108,16 @@ pub(super) async fn seed_guest(
             'tenant-a',
             'device-a',
             $1,
-            NULL,
-            $2)
+            $2,
+            $3)
         " })
     .bind(identity_kind)
+    .bind(
+        channel
+            .authority
+            .as_ref()
+            .map(fleetiq_domain::ExternalIdentifierAuthority::as_str),
+    )
     .bind(identity_value)
     .execute(pool)
     .await

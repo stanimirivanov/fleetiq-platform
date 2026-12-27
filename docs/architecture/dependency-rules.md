@@ -460,9 +460,13 @@ examples without introducing a second property framework. No new
 external version or feature enters the lock. Check both workspaces for
 current advisories on each change and review generated glue on upgrades.
 
-The Wasm adapter consumes this crate only in tests. No host dependency
-enters the guest and no production binary loads it automatically. Using a
-generic value decoder would lose original pair boundaries. Removing the
-profile removes the member, test edge, precise policy entries and generated
+The Wasm adapter consumes this crate only in tests. The server composition
+root uses the native verifier and deterministic receipt encoder for the
+[opt-in boot subscriber](../adr/0172-commit-canrover-boot-events.md). This
+one normal workspace edge adds no external packages or features. The
+server still invokes the admitted component through its isolated child.
+No host dependency enters the guest. Using a generic value decoder would
+lose original pair boundaries. Removing the profile removes the member,
+server and test edges, precise policy entries and generated
 module allowance. Follow the [replay upgrade procedure](../operations/protocol-replay.md#upgrades-and-compatibility)
 on adoption and rollback because the application lockfile changes.

@@ -149,6 +149,39 @@ impl BootEvent<'_> {
     pub fn stable(&self) -> &StableBytes {
         &self.stable
     }
+
+    /// Verify the winner's wire evidence, including its own publication fields.
+    /// All claims, extensions and the event identity are part of stable bytes.
+    pub fn matches_original(&self, publication: &[u8], history: bool) -> bool {
+        let Some(map) = Map::publication(publication) else {
+            return false;
+        };
+        boot::validate(&map).is_some()
+            && history == (map.get("h") == Some(&[0xf5]))
+            && StableBytes::from_map(&map).is_ok_and(|bytes| bytes == self.stable)
+    }
+
+    /// Encode one deterministic FMS v1 receipt. Only the current live host may
+    /// publish it after confirming the complete transaction and reauthorizing.
+    pub fn accepted_receipt(&self) -> Vec<u8> {
+        // Canonical key order: mt, pv, acks. No publication fields on an ack.
+        let mut bytes = b"\xa3bmtcackbpv\x82\x01\x00dacks\x81\x85ae".to_vec();
+        push_uint(&mut bytes, self.identity.boot.get());
+        push_uint(&mut bytes, self.identity.sequence);
+        bytes.extend(b"haccepted\x50");
+        bytes.extend(self.stable.digest());
+        bytes
+    }
+}
+
+fn push_uint(bytes: &mut Vec<u8>, value: u32) {
+    let [a, b, c, d] = value.to_be_bytes();
+    match value {
+        0..=23 => bytes.push(d),
+        24..=255 => bytes.extend([0x18, d]),
+        256..=65535 => bytes.extend([0x19, c, d]),
+        _ => bytes.extend([0x1a, a, b, c, d]),
+    }
 }
 
 impl BootProfile<'_> {

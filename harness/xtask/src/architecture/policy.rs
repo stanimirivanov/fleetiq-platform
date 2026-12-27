@@ -203,6 +203,7 @@ pub(super) const PACKAGE_POLICIES: &[PackagePolicy] = &[
         normal: &[
             "fleetiq-archive",
             "fleetiq-mqtt",
+            "fleetiq-canrover",
             "fleetiq-protocol-host",
             "fleetiq-analytics",
             "fleetiq-access",

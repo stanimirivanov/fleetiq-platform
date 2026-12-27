@@ -21,3 +21,23 @@ fn matches_published_gateway_identity() {
         mqtt_message_id(&tenant, &AssetId::new("asset-02").unwrap(), &key).unwrap()
     );
 }
+
+#[test]
+fn boot_identity_matches_the_scoped_event_ring_vector() {
+    use fleetiq_ingestion::mqtt::canrover::boot_message_id;
+    let tenant = TenantId::new("tenant-a").unwrap();
+    let device = AssetId::new("device-a").unwrap();
+    let id = boot_message_id(
+        &tenant,
+        &device,
+        "demo",
+        "CR1-000017",
+        412.try_into().unwrap(),
+        1129,
+    )
+    .unwrap();
+    assert_eq!(
+        id.as_str(),
+        "canrover.v1.6c094f59ecd273908831b74c4184c5a139523c69fc3662906be78fd46f166c96"
+    );
+}

@@ -190,8 +190,11 @@ each live effect for one synthetic device. The route library opens no listener.
 The [isolated CANRover broker drill](../../harness/mqtt/README.md#run-the-isolated-canrover-transport-drill)
 uses the separate FMS subscriber with a controlled commit, receipt, then
 subscriber PUBACK. A separate [isolated boot test](../../contracts/mqtt/canrover/v1/VERIFY.md#isolated-boot-event)
-validates an admitted CANRover guest and exact receipt inputs. Broker integration,
-durable event handling and catalogue decoding remain separate.
+validates an admitted CANRover guest and exact receipt inputs. The opt-in
+[boot subscriber](../operations/protocol-route-commissioning.md#boot-acceptance)
+commits the first publication and pending application delivery together.
+It confirms authorized journal retries against complete stable bytes.
+Simulator interoperability, consumption and catalogue decoding remain separate.
 
 ## WebAssembly protocol components
 

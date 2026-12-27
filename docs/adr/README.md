@@ -185,3 +185,4 @@ introducing a new record.
 | [0169](0169-isolate-synthetic-gateway-exports.md) | Isolate synthetic gateway exports | Proposed |
 | [0170](0170-fence-canrover-route-authority.md) | Fence CANRover route authority | Proposed |
 | [0171](0171-validate-canrover-boot-evidence.md) | Validate CANRover boot evidence | Proposed |
+| [0172](0172-commit-canrover-boot-events.md) | Commit CANRover boot events | Proposed |
