@@ -1,0 +1,112 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            WITH ready AS (\n                SELECT tenant_id,\n                    message_id\n                FROM ingestion.canrover_application_progress\n                WHERE tenant_id = $1\n                    AND available_at <= statement_timestamp()\n                ORDER BY available_at,\n                    message_id\n                FOR UPDATE\n                    SKIP LOCKED\n                LIMIT 1)\n            UPDATE\n                ingestion.canrover_application_progress p\n            SET generation = p.generation + 1,\n                available_at = clock_timestamp() + INTERVAL '30 seconds'\n            FROM ready\n                JOIN ingestion.canrover_application_inputs i USING (tenant_id, message_id)\n            WHERE p.tenant_id = $1\n                AND i.tenant_id = p.tenant_id\n                AND p.message_id = i.message_id\n            RETURNING p.message_id,\n                p.generation,\n                i.org AS \"org!\",\n                i.did AS \"did!\",\n                i.ring AS \"ring!\",\n                i.boot AS \"boot!\",\n                i.ring_sequence AS \"sequence!\",\n                i.stable_bytes AS \"stable!\"\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "message_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_application_progress",
+            "name": "message_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "generation",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_application_progress",
+            "name": "generation"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "org!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_application_inputs",
+            "name": "org"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "did!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_application_inputs",
+            "name": "did"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "ring!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_application_inputs",
+            "name": "ring"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "boot!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_application_inputs",
+            "name": "boot"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "sequence!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_application_inputs",
+            "name": "ring_sequence"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "stable!",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_application_inputs",
+            "name": "stable_bytes"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "7ed6af9eedc96407271a4f83f34fb40977fcd08bdac93cdb02a7187646cd80bb"
+}

@@ -19,11 +19,11 @@ fn details(bytes: &[u8]) -> Option<()> {
 // synchronization stays monotonic even if publication has a UTC clock.
 pub(super) fn utc(map: &Map<'_>, name: &str) -> Option<()> {
     (1_577_836_800_000..=4_102_444_800_000)
-        .contains(&map.timestamp(name)?)
+        .contains(&map.unsigned(name)?)
         .then_some(())
 }
 
-fn timing(map: &Map<'_>) -> Option<()> {
+pub(super) fn timing(map: &Map<'_>) -> Option<()> {
     if map.get("tp").is_some() {
         utc(map, "tp")?;
     }

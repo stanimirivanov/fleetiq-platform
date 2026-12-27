@@ -6,6 +6,10 @@ edition.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 
+[features]
+# Commission separately from the original boot-only artifact.
+application-records = []
+
 [lib]
 crate-type = ["cdylib", "rlib"]
 

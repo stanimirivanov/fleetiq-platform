@@ -259,7 +259,8 @@ separate.
    image and ledger before migration. The server's new internal dependency
    changes the locked worker fingerprint even with this profile disabled.
    Follow [replay compatibility](protocol-replay.md#upgrades-and-compatibility).
-2. Apply the complete chain through 0065 with the migration owner. Give the
+2. Apply the complete chain through 0067 with the migration owner.
+   Include the [application handoff grants](#application-catch-up). Give the
    test subscriber the commissioning reads and row locks above, schema check
    and artifact reads, plus SELECT and INSERT on `ingestion.accepted_messages`,
    `ingestion.canrover_events`, `ingestion.canrover_application_work`,
@@ -337,8 +338,8 @@ boot and sequence to match. For an unknown header keep the bytes opaque.
 A broken wrapper, conflicting identity, incompatible major or digest
 mismatch permits broker settlement only after evidence and alert commit.
 Keep the journal pending. Do not retry a worker failure as permanent damage.
-An unsupported new telemetry, alarm or diagnostic record needs its ordinary
-handler. Leave it unsettled and reconcile offline.
+An unsupported new telemetry, alarm or boot-only route diagnostic needs
+its ordinary handler. Leave it unsettled and reconcile offline.
 
 Run the [isolated recovery drill](../../harness/mqtt/README.md#verify-canrover-recovery)
 before resuming the route. On failure keep both directions fenced and
@@ -385,3 +386,52 @@ the assignment. Do not grant the reader to application consumers.
   retain the durable operator transitions. No notification sender runs.
 - Run the [state drill](../../harness/mqtt/README.md#verify-canrover-state)
   and the callback and guest suites before using this assignment.
+
+### Application catch-up
+
+Follow [ADR 0176](../adr/0176-consume-canrover-application-work.md) on the
+isolated synthetic route. This is an opt-in library worker. No new command,
+automatic background service, broker reader or external effect is enabled.
+
+1. Drain workers and fence writers. Allow exclusive validation scans and
+   the generated quarantine key rewrite in 0066, then the progress backfill
+   and reverse reference scan in 0067. Even a boot-only subscriber now needs
+   INSERT on the `tenant_id` and `message_id` columns of
+   `ingestion.canrover_application_progress` for the enqueue trigger.
+2. To accept more than boots, build `fleetiq-canrover` for
+   `wasm32-unknown-unknown` with `--features application-records`. Use a
+   fresh synthetic catalogue and assignment. Admit the exact component as
+   identity-v1 and pin its digest. Never replace an existing release.
+   Use `CanroverSubscriber::serve_application` with the same commissioning
+   and settlement checks. A successful child turn is mandatory. Expect
+   immediate receipt attempts after durable acceptance of QoS 1 `evt`,
+   `diag` or their verified normal recoveries even with the worker stopped.
+3. Give the trusted FleetIQ application role schema usage and ledger reads,
+   SELECT on `metadata.tenants` and UPDATE only on its `runtime_lock_guard`
+   for tenant locks. Grant SELECT on `ingestion.canrover_application_inputs`
+   and `ingestion.canrover_application_progress`, UPDATE on progress
+   `generation` and `available_at`, and INSERT on
+   `ingestion.canrover_application_results`. Keep this internal role private.
+   It can process multiple tenants. Only the trusted host selects the
+   tenant per worker. Grant no broker access, direct device tables,
+   admission, DDL or tenant lifecycle writes.
+4. Call `CanroverConsumer::open` with that role and the configured tenant.
+   Poll `consume_one` with bounded idle backoff. True means one committed
+   result. False can also mean other owners have every remaining item.
+   Compare results with the handoff by tenant and message ID. Use the
+   original clock basis, acquisition time and boot for interpretation.
+   Retrieve first publication details only under the existing evidence
+   authority. Never report raw bytes or identifiers.
+5. Monitor due work and outstanding leases by tenant. A NULL
+   `available_at` means completed. The original immutable handoff always
+   says pending. After interruption or uncertain commit, poll again.
+   Unfinished claims become eligible after thirty seconds on the database
+   clock. On rejection check tenant suspension, stale ownership and input
+   compatibility. Stop on repeated failures and reconcile offline. Never
+   reset generations or ask a device to resend confirmed data.
+
+On rollback fence the route and stop the worker. Preserve first outcomes,
+quarantine, inputs, leases and results. Use a forward repair or matching
+isolated restore. The older ledger cannot represent completed projections.
+Run the [outage checks](../../contracts/mqtt/canrover/v1/VERIFY.md#application-outage)
+before resuming.

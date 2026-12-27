@@ -686,3 +686,60 @@ fn isolated_state_rejects_malformed_lists_clocks_and_queue_reports() {
         assert!(output.stdout.is_empty() && output.stderr.is_empty());
     }
 }
+
+#[test]
+fn application_guest_checks_diagnostics_and_future_events_without_effects() {
+    // Separate output so parallel tests never substitute the boot-only guest.
+    let artifact = super::build_profile(
+        "fleetiq-canrover",
+        "fleetiq_canrover.wasm",
+        "target/application-guest",
+        &["--features", "application-records"],
+    );
+    let admitted = run_released_worker(
+        Command::new(ADMISSION_BINARY).arg("identity-v1"),
+        artifact.clone(),
+    );
+    assert_eq!(admitted.status.code(), Some(0));
+    let examples = vectors();
+    let diag = examples["records"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["name"] == "T5-diagnostics")
+        .unwrap();
+    let frame = hex(&diag["publish_cbor_hex"]);
+    let event = replace(
+        &hex(&boot_vector()["publish_cbor_hex"]),
+        b"device.boot",
+        b"device.fail",
+    );
+    for bytes in [&frame, &hex(&diag["digest_input_hex"]), &event] {
+        let request = request(&artifact, bytes);
+        assert_eq!(
+            live(&request),
+            json!({"execution":request.execution,"turn":{"consumed":bytes.len(),"identity":null,"state":[],"outputs":[],"replies":[]}})
+        );
+    }
+    for bytes in [
+        replace(&frame, b"ddrop\x00", b"ddrop\x20"),
+        replace(&frame, b"ddrop\x00", b"dquar\xf5"),
+        replace(&frame, b"bup", b"buz"),
+        replace(&frame, b"gnss", b"none"),
+        replace(&event, b"device.fail", b"device..bad"),
+        replace(&event, b"csev\x00", b"csev\x05"),
+        replace(&event, b"cdev", b"ba0"),
+        replace(
+            &hex(&boot_vector()["publish_cbor_hex"]),
+            b"csev\x00",
+            b"csev\x01",
+        ),
+    ] {
+        let denied = run_released_worker(
+            &mut Command::new(LIVE_BINARY),
+            serde_json::to_vec(&request(&artifact, &bytes)).unwrap(),
+        );
+        assert_eq!(denied.status.code(), Some(2));
+        assert!(denied.stdout.is_empty() && denied.stderr.is_empty());
+    }
+}

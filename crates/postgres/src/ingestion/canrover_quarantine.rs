@@ -27,6 +27,8 @@ pub enum Damage {
 pub enum PermanentFailure {
     /// Invalid stable boot content.
     InvalidBoot,
+    /// Invalid stable content outside the boot subset.
+    InvalidApplication,
     /// Verified opaque queue header and body.
     Stored,
     /// Verified recovery of permanently unreadable stable bytes.
@@ -37,6 +39,7 @@ impl PermanentFailure {
     pub(super) const fn reason(self) -> &'static str {
         match self {
             Self::InvalidBoot => "invalid_boot",
+            Self::InvalidApplication => "invalid_application",
             Self::Stored => "stored",
             Self::Unreadable => "unreadable",
         }

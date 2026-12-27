@@ -1,9 +1,11 @@
 //! Host verification uses the immutable input, never a guest reconstruction.
+mod application;
 mod evidence;
 use crate::{
     boot,
     cbor::{MAX_BYTES, Map},
 };
+pub use application::{ApplicationKind, ApplicationRecord};
 pub use evidence::{BootEvidence, BootRecord, Damage, EventContent};
 use fleetiq_protocol_sdk::{
     live_wire::{LiveRequest, LiveResponse},
@@ -179,7 +181,7 @@ impl BootEvent<'_> {
         if map.text("mt") == Some("recover") {
             return !history && self.matches_recovery(&map, publication.len());
         }
-        boot::validate(&map).is_some()
+        crate::application::validate(&map).is_some()
             && history == (map.get("h") == Some(&[0xf5]))
             && StableBytes::from_map(&map).is_ok_and(|bytes| bytes == self.stable)
     }
@@ -226,10 +228,6 @@ fn push_uint(bytes: &mut Vec<u8>, value: u32) {
 }
 
 impl BootProfile<'_> {
-    fn matches_topic(&self, topic: &str) -> bool {
-        matches!(self.suffix(topic), Some("evt" | "recover"))
-    }
-
     fn suffix<'a>(&self, topic: &'a str) -> Option<&'a str> {
         ((2..=16).contains(&self.org.len())
             && self
@@ -316,7 +314,7 @@ impl BootProfile<'_> {
         }
         if !matches!(
             self.suffix(topic),
-            Some("evt" | "recover" | "status" | "meta")
+            Some("evt" | "diag" | "recover" | "status" | "meta")
         ) || request.package_id != "canrover.fms"
             || request.package_version != "1"
             || request.artifact.is_empty()
@@ -338,12 +336,15 @@ impl BootProfile<'_> {
         request: &'a LiveRequest,
         response: LiveResponse,
     ) -> Result<BootEvent<'a>, Rejection> {
-        if !topic.ends_with("/evt") {
+        let Some(kind @ ("evt" | "diag")) = self.suffix(topic) else {
             return Err(Mismatch);
-        }
+        };
         self.verify_turn(topic, request, response)?;
         let map = Map::publication(&request.unread).ok_or(Format)?;
-        let (boot, sequence) = boot::validate(&map).ok_or(Format)?;
+        if map.text("mt") != Some(kind) {
+            return Err(Format);
+        }
+        crate::application::validate(&map).ok_or(Format)?;
         if map.text("org").is_some_and(|org| org != self.org)
             || map.text("did").is_some_and(|did| did != self.did)
         {
@@ -353,9 +354,13 @@ impl BootProfile<'_> {
             identity: EventIdentity {
                 org: self.org,
                 did: self.did,
-                ring: QueueRing::Event,
-                boot,
-                sequence,
+                ring: if kind == "evt" {
+                    QueueRing::Event
+                } else {
+                    QueueRing::Telemetry
+                },
+                boot: map.number("b").and_then(NonZeroU32::new).ok_or(Format)?,
+                sequence: map.number("sq").ok_or(Format)?,
             },
             history: map.get("h") == Some(&[0xf5]),
             publication: &request.unread,
@@ -374,6 +379,8 @@ macro_rules! redacted {
     )+};
 }
 redacted!(
+    ApplicationKind<'_>,
+    ApplicationRecord<'_>,
     EventIdentity<'_>,
     BootEvent<'_>,
     BootRecord<'_>,

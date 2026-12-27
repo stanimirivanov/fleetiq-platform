@@ -1,4 +1,4 @@
-//! A boot is already decoded and needs application delivery, not a second
+//! Validated events and diagnostics need application delivery without a second
 //! decoder queue. The original route revision pins the successful admission.
 use super::{DamagedEvent, PermanentFailure, PostgresCanroverCommit, canrover_quarantine::Reason};
 use fleetiq_domain::UnixTimeMillis;
@@ -12,7 +12,7 @@ use sqlx::{PgConnection, PgPool};
 use std::{fmt, num::NonZeroU32};
 
 /// Host-verified record identity and comparison bytes. Only a successful
-/// isolated boot turn can propose acceptance.
+/// isolated application turn can propose acceptance.
 pub struct BootPublication<'a> {
     /// Caller-assigned v1 record identity under the commissioned scope.
     pub id: &'a AcceptedMessageId,
@@ -39,7 +39,7 @@ impl fmt::Debug for BootPublication<'_> {
 /// A terminal disposition, effective only after the outer commit succeeds.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BootOutcome {
-    /// Complete boot event and pending application delivery.
+    /// Complete event or diagnostic and pending application delivery.
     Accepted,
     /// Permanent rejection or divergent copy with pending operator alert.
     Quarantined,
@@ -48,7 +48,7 @@ pub enum BootOutcome {
 /// Complete first result to verify against immutable evidence.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RecordDisposition {
-    /// Validated boot with one pending application handoff.
+    /// Validated record with one pending application handoff.
     Accepted,
     /// Damaged content with a pending operator alert.
     Quarantined(PermanentFailure),
@@ -160,7 +160,10 @@ impl BootPublication<'_> {
     ) -> Result<(PostgresCanroverCommit, BootOutcome), MqttAuthorizationError> {
         let mapping = candidate.mapping();
         let topic = candidate.topic();
-        if !(topic.ends_with("/recover") || (ring == Ring::Event && topic.ends_with("/evt"))) {
+        if !(topic.ends_with("/recover")
+            || (ring == Ring::Event && topic.ends_with("/evt"))
+            || (ring == Ring::Telemetry && topic.ends_with("/diag")))
+        {
             return Err(Denied);
         }
         let mut tx = pool.begin().await.map_err(|_| Unavailable)?;
@@ -182,7 +185,7 @@ impl BootPublication<'_> {
                     if !self.reserve(&mut tx, mapping).await? {
                         return Err(Denied);
                     }
-                    self.insert(&mut tx, mapping, topic).await?;
+                    self.insert(&mut tx, mapping, topic, ring).await?;
                 }
                 RecordDisposition::Quarantined(failure) => {
                     copy.insert(
@@ -267,7 +270,6 @@ impl BootPublication<'_> {
                 AND e.authority = $6
                 AND e.org = $7
                 AND e.did = $8
-                AND e.ring = 'e'
                 AND e.boot = $9
                 AND e.ring_sequence = $10
                 AND e.ring = $11
@@ -406,6 +408,7 @@ impl BootPublication<'_> {
         db: &mut PgConnection,
         mapping: &Mapping,
         topic: &str,
+        ring: Ring,
     ) -> Result<(), MqttAuthorizationError> {
         let route = &mapping.route.route;
         let execution = replay_fingerprint();
@@ -440,7 +443,7 @@ impl BootPublication<'_> {
                     $6,
                     $7,
                     $8,
-                    'e',
+                    $15,
                     $9,
                     $10,
                     $11,
@@ -474,7 +477,8 @@ impl BootPublication<'_> {
             topic,
             self.history,
             self.stable,
-            execution.as_slice()
+            execution.as_slice(),
+            ring.tag()
         )
         .execute(db)
         .await

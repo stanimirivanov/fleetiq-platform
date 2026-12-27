@@ -205,8 +205,11 @@ verifies both publisher versions through receipt loss, restart and
 confirmation of the same pending event. The private
 [retained state view](../operations/protocol-route-commissioning.md#retained-device-state)
 orders device reports, tracks per-slot list evidence and reconciles queue
-alerts independently of subscriber connectivity. Application consumption
-and catalogue decoding remain separate.
+alerts independently of subscriber connectivity. The opt-in
+[application handoff](../operations/protocol-route-commissioning.md#application-catch-up)
+accepts events and diagnostics while the tenant worker is offline. The
+worker later commits each projection and its progress together. Device
+alarms, catalogue decoding and clock correction remain separate.
 
 ## WebAssembly protocol components
 

@@ -145,7 +145,7 @@ impl<'a> Map<'a> {
     pub(super) fn publication(bytes: &'a [u8]) -> Option<Self> {
         let map = Self::parse(bytes)?;
         if map.get("tp").is_some() {
-            map.timestamp("tp")?;
+            map.unsigned("tp")?;
         }
         matches!(map.get("h"), None | Some([0xf4 | 0xf5])).then_some(map)
     }
@@ -204,7 +204,7 @@ impl<'a> Map<'a> {
         u32::try_from(Cursor(self.get(name)?).head(0)?).ok()
     }
 
-    pub(super) fn timestamp(&self, name: &str) -> Option<u64> {
+    pub(super) fn unsigned(&self, name: &str) -> Option<u64> {
         Cursor(self.get(name)?).head(0)
     }
 

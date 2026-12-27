@@ -1,4 +1,6 @@
-//! Bounded `CANRover` FMS v1 boot-event, state and recovery validation.
+//! Bounded `CANRover` FMS v1 event, diagnostic, state and recovery validation.
+#[cfg(any(not(target_arch = "wasm32"), feature = "application-records"))]
+mod application;
 mod boot;
 mod cbor;
 mod state;
@@ -10,6 +12,6 @@ mod component;
 mod host;
 #[cfg(not(target_arch = "wasm32"))]
 pub use host::{
-    BootEvent, BootEvidence, BootProfile, BootRecord, Damage, EventContent, EventIdentity,
-    QueueRing, Rejection, StableBytes,
+    ApplicationKind, ApplicationRecord, BootEvent, BootEvidence, BootProfile, BootRecord, Damage,
+    EventContent, EventIdentity, QueueRing, Rejection, StableBytes,
 };

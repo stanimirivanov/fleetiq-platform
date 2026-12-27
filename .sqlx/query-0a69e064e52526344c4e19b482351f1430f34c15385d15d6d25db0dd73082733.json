@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO ingestion.canrover_application_results (\n                tenant_id,\n                message_id,\n                generation,\n                clock_source,\n                source_ms,\n                clock_age_seconds,\n                event_key,\n                source_slot,\n                severity,\n                uptime_seconds,\n                dropped,\n                quarantined)\n            VALUES (\n                $1,\n                $2,\n                $3,\n                $4,\n                $5,\n                $6,\n                $7,\n                $8,\n                $9,\n                $10,\n                $11,\n                $12)\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int8",
+        "Text",
+        "Int8",
+        "Int8",
+        "Text",
+        "Text",
+        "Int2",
+        "Int8",
+        "Numeric",
+        "Numeric"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0a69e064e52526344c4e19b482351f1430f34c15385d15d6d25db0dd73082733"
+}
