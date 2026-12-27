@@ -28,6 +28,29 @@ pub struct BootPublication<'a> {
     pub history: bool,
     /// Complete stable comparison bytes, including opaque recovery content.
     pub stable: &'a [u8],
+    /// Required for accepted input. Quarantine cannot supply timing.
+    pub time: Option<CanroverTime<'a>>,
+}
+
+/// Validated FMS §4.7 evidence from one admitted device record.
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub struct CanroverTime<'a> {
+    /// Original clock source, including `none`.
+    pub clock: &'a str,
+    /// UTC Unix milliseconds or unsigned milliseconds since boot.
+    pub source_ms: i64,
+    /// Age since synchronization in seconds, absent before sync.
+    pub age: Option<u32>,
+    /// Same-boot correspondence (monotonic milliseconds, UTC milliseconds).
+    pub anchor: Option<(u32, i64)>,
+    /// First publication only. Recovery carries no publication time.
+    pub published_ms: Option<i64>,
+}
+
+impl fmt::Debug for CanroverTime<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CanroverTime").finish_non_exhaustive()
+    }
 }
 
 impl fmt::Debug for BootPublication<'_> {
@@ -131,6 +154,8 @@ struct QueueFields<'a> {
 
 impl BootPublication<'_> {
     /// Stage a new event or check the committed winner under READ COMMITTED.
+    /// The host must verify the original bytes, history and any stored
+    /// timing projection. Pre-0070 winners have no projected clock.
     /// Always transfer the returned transaction to the same candidate's
     /// commissioning guard. Staging alone never releases a receipt.
     ///
@@ -141,15 +166,16 @@ impl BootPublication<'_> {
         &self,
         pool: &PgPool,
         candidate: &Candidate,
-        matches_original: impl FnOnce(&[u8], bool) -> bool,
+        matches_original: impl FnOnce(&[u8], bool, Option<CanroverTime<'_>>) -> bool,
     ) -> Result<PostgresCanroverCommit, MqttAuthorizationError> {
         let (tx, outcome) = self
             .stage_delivery(
                 pool,
                 candidate,
                 Some(BootOutcome::Accepted),
-                |bytes, history, stable| {
-                    stable == self.stable && history.is_some_and(|h| matches_original(bytes, h))
+                |bytes, history, stable, time| {
+                    stable == self.stable
+                        && history.is_some_and(|h| matches_original(bytes, h, time))
                 },
             )
             .await?;
@@ -161,7 +187,8 @@ impl BootPublication<'_> {
 
     /// Compete for the first disposition, then verify the entire winner under a
     /// fresh snapshot. The host revalidates the original publication against
-    /// its own stable bytes and accepted history flag (absent for quarantine).
+    /// its own stable bytes, accepted history flag and clock projection.
+    /// Quarantine has neither flag nor time. Legacy events lack only time.
     /// With no proposed outcome, only a conflict with an existing winner
     /// may be staged. Commit with the same candidate before using the result.
     /// # Errors
@@ -171,7 +198,7 @@ impl BootPublication<'_> {
         pool: &PgPool,
         candidate: &Candidate,
         proposed: Option<BootOutcome>,
-        verify: impl FnOnce(&[u8], Option<bool>, &[u8]) -> bool,
+        verify: impl FnOnce(&[u8], Option<bool>, &[u8], Option<CanroverTime<'_>>) -> bool,
     ) -> Result<(PostgresCanroverCommit, BootOutcome), MqttAuthorizationError> {
         let mapping = candidate.mapping();
         let topic = format!(
@@ -192,8 +219,8 @@ impl BootPublication<'_> {
             candidate,
             Ring::Event,
             proposal,
-            |_, bytes, history, stable| {
-                verify(bytes, history, stable).then_some(if history.is_some() {
+            |_, bytes, history, stable, time| {
+                verify(bytes, history, stable, time).then_some(if history.is_some() {
                     RecordDisposition::Accepted
                 } else {
                     RecordDisposition::Quarantined(PermanentFailure::InvalidBoot)
@@ -206,6 +233,8 @@ impl BootPublication<'_> {
     /// Compete across delivery topics. Revalidate the winner on its own
     /// topic, even when the new copy used a different wrapper. Stored bytes
     /// and stable maps have distinct meanings even if byte-identical.
+    /// Verify any stored timing against the winner's own publication.
+    /// Quarantine and pre-0070 events have no projected clock.
     /// # Errors
     /// Denies inconsistent evidence and unsupported new records. Only the
     /// same candidate's confirmed outer commit permits a live response.
@@ -215,7 +244,13 @@ impl BootPublication<'_> {
         candidate: &Candidate,
         ring: Ring,
         proposed: Option<RecordDisposition>,
-        verify: impl FnOnce(&str, &[u8], Option<bool>, &[u8]) -> Option<RecordDisposition>,
+        verify: impl FnOnce(
+            &str,
+            &[u8],
+            Option<bool>,
+            &[u8],
+            Option<CanroverTime<'_>>,
+        ) -> Option<RecordDisposition>,
     ) -> Result<(PostgresCanroverCommit, BootOutcome), MqttAuthorizationError> {
         let mapping = candidate.mapping();
         let topic = candidate.topic();
@@ -264,11 +299,13 @@ impl BootPublication<'_> {
             }
         }
         let winner = self.winner(&mut tx, mapping, ring).await?;
+        let time = winner.time()?;
         let first = verify(
             &winner.topic,
             &winner.payload,
             winner.history,
             &winner.stable,
+            time,
         )
         .ok_or(Denied)?;
         if first.reason() != winner.reason
@@ -278,7 +315,8 @@ impl BootPublication<'_> {
             || winner.device_alarm != winner.history.map(|_| first == RecordDisposition::AcceptedAlarm)
             || winner.queue() != first.queue()
             || (inserted
-                && (winner.topic != topic
+                && (time != self.time
+                    || winner.topic != topic
                     || winner.received != self.received.get()
                     || winner.payload != self.payload
                     || winner.history.is_some_and(|h| h != self.history)
@@ -330,6 +368,12 @@ impl BootPublication<'_> {
                 e.drop_to AS "drop_to?",
                 e.drop_records AS "drop_records?",
                 e.drop_stuck AS "drop_stuck?",
+                e.clock_source AS "clock_source?",
+                e.source_ms AS "source_ms?",
+                e.clock_age_seconds AS "clock_age_seconds?",
+                e.anchor_m AS "anchor_m?",
+                e.anchor_t AS "anchor_t?",
+                e.published_at_ms AS "published_at_ms?",
                 e.execution_sha256 AS "execution?",
                 e.stable_bytes AS "stable!",
                 e.topic AS "topic!",
@@ -357,6 +401,12 @@ impl BootPublication<'_> {
             UNION ALL
             SELECT q.payload,
                 q.received_at_ms,
+                NULL,
+                NULL,
+                NULL,
+                NULL,
+                NULL,
+                NULL,
                 NULL,
                 NULL,
                 NULL,
@@ -400,10 +450,9 @@ impl BootPublication<'_> {
             i64::from(self.sequence),
             ring.tag()
         )
-        .fetch_optional(db)
+        .fetch_one(db)
         .await
-        .map_err(|_| Unavailable)?
-        .ok_or(Denied)
+        .map_err(|error| Winner::lookup_error(&error))
     }
 
     // All unique arbiters resolve to the same tenant and original record.
@@ -494,71 +543,10 @@ impl BootPublication<'_> {
     ) -> Result<(), MqttAuthorizationError> {
         let route = &mapping.route.route;
         let queue = kind.queue();
+        let time = self.time.ok_or(Denied)?;
         let execution = replay_fingerprint();
-        let written = sqlx::query!(
-            r"
-            WITH event AS (
-                INSERT INTO ingestion.canrover_events (
-                    tenant_id,
-                    message_id,
-                    device_asset_id,
-                    channel_id,
-                    route_revision,
-                    authority,
-                    org,
-                    did,
-                    ring,
-                    boot,
-                    ring_sequence,
-                    topic,
-                    qos,
-                    history,
-                    stable_bytes,
-                    execution_policy,
-                    execution_sha256,
-                    device_alarm,
-                    report_ring,
-                    drop_from,
-                    drop_to,
-                    drop_records,
-                    drop_stuck,
-                    outcome)
-                VALUES (
-                    $1,
-                    $2,
-                    $3,
-                    $4,
-                    $5,
-                    $6,
-                    $7,
-                    $8,
-                    $15,
-                    $9,
-                    $10,
-                    $11,
-                    1,
-                    $12,
-                    $13,
-                    1,
-                    $14,
-                    $16,
-                    $17,
-                    $18,
-                    $19,
-                    $20,
-                    $21,
-                    'accepted')
-            RETURNING tenant_id,
-                message_id)
-            INSERT INTO ingestion.canrover_application_work (
-                tenant_id,
-                message_id,
-                status)
-            SELECT tenant_id,
-                message_id,
-                'pending'
-            FROM event
-            ",
+        let written = sqlx::query_file!(
+            "src/ingestion/insert_canrover_event.sql",
             route.tenant_id.as_str(),
             self.id.as_str(),
             route.device_asset_id.as_str(),
@@ -579,7 +567,13 @@ impl BootPublication<'_> {
             queue.first,
             queue.last,
             queue.records,
-            queue.stuck
+            queue.stuck,
+            time.clock,
+            time.source_ms,
+            time.age.map(i64::from),
+            time.anchor.map(|(m, _)| i64::from(m)),
+            time.anchor.map(|(_, t)| t),
+            time.published_ms
         )
         .execute(db)
         .await
@@ -604,10 +598,40 @@ struct Winner {
     drop_to: Option<i64>,
     drop_records: Option<i64>,
     drop_stuck: Option<i64>,
+    clock_source: Option<String>,
+    source_ms: Option<i64>,
+    clock_age_seconds: Option<i64>,
+    anchor_m: Option<i64>,
+    anchor_t: Option<i64>,
+    published_at_ms: Option<i64>,
     execution: Option<Vec<u8>>,
 }
 
 impl Winner {
+    // A successful key claim requires complete evidence on the fresh read.
+    fn lookup_error(error: &sqlx::Error) -> MqttAuthorizationError {
+        match error {
+            sqlx::Error::RowNotFound => Denied,
+            _ => Unavailable,
+        }
+    }
+
+    fn time(&self) -> Result<Option<CanroverTime<'_>>, MqttAuthorizationError> {
+        // Quarantine and pre-0070 winners have no projected clock. They
+        // retain their original evidence and receipt checks on upgrade.
+        if self.clock_source.is_none() {
+            return Ok(None);
+        }
+        let unsigned = |value| u32::try_from(value).map_err(|_| Denied);
+        Ok(Some(CanroverTime {
+            clock: self.clock_source.as_deref().ok_or(Denied)?,
+            source_ms: self.source_ms.ok_or(Denied)?,
+            age: self.clock_age_seconds.map(unsigned).transpose()?,
+            anchor: self.anchor_m.map(unsigned).transpose()?.zip(self.anchor_t),
+            published_ms: self.published_at_ms,
+        }))
+    }
+
     fn queue(&self) -> QueueFields<'_> {
         QueueFields {
             ring: self.report_ring.as_deref(),

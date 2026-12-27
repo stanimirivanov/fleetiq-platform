@@ -850,47 +850,38 @@ async fn insert_boot(
 ) -> sqlx::Result<sqlx::postgres::PgQueryResult> {
     let stable = boot("digest_input_hex");
     let execution = replay_fingerprint();
+    // The upgrade case deliberately runs this same fixture on schema
+    // 0062. Populate just the fields present in that version of the row.
     sqlx::query!(
         r"
-        INSERT INTO ingestion.canrover_events (
-            tenant_id,
-            message_id,
-            device_asset_id,
-            channel_id,
-            route_revision,
-            authority,
-            org,
-            did,
-            ring,
-            boot,
-            ring_sequence,
-            topic,
-            qos,
-            history,
-            stable_bytes,
-            execution_policy,
-            execution_sha256,
-            outcome)
-        SELECT tenant_id,
-            message_id,
-            device_asset_id,
-            'fms-lab',
-            $1::bigint,
-            'lab',
-            'demo',
-            'CR1-000017',
-            'e',
-            412,
-            $2::bigint,
-            'fms/v1/demo/dev/CR1-000017/evt',
-            1,
-            FALSE,
-            $3::bytea,
-            1,
-            $4::bytea,
-            'accepted'
-        FROM ingestion.accepted_messages
-        WHERE tenant_id = 'tenant-a'
+        WITH fixture AS (
+            SELECT tenant_id,
+                message_id,
+                device_asset_id,
+                'fms-lab' AS channel_id,
+                $1::bigint AS route_revision,
+                'lab' AS authority,
+                'demo' AS org,
+                'CR1-000017' AS did,
+                'e' AS ring,
+                412 AS boot,
+                $2::bigint AS ring_sequence,
+                'fms/v1/demo/dev/CR1-000017/evt' AS topic,
+                1 AS qos,
+                FALSE AS history,
+                $3::bytea AS stable_bytes,
+                1 AS execution_policy,
+                $4::bytea AS execution_sha256,
+                'accepted' AS outcome,
+                FALSE AS device_alarm,
+                'none' AS clock_source,
+                850 AS source_ms,
+                1798105687800 AS published_at_ms
+            FROM ingestion.accepted_messages
+            WHERE tenant_id = 'tenant-a')
+        INSERT INTO ingestion.canrover_events
+        SELECT (jsonb_populate_record(NULL::ingestion.canrover_events, to_jsonb (f))).*
+        FROM fixture f
         ",
         revision,
         sequence,
@@ -1038,3 +1029,5 @@ mod application;
 mod alarms;
 
 mod sequences;
+
+mod timing;

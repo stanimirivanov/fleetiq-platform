@@ -1,13 +1,14 @@
 //! Only the live delivery owns its admission, commit and receipt decision.
 use super::{BootTurn, Committed, Connection, Delivery, Failure, Records, Rejected, authorization};
 use fleetiq_canrover::{
-    BootEvent, BootEvidence, BootProfile, BootRecord, Damage as WireDamage, EventContent,
-    QueueReport, QueueRing, StableBytes,
+    ApplicationRecord, BootEvent, BootEvidence, BootProfile, BootRecord, Damage as WireDamage,
+    EventContent, QueueReport, QueueRing, StableBytes,
 };
 use fleetiq_domain::UnixTimeMillis;
 use fleetiq_ingestion::mqtt::canrover::{Candidate, Ring};
 use fleetiq_postgres::{
-    BootOutcome, BootPublication, Damage, DamagedEvent, PermanentFailure, RecordDisposition,
+    BootOutcome, BootPublication, CanroverTime, Damage, DamagedEvent, PermanentFailure,
+    RecordDisposition,
 };
 use fleetiq_protocol_sdk::live_wire::{LiveDisposition, LiveRequest, LiveResponse};
 
@@ -16,6 +17,28 @@ fn original_ring(ring: QueueRing) -> Ring {
         QueueRing::Event => Ring::Event,
         QueueRing::Telemetry => Ring::Telemetry,
     }
+}
+
+// Only project stable inputs eligible for acceptance. A normal recovery
+// uses its inner evidence and never acquires the retry's publication clock.
+fn timing<'a>(record: &'a BootRecord<'_>) -> Option<CanroverTime<'a>> {
+    let key = record.identity();
+    let source = ApplicationRecord::read(
+        record.stable().as_bytes(),
+        key.organisation(),
+        key.device_id(),
+        key.queue_ring(),
+        key.boot().get(),
+        key.sequence(),
+    )
+    .ok()?;
+    Some(CanroverTime {
+        clock: source.clock,
+        source_ms: source.source_ms,
+        age: source.age,
+        anchor: source.anchor,
+        published_ms: record.published_ms(),
+    })
 }
 
 fn disposition(scope: Records, record: &BootRecord<'_>) -> Option<RecordDisposition> {
@@ -205,6 +228,7 @@ impl<E: BootTurn, S> Connection<'_, E, S> {
             payload: input.payload,
             history: event.history(),
             stable: event.stable().as_bytes(),
+            time: accepted.and_then(|_| timing(event)),
         };
         let proposed = disposition(self.records, event);
         if proposed.is_some_and(RecordDisposition::accepted) && accepted.is_none() {
@@ -216,7 +240,7 @@ impl<E: BootTurn, S> Connection<'_, E, S> {
                 &candidate,
                 ring,
                 proposed,
-                |topic, bytes, history, stable| {
+                |topic, bytes, history, stable, time| {
                     let BootEvidence::Identified(first) = profile.evidence(topic, bytes).ok()?
                     else {
                         return None;
@@ -224,6 +248,7 @@ impl<E: BootTurn, S> Connection<'_, E, S> {
                     if first.identity() != key
                         || first.stable().as_bytes() != stable
                         || history.is_some_and(|h| h != first.history())
+                        || (time.is_some() && timing(&first) != time)
                     {
                         return None;
                     }

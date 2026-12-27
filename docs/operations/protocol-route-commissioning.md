@@ -518,3 +518,40 @@ journal, custody ledger and decisions, and resume with the matching
 schema and workers after forward repair. Never run an older writer
 against the new ledger. Recheck the [restore drill](../../contracts/mqtt/canrover/v1/VERIFY.md#sequence-loss-after-restore)
 before resuming synthetic qualification.
+
+### Boot clock evidence
+
+Follow [ADR 0179](../adr/0179-resolve-canrover-acquisition-times.md).
+Drain writers and consumers before 0070. Allow an exclusive table lock
+and an index build. Keep archived rows and their original receipts.
+Do not backfill them from retries. Commission a fresh synthetic assignment
+as for [sequence reconciliation](#sequence-reconciliation). Use the
+matching subscriber and worker. Keep broker grants and the application
+lease role unchanged. The subscriber must read and write the new event
+columns. On rollback fence the route and preserve all evidence for a
+compatible forward repair.
+
+Give only trusted internal readers schema usage and SELECT on
+`ingestion.canrover_acquisition_times`. Always restrict to the authorized
+tenant, device asset, org and DID. Use a statement timeout and limit
+inspection to the relevant boots. Join application results by tenant
+and message ID for completed work. Order by `acquisition_ms NULLS LAST,
+boot, ring_sequence, ring`. Display unknown values as time not known.
+Investigate `anchor_conflict` before using a boot clock. Evaluate
+`ingestion.canrover_clock_suspect(published_at_ms, received_at_ms, connection_good)`
+only with trusted link evidence for that first delivery. NULL means
+unassessed. Never substitute current connectivity.
+
+A trusted normaliser evaluating synthetic batches also needs SELECT on
+`ingestion.canrover_boot_clocks` and EXECUTE on
+`ingestion.canrover_batch_time`. Supply the same host-selected scope,
+creating boot, original source, base milliseconds, age, first receipt,
+provisioning time and complete frame offsets in order. Never use device
+claims to select ownership. No row means stop and reconcile. Retain the
+source, selected anchor sequence or estimated bounds and exact frame
+offsets for later revision work. No telemetry receiver is enabled.
+
+Run `cargo nextest run --locked --profile ci -p fleetiq-server --lib canrover::tests::timing`
+and the [isolated worker checks](../../contracts/mqtt/canrover/v1/VERIFY.md#isolated-boot-event).
+The synthetic boot at 850 ms resolves to 1798105668850 ms with the pinned
+anchor. The earlier unanchored T1 batch remains estimated.

@@ -5,7 +5,7 @@ use super::*;
 const DIAG: &str = "fms/v1/demo/dev/CR1-000017/diag";
 const RECOVER: &str = "fms/v1/demo/dev/CR1-000017/recover";
 const FUTURE: &[u8] = b"\xa9ab\x19\x01\x9cakmsensor.futuream\x19\x03\xe8bmtcevtbpv\x82\x01\x01bsq\x19\x04\x6abtq\xa1csrcdnonecsev\x02csrcba3";
-const COUNTERS: &[u8] = b"\xa8ab\x19\x01\x9cam\x19\x04\x00aq\xa2ddrop\x03dquar\x09bmtddiagbpv\x82\x01\x00bsq\x19\x04\x69btq\xa1csrcdnonebup\x01";
+pub(super) const COUNTERS: &[u8] = b"\xa8ab\x19\x01\x9cam\x19\x04\x00aq\xa2ddrop\x03dquar\x09bmtddiagbpv\x82\x01\x00bsq\x19\x04\x69btq\xa1csrcdnonebup\x01";
 
 fn pinned_diagnostic() -> Vec<u8> {
     let v: serde_json::Value = serde_json::from_str(include_str!(

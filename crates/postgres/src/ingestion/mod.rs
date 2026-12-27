@@ -6,7 +6,7 @@ pub use canrover_application::{CanroverClaim, CanroverEffect, CanroverInput, Can
 mod canrover_boot;
 mod canrover_quarantine;
 mod canrover_state;
-pub use canrover_boot::{BootOutcome, BootPublication, RecordDisposition};
+pub use canrover_boot::{BootOutcome, BootPublication, CanroverTime, RecordDisposition};
 pub use canrover_quarantine::{Damage, DamagedEvent, PermanentFailure};
 pub use canrover_state::{
     CanroverAlarmReport, CanroverSnapshots, CanroverWindow, RetainedReport, StateUpdate,

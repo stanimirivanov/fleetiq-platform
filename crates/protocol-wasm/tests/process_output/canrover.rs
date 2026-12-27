@@ -797,3 +797,54 @@ fn application_guest_checks_diagnostics_and_future_events_without_effects() {
         assert!(denied.stdout.is_empty() && denied.stderr.is_empty());
     }
 }
+
+#[test]
+fn isolated_device_anchor_must_match_the_creating_boot_and_wire_ranges() {
+    // Separate output so parallel tests never substitute the boot-only guest.
+    let artifact = super::build_profile(
+        "fleetiq-canrover",
+        "fleetiq_canrover.wasm",
+        "target/application-guest",
+        &["--features", "application-records"],
+    );
+    let anchor = hex(&json!(
+        include_str!("../../../canrover/tests/fixtures/anchor.hex").trim()
+    ));
+    let turn = request(&artifact, &anchor);
+    let response = live(&turn);
+    assert_eq!(
+        response,
+        json!({"execution":turn.execution,"turn":{"consumed":anchor.len(),"identity":null,"state":[],"outputs":[],"replies":[]}})
+    );
+    let profile = profile(&artifact);
+    let validated = profile
+        .validate_live(EVENT, &turn, serde_json::from_value(response).unwrap())
+        .unwrap();
+    assert_identity(&validated, 412, 1130);
+    let source = fleetiq_canrover::ApplicationRecord::read(
+        validated.stable().as_bytes(),
+        "demo",
+        "CR1-000017",
+        fleetiq_canrover::QueueRing::Event,
+        412,
+        1130,
+    )
+    .unwrap();
+    assert_eq!(source.anchor, Some((19_600, 1_798_105_687_600)));
+    for bytes in [
+        replace(&anchor, b"ab\x19\x01\x9c", b"ab\x19\x01\x9b"),
+        replace(
+            &anchor,
+            b"am\x19L\x90",
+            b"am\x1b\x00\x00\x00\x01\x00\x00\x00\x00",
+        ),
+        replace(&anchor, b"at\x1b", b"ax\x1b"),
+    ] {
+        let denied = run_released_worker(
+            &mut Command::new(LIVE_BINARY),
+            serde_json::to_vec(&request(&artifact, &bytes)).unwrap(),
+        );
+        assert_eq!(denied.status.code(), Some(2));
+        assert!(denied.stdout.is_empty() && denied.stderr.is_empty());
+    }
+}
