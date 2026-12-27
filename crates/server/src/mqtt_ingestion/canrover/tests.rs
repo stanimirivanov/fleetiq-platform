@@ -382,14 +382,7 @@ async fn failed_outer_commit_releases_nothing_and_a_retry_can_win(pool: PgPool) 
     assert_winner(&pool, &frame).await;
 }
 
-#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
-async fn a_raw_message_without_event_evidence_cannot_be_adopted(pool: PgPool) {
-    let (mapping, policy) = provision(&pool).await;
-    let mut host = Commissioning::new("lab".into(), vec![]).unwrap();
-    let mut live = connection(&pool, &mut host, &mapping, &policy);
-    live.subscribed(false).await.unwrap();
-    let frame = boot("publish_cbor_hex");
-
+async fn append_orphan(pool: &PgPool, mapping: &Mapping, frame: &[u8]) {
     let orphan = PendingAcceptedMessage::new(
         AcceptedMessageId::new(
             "canrover.v1.6c094f59ecd273908831b74c4184c5a139523c69fc3662906be78fd46f166c96",
@@ -399,12 +392,23 @@ async fn a_raw_message_without_event_evidence_cannot_be_adopted(pool: PgPool) {
         mapping.route.route.device_asset_id.clone(),
         mapping.route.release.package().clone(),
         UnixTimeMillis::new(100),
-        AcceptedPayload::new(&frame[..]),
+        AcceptedPayload::new(frame),
     );
     fleetiq_postgres::PostgresAcceptedMessageLog::new(pool.clone())
         .append(&orphan)
         .await
         .unwrap();
+}
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn a_raw_message_without_event_evidence_cannot_be_adopted(pool: PgPool) {
+    let (mapping, policy) = provision(&pool).await;
+    let mut host = Commissioning::new("lab".into(), vec![]).unwrap();
+    let mut live = connection(&pool, &mut host, &mapping, &policy);
+    live.subscribed(false).await.unwrap();
+    let frame = boot("publish_cbor_hex");
+
+    append_orphan(&pool, &mapping, &frame).await;
     assert_eq!(
         live.commit(delivery(&frame, 100)).await.unwrap_err(),
         Rejected
@@ -592,4 +596,153 @@ async fn cancellation_during_commit_recovers_only_on_fresh_confirmation(pool: Pg
     })
     .await
     .expect("unresolved commit did not finish");
+}
+
+async fn assert_denied(
+    owner: &mut CanroverSubscriber<'_>,
+    grants: &BrokerPolicy,
+    listener: &tokio::net::TcpListener,
+) {
+    tokio::select! {
+        biased;
+        _socket = listener.accept() => panic!("contacted broker before commissioning"),
+        result = owner.serve(grants) => assert_eq!(result, Err(Rejected)),
+    }
+}
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn denied_assignments_never_open_a_broker_session(pool: PgPool) {
+    use std::{fs, os::unix::fs::DirBuilderExt};
+
+    let (mapping, policy) = provision(&pool).await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let dir = std::env::temp_dir().join(format!("fms-session-{}", getrandom::u64().unwrap()));
+    fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
+    let tls = rcgen::generate_simple_self_signed(vec!["127.0.0.1".into()]).unwrap();
+    let transport = Subscriber::open(Config {
+        host: "127.0.0.1".into(),
+        port: listener.local_addr().unwrap().port(),
+        client_id: "normaliser".into(),
+        org: "demo".into(),
+        did: "CR1-000017".into(),
+        max_payload: 1400,
+        ca: tls.cert.pem().into_bytes(),
+        certificate: tls.cert.pem().into_bytes(),
+        private_key: tls.signing_key.serialize_pem().into_bytes(),
+        session_dir: dir.clone(),
+    })
+    .unwrap();
+    let mut owner = CanroverSubscriber {
+        transport,
+        host: Commissioning::new("lab".into(), vec!["CR1-000017".into()]).unwrap(),
+        mapping: &mapping,
+        subscriber: Identity {
+            broker: "lab",
+            peer: &mapping.normaliser,
+            tenant: &mapping.route.route.tenant_id,
+            channel: &mapping.route.route.channel_id,
+        },
+        max_payload: 1400,
+        pool: pool.clone(),
+        execution: IsolatedLive::new(pool.clone(), dir.join("must-not-run")),
+    };
+    let mut incomplete = policy.clone();
+    incomplete.grants.clear();
+    assert_denied(&mut owner, &policy, &listener).await;
+    owner.host = Commissioning::new("lab".into(), vec![]).unwrap();
+    assert_denied(&mut owner, &incomplete, &listener).await;
+    owner.host = Commissioning::new("lab".into(), vec![]).unwrap();
+    sqlx::query!("UPDATE metadata.tenants SET is_active = FALSE WHERE tenant_id = 'tenant-a'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_denied(&mut owner, &policy, &listener).await;
+    owner.close().await.unwrap();
+    fs::remove_dir(dir).unwrap();
+}
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn database_requires_a_scoped_identity_admitted_route_and_matching_work(pool: PgPool) {
+    let (mapping, _) = provision(&pool).await;
+    append_orphan(&pool, &mapping, &boot("publish_cbor_hex")).await;
+    let stable = boot("digest_input_hex");
+    let execution = replay_fingerprint();
+    // Try direct inserts the live host would never issue. Each fault must
+    // be rejected independently, including a missing handoff at outer commit.
+    for (sequence, revision) in [(1130_i64, 1_i64), (1129, 2), (1129, 1)] {
+        let mut tx = pool.begin().await.unwrap();
+        let event = sqlx::query!(
+            r"
+            INSERT INTO ingestion.canrover_events (
+                tenant_id,
+                message_id,
+                device_asset_id,
+                channel_id,
+                route_revision,
+                authority,
+                org,
+                did,
+                ring,
+                boot,
+                ring_sequence,
+                topic,
+                qos,
+                history,
+                stable_bytes,
+                execution_policy,
+                execution_sha256,
+                outcome)
+            SELECT tenant_id,
+                message_id,
+                device_asset_id,
+                'fms-lab',
+                $1::bigint,
+                'lab',
+                'demo',
+                'CR1-000017',
+                'e',
+                412,
+                $2::bigint,
+                'fms/v1/demo/dev/CR1-000017/evt',
+                1,
+                FALSE,
+                $3::bytea,
+                1,
+                $4::bytea,
+                'accepted'
+            FROM ingestion.accepted_messages
+            WHERE tenant_id = 'tenant-a'
+            ",
+            revision,
+            sequence,
+            &stable,
+            execution.as_slice()
+        )
+        .execute(&mut *tx)
+        .await;
+        if sequence != 1129 {
+            assert_eq!(
+                event.unwrap_err().as_database_error().unwrap().constraint(),
+                Some("ck_canrover_events_id")
+            );
+        } else if revision != 1 {
+            assert_eq!(
+                event
+                    .unwrap_err()
+                    .as_database_error()
+                    .unwrap()
+                    .code()
+                    .as_deref(),
+                Some("23514")
+            );
+        } else {
+            assert_eq!(event.unwrap().rows_affected(), 1);
+            let error = tx.commit().await.unwrap_err();
+            assert_eq!(
+                error.as_database_error().unwrap().constraint(),
+                Some("fk_canrover_events_work")
+            );
+        }
+    }
+    assert_eq!(counts(&pool).await, (1, 0, 0, 0));
 }

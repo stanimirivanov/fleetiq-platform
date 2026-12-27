@@ -19,23 +19,39 @@ pub fn mqtt_message_id(
     device: &AssetId,
     key: &[u8; 16],
 ) -> Result<AcceptedMessageId, InvalidReplay> {
+    record_id(
+        "mqtt.v1.",
+        b"fleetiq/mqtt/event/v1\0",
+        &[tenant.as_str(), device.as_str()],
+        &[key],
+    )
+    .ok_or(InvalidReplay)
+}
+
+// Both v1 profiles length-prefix the registered strings and finish with
+// fixed-width fields. Each caller owns its domain and field order.
+fn record_id(
+    prefix: &str,
+    domain: &[u8],
+    fields: &[&str],
+    suffix: &[&[u8]],
+) -> Option<AcceptedMessageId> {
+    use std::fmt::Write;
+
     let mut hash = Sha256::new();
-    hash.update(b"fleetiq/mqtt/event/v1\0");
-    for field in [tenant.as_str(), device.as_str()] {
-        hash.update(
-            u32::try_from(field.len())
-                .map_err(|_| InvalidReplay)?
-                .to_be_bytes(),
-        );
+    hash.update(domain);
+    for field in fields {
+        hash.update(u32::try_from(field.len()).ok()?.to_be_bytes());
         hash.update(field.as_bytes());
     }
-    hash.update(key);
-    let mut id = String::from("mqtt.v1.");
-    for byte in hash.finalize() {
-        use std::fmt::Write;
-        write!(id, "{byte:02x}").map_err(|_| InvalidReplay)?;
+    for bytes in suffix {
+        hash.update(bytes);
     }
-    AcceptedMessageId::new(id).map_err(|_| InvalidReplay)
+    let mut id = String::from(prefix);
+    for byte in hash.finalize() {
+        write!(id, "{byte:02x}").ok()?;
+    }
+    AcceptedMessageId::new(id).ok()
 }
 
 /// Unvalidated host inputs for an MQTT gateway binding.

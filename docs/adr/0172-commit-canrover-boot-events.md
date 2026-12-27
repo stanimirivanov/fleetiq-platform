@@ -43,8 +43,10 @@ connection or settlement authority.
 
 The [boot subscriber](../../crates/server/src/mqtt_ingestion/canrover.rs)
 is opt-in. Pending items accumulate until a separate consumer exists.
-Fence the assignment on divergent evidence. Withhold both effects on
-uncertain commit and retry under fresh authority. Drain existing sessions
+Divergence stops the connection and requires offline reconciliation.
+It does not establish a change of ownership or retire the DID. Withhold
+both effects on uncertain commit and retry under fresh authority.
+Drain existing sessions
 before migration and follow the [rollout order](../operations/protocol-route-commissioning.md#boot-acceptance).
 No installation, quarantine, general event processing or hardware support
 follows from this decision.

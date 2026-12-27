@@ -264,12 +264,14 @@ Quarantine, state processing and application consumption remain separate.
    Verify the endpoint and certificate belong to that broker and principal.
    Retain one owner and its private checkpoint directory across reconnects.
 4. Call `serve` once per connection with fresh audited broker grants.
-   On unavailability retry with bounded backoff and unchanged ownership.
+   Commissioning checks the assignment before CONNECT and again after
+   SUBACK. On unavailability retry with bounded backoff and unchanged ownership.
    Reconcile other failures offline. Never replay a checkpointed receipt
    automatically. After response loss confirm a newly authorized delivery.
    A changed top-level `tp` or `h` preserves the first outcome. A stable
    difference, missing evidence or stale route withholds both responses.
-5. On rollback fence both directions and retire the assignment as above.
+5. Stop service and call `close` to drain isolated execution and the pool.
+   On rollback fence both directions and retire the assignment as above.
    Preserve journals, checkpoints, raw bytes, event evidence and pending
    work. Use a forward repair or isolated compatible restore. Never edit
    execution fingerprints or run a prior binary against a newer ledger.

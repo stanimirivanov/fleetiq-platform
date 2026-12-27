@@ -104,11 +104,22 @@ impl<'a> CanroverSubscriber<'a> {
     /// Only unavailability permits a bounded retry with fresh authority.
     /// Other traffic or conflicting evidence requires reconciliation.
     pub async fn serve(&mut self, policy: &BrokerPolicy) -> Result<(), Failure> {
+        let routing = Routing::new(PostgresProtocolRoutingRepository::new(self.pool.clone()));
+        // CONNECT can resume queued traffic. Check the original assignment
+        // before broker I/O, then mint a new epoch after fresh SUBACK.
+        let preflight =
+            self.host
+                .commission(&routing, self.mapping.clone(), policy, self.subscriber);
+        tokio::time::timeout(Duration::from_secs(5), preflight)
+            .await
+            .map_err(|_| Unavailable)?
+            .map_err(authorization)?;
+        self.host.disconnect();
         self.transport
             .serve(Connection {
                 host: &mut self.host,
                 pool: self.pool.clone(),
-                routing: Routing::new(PostgresProtocolRoutingRepository::new(self.pool.clone())),
+                routing,
                 mapping: self.mapping,
                 subscriber: self.subscriber,
                 policy,
@@ -117,6 +128,20 @@ impl<'a> CanroverSubscriber<'a> {
                 session: None,
             })
             .await
+    }
+
+    /// Retire the local owner after stopping service. Drain cancelled child
+    /// execution and close database connections before releasing the checkpoint.
+    ///
+    /// # Errors
+    /// On timeout keep the route fenced until cleanup is confirmed.
+    pub async fn close(self) -> Result<(), Failure> {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            self.execution.drain().await;
+            self.pool.close().await;
+        })
+        .await
+        .map_err(|_| Unavailable)
     }
 }
 
