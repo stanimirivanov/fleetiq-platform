@@ -677,6 +677,9 @@ fn isolated_state_rejects_malformed_lists_clocks_and_queue_reports() {
         replace(&change, b"ae\x82\x00\x01", b"ae\x81\x00"),
         replace(&change, b"calm\x80", b"calm\x81\xf6"),
         replace(&change, b"ae\x82\x00\x01", b"ae\x82\x02\x01"),
+        replace(&change, b"at\x82\x00\x02", b"at\x82\x03\x02"),
+        replace(&change, b"ae\x82\x00\x01", b"ae\x84\x00\x03\x02\x01"),
+        replace(&change, b"at\x82\x00\x02", b"at\x84\x00\x02\x01\x02"),
         replace(
             &change,
             b"calm\x80",
@@ -734,8 +737,10 @@ fn application_guest_checks_diagnostics_and_future_events_without_effects() {
         b"device.fail",
     );
     let report = b"\xaaab\x19\x01\x9cad\xa5bto\x09dfrom\x07drecs\x02dringaeestuck\x01akmqueue.droppedam\x19\x03\xe8bmtcevtbpv\x82\x01\x00bsq\x19\x04ibtq\xa1csrcdnonecsev\x02csrccdev";
+    let reset = b"\xaaab\x19\x01\x9cad\xa2cwhyfbrokendringatakkqueue.resetam\x19\x03\xe8bmtcevtbpv\x82\x01\x00bsq\x19\x04ibtq\xa1csrcdnonecsev\x02csrccdev";
     for bytes in [
         &frame,
+        &reset.to_vec(),
         &hex(&diag["digest_input_hex"]),
         &active,
         &hex(&alarm["digest_input_hex"]),
@@ -770,6 +775,8 @@ fn application_guest_checks_diagnostics_and_future_events_without_effects() {
         replace(&event, b"device.fail", b"device..bad"),
         replace(&event, b"kdevice.fail", b"kdata.future"),
         replace(report, b"dringae", b"dringax"),
+        replace(reset, b"dringat", b"dringax"),
+        replace(reset, b"cwhy", b"cbad"),
         replace(report, b"estuck\x01", b"estuck\x03"),
         replace(report, b"dfrom\x07", b"dfrom\x0a"),
         replace(report, b"drecs\x02", b"drecs\x00"),

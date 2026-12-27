@@ -205,61 +205,6 @@ async fn tenant_boundaries_cover_work_history_and_status(pool: PgPool) {
     assert_eq!(current(&pool).await, [("CR1-000017".into(), 412, 1131)]);
 }
 
-async fn seed_second(pool: &PgPool, channel: &RegisteredIdentityChannel) {
-    sqlx::raw_sql(indoc::indoc! { r"
-        INSERT INTO metadata.asset_type_definitions (
-            tenant_id,
-            type_id,
-            version,
-            display_name,
-            property_count)
-        VALUES (
-            'tenant-b',
-            'equipment',
-            1,
-            'Equipment',
-            0);
-
-        INSERT INTO metadata.assets (
-            tenant_id,
-            asset_id,
-            type_id,
-            type_version,
-            display_name)
-        VALUES (
-            'tenant-b',
-            'device-a',
-            'equipment',
-            1,
-            'Device');
-
-        INSERT INTO metadata.communication_devices (
-            tenant_id,
-            device_asset_id)
-        VALUES (
-            'tenant-b',
-            'device-a');
-
-        INSERT INTO metadata.asset_external_identifiers (
-            tenant_id,
-            asset_id,
-            identifier_kind,
-            authority,
-            identifier_value)
-        VALUES (
-            'tenant-b',
-            'device-a',
-            'canrover',
-            'lab',
-            'CR1-000017');
-    " })
-    .execute(pool)
-    .await
-    .unwrap();
-    let artifact = ProtocolArtifact::new(ARTIFACT.into()).unwrap();
-    crate::tcp_ingestion::register_guest(pool, channel, &artifact).await;
-}
-
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
 async fn changing_the_recovered_alarm_kind_prevents_custody_and_receipt(pool: PgPool) {
     let (mapping, policy) = provision(&pool).await;

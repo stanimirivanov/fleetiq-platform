@@ -86,9 +86,9 @@ pub use ingestion::PostgresProtocolArtifactStore;
 
 pub use ingestion::{
     BootOutcome, BootPublication, CanroverAlarmReport, CanroverClaim, CanroverEffect,
-    CanroverInput, CanroverResult, CanroverSnapshots, Damage, DamagedEvent, PermanentFailure,
-    PostgresCanroverCommit, PostgresProtocolRoutingRepository, RecordDisposition, RetainedReport,
-    StateUpdate,
+    CanroverInput, CanroverResult, CanroverSnapshots, CanroverWindow, Damage, DamagedEvent,
+    PermanentFailure, PostgresCanroverCommit, PostgresProtocolRoutingRepository, RecordDisposition,
+    RetainedReport, StateUpdate,
 };
 
 pub use ingestion::{MqttAcceptance, PostgresReplayError, PostgresReplayRepository};

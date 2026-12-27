@@ -2,7 +2,7 @@
 use super::{BootTurn, Committed, Connection, Delivery, Failure, Records, Rejected, authorization};
 use fleetiq_canrover::{
     BootEvent, BootEvidence, BootProfile, BootRecord, Damage as WireDamage, EventContent,
-    QueueRing, StableBytes,
+    QueueReport, QueueRing, StableBytes,
 };
 use fleetiq_domain::UnixTimeMillis;
 use fleetiq_ingestion::mqtt::canrover::{Candidate, Ring};
@@ -18,8 +18,8 @@ fn original_ring(ring: QueueRing) -> Ring {
     }
 }
 
-fn disposition(scope: Records, content: EventContent) -> Option<RecordDisposition> {
-    let failure = match content {
+fn disposition(scope: Records, record: &BootRecord<'_>) -> Option<RecordDisposition> {
+    let failure = match record.content() {
         EventContent::Application
         | EventContent::DeviceAlarm
         | EventContent::InvalidApplication
@@ -27,7 +27,26 @@ fn disposition(scope: Records, content: EventContent) -> Option<RecordDispositio
         {
             return None;
         }
-        EventContent::Boot | EventContent::Application => return Some(RecordDisposition::Accepted),
+        EventContent::Boot => return Some(RecordDisposition::Accepted),
+        EventContent::Application => {
+            return Some(match record.queue_report() {
+                None => RecordDisposition::Accepted,
+                Some(QueueReport::Reset(ring)) => RecordDisposition::Reset(original_ring(ring)),
+                Some(QueueReport::Dropped {
+                    ring,
+                    first,
+                    last,
+                    records,
+                    stuck,
+                }) => RecordDisposition::Dropped {
+                    ring: original_ring(ring),
+                    first,
+                    last,
+                    records,
+                    stuck,
+                },
+            });
+        }
         EventContent::DeviceAlarm => return Some(RecordDisposition::AcceptedAlarm),
         EventContent::InvalidApplication => PermanentFailure::InvalidApplication,
         EventContent::Other => return None,
@@ -65,8 +84,7 @@ impl<E: BootTurn, S> Connection<'_, E, S> {
         let original;
         let accepted = match (&evidence, turn) {
             (BootEvidence::Identified(record), result)
-                if disposition(self.records, record.content())
-                    .is_some_and(RecordDisposition::accepted) =>
+                if disposition(self.records, record).is_some_and(RecordDisposition::accepted) =>
             {
                 let (request, response) = result.ok_or(Rejected)?;
                 original = request;
@@ -188,7 +206,7 @@ impl<E: BootTurn, S> Connection<'_, E, S> {
             history: event.history(),
             stable: event.stable().as_bytes(),
         };
-        let proposed = disposition(self.records, event.content());
+        let proposed = disposition(self.records, event);
         if proposed.is_some_and(RecordDisposition::accepted) && accepted.is_none() {
             return Err(Rejected);
         }
@@ -209,7 +227,7 @@ impl<E: BootTurn, S> Connection<'_, E, S> {
                     {
                         return None;
                     }
-                    disposition(self.records, first.content())
+                    disposition(self.records, &first)
                 },
             )
             .await

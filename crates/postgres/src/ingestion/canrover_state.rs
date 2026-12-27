@@ -70,9 +70,21 @@ pub struct StateUpdate {
 pub struct CanroverAlarmReport<'a> {
     boot: i64,
     next: i64,
+    queues: Option<[CanroverWindow; 2]>,
     ids: Vec<i64>,
     keys: Vec<&'a str>,
     buses: Vec<Option<i16>>,
+}
+
+/// One validated FMS queue projection from the non-Will status.
+#[derive(Debug)]
+pub struct CanroverWindow {
+    /// Oldest sequence still waiting for a receipt.
+    pub oldest: u32,
+    /// First unassigned position.
+    pub next: u32,
+    /// Inclusive open range, including any failed NOR writes.
+    pub drops: Option<(u32, u32)>,
 }
 
 impl<'a> CanroverAlarmReport<'a> {
@@ -88,6 +100,7 @@ impl<'a> CanroverAlarmReport<'a> {
         let mut report = Self {
             boot: i64::from(boot.get()),
             next: i64::from(next),
+            queues: None,
             ids: Vec::new(),
             keys: Vec::new(),
             buses: Vec::new(),
@@ -98,6 +111,14 @@ impl<'a> CanroverAlarmReport<'a> {
             report.buses.push(bus.map(i16::from));
         }
         report
+    }
+
+    /// Enable sequence checks for the application assignment. Supply
+    /// both windows from the same authorized status as the alarm list.
+    #[must_use]
+    pub fn with_queues(mut self, events: CanroverWindow, telemetry: CanroverWindow) -> Self {
+        self.queues = Some([events, telemetry]);
+        self
     }
 }
 
@@ -173,29 +194,27 @@ impl CanroverSnapshots {
             return Err(Denied);
         }
         let mapping = candidate.mapping();
-        let route = &mapping.route.route;
         let mut tx = pool.begin().await.map_err(|_| Unavailable)?;
-        sqlx::query!(
-            "SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))",
-            route.tenant_id.as_str(),
-            route.device_asset_id.as_str(),
-        )
-        .execute(&mut *tx)
-        .await
-        .map_err(|_| Unavailable)?;
+        lock_device(&mut tx, mapping).await?;
         // READ COMMITTED gives this statement a fresh view after the wait.
         let heads = Self::latest(&mut tx, mapping).await?;
         if let Some(update) = reconcile(&heads)? {
-            heads
+            let inserted = heads
                 .append(
                     &mut tx,
                     candidate,
                     payload,
                     received,
-                    update,
+                    &update,
                     alarms.as_ref(),
                 )
                 .await?;
+            if update.advanced
+                && let Some(windows) = alarms.as_ref().and_then(|a| a.queues.as_ref())
+            {
+                let tenant = mapping.route.route.tenant_id.as_str();
+                check_sequences(&mut tx, tenant, inserted, windows).await?;
+            }
         }
         Ok(PostgresCanroverCommit::new(tx))
     }
@@ -238,13 +257,13 @@ impl CanroverSnapshots {
         candidate: &Candidate,
         payload: &[u8],
         received: UnixTimeMillis,
-        update: StateUpdate,
+        update: &StateUpdate,
         alarms: Option<&CanroverAlarmReport<'_>>,
-    ) -> Result<(), MqttAuthorizationError> {
+    ) -> Result<i64, MqttAuthorizationError> {
         let route = &candidate.mapping().route.route;
         let execution = replay_fingerprint();
-        let (seconds, alert) = self.status_fields(&update)?;
-        let inserted = sqlx::query_scalar!(
+        let (seconds, alert) = self.status_fields(update)?;
+        sqlx::query_scalar!(
             r#"
             WITH report AS (
                 INSERT INTO ingestion.canrover_snapshots (
@@ -290,29 +309,28 @@ impl CanroverSnapshots {
                     $19,
                     $20)
             RETURNING *)
-            SELECT EXISTS (
-                    SELECT 1
-                    FROM report
-                    WHERE tenant_id = $1
-                        AND device_asset_id = $2
-                        AND channel_id = $3
-                        AND route_revision = $4
-                        AND authority = $5
-                        AND org = $6
-                        AND did = $7
-                        AND topic = $8
-                        AND received_at_ms = $9
-                        AND payload = $10
-                        AND execution_sha256 = $11
-                        AND advanced = $12
-                        AND heartbeat_seconds IS NOT DISTINCT FROM $13
-                        AND stuck_since_ms IS NOT DISTINCT FROM $14
-                        AND queue_alert IS NOT DISTINCT FROM $15
-                        AND alarm_boot IS NOT DISTINCT FROM $16
-                        AND event_next IS NOT DISTINCT FROM $17
-                        AND alarm_ids IS NOT DISTINCT FROM $18
-                        AND alarm_keys IS NOT DISTINCT FROM $19
-                        AND alarm_buses IS NOT DISTINCT FROM $20) AS "written!"
+            SELECT evidence_id
+            FROM report
+            WHERE tenant_id = $1
+                AND device_asset_id = $2
+                AND channel_id = $3
+                AND route_revision = $4
+                AND authority = $5
+                AND org = $6
+                AND did = $7
+                AND topic = $8
+                AND received_at_ms = $9
+                AND payload = $10
+                AND execution_sha256 = $11
+                AND advanced = $12
+                AND heartbeat_seconds IS NOT DISTINCT FROM $13
+                AND stuck_since_ms IS NOT DISTINCT FROM $14
+                AND queue_alert IS NOT DISTINCT FROM $15
+                AND alarm_boot IS NOT DISTINCT FROM $16
+                AND event_next IS NOT DISTINCT FROM $17
+                AND alarm_ids IS NOT DISTINCT FROM $18
+                AND alarm_keys IS NOT DISTINCT FROM $19
+                AND alarm_buses IS NOT DISTINCT FROM $20
             "#,
             route.tenant_id.as_str(),
             route.device_asset_id.as_str(),
@@ -335,11 +353,82 @@ impl CanroverSnapshots {
             alarms.map(|a| a.keys.as_slice()) as Option<&[&str]>,
             alarms.map(|a| a.buses.as_slice()) as Option<&[Option<i16>]>
         )
-        .fetch_one(db)
+        .fetch_optional(db)
         .await
-        .map_err(|_| Unavailable)?;
-        inserted.then_some(()).ok_or(Denied)
+        .map_err(|_| Unavailable)?
+        .ok_or(Denied)
     }
+}
+
+// Serialize first terminal writes with status decisions. The caller must
+// read dependent rows in a fresh READ COMMITTED statement after the wait.
+pub(super) async fn lock_device(
+    db: &mut PgConnection,
+    mapping: &Mapping,
+) -> Result<(), MqttAuthorizationError> {
+    let route = &mapping.route.route;
+    sqlx::query!(
+        "SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))",
+        route.tenant_id.as_str(),
+        route.device_asset_id.as_str(),
+    )
+    .execute(db)
+    .await
+    .map_err(|_| Unavailable)?;
+    Ok(())
+}
+
+// The device lock covers the status and both decisions. Refuse settlement
+// if either ring failed to record progress, even when there were no gaps.
+async fn check_sequences(
+    db: &mut PgConnection,
+    tenant: &str,
+    evidence_id: i64,
+    windows: &[CanroverWindow; 2],
+) -> Result<(), MqttAuthorizationError> {
+    let rows = sqlx::query!(
+        r"
+        INSERT INTO ingestion.canrover_sequence_checks (
+            tenant_id,
+            evidence_id,
+            ring,
+            oldest,
+            next_sequence,
+            drop_from,
+            drop_to)
+        VALUES
+            (
+                $1,
+                $2,
+                'e',
+                $3,
+                $4,
+                $5,
+                $6),
+            (
+                $1,
+                $2,
+                't',
+                $7,
+                $8,
+                $9,
+                $10)
+        ",
+        tenant,
+        evidence_id,
+        i64::from(windows[0].oldest),
+        i64::from(windows[0].next),
+        windows[0].drops.map(|(start, _)| i64::from(start)),
+        windows[0].drops.map(|(_, end)| i64::from(end)),
+        i64::from(windows[1].oldest),
+        i64::from(windows[1].next),
+        windows[1].drops.map(|(start, _)| i64::from(start)),
+        windows[1].drops.map(|(_, end)| i64::from(end)),
+    )
+    .execute(db)
+    .await
+    .map_err(|_| Unavailable)?;
+    (rows.rows_affected() == 2).then_some(()).ok_or(Denied)
 }
 
 async fn latest(

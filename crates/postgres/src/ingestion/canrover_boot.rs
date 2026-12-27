@@ -52,30 +52,77 @@ pub enum RecordDisposition {
     Accepted,
     /// Verified device alarm with the same handoff, including inside recovery.
     AcceptedAlarm,
+    /// An accepted E event reporting a reset of the named ring.
+    Reset(Ring),
+    /// An accepted E event confirming the affected ring's drop envelope.
+    Dropped {
+        /// Affected queue.
+        ring: Ring,
+        /// First covered position.
+        first: u32,
+        /// Last covered position, inclusive.
+        last: u32,
+        /// Actual drops, potentially fewer than the covered positions.
+        records: u32,
+        /// Stuck subset of the actual drops.
+        stuck: u32,
+    },
     /// Damaged content with a pending operator alert.
     Quarantined(PermanentFailure),
 }
 
 impl RecordDisposition {
-    /// Both accepted kinds require a successful isolated application turn.
+    /// All accepted kinds require a successful isolated application turn.
     #[must_use]
     pub const fn accepted(self) -> bool {
-        matches!(self, Self::Accepted | Self::AcceptedAlarm)
+        !matches!(self, Self::Quarantined(_))
     }
 
     fn outcome(self) -> BootOutcome {
         match self {
-            Self::Accepted | Self::AcceptedAlarm => BootOutcome::Accepted,
             Self::Quarantined(_) => BootOutcome::Quarantined,
+            _ => BootOutcome::Accepted,
         }
     }
 
     fn reason(self) -> &'static str {
         match self {
-            Self::Accepted | Self::AcceptedAlarm => "accepted",
             Self::Quarantined(failure) => failure.reason(),
+            _ => "accepted",
         }
     }
+
+    fn queue(self) -> QueueFields<'static> {
+        match self {
+            Self::Reset(ring) => QueueFields {
+                ring: Some(ring.tag()),
+                ..QueueFields::default()
+            },
+            Self::Dropped {
+                ring,
+                first,
+                last,
+                records,
+                stuck,
+            } => QueueFields {
+                ring: Some(ring.tag()),
+                first: Some(i64::from(first)),
+                last: Some(i64::from(last)),
+                records: Some(i64::from(records)),
+                stuck: Some(i64::from(stuck)),
+            },
+            Self::Accepted | Self::AcceptedAlarm | Self::Quarantined(_) => QueueFields::default(),
+        }
+    }
+}
+
+#[derive(Default, Eq, PartialEq)]
+struct QueueFields<'a> {
+    ring: Option<&'a str>,
+    first: Option<i64>,
+    last: Option<i64>,
+    records: Option<i64>,
+    stuck: Option<i64>,
 }
 
 impl BootPublication<'_> {
@@ -188,19 +235,18 @@ impl BootPublication<'_> {
             stable: Some(self.stable),
         };
         if inserted {
+            // Claim the original key first so competing copies still wait
+            // for its outcome. Status never waits on an uncommitted key.
+            super::canrover_state::lock_device(&mut tx, mapping).await?;
             match proposed.ok_or(Denied)? {
-                kind @ (RecordDisposition::Accepted | RecordDisposition::AcceptedAlarm) => {
+                kind @ (RecordDisposition::Accepted
+                | RecordDisposition::AcceptedAlarm
+                | RecordDisposition::Reset(_)
+                | RecordDisposition::Dropped { .. }) => {
                     if !self.reserve(&mut tx, mapping).await? {
                         return Err(Denied);
                     }
-                    self.insert(
-                        &mut tx,
-                        mapping,
-                        topic,
-                        ring,
-                        kind == RecordDisposition::AcceptedAlarm,
-                    )
-                    .await?;
+                    self.insert(&mut tx, mapping, topic, ring, kind).await?;
                 }
                 RecordDisposition::Quarantined(failure) => {
                     copy.insert(
@@ -226,6 +272,7 @@ impl BootPublication<'_> {
             // The outer recovery topic cannot establish the original kind.
             // Recheck the committed projection even for a conflicting retry.
             || winner.device_alarm != winner.history.map(|_| first == RecordDisposition::AcceptedAlarm)
+            || winner.queue() != first.queue()
             || (inserted
                 && (winner.topic != topic
                     || winner.received != self.received.get()
@@ -274,6 +321,11 @@ impl BootPublication<'_> {
                 m.received_at_ms AS "received!",
                 e.history AS "history?",
                 e.device_alarm AS "device_alarm?",
+                e.report_ring AS "report_ring?",
+                e.drop_from AS "drop_from?",
+                e.drop_to AS "drop_to?",
+                e.drop_records AS "drop_records?",
+                e.drop_stuck AS "drop_stuck?",
                 e.execution_sha256 AS "execution?",
                 e.stable_bytes AS "stable!",
                 e.topic AS "topic!",
@@ -301,6 +353,11 @@ impl BootPublication<'_> {
             UNION ALL
             SELECT q.payload,
                 q.received_at_ms,
+                NULL,
+                NULL,
+                NULL,
+                NULL,
+                NULL,
                 NULL,
                 NULL,
                 NULL,
@@ -429,9 +486,10 @@ impl BootPublication<'_> {
         mapping: &Mapping,
         topic: &str,
         ring: Ring,
-        device_alarm: bool,
+        kind: RecordDisposition,
     ) -> Result<(), MqttAuthorizationError> {
         let route = &mapping.route.route;
+        let queue = kind.queue();
         let execution = replay_fingerprint();
         let written = sqlx::query!(
             r"
@@ -455,6 +513,11 @@ impl BootPublication<'_> {
                     execution_policy,
                     execution_sha256,
                     device_alarm,
+                    report_ring,
+                    drop_from,
+                    drop_to,
+                    drop_records,
+                    drop_stuck,
                     outcome)
                 VALUES (
                     $1,
@@ -475,6 +538,11 @@ impl BootPublication<'_> {
                     1,
                     $14,
                     $16,
+                    $17,
+                    $18,
+                    $19,
+                    $20,
+                    $21,
                     'accepted')
             RETURNING tenant_id,
                 message_id)
@@ -502,7 +570,12 @@ impl BootPublication<'_> {
             self.stable,
             execution.as_slice(),
             ring.tag(),
-            device_alarm
+            kind == RecordDisposition::AcceptedAlarm,
+            queue.ring,
+            queue.first,
+            queue.last,
+            queue.records,
+            queue.stuck
         )
         .execute(db)
         .await
@@ -522,5 +595,22 @@ struct Winner {
     received: i64,
     history: Option<bool>,
     device_alarm: Option<bool>,
+    report_ring: Option<String>,
+    drop_from: Option<i64>,
+    drop_to: Option<i64>,
+    drop_records: Option<i64>,
+    drop_stuck: Option<i64>,
     execution: Option<Vec<u8>>,
+}
+
+impl Winner {
+    fn queue(&self) -> QueueFields<'_> {
+        QueueFields {
+            ring: self.report_ring.as_deref(),
+            first: self.drop_from,
+            last: self.drop_to,
+            records: self.drop_records,
+            stuck: self.drop_stuck,
+        }
+    }
 }

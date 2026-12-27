@@ -75,10 +75,8 @@ fn event(map: &Map<'_>) -> Option<()> {
         .unwrap_or(0..=4)
         .contains(&severity)
         .then_some(())?;
-    if key == "queue.dropped" {
-        // Acceptance closes this range at the sender (§4.8.3). There
-        // may be gaps, so recs need not equal the inclusive span.
-        return drop_report(&Map::parse(map.get("d")?)?);
+    if matches!(key, "queue.dropped" | "queue.reset") {
+        return queue_report(map).map(|_| ());
     }
     if let Some(details) = map.get("d") {
         let d = Map::parse(details)?;
@@ -87,10 +85,6 @@ fn event(map: &Map<'_>) -> Option<()> {
                 (d.number("b")? == map.number("b")?).then_some(())?;
                 d.number("m")?;
                 boot::utc(&d, "t")?;
-            }
-            "queue.reset" => {
-                matches!(d.text("ring")?, "e" | "t").then_some(())?;
-                d.get("why")?;
             }
             "can.id_lost" => {
                 d.number("bus")?;
@@ -108,14 +102,63 @@ fn event(map: &Map<'_>) -> Option<()> {
     Some(())
 }
 
-fn drop_report(d: &Map<'_>) -> Option<()> {
-    matches!(d.text("ring")?, "e" | "t").then_some(())?;
-    let span = d.number("to")?.checked_sub(d.number("from")?)?;
-    let count = d.number("recs")?;
-    if d.get("stuck").is_some() && !(1..=count).contains(&d.number("stuck")?) {
+/// A device queue event. Its own E identity is independent of the affected ring.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum QueueReport {
+    /// Restart at zero under a higher boot.
+    Reset(crate::QueueRing),
+    /// A final range. The counts do not identify individual positions.
+    Dropped {
+        /// Affected sequence space.
+        ring: crate::QueueRing,
+        /// First position in the inclusive envelope.
+        first: u32,
+        /// Last position in the inclusive envelope.
+        last: u32,
+        /// Actual skips, overwrites and failed NOR writes.
+        records: u32,
+        /// Subset of actual drops that were stuck. Omitted on wire when zero.
+        stuck: u32,
+    },
+}
+
+pub(super) fn queue_report(map: &Map<'_>) -> Option<QueueReport> {
+    (map.text("mt")? == "evt").then_some(())?;
+    let d = Map::parse(map.get("d")?)?;
+    let ring = match d.text("ring")? {
+        "e" => crate::QueueRing::Event,
+        "t" => crate::QueueRing::Telemetry,
+        _ => return None,
+    };
+    match map.text("k")? {
+        "queue.reset" => {
+            d.get("why")?;
+            return Some(QueueReport::Reset(ring));
+        }
+        "queue.dropped" => {}
+        _ => return None,
+    }
+    // Acceptance closes this range at the sender (§4.8.3). There
+    // may be gaps, so recs need not equal the inclusive span.
+    let first = d.number("from")?;
+    let last = d.number("to")?;
+    let records = d.number("recs")?;
+    let stuck = if d.get("stuck").is_some() {
+        let count = d.number("stuck")?;
+        (1..=records).contains(&count).then_some(count)?
+    } else {
+        0
+    };
+    if records == 0 || records - 1 > last.checked_sub(first)? {
         return None;
     }
-    (count > 0 && count - 1 <= span).then_some(())
+    Some(QueueReport::Dropped {
+        ring,
+        first,
+        last,
+        records,
+        stuck,
+    })
 }
 
 fn counters(map: &Map<'_>, names: &[&str]) -> Option<()> {

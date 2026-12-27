@@ -472,3 +472,45 @@ and unexpected changes against authorized evidence. Never synthesize
 clears. On rollback stop both writers and retain snapshots, custody,
 results and progress. Resume with compatible readers after forward
 repair and the [outage checks](../../contracts/mqtt/canrover/v1/VERIFY.md#application-outage).
+
+### Sequence reconciliation
+
+Follow [ADR 0178](../adr/0178-reconcile-canrover-sequences.md). Drain the
+subscriber and application before migration 0069. Budget the event table
+constraint scan and new event and quarantine indexes. Use a fresh synthetic
+device asset, DID and catalogue with the matching application guest,
+subscriber and live worker. Older reports lack queue projections. Keep
+the existing broker ACL. Grant the trusted subscriber SELECT and INSERT on
+`ingestion.canrover_sequence_checks` alongside the existing event,
+quarantine and snapshot permissions. Keep the application role unchanged.
+
+Run `serve_application`. Expect two checks for each ordered non-Will
+status after the initial snapshot, excluding broker retries. Inspect
+`oldest`, `next_sequence` and the exclusive `checked_until` per tenant,
+device asset, org, DID, ring and `epoch_boot`. Numbers at or above
+`oldest` remain unconfirmed. A large difference from the previous
+`oldest` may reflect paging. Investigate sustained lag, repeated resets
+or missing checks before relying on completeness. Continue eligible
+reports to drain a backlog. Never advance the checkpoint manually.
+
+Permit only trusted tenant-filtering readers to inspect the following
+views. Limit historical inspection to one assignment and epoch.
+
+- `ingestion.canrover_drop_ranges` distinguishes outstanding status
+  coverage and accepted final coverage as half-open ranges. A missing
+  range in a new status or quarantine of the final event cannot close it.
+- `ingestion.canrover_drop_reports` collapses identical claims. Inspect
+  `records` and its `stuck` subset alongside the original event. Never
+  add overlapping counts or infer individual NOR failures. A queue
+  error by itself supplies no range.
+- `ingestion.canrover_loss_events` gives one durable `data.lost` per
+  affected status and ring with inclusive pairs in `sq`. Investigate
+  database restore history, the original committed outcomes and the
+  device journal. Preserve late arrivals separately. This view makes
+  no broker delivery claim.
+
+On uncertainty fence the assignment, preserve the broker session,
+journal, custody ledger and decisions, and resume with the matching
+schema and workers after forward repair. Never run an older writer
+against the new ledger. Recheck the [restore drill](../../contracts/mqtt/canrover/v1/VERIFY.md#sequence-loss-after-restore)
+before resuming synthetic qualification.

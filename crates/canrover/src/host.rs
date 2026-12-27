@@ -2,7 +2,7 @@
 mod application;
 mod evidence;
 use crate::{
-    boot,
+    QueueRing, boot,
     cbor::{MAX_BYTES, Map},
 };
 pub use application::{ApplicationKind, ApplicationRecord};
@@ -86,15 +86,6 @@ pub struct BootProfile<'a> {
     pub max_payload: usize,
     /// Independent SHA-256 of the admitted identity-v1 release.
     pub artifact_sha256: [u8; 32],
-}
-
-/// Original device queue named by the FMS wire identity.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum QueueRing {
-    /// Events and device alarms.
-    Event,
-    /// Telemetry and diagnostics.
-    Telemetry,
 }
 
 /// Original queue key within a tenant's registered device assignment.
