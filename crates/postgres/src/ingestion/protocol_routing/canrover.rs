@@ -1,8 +1,10 @@
 //! Recheck the pinned assignment in the same transaction as the host's work.
-use super::PostgresProtocolRoutingRepository;
+use super::{
+    DeviceIdentityClaim, PgConnection, PostgresProtocolRoutingRepository, RegisteredIdentityChannel,
+};
 use fleetiq_ingestion::mqtt::{
     MqttAuthorizationError::{self, Denied, Unavailable},
-    canrover::{CommitAuthority, RouteCommit},
+    canrover::{CommitAuthority, Mapping, RouteCommit},
 };
 use sqlx::{Postgres, Transaction};
 use std::fmt;
@@ -34,7 +36,17 @@ impl RouteCommit for PostgresCanroverCommit {
         mut self,
         authority: CommitAuthority<'_>,
     ) -> Result<(), MqttAuthorizationError> {
-        let mapping = authority.mapping();
+        Self::lock_assignment(&mut self.0, authority.mapping(), authority.registration()).await?;
+        self.0.commit().await.map_err(|_| Unavailable)
+    }
+}
+
+impl PostgresCanroverCommit {
+    pub(in crate::ingestion) async fn lock_assignment(
+        db: &mut PgConnection,
+        mapping: &Mapping,
+        (channel, claim): (&RegisteredIdentityChannel, &DeviceIdentityClaim),
+    ) -> Result<(), MqttAuthorizationError> {
         let route = &mapping.route.route;
         let tenant = route.tenant_id.as_str();
         // Order suspension before route retirement and identifier reassignment.
@@ -44,7 +56,7 @@ impl RouteCommit for PostgresCanroverCommit {
             "SELECT is_active FROM metadata.tenants WHERE tenant_id = $1 FOR SHARE",
             tenant
         )
-        .fetch_optional(&mut *self.0)
+        .fetch_optional(&mut *db)
         .await
         .map_err(|_| Unavailable)?;
         if active != Some(true) {
@@ -70,7 +82,7 @@ impl RouteCommit for PostgresCanroverCommit {
             mapping.authority.as_str(),
             &mapping.device.client_id
         )
-        .fetch_optional(&mut *self.0)
+        .fetch_optional(&mut *db)
         .await
         .map_err(|_| Unavailable)?;
         if current != Some(i64::from(route.revision.get())) {
@@ -78,13 +90,12 @@ impl RouteCommit for PostgresCanroverCommit {
         }
         // A fresh READ COMMITTED statement sees the winner after a lock
         // wait. Reuse the full admission query on this transaction.
-        let (channel, claim) = authority.registration();
-        let snapshot = PostgresProtocolRoutingRepository::lookup(&mut *self.0, channel, claim)
+        let snapshot = PostgresProtocolRoutingRepository::lookup(db, channel, claim)
             .await
             .map_err(|_| Unavailable)?;
         if snapshot.as_ref() != Some(&mapping.route) {
             return Err(Denied);
         }
-        self.0.commit().await.map_err(|_| Unavailable)
+        Ok(())
     }
 }

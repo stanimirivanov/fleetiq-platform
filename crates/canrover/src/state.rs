@@ -39,17 +39,18 @@ pub enum Report {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Status {
     /// Creating boot.
-    pub boot: NonZeroU32,
+    boot: NonZeroU32,
     /// Connection attempt within this boot.
-    pub connection: NonZeroU32,
+    connection: NonZeroU32,
     /// Event and uptime in seconds where applicable.
-    pub report: Report,
+    report: Report,
     /// Device-reported state only.
-    pub mode: Mode,
+    mode: Mode,
     /// Optional heartbeat period in seconds.
-    pub heartbeat: Option<u32>,
+    heartbeat: Option<u32>,
     /// Presence of the queue.stuck reason.
-    pub stuck: bool,
+    stuck: bool,
+    published: Option<u64>,
 }
 
 /// Bounded, non-secret projection of a retained publication.
@@ -158,6 +159,7 @@ fn status(map: &Map<'_>, boot: NonZeroU32) -> Option<Status> {
         return None;
     }
     Some(Status {
+        published: map.timestamp("tp"),
         boot,
         connection,
         report,
@@ -201,9 +203,46 @@ fn optional_number(map: &Map<'_>, name: &str) -> Result<Option<u32>, ()> {
 }
 
 impl Status {
+    /// Creating boot.
+    #[must_use]
+    pub const fn boot(self) -> NonZeroU32 {
+        self.boot
+    }
+
+    /// Connection attempt within this boot.
+    #[must_use]
+    pub const fn connection(self) -> NonZeroU32 {
+        self.connection
+    }
+
+    /// Event and uptime in seconds where applicable.
+    #[must_use]
+    pub const fn report(self) -> Report {
+        self.report
+    }
+
+    /// Device-reported state only.
+    #[must_use]
+    pub const fn mode(self) -> Mode {
+        self.mode
+    }
+
+    /// Optional heartbeat period in seconds.
+    #[must_use]
+    pub const fn heartbeat(self) -> Option<u32> {
+        self.heartbeat
+    }
+
+    /// Presence of the queue.stuck reason.
+    #[must_use]
+    pub const fn stuck(self) -> bool {
+        self.stuck
+    }
+
     /// FMS 4.5.3 and 4.9.5. A terminal report closes its connection.
-    /// Ties retain the first observation except for a clean shutdown or
-    /// a change following birth in the same uptime second.
+    /// For updates within one uptime second, prefer a later publication
+    /// timestamp. With no ordering clock, use the serialized broker stream
+    /// for distinct changes to mode, queue alert or heartbeat period.
     #[must_use]
     pub fn supersedes(self, old: Self) -> bool {
         let connection = (self.boot, self.connection);
@@ -219,7 +258,18 @@ impl Status {
             Report::Will => true,
             Report::Shutdown(up) => up >= current,
             Report::Update(up) => {
-                up > current || (up == current && matches!(old.report, Report::Birth(_)))
+                if up != current {
+                    return up > current;
+                }
+                if matches!(old.report, Report::Birth(_)) {
+                    return true;
+                }
+                if let (Some(new), Some(prior)) = (self.published, old.published)
+                    && new != prior
+                {
+                    return new > prior;
+                }
+                (self.mode, self.stuck, self.heartbeat) != (old.mode, old.stuck, old.heartbeat)
             }
             Report::Birth(_) => false,
         }

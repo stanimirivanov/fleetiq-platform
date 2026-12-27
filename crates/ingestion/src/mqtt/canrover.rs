@@ -453,3 +453,37 @@ impl StateScope {
         self.entry.pin.registration()
     }
 }
+
+/// Authority for a single adapter observation, borrowed from the live owner.
+/// Cannot be retained across disconnect or used for settlement.
+pub struct AdapterPermit<'a>(&'a Entry);
+
+impl Commissioning {
+    /// Borrow the active connection for one adapter operation.
+    /// # Errors
+    /// Denies a foreign, disconnected or superseded session.
+    pub fn adapter_permit(
+        &self,
+        session: &Session,
+    ) -> Result<AdapterPermit<'_>, MqttAuthorizationError> {
+        self.current(&session.0).map(AdapterPermit)
+    }
+}
+
+impl AdapterPermit<'_> {
+    /// Exact preflight assignment.
+    pub fn mapping(&self) -> &Mapping {
+        &self.0.mapping
+    }
+
+    /// Recheck the original pin under lock before recording connectivity.
+    pub fn registration(&self) -> (&RegisteredIdentityChannel, &DeviceIdentityClaim) {
+        self.0.pin.registration()
+    }
+}
+
+impl fmt::Debug for AdapterPermit<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AdapterPermit").finish_non_exhaustive()
+    }
+}

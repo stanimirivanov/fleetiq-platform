@@ -8,7 +8,8 @@ mod tests;
 
 use super::{IsolatedLive, Routing, authorization, installed_worker};
 use fleetiq_ingestion::{
-    LiveExecutionFailure, MqttConnectionState, ProtocolAdmissionWorld, ProtocolPackageRelease,
+    LiveExecutionFailure, ProtocolAdmissionWorld, ProtocolPackageRelease,
+    mqtt::MqttAuthorizationError,
     mqtt::canrover::{
         BrokerPolicy, Commissioning, Committed, Effect as Action, Mapping, Publication, Session,
         Subscriber as Identity,
@@ -19,7 +20,7 @@ use fleetiq_mqtt::{
     canrover::{Config, Delivery, Effect, Handler, Subscriber},
 };
 use fleetiq_postgres::{
-    MqttConnection, PostgresCanroverCommit, PostgresIngestionDiagnostics,
+    CanroverConnection, PostgresCanroverCommit, PostgresIngestionDiagnostics,
     PostgresProtocolRoutingRepository,
 };
 use fleetiq_protocol_sdk::live_wire::{ClassifiedRequest, LiveDisposition, LiveRequest};
@@ -39,7 +40,7 @@ pub struct CanroverSubscriber<'a> {
     max_payload: usize,
     pool: PgPool,
     execution: IsolatedLive,
-    adapter: Option<MqttConnection>,
+    adapter: Option<CanroverConnection>,
 }
 
 impl fmt::Debug for CanroverSubscriber<'_> {
@@ -171,14 +172,12 @@ impl<'a> CanroverSubscriber<'a> {
     ) -> Result<(), Failure> {
         let routing = Routing::new(PostgresProtocolRoutingRepository::new(self.pool.clone()));
         let session = self.preflight(&routing, policy).await?;
-        let scope = self.host.state_scope(&session).map_err(authorization)?;
+        let permit = self.host.adapter_permit(&session).map_err(authorization)?;
+        let attempt = PostgresIngestionDiagnostics::new(self.pool.clone())
+            .begin_canrover_connection(permit)
+            .await;
         self.host.disconnect();
-        self.adapter = Some(
-            PostgresIngestionDiagnostics::new(self.pool.clone())
-                .begin_canrover_connection(&scope, policy)
-                .await
-                .map_err(authorization)?,
-        );
+        self.adapter = Some(attempt.map_err(authorization)?);
         let result = self
             .transport
             .serve(Connection {
@@ -202,7 +201,7 @@ impl<'a> CanroverSubscriber<'a> {
 
     async fn disconnected(&mut self) {
         if let Some(adapter) = &self.adapter {
-            observe(adapter, MqttConnectionState::Disconnected).await;
+            observe(adapter.disconnected()).await;
             self.adapter = None;
         }
     }
@@ -256,7 +255,7 @@ async fn reject_snapshot(_: &mut PgConnection, _: Delivery<'_>) -> Result<(), Fa
 struct Connection<'a, E, S> {
     stage_snapshot: Option<S>,
     seen: state::Seen,
-    adapter: Option<MqttConnection>,
+    adapter: Option<CanroverConnection>,
     host: &'a mut Commissioning,
     pool: PgPool,
     routing: Routing,
@@ -297,8 +296,10 @@ where
     }
 
     async fn refresh(&self) {
-        if let Some(adapter) = &self.adapter {
-            observe(adapter, MqttConnectionState::Subscribed).await;
+        if let (Some(adapter), Some(session)) = (&self.adapter, &self.session)
+            && let Ok(permit) = self.host.adapter_permit(session)
+        {
+            observe(adapter.subscribed(permit)).await;
         }
     }
 
@@ -307,7 +308,7 @@ where
         input: Delivery<'_>,
     ) -> Result<(Committed, Option<Vec<u8>>), Failure> {
         if (!input.retained && !input.topic.ends_with("/evt") && !input.topic.ends_with("/recover"))
-            || (input.retained && input.payload.is_empty())
+            || (input.retained && input.payload.is_empty() && self.stage_snapshot.is_some())
             || input.payload.len() > self.max_payload
         {
             return Err(Rejected);
@@ -327,7 +328,7 @@ where
             .await
             .map_err(authorization)?;
         // Resolve permits retention only on the commissioned QoS 1 meta
-        // and status topics. Keep them out of the boot guest and journal.
+        // and status topics. They never enter the event journal.
         if input.retained {
             let Some(stage) = &mut self.stage_snapshot else {
                 return self.commit_snapshot(candidate, input).await;
@@ -387,9 +388,9 @@ fn profile(mapping: &Mapping, max_payload: usize) -> fleetiq_canrover::BootProfi
 
 // A missing observation ages out independently. Never extend the exchange
 // deadline, start a detached writer or turn a failed write into evidence.
-async fn observe(adapter: &MqttConnection, state: MqttConnectionState) {
+async fn observe(write: impl Future<Output = Result<(), MqttAuthorizationError>>) {
     if !matches!(
-        tokio::time::timeout(Duration::from_secs(2), adapter.observe(state)).await,
+        tokio::time::timeout(Duration::from_secs(2), write).await,
         Ok(Ok(()))
     ) {
         eprintln!("MQTT connection evidence unavailable");

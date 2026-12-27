@@ -92,7 +92,7 @@ pub use ingestion::{
 
 pub use ingestion::{MqttAcceptance, PostgresReplayError, PostgresReplayRepository};
 
-pub use ingestion::{MqttConnection, PostgresIngestionDiagnostics};
+pub use ingestion::{CanroverConnection, MqttConnection, PostgresIngestionDiagnostics};
 
 pub use history::{PostgresSemanticWorkError, PostgresSemanticWorkRepository};
 

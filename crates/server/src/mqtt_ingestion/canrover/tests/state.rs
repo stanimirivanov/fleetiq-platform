@@ -233,7 +233,7 @@ async fn reconnect_and_reboot_fence_metadata_and_older_reports(pool: PgPool) {
         .unwrap();
     let reboot = at(200_040).await;
     assert_eq!(reboot.metadata.unwrap().boot.get(), 2);
-    assert_eq!(reboot.status.unwrap().boot.get(), 2);
+    assert_eq!(reboot.status.unwrap().boot().get(), 2);
     assert_eq!(reboot.queue_stuck_since, None);
     resumed
         .commit(retained(STATUS, &counters("birth", 3, 1), 200_050))
@@ -251,13 +251,13 @@ async fn adapter_evidence_and_current_rights_are_independent_of_device_reports(p
     live.stage_snapshot = None;
     live.subscribed(false).await.unwrap();
     let reader = reader(&live);
-    let scope = live
+    let permit = live
         .host
-        .state_scope(live.session.as_ref().unwrap())
+        .adapter_permit(live.session.as_ref().unwrap())
         .unwrap();
     live.adapter = Some(
         PostgresIngestionDiagnostics::new(pool.clone())
-            .begin_canrover_connection(&scope, &policy)
+            .begin_canrover_connection(permit)
             .await
             .unwrap(),
     );
@@ -271,12 +271,7 @@ async fn adapter_evidence_and_current_rights_are_independent_of_device_reports(p
     live.commit(retained(STATUS, &example("hb"), 60))
         .await
         .unwrap();
-    live.adapter
-        .as_ref()
-        .unwrap()
-        .observe(Disconnected)
-        .await
-        .unwrap();
+    live.adapter.as_ref().unwrap().disconnected().await.unwrap();
     live.refresh().await;
     let view = reader.read(&policy, UnixTimeMillis::new(61)).await.unwrap();
     assert_eq!(view.adapter.unwrap().state(), Disconnected);
@@ -420,10 +415,7 @@ async fn same_boot_metadata_replaces_slots_and_counts_only_applicable_progress(p
     live.commit(retained(STATUS, &example("hb"), 30))
         .await
         .unwrap();
-    let mut changed = example("meta");
-    let sources = changed.windows(5).position(|s| s == b"csrc\x82").unwrap();
-    let caps = changed.windows(5).position(|s| s == b"dcaps").unwrap();
-    changed.splice(sources + 4..caps, [0x80]);
+    let changed = without_slots();
     live.commit(retained(META, &changed, 100_000))
         .await
         .unwrap();
@@ -449,3 +441,13 @@ async fn same_boot_metadata_replaces_slots_and_counts_only_applicable_progress(p
         DeviceEvidence::Stale
     );
 }
+
+fn without_slots() -> Vec<u8> {
+    let mut changed = example("meta");
+    let sources = changed.windows(5).position(|s| s == b"csrc\x82").unwrap();
+    let caps = changed.windows(5).position(|s| s == b"dcaps").unwrap();
+    changed.splice(sources + 4..caps, [0x80]);
+    changed
+}
+
+mod durability;

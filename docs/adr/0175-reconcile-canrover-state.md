@@ -31,11 +31,14 @@ any queue alert transition together in [migration 0065](../../migrations/0065_ca
 Use the highest boot across topics. Compare status by connection then
 uptime. A Will or shutdown closes its connection. At equal uptime a change
 can follow a birth and shutdown takes precedence over a nonterminal report.
-Otherwise keep the first report. Ignore repeats without refreshing clocks.
+Break same-second update ties by publication timestamp when comparable,
+then by ordered changes in mode, heartbeat period or queue alert. Ignore
+repeats without refreshing clocks.
 
-Replace the whole metadata slot set. For the same boot compare publication
-times when both are available. Otherwise follow host receipt order and
-retain the previous set on an ambiguous retransmission. Without a trusted
+Replace the whole metadata slot set. Within a boot, follow the ordered
+single-inflight delivery stream. Device UTC can step backwards. A retry
+may be the first committed copy. Preserve the original receipt on exact
+repeats and never count a retransmission as fresh progress. Without a trusted
 sequence the server cannot reconstruct a configuration change the broker
 has overwritten. Preserve exact metadata privately and expose only a
 bounded projection to the commissioned normaliser.

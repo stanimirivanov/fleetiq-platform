@@ -10,22 +10,33 @@ use fleetiq_ingestion::{
 };
 use fleetiq_protocol_sdk::replay_wire::replay_fingerprint;
 use sqlx::{PgConnection, PgPool};
-use std::fmt;
+use std::{fmt, time::Duration};
 
 /// Exact retained publication for host revalidation only.
 pub struct RetainedReport {
+    topic: String,
+    payload: Vec<u8>,
+    received: UnixTimeMillis,
+    projection: StateUpdate,
+}
+
+impl RetainedReport {
     /// Original authorized topic.
-    pub topic: String,
-    /// Original CBOR, potentially including sensitive modem identifiers.
-    pub payload: Vec<u8>,
+    pub fn topic(&self) -> &str {
+        &self.topic
+    }
+    /// Exact CBOR. May contain private modem identifiers.
+    pub fn payload(&self) -> &[u8] {
+        &self.payload
+    }
     /// First applicable host receipt for these bytes.
-    pub received_at_ms: i64,
-    /// Whether this report advanced on the same subscriber connection.
-    pub advanced: bool,
-    /// Effective heartbeat in seconds, absent on metadata.
-    pub heartbeat_seconds: Option<i32>,
-    /// First receipt of the outstanding queue alert.
-    pub stuck_since_ms: Option<i64>,
+    pub const fn received(&self) -> UnixTimeMillis {
+        self.received
+    }
+    /// Typed host evidence, validated on read.
+    pub const fn projection(&self) -> &StateUpdate {
+        &self.projection
+    }
 }
 
 impl fmt::Debug for RetainedReport {
@@ -47,9 +58,9 @@ pub struct CanroverSnapshots {
 #[derive(Debug)]
 pub struct StateUpdate {
     /// Effective heartbeat period on status, absent on metadata.
-    pub heartbeat_seconds: Option<i32>,
+    pub heartbeat: Option<Duration>,
     /// Outstanding operator alert on status, including across Wills.
-    pub stuck_since_ms: Option<i64>,
+    pub stuck_since: Option<UnixTimeMillis>,
     /// Progress observed after this connection's initial snapshot.
     pub advanced: bool,
 }
@@ -144,12 +155,21 @@ impl CanroverSnapshots {
     ) -> Result<(), MqttAuthorizationError> {
         let mapping = candidate.mapping();
         let route = &mapping.route.route;
-        let prior = self.status.as_ref().and_then(|s| s.stuck_since_ms);
-        let alert = match (update.heartbeat_seconds, prior, update.stuck_since_ms) {
+        let prior = self.status.as_ref().and_then(|s| s.projection.stuck_since);
+        let alert = match (update.heartbeat, prior, update.stuck_since) {
             (Some(_), None, Some(_)) => Some("raised"),
             (Some(_), Some(_), None) => Some("cleared"),
             _ => None,
         };
+        let seconds = update
+            .heartbeat
+            .map(|period| {
+                if period.subsec_nanos() != 0 {
+                    return Err(Denied);
+                }
+                i32::try_from(period.as_secs()).map_err(|_| Denied)
+            })
+            .transpose()?;
         let execution = replay_fingerprint();
         let inserted = sqlx::query_scalar!(
             r#"
@@ -218,8 +238,8 @@ impl CanroverSnapshots {
             payload,
             execution.as_slice(),
             update.advanced,
-            update.heartbeat_seconds,
-            update.stuck_since_ms,
+            seconds,
+            update.stuck_since.map(UnixTimeMillis::get),
             alert
         )
         .fetch_one(db)
@@ -239,8 +259,7 @@ async fn latest(
         "fms/v1/{}/dev/{}/{suffix}",
         mapping.org, mapping.device.client_id
     );
-    sqlx::query_as!(
-        RetainedReport,
+    let row = sqlx::query!(
         r"
         SELECT topic,
             payload,
@@ -265,5 +284,32 @@ async fn latest(
     )
     .fetch_optional(db)
     .await
-    .map_err(|_| Unavailable)
+    .map_err(|_| Unavailable)?;
+    let Some(row) = row else {
+        return Ok(None);
+    };
+    if row.topic != topic
+        || !(1..=16_384).contains(&row.payload.len())
+        || row.received_at_ms < 0
+        || row.stuck_since_ms.is_some_and(|t| t < 0)
+    {
+        return Err(Denied);
+    }
+    let heartbeat = match (suffix, row.heartbeat_seconds) {
+        ("meta", None) if row.stuck_since_ms.is_none() => None,
+        ("status", Some(seconds @ 60..=3600)) => {
+            Some(Duration::from_secs(u64::from(seconds.cast_unsigned())))
+        }
+        _ => return Err(Denied),
+    };
+    Ok(Some(RetainedReport {
+        topic: row.topic,
+        payload: row.payload,
+        received: UnixTimeMillis::new(row.received_at_ms),
+        projection: StateUpdate {
+            advanced: row.advanced,
+            heartbeat,
+            stuck_since: row.stuck_since_ms.map(UnixTimeMillis::new),
+        },
+    }))
 }

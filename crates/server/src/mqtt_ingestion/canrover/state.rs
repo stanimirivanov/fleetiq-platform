@@ -91,18 +91,15 @@ impl CanroverStateReader {
         let device = evidence.device(now.get());
         Ok(CanroverDeviceState {
             device,
-            received: evidence
-                .status
-                .map(|(s, _)| UnixTimeMillis::new(s.received_at_ms)),
+            received: evidence.status.map(|(s, _)| s.received()),
             status: evidence
                 .status
                 .map(|(_, s)| s)
-                .filter(|s| s.report != Report::Will || device != DeviceEvidence::Unknown),
+                .filter(|s| s.report() != Report::Will || device != DeviceEvidence::Unknown),
             queue_stuck_since: heads
                 .status
                 .as_ref()
-                .and_then(|row| row.stuck_since_ms)
-                .map(UnixTimeMillis::new),
+                .and_then(|row| row.projection().stuck_since),
             metadata: evidence.metadata,
             adapter,
             telemetry_age: None,
@@ -122,7 +119,7 @@ impl<'a> Evidence<'a> {
     ) -> Result<Self, MqttAuthorizationError> {
         let parse = |row: &RetainedReport| {
             profile
-                .snapshot(&row.topic, &row.payload)
+                .snapshot(row.topic(), row.payload())
                 .map_err(|_| Denied)
         };
         let status = if let Some(row) = &heads.status {
@@ -146,8 +143,8 @@ impl<'a> Evidence<'a> {
                 boot,
                 lists,
                 published_at_ms: published,
-                advanced: row.advanced,
-                received: UnixTimeMillis::new(row.received_at_ms),
+                advanced: row.projection().advanced,
+                received: row.received(),
             })
         } else {
             None
@@ -155,11 +152,11 @@ impl<'a> Evidence<'a> {
         // An earlier boot cannot describe the current hardware or state.
         // Keep any open queue alert independently until explicit resync.
         match (&status, &metadata) {
-            (Some((_, s)), Some(m)) if s.boot > m.boot => Ok(Self {
+            (Some((_, s)), Some(m)) if s.boot() > m.boot => Ok(Self {
                 status,
                 metadata: None,
             }),
-            (Some((_, s)), Some(m)) if s.boot < m.boot => Ok(Self {
+            (Some((_, s)), Some(m)) if s.boot() < m.boot => Ok(Self {
                 status: None,
                 metadata,
             }),
@@ -167,28 +164,12 @@ impl<'a> Evidence<'a> {
         }
     }
 
-    fn newer_metadata(
-        &self,
-        boot: NonZeroU32,
-        published: Option<u64>,
-        received: UnixTimeMillis,
-        duplicate: bool,
-    ) -> bool {
-        if self.status.is_some_and(|(_, s)| s.boot > boot) {
-            return false;
-        }
-        let Some(old) = &self.metadata else {
-            return true;
-        };
-        if boot != old.boot {
-            return boot > old.boot;
-        }
-        // Metadata has neither connection nor uptime. With no comparable
-        // device clocks, keep broker order and never promote an ambiguous retry.
-        match (published, old.published_at_ms) {
-            (Some(new), Some(prior)) => new > prior,
-            _ => !duplicate && received >= old.received,
-        }
+    // Metadata carries no connection or sequence. Use the ordered, single
+    // in-flight delivery stream within one boot, even on a retry after a
+    // failed commit. Device UTC can step backwards and DUP is only a hint.
+    fn accepts_metadata(&self, boot: NonZeroU32) -> bool {
+        self.status.is_none_or(|(_, s)| s.boot() <= boot)
+            && self.metadata.as_ref().is_none_or(|m| m.boot <= boot)
     }
 
     fn apply_status(
@@ -196,47 +177,48 @@ impl<'a> Evidence<'a> {
         status: Status,
         received: UnixTimeMillis,
         advanced: bool,
-        outstanding: Option<i64>,
-    ) -> Result<Option<StateUpdate>, MqttAuthorizationError> {
-        if self.metadata.as_ref().is_some_and(|m| m.boot > status.boot)
+        outstanding: Option<UnixTimeMillis>,
+    ) -> Option<StateUpdate> {
+        if self
+            .metadata
+            .as_ref()
+            .is_some_and(|m| m.boot > status.boot())
             || self.status.is_some_and(|(_, old)| !status.supersedes(old))
         {
-            return Ok(None);
+            return None;
         }
         let previous_heartbeat = self
             .status
-            .filter(|(_, old)| old.boot == status.boot)
-            .and_then(|(row, _)| row.heartbeat_seconds);
+            .filter(|(_, old)| old.boot() == status.boot())
+            .and_then(|(row, _)| row.projection().heartbeat);
         let heartbeat = status
-            .heartbeat
-            .map(i32::try_from)
-            .transpose()
-            .map_err(|_| Denied)?
+            .heartbeat()
+            .map(|seconds| Duration::from_secs(u64::from(seconds)))
             .or(previous_heartbeat)
-            .unwrap_or(900);
-        let stuck_since_ms = if status.report == Report::Will {
+            .unwrap_or(Duration::from_mins(15));
+        let stuck_since = if status.report() == Report::Will {
             outstanding
-        } else if status.stuck {
-            Some(outstanding.unwrap_or(received.get()))
+        } else if status.stuck() {
+            Some(outstanding.unwrap_or(received))
         } else {
             None
         };
-        Ok(Some(StateUpdate {
-            heartbeat_seconds: Some(heartbeat),
-            stuck_since_ms,
+        Some(StateUpdate {
+            heartbeat: Some(heartbeat),
+            stuck_since,
             advanced,
-        }))
+        })
     }
 
     fn device(&self, now: i64) -> DeviceEvidence {
         let Some((row, status)) = self.status else {
             return DeviceEvidence::Unknown;
         };
-        if now < row.received_at_ms {
+        if now < row.received().get() {
             return DeviceEvidence::Unknown;
         }
-        let age = now - row.received_at_ms;
-        if status.report == Report::Will && age < 10_000 {
+        let age = now - row.received().get();
+        if status.report() == Report::Will && age < 10_000 {
             return DeviceEvidence::Unknown;
         }
         // An applicable metadata change is also contact under FMS 4.5.4.
@@ -245,18 +227,21 @@ impl<'a> Evidence<'a> {
         let contact = self
             .metadata
             .as_ref()
-            .filter(|m| m.advanced && row.advanced && status.mode != Mode::Offline)
-            .map_or(row.received_at_ms, |m| {
-                m.received.get().max(row.received_at_ms)
+            .filter(|m| m.advanced && row.projection().advanced && status.mode() != Mode::Offline)
+            .map_or(row.received().get(), |m| {
+                m.received.get().max(row.received().get())
             });
         if now < contact {
             return DeviceEvidence::Unknown;
         }
-        if now - contact >= 2000 * i64::from(row.heartbeat_seconds.unwrap_or(900)) {
+        let Some(heartbeat) = row.projection().heartbeat else {
+            return DeviceEvidence::Unknown;
+        };
+        if Duration::from_millis((now - contact).cast_unsigned()) >= heartbeat * 2 {
             return DeviceEvidence::Stale;
         }
-        if row.advanced || status.mode == Mode::Offline {
-            DeviceEvidence::Reported(status.mode)
+        if row.projection().advanced || status.mode() == Mode::Offline {
+            DeviceEvidence::Reported(status.mode())
         } else {
             DeviceEvidence::Snapshot
         }
@@ -319,25 +304,27 @@ impl<E: BootTurn, S> Connection<'_, E, S> {
                 let prior = Evidence::load(&profile, heads)?;
                 let advanced = *seen && !input.duplicate;
                 match snapshot {
-                    Snapshot::Status(status) => prior.apply_status(
+                    Snapshot::Status(status) => Ok(prior.apply_status(
                         status,
                         received,
                         advanced,
-                        heads.status.as_ref().and_then(|row| row.stuck_since_ms),
-                    ),
-                    Snapshot::Metadata {
-                        boot, published, ..
-                    } if heads
-                        .metadata
-                        .as_ref()
-                        .is_some_and(|row| row.payload == input.payload)
-                        || !prior.newer_metadata(boot, published, received, input.duplicate) =>
+                        heads
+                            .status
+                            .as_ref()
+                            .and_then(|row| row.projection().stuck_since),
+                    )),
+                    Snapshot::Metadata { boot, .. }
+                        if heads
+                            .metadata
+                            .as_ref()
+                            .is_some_and(|row| row.payload() == input.payload)
+                            || !prior.accepts_metadata(boot) =>
                     {
                         Ok(None)
                     }
                     Snapshot::Metadata { .. } => Ok(Some(StateUpdate {
-                        heartbeat_seconds: None,
-                        stuck_since_ms: None,
+                        heartbeat: None,
+                        stuck_since: None,
                         advanced,
                     })),
                 }
