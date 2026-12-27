@@ -8,7 +8,7 @@ mod canrover_quarantine;
 mod canrover_state;
 pub use canrover_boot::{BootOutcome, BootPublication, RecordDisposition};
 pub use canrover_quarantine::{Damage, DamagedEvent, PermanentFailure};
-pub use canrover_state::{CanroverSnapshots, RetainedReport, StateUpdate};
+pub use canrover_state::{CanroverAlarmReport, CanroverSnapshots, RetainedReport, StateUpdate};
 mod decoded_observation_log;
 mod protocol_package_catalog;
 

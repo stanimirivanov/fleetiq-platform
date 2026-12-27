@@ -1,0 +1,42 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            WITH report AS (\n                INSERT INTO ingestion.canrover_snapshots (\n                    tenant_id,\n                    device_asset_id,\n                    channel_id,\n                    route_revision,\n                    authority,\n                    org,\n                    did,\n                    topic,\n                    received_at_ms,\n                    payload,\n                    execution_sha256,\n                    advanced,\n                    heartbeat_seconds,\n                    stuck_since_ms,\n                    queue_alert,\n                    alarm_boot,\n                    event_next,\n                    alarm_ids,\n                    alarm_keys,\n                    alarm_buses)\n                VALUES (\n                    $1,\n                    $2,\n                    $3,\n                    $4,\n                    $5,\n                    $6,\n                    $7,\n                    $8,\n                    $9,\n                    $10,\n                    $11,\n                    $12,\n                    $13,\n                    $14,\n                    $15,\n                    $16,\n                    $17,\n                    $18,\n                    $19,\n                    $20)\n            RETURNING *)\n            SELECT EXISTS (\n                    SELECT 1\n                    FROM report\n                    WHERE tenant_id = $1\n                        AND device_asset_id = $2\n                        AND channel_id = $3\n                        AND route_revision = $4\n                        AND authority = $5\n                        AND org = $6\n                        AND did = $7\n                        AND topic = $8\n                        AND received_at_ms = $9\n                        AND payload = $10\n                        AND execution_sha256 = $11\n                        AND advanced = $12\n                        AND heartbeat_seconds IS NOT DISTINCT FROM $13\n                        AND stuck_since_ms IS NOT DISTINCT FROM $14\n                        AND queue_alert IS NOT DISTINCT FROM $15\n                        AND alarm_boot IS NOT DISTINCT FROM $16\n                        AND event_next IS NOT DISTINCT FROM $17\n                        AND alarm_ids IS NOT DISTINCT FROM $18\n                        AND alarm_keys IS NOT DISTINCT FROM $19\n                        AND alarm_buses IS NOT DISTINCT FROM $20) AS \"written!\"\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "written!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Int8",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Int8",
+        "Bytea",
+        "Bytea",
+        "Bool",
+        "Int4",
+        "Int8",
+        "Text",
+        "Int8",
+        "Int8",
+        "Int8Array",
+        "TextArray",
+        "Int2Array"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "a37029826d6aa7c2ae05d6a6d501d15a192c0c5be394a426f4eb975034db1eed"
+}

@@ -21,7 +21,7 @@ fn retained<'a>(topic: &'a str, payload: &'a [u8], at: u64) -> Delivery<'a> {
     }
 }
 
-fn reader<E, S>(live: &Connection<'_, E, S>) -> CanroverStateReader {
+pub(super) fn reader<E, S>(live: &Connection<'_, E, S>) -> CanroverStateReader {
     CanroverStateReader::new(
         live.pool.clone(),
         live.host

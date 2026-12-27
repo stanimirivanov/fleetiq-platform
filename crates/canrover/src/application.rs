@@ -1,4 +1,4 @@
-//! Pinned FMS sections 4.3.5 and 4.3.7. Leave extensions in the exact CBOR.
+//! Pinned FMS sections 4.3.5 through 4.3.7. Leave extensions in the exact CBOR.
 use crate::{
     boot,
     cbor::{Map, array},
@@ -20,6 +20,10 @@ pub(super) fn validate(map: &Map<'_>) -> Option<()> {
             event(map)?;
             "e"
         }
+        "alm" => {
+            alarm(map)?;
+            "e"
+        }
         "diag" => {
             diagnostics(map)?;
             "t"
@@ -27,6 +31,28 @@ pub(super) fn validate(map: &Map<'_>) -> Option<()> {
         _ => return None,
     };
     (map.get("ring").is_none() || map.text("ring")? == ring).then_some(())
+}
+
+pub(super) fn device_source(map: &Map<'_>) -> bool {
+    map.text("src") == Some("dev") && map.text("by") == Some("device")
+}
+
+fn alarm(map: &Map<'_>) -> Option<()> {
+    device_source(map).then_some(())?;
+    let severity = state::alarm_severity(map.text("k")?, map.number("bus")?)?;
+    (map.number("sev")? == severity).then_some(())?;
+    if let Some([first, ..]) = map.get("v")
+        && !matches!(first, 0..=0x3b | 0x60..=0x7b | 0xf4..=0xf6 | 0xf9..=0xfb)
+    {
+        return None;
+    }
+    let sequence = map.number("sq")?;
+    let id = map.number("aid")?;
+    match map.text("st")? {
+        "active" if id == sequence => Some(()),
+        "cleared" if id < sequence => Some(()),
+        _ => None,
+    }
 }
 
 fn event(map: &Map<'_>) -> Option<()> {

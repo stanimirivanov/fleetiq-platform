@@ -215,7 +215,10 @@ impl EventIdentity<'_> {
         match kind {
             Some("evt") if super::event_source(&map) => Ok(super::event_content(&map)),
             Some("diag") => Ok(super::event_content(&map)),
-            Some("evt") => Err(Damage::Identity),
+            Some("alm") if crate::application::device_source(&map) => {
+                Ok(super::event_content(&map))
+            }
+            Some("evt" | "alm") => Err(Damage::Identity),
             _ => Ok(EventContent::Other),
         }
     }

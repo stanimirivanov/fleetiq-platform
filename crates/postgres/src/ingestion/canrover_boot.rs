@@ -1,4 +1,4 @@
-//! Validated events and diagnostics need application delivery without a second
+//! Validated events, device alarms and diagnostics need application delivery without a second
 //! decoder queue. The original route revision pins the successful admission.
 use super::{DamagedEvent, PermanentFailure, PostgresCanroverCommit, canrover_quarantine::Reason};
 use fleetiq_domain::UnixTimeMillis;
@@ -39,7 +39,7 @@ impl fmt::Debug for BootPublication<'_> {
 /// A terminal disposition, effective only after the outer commit succeeds.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BootOutcome {
-    /// Complete event or diagnostic and pending application delivery.
+    /// Complete event, device alarm or diagnostic and pending application delivery.
     Accepted,
     /// Permanent rejection or divergent copy with pending operator alert.
     Quarantined,
@@ -161,7 +161,7 @@ impl BootPublication<'_> {
         let mapping = candidate.mapping();
         let topic = candidate.topic();
         if !(topic.ends_with("/recover")
-            || (ring == Ring::Event && topic.ends_with("/evt"))
+            || (ring == Ring::Event && (topic.ends_with("/evt") || topic.ends_with("/alm")))
             || (ring == Ring::Telemetry && topic.ends_with("/diag")))
         {
             return Err(Denied);

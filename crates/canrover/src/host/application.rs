@@ -1,7 +1,7 @@
 //! Read only the original, already admitted handoff. No transport authority.
 use super::{Map, QueueRing, Rejection, Rejection::Format};
 
-/// Projection of one stable event or diagnostic. Original details and all
+/// Projection of one stable event, device alarm or diagnostic. Original details and all
 /// compatible minor extensions remain attached to its immutable message.
 pub struct ApplicationRecord<'a> {
     /// Acquisition time in milliseconds since boot or UTC Unix epoch.
@@ -10,7 +10,7 @@ pub struct ApplicationRecord<'a> {
     pub clock: &'a str,
     /// Age of the last synchronization in seconds when UTC was available.
     pub age: Option<u32>,
-    /// Generic event or diagnostic evidence.
+    /// Generic event, device alarm or diagnostic evidence.
     pub kind: ApplicationKind<'a>,
 }
 
@@ -23,6 +23,18 @@ pub enum ApplicationKind<'a> {
         /// Reporting device or equipment slot.
         slot: &'a str,
         /// Device severity code.
+        severity: u8,
+    },
+    /// Device alarm transition on E. The creating boot and device scope
+    /// the activation sequence. A later sequence for that ID is a clear.
+    DeviceAlarm {
+        /// Pinned alarm key.
+        key: &'a str,
+        /// Activation sequence in the original boot.
+        id: u32,
+        /// CAN bus number.
+        bus: u8,
+        /// Registry severity.
         severity: u8,
     },
     /// Cumulative counters since the creating boot.
@@ -65,6 +77,12 @@ impl<'a> ApplicationRecord<'a> {
             (QueueRing::Event, Some("evt")) => ApplicationKind::Event {
                 key: map.text("k").ok_or(Format)?,
                 slot: map.text("src").ok_or(Format)?,
+                severity: u8::try_from(map.number("sev").ok_or(Format)?).map_err(|_| Format)?,
+            },
+            (QueueRing::Event, Some("alm")) => ApplicationKind::DeviceAlarm {
+                key: map.text("k").ok_or(Format)?,
+                id: map.number("aid").ok_or(Format)?,
+                bus: u8::try_from(map.number("bus").ok_or(Format)?).map_err(|_| Format)?,
                 severity: u8::try_from(map.number("sev").ok_or(Format)?).map_err(|_| Format)?,
             },
             (QueueRing::Telemetry, Some("diag")) => {

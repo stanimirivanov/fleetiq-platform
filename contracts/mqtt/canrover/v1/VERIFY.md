@@ -142,7 +142,8 @@ cargo nextest run --locked --profile ci -p fleetiq-server --lib mqtt_ingestion::
 
 The [worker test](../../../../crates/protocol-wasm/tests/process_output/canrover.rs)
 builds and admits a separate `application-records` guest. Check intact
-T5 diagnostics, a new event key, malformed inputs and no guest effects.
+T5 diagnostics, E2 activation and its clear, a new event key, malformed
+inputs and no guest effects.
 Keep the original guest's boot-only rejection checks.
 
 The [callback suite](../../../../crates/server/src/mqtt_ingestion/canrover/tests/application.rs)
@@ -160,6 +161,14 @@ Check that only unlocked work completes, the expired effect rolls back and
 the next owner can finish once. Malformed final drop reports must receive
 quarantine on ordinary and normal recovery paths. Equipment events with
 missing keys and normaliser-only events cannot reserve a device key.
+
+The [device alarm suite](../../../../crates/server/src/mqtt_ingestion/canrover/tests/alarms.rs)
+compares the pinned E2 receipt across ordinary and normal recovery
+delivery. Leave the consumer stopped across active and cleared transitions.
+Apply newer status, then replay both orders and inspect the projections
+after each completion. Check the E boundary, stale reports, Will, expiry,
+equipment rejection, a conflicting copy and overlapping IDs across devices
+and reboots. Expect one result per original transition and no reopening.
 
 Use the [application drill](../../../../harness/mqtt/application.py) for the
 joint check. Follow the [MQTT laboratory prerequisites](../../../../harness/mqtt/README.md)

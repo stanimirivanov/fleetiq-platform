@@ -43,9 +43,9 @@ pub enum BootEvidence<'a> {
 pub enum EventContent {
     /// A valid boot still requires guest success.
     Boot,
-    /// Other validated event or diagnostic. Requires the extended guest.
+    /// Other validated event, device alarm or diagnostic. Requires the extended guest.
     Application,
-    /// Permanent failure in an event or diagnostic outside the boot subset.
+    /// Permanent failure in an event, device alarm or diagnostic outside the boot subset.
     InvalidApplication,
     /// Permanent failure independent of replaceable publication fields.
     InvalidBoot,
@@ -101,6 +101,7 @@ impl BootProfile<'_> {
     /// kind only after establishing a complete, compatible v1 identity.
     pub fn evidence(&self, topic: &str, payload: &[u8]) -> Result<BootEvidence<'_>, Rejection> {
         let (kind, ring) = match self.suffix(topic) {
+            Some("alm") => ("alm", Some(QueueRing::Event)),
             Some("evt") => ("evt", Some(QueueRing::Event)),
             Some("diag") => ("diag", Some(QueueRing::Telemetry)),
             Some("recover") => ("recover", None),
@@ -148,6 +149,7 @@ impl BootProfile<'_> {
         };
         if map.text("mt") != Some(kind)
             || !identity.matches_claims(&map)
+            || (kind == "alm" && !crate::application::device_source(&map))
             || (kind == "evt" && !event_source(&map))
         {
             return damaged(Damage::Identity);

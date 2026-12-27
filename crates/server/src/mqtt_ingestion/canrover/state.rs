@@ -281,7 +281,7 @@ impl<E: BootTurn, S> Connection<'_, E, S> {
                 .verify_turn(input.topic, &request, response)
                 .map_err(|_| Rejected)?;
         }
-        let snapshot = match profile.snapshot(input.topic, input.payload) {
+        let (snapshot, alarms) = match profile.snapshot_with_alarms(input.topic, input.payload) {
             Ok(snapshot) if processed => snapshot,
             Ok(_) => return Err(Rejected),
             Err(reason) => {
@@ -307,8 +307,15 @@ impl<E: BootTurn, S> Connection<'_, E, S> {
             Snapshot::Metadata { .. } => &mut self.seen.metadata,
             Snapshot::Status(_) => &mut self.seen.status,
         };
-        let tx =
-            CanroverSnapshots::stage(&self.pool, &candidate, input.payload, received, |heads| {
+        let report =
+            alarms.map(|a| fleetiq_postgres::CanroverAlarmReport::new(a.boot, a.next, a.listed));
+        let tx = CanroverSnapshots::stage_with_alarms(
+            &self.pool,
+            &candidate,
+            input.payload,
+            received,
+            report,
+            |heads| {
                 let prior = Evidence::load(&profile, heads)?;
                 let advanced = *seen && !input.duplicate;
                 match snapshot {
@@ -336,9 +343,10 @@ impl<E: BootTurn, S> Connection<'_, E, S> {
                         advanced,
                     })),
                 }
-            })
-            .await
-            .map_err(authorization)?;
+            },
+        )
+        .await
+        .map_err(authorization)?;
         let proof = self
             .host
             .commit(candidate, Some(profile.did), tx)

@@ -119,7 +119,7 @@ impl<'a> CanroverSubscriber<'a> {
     }
 
     /// Serve one audited connection with the separately admitted
-    /// `application-records` guest. Accept device events and diagnostics
+    /// `application-records` guest. Accept events, device alarms and diagnostics
     /// alongside state and recovery. No application consumer need be running.
     /// # Errors
     /// Same retry, cancellation and authorization rules as [`Self::serve`].
@@ -335,7 +335,8 @@ where
     ) -> Result<(Committed, Option<Vec<u8>>), Failure> {
         let queued = input.topic.ends_with("/evt")
             || input.topic.ends_with("/recover")
-            || (self.records == Records::Application && input.topic.ends_with("/diag"));
+            || (self.records == Records::Application
+                && (input.topic.ends_with("/diag") || input.topic.ends_with("/alm")));
         if (!input.retained && !queued)
             || (input.retained && input.payload.is_empty() && self.stage_snapshot.is_some())
             || input.payload.len() > self.max_payload
