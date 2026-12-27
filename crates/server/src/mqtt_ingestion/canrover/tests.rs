@@ -170,6 +170,78 @@ async fn provision_package(pool: &PgPool, package: &str) -> (Mapping, BrokerPoli
     )
 }
 
+async fn application_connection<'a>(
+    pool: &PgPool,
+    host: &'a mut Commissioning,
+    mapping: &'a Mapping,
+    policy: &'a BrokerPolicy,
+) -> Connection<
+    'a,
+    EmptyTurn,
+    impl AsyncFnMut(&mut PgConnection, Delivery<'_>) -> Result<(), Failure>,
+> {
+    let mut live = connection(pool, host, mapping, policy);
+    live.records = Records::Application;
+    live.stage_snapshot = None;
+    live.subscribed(false).await.unwrap();
+    live
+}
+
+async fn seed_second(pool: &PgPool, channel: &RegisteredIdentityChannel) {
+    sqlx::raw_sql(indoc::indoc! { r"
+        INSERT INTO metadata.asset_type_definitions (
+            tenant_id,
+            type_id,
+            version,
+            display_name,
+            property_count)
+        VALUES (
+            'tenant-b',
+            'equipment',
+            1,
+            'Equipment',
+            0);
+
+        INSERT INTO metadata.assets (
+            tenant_id,
+            asset_id,
+            type_id,
+            type_version,
+            display_name)
+        VALUES (
+            'tenant-b',
+            'device-a',
+            'equipment',
+            1,
+            'Device');
+
+        INSERT INTO metadata.communication_devices (
+            tenant_id,
+            device_asset_id)
+        VALUES (
+            'tenant-b',
+            'device-a');
+
+        INSERT INTO metadata.asset_external_identifiers (
+            tenant_id,
+            asset_id,
+            identifier_kind,
+            authority,
+            identifier_value)
+        VALUES (
+            'tenant-b',
+            'device-a',
+            'canrover',
+            'lab',
+            'CR1-000017');
+    " })
+    .execute(pool)
+    .await
+    .unwrap();
+    let artifact = ProtocolArtifact::new(ARTIFACT.into()).unwrap();
+    crate::tcp_ingestion::register_guest(pool, channel, &artifact).await;
+}
+
 fn connection<'a>(
     pool: &PgPool,
     host: &'a mut Commissioning,
@@ -964,3 +1036,5 @@ mod state;
 mod application;
 
 mod alarms;
+
+mod sequences;

@@ -1,0 +1,38 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT ring AS \"ring!\",\n            sq AS \"sq!\"\n        FROM ingestion.canrover_loss_events\n        WHERE tenant_id = 'tenant-a'\n            AND device_asset_id = 'device-a'\n            AND org = 'demo'\n            AND did = 'CR1-000017'\n            AND event_key = 'data.lost'\n            AND severity = 2\n        ORDER BY evidence_id,\n            ring\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "ring!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_loss_events",
+            "name": "ring"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "sq!",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_loss_events",
+            "name": "sq"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      true,
+      true
+    ]
+  },
+  "hash": "0261b6a7741635654247a143d626014ba58feabee4722d85fa1e5cbf7f4380ce"
+}

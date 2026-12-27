@@ -205,3 +205,30 @@ transitions and no current alarm. Check cleanup of the role, database and lab.
 Follow the
 [commissioning procedure](../../../../docs/operations/protocol-route-commissioning.md#application-catch-up)
 before operating the synthetic profile. They provide no physical verdict.
+
+## Sequence loss after restore
+
+Use the [application outage](#application-outage) builds, pinned broker
+fixture and disposable loopback database. Include PostgreSQL 18.6
+`pg_dump` and `psql` on PATH. The drill creates a fresh database and
+restores a synthetic dump in memory into a second empty database. It
+also needs space for private copies of the subscriber and live worker
+under `TMPDIR`. Keep the credentials, dump and worker state private.
+
+```sh
+python3 -IBu harness/mqtt/sequences.py "${CARGO_TARGET_DIR:-target}/debug"
+```
+
+For each MQTT version, check the exact E1129 receipt before backup and
+the E1130 event and E1131 alarm receipts afterwards. Verify that only
+E1129 survives restore. Expect no loss after the first eligible status
+with oldest 1132, one inclusive E1130–1131 event after the next, and
+the same single event after subscriber restart. A final drop report
+exercises a temporary non-login reader with access to only the three
+inspection views. The drill rolls back that role. Require both cleanup
+messages and exit zero. The [subscriber tests](../../../../crates/server/src/mqtt_ingestion/canrover/tests/sequences.rs)
+also cover interleaved diagnostics, terminal quarantine, late records,
+unverifiable damage, growing and overlapping drops, early and delayed
+resets, fragmentation, tenant isolation and transaction failure. Follow the
+[commissioning guide](../../../../docs/operations/protocol-route-commissioning.md#sequence-reconciliation)
+for operating limits.

@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DROP TRIGGER suppress_t ON ingestion.canrover_sequence_checks",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "5aef518af6d2cc8aed3927420e76f7fa6baf02089bd9be060710ca3d53e110aa"
+}

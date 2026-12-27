@@ -88,6 +88,17 @@ impl BootRecord<'_> {
         self.content
     }
 
+    /// Return a validated queue report only for a device event, including
+    /// normal recovery. Never interpret stored or quarantined bytes as one.
+    #[must_use]
+    pub fn queue_report(&self) -> Option<crate::QueueReport> {
+        if self.content != EventContent::Application {
+            return None;
+        }
+        let map = Map::parse(self.stable.as_bytes())?;
+        crate::application::queue_report(&map)
+    }
+
     /// Encode this copy's receipt only after durable rejection or conflict.
     pub fn quarantined_receipt(&self) -> Vec<u8> {
         self.identity

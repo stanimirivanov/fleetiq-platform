@@ -307,9 +307,7 @@ impl<E: BootTurn, S> Connection<'_, E, S> {
             Snapshot::Metadata { .. } => &mut self.seen.metadata,
             Snapshot::Status(_) => &mut self.seen.status,
         };
-        let report = alarms.map(|a| {
-            fleetiq_postgres::CanroverAlarmReport::new(a.boot(), a.next_sequence(), a.entries())
-        });
+        let report = alarms.map(|a| project_status(self.records, &a));
         let tx = CanroverSnapshots::stage_with_alarms(
             &self.pool,
             &candidate,
@@ -355,5 +353,27 @@ impl<E: BootTurn, S> Connection<'_, E, S> {
             .map_err(authorization)?;
         *seen = true;
         Ok((proof, None))
+    }
+}
+
+fn project_status<'a>(
+    records: super::Records,
+    snapshot: &fleetiq_canrover::AlarmSnapshot<'a>,
+) -> fleetiq_postgres::CanroverAlarmReport<'a> {
+    let report = fleetiq_postgres::CanroverAlarmReport::new(
+        snapshot.boot(),
+        snapshot.next_sequence(),
+        snapshot.entries(),
+    );
+    let window = |q: fleetiq_canrover::QueueWindow| fleetiq_postgres::CanroverWindow {
+        oldest: q.oldest,
+        next: q.next,
+        drops: q.drops,
+    };
+    match records {
+        super::Records::Boot => report,
+        super::Records::Application => {
+            report.with_queues(window(snapshot.events()), window(snapshot.telemetry()))
+        }
     }
 }

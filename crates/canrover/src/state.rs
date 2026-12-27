@@ -51,14 +51,14 @@ pub struct Status {
     /// Presence of the queue.stuck reason.
     stuck: bool,
     published: Option<u64>,
-    event_next: Option<u32>,
+    queues: Option<Queues>,
 }
 
 /// A complete non-Will status set. Keys name device conditions only.
 #[derive(Eq, PartialEq)]
 pub struct AlarmSnapshot<'a> {
     boot: NonZeroU32,
-    next: u32,
+    queues: Queues,
     listed: std::collections::BTreeMap<u32, (&'a str, Option<u8>)>,
 }
 
@@ -78,7 +78,19 @@ impl<'a> AlarmSnapshot<'a> {
     /// First sequence outside this snapshot.
     #[must_use]
     pub const fn next_sequence(&self) -> u32 {
-        self.next
+        self.queues.events.next
+    }
+
+    /// Full E window, shared by events and device alarms.
+    #[must_use]
+    pub const fn events(&self) -> QueueWindow {
+        self.queues.events
+    }
+
+    /// Full T window, shared by telemetry and diagnostics.
+    #[must_use]
+    pub const fn telemetry(&self) -> QueueWindow {
+        self.queues.telemetry
     }
 
     /// Unique activation sequences with the reported key and optional bus.
@@ -249,7 +261,7 @@ fn status<'a>(map: &Map<'a>, boot: NonZeroU32) -> Option<(Snapshot, Option<Alarm
     }
     Some((
         Snapshot::Status(Status {
-            event_next: alarms.as_ref().map(|a| a.next),
+            queues: alarms.as_ref().map(|a| a.queues),
             published: map.unsigned("tp"),
             boot,
             connection,
@@ -267,20 +279,8 @@ fn queues_and_alarms<'a>(map: &Map<'a>, boot: NonZeroU32) -> Option<AlarmSnapsho
     if optional_number(&q, "pct").ok()?.is_some_and(|n| n > 100) {
         return None;
     }
-    let queue_next = |ring| {
-        let positions = array(q.get(ring)?)?;
-        if !matches!(positions.len(), 2 | 4) {
-            return None;
-        }
-        for item in &positions {
-            number(item)?;
-        }
-        let next = number(positions.get(1)?)?;
-        // Never close device alarms from an impossible E window.
-        (ring != "e" || number(positions.first()?)? <= next).then_some(next)
-    };
-    queue_next("t")?;
-    let next = queue_next("e")?;
+    let telemetry = queue(q.get("t")?)?;
+    let events = queue(q.get("e")?)?;
     let mut listed = std::collections::BTreeMap::new();
     for alarm in array(map.get("alm")?)? {
         let fields = array(alarm)?;
@@ -296,11 +296,83 @@ fn queues_and_alarms<'a>(map: &Map<'a>, boot: NonZeroU32) -> Option<AlarmSnapsho
         check_alarm(key, bus, None)?;
         let bus = bus.map(u8::try_from).transpose().ok()?;
         let id = number(aid)?;
-        if text(source)? != "dev" || id >= next || listed.insert(id, (key, bus)).is_some() {
+        if text(source)? != "dev" || id >= events.next || listed.insert(id, (key, bus)).is_some() {
             return None;
         }
     }
-    Some(AlarmSnapshot { boot, next, listed })
+    Some(AlarmSnapshot {
+        boot,
+        queues: Queues { events, telemetry },
+        listed,
+    })
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct Queues {
+    events: QueueWindow,
+    telemetry: QueueWindow,
+}
+
+impl Queues {
+    fn advances(self, old: Self) -> bool {
+        // Keep the existing E ordering for alarm resynchronization.
+        // A T-only change cannot revive a lower E boundary.
+        self.events.next > old.events.next
+            || (self.events.next == old.events.next
+                && self.telemetry.next >= old.telemetry.next
+                && self.events.oldest >= old.events.oldest
+                && self.telemetry.oldest >= old.telemetry.oldest
+                && (self.telemetry.next > old.telemetry.next
+                    || self.events.advances(old.events)
+                    || self.telemetry.advances(old.telemetry)))
+    }
+}
+
+/// A ring's outstanding window and inclusive open drop range.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct QueueWindow {
+    /// Oldest sequence without a receipt, or next when empty.
+    pub oldest: u32,
+    /// First sequence not yet assigned.
+    pub next: u32,
+    /// Overwrites, skips and failed writes may span received positions.
+    pub drops: Option<(u32, u32)>,
+}
+
+impl QueueWindow {
+    fn advances(self, old: Self) -> bool {
+        self.oldest > old.oldest
+            || match (self.drops, old.drops) {
+                (Some(_), None) => true,
+                (Some((start, end)), Some((old_start, old_end))) => {
+                    start <= old_start && end >= old_end && (start, end) != (old_start, old_end)
+                }
+                _ => false,
+            }
+    }
+}
+
+fn queue(bytes: &[u8]) -> Option<QueueWindow> {
+    let positions = array(bytes)?;
+    let [oldest, next, rest @ ..] = positions.as_slice() else {
+        return None;
+    };
+    let oldest = number(oldest)?;
+    let next = number(next)?;
+    let drops = match rest {
+        [] => None,
+        [start, end] => {
+            let (start, end) = (number(start)?, number(end)?);
+            (start <= end && end < next).then_some(())?;
+            Some((start, end))
+        }
+        _ => return None,
+    };
+    (oldest <= next).then_some(QueueWindow {
+        oldest,
+        next,
+        drops,
+    })
 }
 
 fn optional_number(map: &Map<'_>, name: &str) -> Result<Option<u32>, ()> {
@@ -347,7 +419,7 @@ impl Status {
     /// FMS 4.5.3 and 4.9.5. A terminal report closes its connection.
     /// Within one uptime second prefer a comparable publication
     /// timestamp. Otherwise use the ordered broker stream for advancing
-    /// E or distinct changes to mode, queue alert or heartbeat period.
+    /// queues or distinct changes to mode, queue alert or heartbeat period.
     #[must_use]
     pub fn supersedes(self, old: Self) -> bool {
         let connection = (self.boot, self.connection);
@@ -376,9 +448,9 @@ impl Status {
                 {
                     return new > prior;
                 }
-                // In one uptime second, an advancing E frontier also
-                // orders resynchronizations without a publication clock.
-                self.event_next > old.event_next
+                self.queues
+                    .zip(old.queues)
+                    .is_some_and(|(new, prior)| new.advances(prior))
                     || (self.mode, self.stuck, self.heartbeat)
                         != (old.mode, old.stuck, old.heartbeat)
             }

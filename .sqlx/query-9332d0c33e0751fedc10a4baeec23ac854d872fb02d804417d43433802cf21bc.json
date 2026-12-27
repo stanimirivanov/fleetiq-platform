@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM ingestion.canrover_sequence_checks",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "9332d0c33e0751fedc10a4baeec23ac854d872fb02d804417d43433802cf21bc"
+}

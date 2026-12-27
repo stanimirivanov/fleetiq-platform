@@ -210,8 +210,11 @@ alerts independently of subscriber connectivity. The opt-in
 accepts events, device alarms and diagnostics while the tenant worker is
 offline. The worker later commits each projection and its progress
 together. [Device alarm reconciliation](../operations/protocol-route-commissioning.md#device-alarm-reconciliation)
-preserves history across status changes and reboots. Equipment alarms,
-catalogue decoding and clock correction remain separate.
+preserves history across status changes and reboots.
+[Sequence reconciliation](../operations/protocol-route-commissioning.md#sequence-reconciliation)
+records bounded loss intervals after two eligible reports, independent
+of consumer progress. Equipment alarms, telemetry acceptance, external
+loss delivery, catalogue decoding and clock correction remain separate.
 
 ## WebAssembly protocol components
 

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO ingestion.canrover_events\n            SELECT (jsonb_populate_record(e, $1)).*\n            FROM ingestion.canrover_events e\n            WHERE tenant_id = 'tenant-a'\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "32b5459dbcaf98350a6d8673d788858251d47fc21d047747a64e72845d7d3074"
+}

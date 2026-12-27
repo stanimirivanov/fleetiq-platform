@@ -53,23 +53,6 @@ async fn pinned_activation_and_recovery_share_one_durable_handoff(pool: PgPool) 
 
 const CLEAR: &[u8] = b"\xadab\x19\x01\x9cakkcan.bus_offam\x19\x04\x00bbyfdevicebmtcalmbpv\x82\x01\x00bsq\x19\x04lbstgclearedbtq\xa1csrcdnonecaid\x19\x04kcbus\x00csev\x03csrccdev";
 
-async fn application_connection<'a>(
-    pool: &PgPool,
-    host: &'a mut Commissioning,
-    mapping: &'a Mapping,
-    policy: &'a BrokerPolicy,
-) -> Connection<
-    'a,
-    EmptyTurn,
-    impl AsyncFnMut(&mut PgConnection, Delivery<'_>) -> Result<(), Failure>,
-> {
-    let mut live = connection(pool, host, mapping, policy);
-    live.records = Records::Application;
-    live.stage_snapshot = None;
-    live.subscribed(false).await.unwrap();
-    live
-}
-
 async fn restart(pool: &PgPool) -> CanroverConsumer {
     CanroverConsumer::open(
         (*pool.connect_options()).clone(),
