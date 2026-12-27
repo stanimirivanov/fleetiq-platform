@@ -1,5 +1,5 @@
 //! Only the live delivery owns its admission, commit and receipt decision.
-use super::{BootTurn, Committed, Connection, Delivery, Failure, Rejected, authorization};
+use super::{BootTurn, Committed, Connection, Delivery, Failure, Records, Rejected, authorization};
 use fleetiq_canrover::{
     BootEvent, BootEvidence, BootProfile, BootRecord, Damage as WireDamage, EventContent,
     QueueRing, StableBytes,
@@ -18,9 +18,13 @@ fn original_ring(ring: QueueRing) -> Ring {
     }
 }
 
-fn disposition(content: EventContent) -> Option<RecordDisposition> {
+fn disposition(scope: Records, content: EventContent) -> Option<RecordDisposition> {
     let failure = match content {
-        EventContent::Boot => return Some(RecordDisposition::Accepted),
+        EventContent::Application | EventContent::InvalidApplication if scope == Records::Boot => {
+            return None;
+        }
+        EventContent::Boot | EventContent::Application => return Some(RecordDisposition::Accepted),
+        EventContent::InvalidApplication => PermanentFailure::InvalidApplication,
         EventContent::Other => return None,
         EventContent::Stored => PermanentFailure::Stored,
         EventContent::Unreadable => PermanentFailure::Unreadable,
@@ -56,7 +60,8 @@ impl<E: BootTurn, S> Connection<'_, E, S> {
         let original;
         let accepted = match (&evidence, turn) {
             (BootEvidence::Identified(record), result)
-                if record.content() == EventContent::Boot =>
+                if disposition(self.records, record.content())
+                    == Some(RecordDisposition::Accepted) =>
             {
                 let (request, response) = result.ok_or(Rejected)?;
                 original = request;
@@ -178,7 +183,7 @@ impl<E: BootTurn, S> Connection<'_, E, S> {
             history: event.history(),
             stable: event.stable().as_bytes(),
         };
-        let proposed = disposition(event.content());
+        let proposed = disposition(self.records, event.content());
         if proposed == Some(RecordDisposition::Accepted) && accepted.is_none() {
             return Err(Rejected);
         }
@@ -199,7 +204,7 @@ impl<E: BootTurn, S> Connection<'_, E, S> {
                     {
                         return None;
                     }
-                    disposition(first.content())
+                    disposition(self.records, first.content())
                 },
             )
             .await

@@ -43,6 +43,10 @@ pub enum BootEvidence<'a> {
 pub enum EventContent {
     /// A valid boot still requires guest success.
     Boot,
+    /// Other validated event or diagnostic. Requires the extended guest.
+    Application,
+    /// Permanent failure in an event or diagnostic outside the boot subset.
+    InvalidApplication,
     /// Permanent failure independent of replaceable publication fields.
     InvalidBoot,
     /// Original queue bytes. Only quarantine is permitted.
@@ -96,16 +100,19 @@ impl BootProfile<'_> {
     /// Rejects uncommissioned topics and excessive input. Interpret the event
     /// kind only after establishing a complete, compatible v1 identity.
     pub fn evidence(&self, topic: &str, payload: &[u8]) -> Result<BootEvidence<'_>, Rejection> {
-        if !self.matches_topic(topic) {
-            return Err(Mismatch);
-        }
+        let (kind, ring) = match self.suffix(topic) {
+            Some("evt") => ("evt", Some(QueueRing::Event)),
+            Some("diag") => ("diag", Some(QueueRing::Telemetry)),
+            Some("recover") => ("recover", None),
+            _ => return Err(Mismatch),
+        };
         if !(512..=MAX_BYTES).contains(&self.max_payload) || payload.len() > self.max_payload {
             return Err(Format);
         }
         let Some(map) = Map::parse(payload) else {
             return Ok(BootEvidence::Damaged {
                 reason: Damage::Malformed,
-                ring: topic.ends_with("/evt").then_some(QueueRing::Event),
+                ring,
                 boot: None,
                 sequence: None,
                 stable: None,
@@ -113,14 +120,14 @@ impl BootProfile<'_> {
         };
         let boot = map.number("b").and_then(NonZeroU32::new);
         let sequence = map.number("sq");
-        if topic.ends_with("/recover") {
+        let Some(ring) = ring else {
             return Ok(self.recovery(&map, payload.len(), boot, sequence));
-        }
+        };
         // Preserve admitted damage before interpreting version-specific kinds.
         let damaged = |reason| {
             Ok(BootEvidence::Damaged {
                 reason,
-                ring: Some(QueueRing::Event),
+                ring: Some(ring),
                 boot,
                 sequence,
                 stable: Some(StableBytes::from_map(&map)?),
@@ -132,11 +139,16 @@ impl BootProfile<'_> {
         let (Some(boot), Some(sequence)) = (boot, sequence) else {
             return damaged(Damage::Identity);
         };
-        if map.text("mt") != Some("evt")
-            || map.text("src") != Some("dev")
-            || [("org", self.org), ("did", self.did), ("ring", "e")]
-                .iter()
-                .any(|&(key, expected)| map.get(key).is_some() && map.text(key) != Some(expected))
+        let identity = EventIdentity {
+            org: self.org,
+            did: self.did,
+            ring,
+            boot,
+            sequence,
+        };
+        if map.text("mt") != Some(kind)
+            || !identity.matches_claims(&map)
+            || (kind == "evt" && !event_source(&map))
         {
             return damaged(Damage::Identity);
         }
@@ -146,13 +158,7 @@ impl BootProfile<'_> {
             return damaged(Damage::Publication);
         }
         Ok(BootEvidence::Identified(BootRecord {
-            identity: EventIdentity {
-                org: self.org,
-                did: self.did,
-                ring: QueueRing::Event,
-                boot,
-                sequence,
-            },
+            identity,
             stable: StableBytes::from_map(&map)?,
             history: map.get("h") == Some(&[0xf5]),
             content: event_content(&map),
@@ -160,12 +166,26 @@ impl BootProfile<'_> {
     }
 }
 
+fn event_source(map: &Map<'_>) -> bool {
+    map.text("src").is_some_and(|slot| {
+        crate::state::slot(slot).is_some()
+            && match map.text("k") {
+                None | Some("device.boot") => slot == "dev",
+                Some(key) => !key.starts_with("data."),
+            }
+    })
+}
+
 fn event_content(map: &Map<'_>) -> EventContent {
-    if map.text("k").is_some_and(|kind| kind != "device.boot") {
-        EventContent::Other
-    } else if boot::validate(map).is_some() {
-        EventContent::Boot
+    if map.text("mt") == Some("evt") && map.text("k").is_none_or(|key| key == "device.boot") {
+        if boot::validate(map).is_some() {
+            EventContent::Boot
+        } else {
+            EventContent::InvalidBoot
+        }
+    } else if crate::application::validate(map).is_some() {
+        EventContent::Application
     } else {
-        EventContent::InvalidBoot
+        EventContent::InvalidApplication
     }
 }

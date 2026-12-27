@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT message_id\n        FROM ingestion.canrover_application_progress\n        WHERE tenant_id = 'tenant-a'\n        ORDER BY available_at,\n            message_id\n        FOR UPDATE\n        LIMIT 3\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "message_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_application_progress",
+            "name": "message_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "d991afb6d09dcccb8232d1096e35bd26805b3b795fbdf1458d5ddc6020fd86d0"
+}

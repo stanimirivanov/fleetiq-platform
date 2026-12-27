@@ -91,14 +91,14 @@ pub(super) fn validate(map: &Map<'_>) -> Option<Snapshot> {
         "status" => status(map, boot).map(Snapshot::Status),
         "meta" => Some(Snapshot::Metadata {
             boot,
-            published: map.timestamp("tp"),
+            published: map.unsigned("tp"),
             lists: metadata::lists(map)?,
         }),
         _ => None,
     }
 }
 
-fn key(value: &str) -> Option<()> {
+pub(super) fn key(value: &str) -> Option<()> {
     (value.len() <= 64
         && value.as_bytes().first()?.is_ascii_lowercase()
         && value.split('.').all(|part| {
@@ -110,7 +110,7 @@ fn key(value: &str) -> Option<()> {
     .then_some(())
 }
 
-fn slot(value: &str) -> Option<()> {
+pub(super) fn slot(value: &str) -> Option<()> {
     matches!(value.as_bytes(), b"dev" | [b'a', b'1'..=b'9']).then_some(())
 }
 
@@ -159,7 +159,7 @@ fn status(map: &Map<'_>, boot: NonZeroU32) -> Option<Status> {
         return None;
     }
     Some(Status {
-        published: map.timestamp("tp"),
+        published: map.unsigned("tp"),
         boot,
         connection,
         report,

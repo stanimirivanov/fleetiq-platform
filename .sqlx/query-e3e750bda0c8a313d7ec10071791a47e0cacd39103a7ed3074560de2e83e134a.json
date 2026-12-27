@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT generation\n            FROM ingestion.canrover_application_progress\n            WHERE tenant_id = $1\n                AND message_id = $2\n                AND generation = $3\n                AND available_at > ingestion.canrover_lease_time ()\n            FOR UPDATE\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "generation",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_application_progress",
+            "name": "generation"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "e3e750bda0c8a313d7ec10071791a47e0cacd39103a7ed3074560de2e83e134a"
+}

@@ -686,3 +686,71 @@ fn isolated_state_rejects_malformed_lists_clocks_and_queue_reports() {
         assert!(output.stdout.is_empty() && output.stderr.is_empty());
     }
 }
+
+#[test]
+fn application_guest_checks_diagnostics_and_future_events_without_effects() {
+    // Separate output so parallel tests never substitute the boot-only guest.
+    let artifact = super::build_profile(
+        "fleetiq-canrover",
+        "fleetiq_canrover.wasm",
+        "target/application-guest",
+        &["--features", "application-records"],
+    );
+    let admitted = run_released_worker(
+        Command::new(ADMISSION_BINARY).arg("identity-v1"),
+        artifact.clone(),
+    );
+    assert_eq!(admitted.status.code(), Some(0));
+    let examples = vectors();
+    let diag = examples["records"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["name"] == "T5-diagnostics")
+        .unwrap();
+    let frame = hex(&diag["publish_cbor_hex"]);
+    let event = replace(
+        &hex(&boot_vector()["publish_cbor_hex"]),
+        b"device.boot",
+        b"device.fail",
+    );
+    let report = b"\xaaab\x19\x01\x9cad\xa5bto\x09dfrom\x07drecs\x02dringaeestuck\x01akmqueue.droppedam\x19\x03\xe8bmtcevtbpv\x82\x01\x00bsq\x19\x04ibtq\xa1csrcdnonecsev\x02csrccdev";
+    for bytes in [
+        &frame,
+        &hex(&diag["digest_input_hex"]),
+        &event,
+        &report.to_vec(),
+    ] {
+        let request = request(&artifact, bytes);
+        assert_eq!(
+            live(&request),
+            json!({"execution":request.execution,"turn":{"consumed":bytes.len(),"identity":null,"state":[],"outputs":[],"replies":[]}})
+        );
+    }
+    for bytes in [
+        replace(&frame, b"ddrop\x00", b"ddrop\x20"),
+        replace(&frame, b"ddrop\x00", b"dquar\xf5"),
+        replace(&frame, b"bup", b"buz"),
+        replace(&frame, b"gnss", b"none"),
+        replace(&event, b"device.fail", b"device..bad"),
+        replace(&event, b"kdevice.fail", b"kdata.future"),
+        replace(report, b"dringae", b"dringax"),
+        replace(report, b"estuck\x01", b"estuck\x03"),
+        replace(report, b"dfrom\x07", b"dfrom\x0a"),
+        replace(report, b"drecs\x02", b"drecs\x00"),
+        replace(&event, b"csev\x00", b"csev\x05"),
+        replace(&event, b"cdev", b"ba0"),
+        replace(
+            &hex(&boot_vector()["publish_cbor_hex"]),
+            b"csev\x00",
+            b"csev\x01",
+        ),
+    ] {
+        let denied = run_released_worker(
+            &mut Command::new(LIVE_BINARY),
+            serde_json::to_vec(&request(&artifact, &bytes)).unwrap(),
+        );
+        assert_eq!(denied.status.code(), Some(2));
+        assert!(denied.stdout.is_empty() && denied.stderr.is_empty());
+    }
+}

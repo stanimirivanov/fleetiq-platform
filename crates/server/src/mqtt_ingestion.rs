@@ -1,7 +1,8 @@
 //! Explicit single-gateway composition. The historical worker has no broker handle.
 mod canrover;
 pub use canrover::{
-    CanroverDeviceState, CanroverMetadata, CanroverStateReader, CanroverSubscriber, DeviceEvidence,
+    CanroverConsumer, CanroverDeviceState, CanroverMetadata, CanroverStateReader,
+    CanroverSubscriber, DeviceEvidence,
 };
 mod config;
 

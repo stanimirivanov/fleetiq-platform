@@ -91,7 +91,7 @@ topic, unchanged request and complete bounded response. Keep tenant and
 device asset scope alongside the result. Reauthorize at commit and before
 every live effect. No durable acceptance or receipt follows from this test.
 
-- The guest accepts only major 1 `evt` / `device.boot` from `dev` at
+- For events the default guest accepts only major 1 `evt` / `device.boot` from `dev` at
   severity zero. The 32-bit boot starts at one and the unsigned 32-bit
   sequence may start at zero. A detail map,
   when present, must contain reset cause, nonempty firmware text and an
@@ -129,3 +129,59 @@ express boot-relative time and clock quality. Review a separate lossless
 evidence model before [catalogue decoding](https://github.com/stanimirivanov/fleetiq-platform/issues/764).
 Do not synthesize signals or tunnel evidence through state or replies.
 See [ADR 0171](../../../../docs/adr/0171-validate-canrover-boot-evidence.md).
+
+## Application outage
+
+Run the following on Linux with the pinned tools, migrated disposable
+PostgreSQL and synthetic fixtures only.
+
+```sh
+cargo test --locked -p fleetiq-protocol-wasm --test process_output canrover
+cargo nextest run --locked --profile ci -p fleetiq-server --lib mqtt_ingestion::canrover
+```
+
+The [worker test](../../../../crates/protocol-wasm/tests/process_output/canrover.rs)
+builds and admits a separate `application-records` guest. Check intact
+T5 diagnostics, a new event key, malformed inputs and no guest effects.
+Keep the original guest's boot-only rejection checks.
+
+The [callback suite](../../../../crates/server/src/mqtt_ingestion/canrover/tests/application.rs)
+controls worker outcomes and uses real database transactions. Expect six
+eligible receipts while the application is offline and four durable inputs.
+Compare the restarted consumer with E1, a recovered T record using the same
+boot and sequence, a synthetic equipment-slot event and T5. Check the first
+arrival, original times, independent drop and quarantine counts and missing
+versus zero. Suppress progress after the business insert, reclaim an expired
+lease and suspend the tenant. Expect no partial effects or stale completion.
+A later journal retry still earns its receipt and creates no new work.
+
+Also race a blocked claim and cross a database deadline inside an insert.
+Check that only unlocked work completes, the expired effect rolls back and
+the next owner can finish once. Malformed final drop reports must receive
+quarantine on ordinary and normal recovery paths. Equipment events with
+missing keys and normaliser-only events cannot reserve a device key.
+
+Use the [application drill](../../../../harness/mqtt/application.py) for the
+joint check. Follow the [MQTT laboratory prerequisites](../../../../harness/mqtt/README.md)
+with a disposable loopback PostgreSQL cluster that allows creating databases
+and roles. Set `FLEETIQ_DEPLOY` to the checkout containing the pinned lab
+fixture. Keep the two guest builds in separate target directories.
+
+```sh
+cargo build --locked -p fleetiq-canrover --target wasm32-unknown-unknown --release --target-dir target/application-guest --features application-records
+cargo build --locked -p fleetiq-protocol-wasm -p fleetiq-server --bins
+cargo build --locked -p fleetiq-protocol-wasm --example componentize
+cargo build --locked -p fleetiq-server --example boot_subscriber --example application_consumer
+python3 -IBu harness/mqtt/application.py "${CARGO_TARGET_DIR:-target}/debug"
+```
+
+For both MQTT 3.1.1 and 5.0 expect five accepted receipts with four pending
+inputs and no running application. Check the original and duplicate boot,
+two diagnostics and the unknown event. After broker and subscriber shutdown,
+run a separate process twice under the temporary handoff role. Verify its
+private table access is denied and the four results still match the source
+list after the second start. Check cleanup of the role, database and lab.
+
+Follow the
+[commissioning procedure](../../../../docs/operations/protocol-route-commissioning.md#application-catch-up)
+before operating the synthetic profile. They provide no physical verdict.

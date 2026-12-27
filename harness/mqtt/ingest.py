@@ -263,9 +263,9 @@ def no_receipt(client):
     require(read(client) == (0xd0, b""), "unexpected receipt before PINGRESP")
 
 
-def component(lab, binaries, *, canrover=False):
+def component(lab, binaries, *, canrover=False, guest_dir="target/mqtt-guest"):
     name = "fleetiq_canrover.wasm" if canrover else "fleetiq_mqtt_gateway.wasm"
-    module = Path("target/mqtt-guest/wasm32-unknown-unknown/release") / name
+    module = Path(guest_dir) / "wasm32-unknown-unknown/release" / name
     path = lab / name
     run_quiet("componentize", [binaries / "examples/componentize", module, path],
               env={}, stdout=subprocess.PIPE, timeout=30)

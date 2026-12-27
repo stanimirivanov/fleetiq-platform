@@ -60,6 +60,7 @@
   {"path": "scripts/openapi/tool.mjs", "kind": "script", "target": "", "owner": "fleetiq-platform", "class": "harness", "purpose": "OpenAPI contract tooling for tool.", "disposition": "retain"},
   {"path": "scripts/openapi/traversal.mjs", "kind": "script", "target": "", "owner": "fleetiq-platform", "class": "harness", "purpose": "OpenAPI contract tooling for traversal.", "disposition": "retain"}
 ],"registrations":[
+  {"path": "harness/mqtt/application.py", "kind": "script", "target": "", "owner": "fleetiq-platform", "class": "harness", "purpose": "Verify offline CANRover receipts and restricted application catch-up after broker shutdown on both MQTT versions.", "disposition": "retain", "sensor": "tests"},
   {"path": "harness/mqtt/boot.py", "kind": "script", "target": "", "owner": "fleetiq-platform", "class": "harness", "purpose": "Verify a real CANRover sender across receipt loss, restart and committed boot confirmation on both MQTT versions.", "disposition": "retain", "sensor": "tests"},
   {"path": "harness/mqtt/canrover.py", "kind": "script", "target": "", "owner": "fleetiq-platform", "class": "harness", "purpose": "Verify the pinned CANRover v1 publications, recovery envelopes and receipts against independent CBOR vectors.", "disposition": "retain", "sensor": "tests"},
   {"path": "harness/mqtt/fms.py", "kind": "script", "target": "", "owner": "fleetiq-platform", "class": "harness", "purpose": "Qualify CANRover subscriptions, manual settlement and receipt ordering on the isolated broker.", "disposition": "retain", "sensor": "tests"},

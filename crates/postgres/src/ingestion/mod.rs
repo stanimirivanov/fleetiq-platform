@@ -1,6 +1,8 @@
 //! PostgreSQL adapters for the ingestion capability.
 
 mod accepted_message_log;
+mod canrover_application;
+pub use canrover_application::{CanroverClaim, CanroverEffect, CanroverInput, CanroverResult};
 mod canrover_boot;
 mod canrover_quarantine;
 mod canrover_state;

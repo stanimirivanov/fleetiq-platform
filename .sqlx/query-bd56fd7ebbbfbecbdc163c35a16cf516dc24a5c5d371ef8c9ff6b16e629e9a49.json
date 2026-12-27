@@ -1,0 +1,182 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT i.ring AS \"ring!\",\n            i.boot AS \"boot!\",\n            i.ring_sequence AS \"ring_sequence!\",\n            i.received_at_ms AS \"received_at_ms!\",\n            i.topic AS \"topic!\",\n            r.clock_source,\n            r.source_ms,\n            r.clock_age_seconds,\n            r.event_key,\n            r.source_slot,\n            r.severity,\n            r.uptime_seconds,\n            r.dropped,\n            r.quarantined\n        FROM ingestion.canrover_application_results r\n            JOIN ingestion.canrover_application_inputs i USING (tenant_id, message_id)\n            JOIN ingestion.canrover_application_progress p USING (tenant_id, message_id, generation)\n        WHERE r.tenant_id = 'tenant-a'\n            AND i.device_asset_id = 'device-a'\n            AND i.org = 'demo'\n            AND i.did = 'CR1-000017'\n            AND p.available_at IS NULL\n        ORDER BY i.received_at_ms\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "ring!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_application_inputs",
+            "name": "ring"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "boot!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_application_inputs",
+            "name": "boot"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "ring_sequence!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_application_inputs",
+            "name": "ring_sequence"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "received_at_ms!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_application_inputs",
+            "name": "received_at_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "topic!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_application_inputs",
+            "name": "topic"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "clock_source",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_application_results",
+            "name": "clock_source"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "source_ms",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_application_results",
+            "name": "source_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "clock_age_seconds",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_application_results",
+            "name": "clock_age_seconds"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "event_key",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_application_results",
+            "name": "event_key"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "source_slot",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_application_results",
+            "name": "source_slot"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "severity",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_application_results",
+            "name": "severity"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "uptime_seconds",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_application_results",
+            "name": "uptime_seconds"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "dropped",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_application_results",
+            "name": "dropped"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "quarantined",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_application_results",
+            "name": "quarantined"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "bd56fd7ebbbfbecbdc163c35a16cf516dc24a5c5d371ef8c9ff6b16e629e9a49"
+}

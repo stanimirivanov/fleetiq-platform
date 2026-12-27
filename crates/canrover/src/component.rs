@@ -37,6 +37,9 @@ impl Guest for Package {
         if matches!(map.text("mt"), Some("meta" | "status")) {
             crate::state::validate(&map).ok_or(INVALID)?;
         } else {
+            #[cfg(feature = "application-records")]
+            crate::application::validate(&map).ok_or(INVALID)?;
+            #[cfg(not(feature = "application-records"))]
             crate::boot::validate(&map).ok_or(INVALID)?;
         }
         Ok(FrameProcessingOutput {

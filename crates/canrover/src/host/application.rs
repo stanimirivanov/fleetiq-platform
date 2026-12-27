@@ -1,0 +1,92 @@
+//! Read only the original, already admitted handoff. No transport authority.
+use super::{Map, QueueRing, Rejection, Rejection::Format};
+
+/// Projection of one stable event or diagnostic. Original details and all
+/// compatible minor extensions remain attached to its immutable message.
+pub struct ApplicationRecord<'a> {
+    /// Acquisition time in milliseconds since boot or UTC Unix epoch.
+    pub source_ms: i64,
+    /// Device clock at acquisition. `none` denotes boot-relative time.
+    pub clock: &'a str,
+    /// Age of the last synchronization in seconds when UTC was available.
+    pub age: Option<u32>,
+    /// Generic event or diagnostic evidence.
+    pub kind: ApplicationKind<'a>,
+}
+
+/// Application-visible fields. A missing diagnostic count is distinct from zero.
+pub enum ApplicationKind<'a> {
+    /// Every event retains its original key, including unknown minor additions.
+    Event {
+        /// Registered or future device event key.
+        key: &'a str,
+        /// Reporting device or equipment slot.
+        slot: &'a str,
+        /// Device severity code.
+        severity: u8,
+    },
+    /// Cumulative counters since the creating boot.
+    Diagnostic {
+        /// Device uptime in seconds.
+        uptime: u32,
+        /// Records actually dropped.
+        dropped: Option<u64>,
+        /// Records released after quarantine.
+        quarantined: Option<u64>,
+    },
+}
+
+impl<'a> ApplicationRecord<'a> {
+    /// Check a durable application input against its original identity.
+    /// No new acceptance, protocol execution or time resolution occurs.
+    /// # Errors
+    /// Denies inconsistent, malformed or unsupported evidence.
+    pub fn read(
+        stable: &'a [u8],
+        org: &str,
+        did: &str,
+        ring: QueueRing,
+        boot: u32,
+        sequence: u32,
+    ) -> Result<Self, Rejection> {
+        let map = Map::parse(stable).ok_or(Format)?;
+        crate::application::validate(&map).ok_or(Format)?;
+        if map.get("h").is_some()
+            || map.get("tp").is_some()
+            || map.number("b") != Some(boot)
+            || map.number("sq") != Some(sequence)
+            || map.text("org").is_some_and(|value| value != org)
+            || map.text("did").is_some_and(|value| value != did)
+        {
+            return Err(Rejection::Mismatch);
+        }
+        let quality = Map::parse(map.get("tq").ok_or(Format)?).ok_or(Format)?;
+        let kind = match (ring, map.text("mt")) {
+            (QueueRing::Event, Some("evt")) => ApplicationKind::Event {
+                key: map.text("k").ok_or(Format)?,
+                slot: map.text("src").ok_or(Format)?,
+                severity: u8::try_from(map.number("sev").ok_or(Format)?).map_err(|_| Format)?,
+            },
+            (QueueRing::Telemetry, Some("diag")) => {
+                let queue = map.get("q").and_then(Map::parse);
+                ApplicationKind::Diagnostic {
+                    uptime: map.number("up").ok_or(Format)?,
+                    dropped: queue.as_ref().and_then(|q| q.unsigned("drop")),
+                    quarantined: queue.as_ref().and_then(|q| q.unsigned("quar")),
+                }
+            }
+            _ => return Err(Rejection::Mismatch),
+        };
+        Ok(Self {
+            source_ms: i64::try_from(
+                map.unsigned("m")
+                    .or_else(|| map.unsigned("t"))
+                    .ok_or(Format)?,
+            )
+            .map_err(|_| Format)?,
+            clock: quality.text("src").ok_or(Format)?,
+            age: quality.number("age"),
+            kind,
+        })
+    }
+}

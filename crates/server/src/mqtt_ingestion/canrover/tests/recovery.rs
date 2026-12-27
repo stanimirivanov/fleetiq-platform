@@ -83,7 +83,7 @@ async fn lost_stored_receipt_restarts_with_one_outcome_and_exact_evidence(pool: 
 }
 
 // E1 identity, with a fresh digest even when testing contradictory content.
-fn wrap(raw: &[u8], stored: bool) -> Vec<u8> {
+pub(super) fn wrap(raw: &[u8], stored: bool) -> Vec<u8> {
     use sha2::{Digest, Sha256};
     let mut bytes = hex("a7616219019c626d74677265636f76657262707682010062737119046963726177");
     match raw.len() {

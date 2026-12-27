@@ -612,6 +612,12 @@ async fn upgrade_keeps_a_previous_boot_as_the_only_winner(pool: PgPool) {
         receipt.unwrap(),
         quarantine_ack("6c734884d433e64c1cf573cca14331e0")
     );
+    let app = CanroverConsumer {
+        pool: pool.clone(),
+        tenant: TenantId::new("tenant-a").unwrap(),
+    };
+    assert!(app.consume_one().await.unwrap());
+    assert!(!app.consume_one().await.unwrap());
     assert_winner(&pool, &frame).await;
 }
 

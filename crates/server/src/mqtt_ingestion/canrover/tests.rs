@@ -198,6 +198,7 @@ fn with_worker<'a, S, E>(
     execution: &'a E,
 ) -> Connection<'a, E, S> {
     Connection {
+        records: Records::Boot,
         stage_snapshot: Some(stage_snapshot),
         seen: super::state::Seen::default(),
         adapter: None,
@@ -955,3 +956,5 @@ mod quarantine;
 mod recovery;
 
 mod state;
+
+mod application;

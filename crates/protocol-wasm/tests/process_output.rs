@@ -455,8 +455,12 @@ fn released_guest_admits_and_returns_a_complete_bounded_live_turn() {
 }
 
 fn build_guest(package: &str, filename: &str) -> Vec<u8> {
+    build_profile(package, filename, "target/mqtt-guest", &[])
+}
+
+fn build_profile(package: &str, filename: &str, directory: &str, args: &[&str]) -> Vec<u8> {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let target = root.join("target/mqtt-guest");
+    let target = root.join(directory);
     for operation in ["clippy", "build"] {
         let mut command = Command::new(env!("CARGO"));
         command
@@ -471,7 +475,8 @@ fn build_guest(package: &str, filename: &str) -> Vec<u8> {
                 package,
                 "--target-dir",
             ])
-            .arg(&target);
+            .arg(&target)
+            .args(args);
         if operation == "clippy" {
             command.args(["--", "-D", "warnings"]);
         }

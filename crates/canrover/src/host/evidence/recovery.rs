@@ -8,11 +8,11 @@ use crate::BootEvent;
 use fleetiq_protocol_sdk::live_wire::{LiveRequest, LiveResponse};
 
 impl BootProfile<'_> {
-    /// Bind an isolated ordinary boot turn to a validated normal recovery.
+    /// Bind an isolated ordinary application turn to a validated normal recovery.
     /// The original publication remains the entire recovery envelope.
     /// # Errors
     /// Denies a different topic, invalid wrapper, stored content, substituted
-    /// worker input, invalid boot or incompatible worker result.
+    /// worker input, invalid record or incompatible worker result.
     pub fn validate_recovered<'a>(
         &'a self,
         topic: &str,
@@ -25,7 +25,10 @@ impl BootProfile<'_> {
             return Err(Rejection::Format);
         };
         if !topic.ends_with("/recover")
-            || record.content != EventContent::Boot
+            || !matches!(
+                record.content,
+                EventContent::Boot | EventContent::Application
+            )
             || request.unread != record.stable.as_bytes()
         {
             return Err(Rejection::Mismatch);
@@ -91,7 +94,10 @@ impl BootEvent<'_> {
             && ring(map) == Some(self.identity.ring)
             && map.get("stored").is_none()
             && map.binary("raw") == Some(self.stable.as_bytes())
-            && self.identity.recovered_content(map, len, &self.stable) == Ok(EventContent::Boot)
+            && matches!(
+                self.identity.recovered_content(map, len, &self.stable),
+                Ok(EventContent::Boot | EventContent::Application)
+            )
     }
 }
 
@@ -128,7 +134,7 @@ impl EventIdentity<'_> {
         }
     }
 
-    fn matches_claims(self, map: &Map<'_>) -> bool {
+    pub(super) fn matches_claims(self, map: &Map<'_>) -> bool {
         [("org", self.org), ("did", self.did), ("ring", self.ring())]
             .iter()
             .all(|&(key, expected)| map.get(key).is_none() || map.text(key) == Some(expected))
@@ -187,11 +193,14 @@ impl EventIdentity<'_> {
         }
         let kind = map.text("mt");
         match (self.ring, kind) {
-            (QueueRing::Event, Some("evt" | "alm")) => {
+            (QueueRing::Event, Some("evt")) => {
+                if map.get("src").is_some() && !super::event_source(&map) {
+                    return Err(Damage::Identity);
+                }
+            }
+            (QueueRing::Event, Some("alm")) => {
                 if (map.get("src").is_some() && map.text("src") != Some("dev"))
-                    || (kind == Some("alm")
-                        && map.get("by").is_some()
-                        && map.text("by") != Some("device"))
+                    || (map.get("by").is_some() && map.text("by") != Some("device"))
                 {
                     return Err(Damage::Identity);
                 }
@@ -204,7 +213,8 @@ impl EventIdentity<'_> {
             return Ok(EventContent::Unreadable);
         }
         match kind {
-            Some("evt") if map.text("src") == Some("dev") => Ok(super::event_content(&map)),
+            Some("evt") if super::event_source(&map) => Ok(super::event_content(&map)),
+            Some("diag") => Ok(super::event_content(&map)),
             Some("evt") => Err(Damage::Identity),
             _ => Ok(EventContent::Other),
         }

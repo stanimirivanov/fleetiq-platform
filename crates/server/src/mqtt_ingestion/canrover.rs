@@ -1,5 +1,7 @@
 //! Single-device FMS acceptance. Only this live callback can return
 //! receipt bytes to the transport. Historical processing has no connection.
+mod consumer;
+pub use consumer::CanroverConsumer;
 mod delivery;
 mod state;
 pub use state::{CanroverDeviceState, CanroverMetadata, CanroverStateReader, DeviceEvidence};
@@ -110,6 +112,21 @@ impl<'a> CanroverSubscriber<'a> {
     pub async fn serve(&mut self, policy: &BrokerPolicy) -> Result<(), Failure> {
         self.run(
             policy,
+            Records::Boot,
+            None::<fn(&mut PgConnection, Delivery<'_>) -> std::future::Ready<Result<(), Failure>>>,
+        )
+        .await
+    }
+
+    /// Serve one audited connection with the separately admitted
+    /// `application-records` guest. Accept device events and diagnostics
+    /// alongside state and recovery. No application consumer need be running.
+    /// # Errors
+    /// Same retry, cancellation and authorization rules as [`Self::serve`].
+    pub async fn serve_application(&mut self, policy: &BrokerPolicy) -> Result<(), Failure> {
+        self.run(
+            policy,
+            Records::Application,
             None::<fn(&mut PgConnection, Delivery<'_>) -> std::future::Ready<Result<(), Failure>>>,
         )
         .await
@@ -129,7 +146,7 @@ impl<'a> CanroverSubscriber<'a> {
         policy: &BrokerPolicy,
         stage_snapshot: impl AsyncFnMut(&mut PgConnection, Delivery<'_>) -> Result<(), Failure>,
     ) -> Result<(), Failure> {
-        self.run(policy, Some(stage_snapshot)).await
+        self.run(policy, Records::Boot, Some(stage_snapshot)).await
     }
 
     /// Create a private observer before serving. Pass fresh audited grants
@@ -166,6 +183,7 @@ impl<'a> CanroverSubscriber<'a> {
     async fn run(
         &mut self,
         policy: &BrokerPolicy,
+        records: Records,
         stage_snapshot: Option<
             impl AsyncFnMut(&mut PgConnection, Delivery<'_>) -> Result<(), Failure>,
         >,
@@ -191,6 +209,7 @@ impl<'a> CanroverSubscriber<'a> {
                 execution: &self.execution,
                 session: None,
                 adapter: self.adapter.clone(),
+                records,
                 stage_snapshot,
                 seen: state::Seen::default(),
             })
@@ -252,7 +271,14 @@ async fn reject_snapshot(_: &mut PgConnection, _: Delivery<'_>) -> Result<(), Fa
     Err(Rejected)
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Records {
+    Boot,
+    Application,
+}
+
 struct Connection<'a, E, S> {
+    records: Records,
     stage_snapshot: Option<S>,
     seen: state::Seen,
     adapter: Option<CanroverConnection>,
@@ -307,7 +333,10 @@ where
         &mut self,
         input: Delivery<'_>,
     ) -> Result<(Committed, Option<Vec<u8>>), Failure> {
-        if (!input.retained && !input.topic.ends_with("/evt") && !input.topic.ends_with("/recover"))
+        let queued = input.topic.ends_with("/evt")
+            || input.topic.ends_with("/recover")
+            || (self.records == Records::Application && input.topic.ends_with("/diag"));
+        if (!input.retained && !queued)
             || (input.retained && input.payload.is_empty() && self.stage_snapshot.is_some())
             || input.payload.len() > self.max_payload
         {
