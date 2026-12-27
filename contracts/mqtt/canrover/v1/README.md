@@ -244,12 +244,15 @@ cannot fabricate a recovery.
   E. Restart from the journal, replaying even confirmed but unjournaled
   records. Reset volatile counters on reboot.
 - Keep MQTT in-flight limits separate (default four, reconnect on 30 s
-  PUBACK timeout). Backlog begins above `lim.inflight` unsent records on
-  this connection and ends when all have been sent. Pending receipts alone
-  do not create backlog. Use `tlm/hist` with `h=true` during backlog and
-  an extra immediate QoS 0 `tlm/live` copy without `h` for new batches.
-  Otherwise publish live at QoS 1 without `h`. Events, alarms and diagnostics
-  use their own topics with `h=true` during backlog and no live copy.
+  PUBACK timeout). Track backlog independently for each ring (§4.8.5).
+  A ring enters backlog when more than `lim.inflight` of its records remain
+  unsent on this connection (proposed) and leaves when all have been sent.
+  Pending receipts alone do not count.
+- While T has a backlog, send telemetry to `tlm/hist` with `h=true`. For each new
+  batch also send an immediate QoS 0 `tlm/live` copy without `h`. When
+  only E or neither ring has a backlog, use QoS 1 `tlm/live` without `h`.
+  Events and alarms (E) and diagnostics (T) use their own topics with
+  `h=true` only during their ring's backlog and no live copy.
 - Time the oldest unconfirmed send of each ring from transmission for
   120 s. Later progress never extends it. No ordinary retries or probes
   on the same connection. On timeout reconnect, renew the grant and
@@ -272,9 +275,11 @@ cannot fabricate a recovery.
 - A stuck record becomes a drop only on actual local skip or full-ring
   overwrite. Count it once in `recs` and its `stuck` subset. Include actual
   failed-write gaps in drop accounting. Ignore late receipts for drops.
-  Report the final range per ring after backlog drains. Only an accepted
-  `queue.dropped` closes it. Quarantining the event releases that event
-  alone. Re-report the open range with a new sequence.
+  Include each ring's open drop range in every `status` (§4.8.3).
+  When that ring's backlog drains, queue one `queue.dropped` event with the
+  final range. Only `accepted` closes the range. If `quarantined`, release
+  only the event and queue a new report with a new sequence after 900 s
+  (proposed) or on the next connection.
 - Quarantine counts as received for loss detection. Start at the first
   eligible status's oldest position, restarting at zero after ring reset.
   Bound gap processing. Require a number strictly below `oldest`, outside

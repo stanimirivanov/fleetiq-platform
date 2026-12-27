@@ -112,14 +112,14 @@ def recovery(identity, raw, *, stored=False):
 
 
 class Conformance(unittest.TestCase):
-    def test_publications(self):
+    def test_eight_typed_records_match_pinned_publication_bytes(self):
         self.assertEqual(len(RECORDS), 8)
         for vector in RECORDS:
             with self.subTest(name=vector["name"]):
                 record = typed_record(vector["record"])
                 self.assertEqual(cbor(record).hex(), vector["publish_cbor_hex"])
 
-    def test_digest_inputs_and_identity(self):
+    def test_published_records_match_pinned_identities_stable_bytes_and_digests(self):
         for vector in RECORDS:
             with self.subTest(name=vector["name"]):
                 identity, stable = publication(vector["record"], bytes.fromhex(vector["publish_cbor_hex"]))
@@ -131,12 +131,12 @@ class Conformance(unittest.TestCase):
         self.assertEqual(sha256(stable).hexdigest(), vector["sha256"])
         self.assertEqual(sha256(stable).digest()[:16].hex(), vector["receipt_digest_hex"])
 
-    def test_nested_extension_survives(self):
+    def test_removing_delivery_fields_preserves_nested_tp_and_h(self):
         record = {"h": True, "tp": 8, "x": {"h": False, "tp": 3}}
         wire = bytes.fromhex("a36168f56178a26168f46274700362747008")
         self.assertEqual(stable_bytes(record, wire).hex(), "a16178a26168f462747003")
 
-    def test_changed_can_byte(self):
+    def test_changing_one_can_byte_preserves_identity_but_changes_digest(self):
         history, live, no_clock, conflict = RECORDS[:4]
         for retry in (live, no_clock):
             self.assertEqual(retry["identity"], history["identity"])
@@ -149,7 +149,7 @@ class Conformance(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "publication mismatch"):
             publication(changed, bytes.fromhex(no_clock["publish_cbor_hex"]))
 
-    def test_receipts(self):
+    def test_receipt_entries_match_pinned_bytes_sizes_and_displays(self):
         first, mixed = VECTORS["receipts"]
         self.check_receipt(first, 55, [entry(RECORDS[0], "accepted")])
         self.check_receipt(mixed, 93, [entry(RECORDS[4], "accepted"),
@@ -168,16 +168,16 @@ class Conformance(unittest.TestCase):
         if "payload_sha256" in vector:
             self.assertEqual(sha256(wire).hexdigest(), vector["payload_sha256"])
 
-    def test_wrong_receipt(self):
+    def test_conflicting_digest_fails_receipt_comparison(self):
         with self.assertRaisesRegex(AssertionError, "receipt mismatch"):
             self.check_receipt(VECTORS["receipts"][0], 55, [entry(RECORDS[3], "accepted")])
 
-    def test_maximum_width_receipt(self):
+    def test_eight_maximum_width_entries_produce_a_356_byte_receipt(self):
         entries = [["t", 0xffffffff, 0xffffffff - i, "quarantined", bytes(16)]
                    for i in range(8)]
         self.assertEqual(len(receipt(entries)), 356)
 
-    def test_normal_recovery(self):
+    def test_t1_stable_bytes_produce_the_pinned_182_byte_recovery(self):
         t1 = RECORDS[0]
         raw = bytes.fromhex(t1["digest_input_hex"])
         self.assertEqual(len(raw), 116)
@@ -186,7 +186,7 @@ class Conformance(unittest.TestCase):
         self.assertEqual(sha256(wire).hexdigest(),
                          "03788d4c1719f777011b3ce5ca961f591b82eb3a4aedf85421d5d685721ff122")
 
-    def test_stored_recovery(self):
+    def test_stored_header_and_body_match_pinned_digest_and_recovery_bytes(self):
         header = bytes.fromhex(STORED["header_hex"])
         self.assertEqual(len(header), 24)
         raw = header + bytes.fromhex(STORED["body_hex"])
@@ -202,13 +202,13 @@ class Conformance(unittest.TestCase):
         self.assertEqual(display["digest"], STORED["receipt_digest_hex"])
         self.assertEqual(cbor(dict(display, raw=raw, digest=bytes.fromhex(display["digest"]))), wire)
 
-    def test_invalid_wrapper(self):
+    def test_stored_recovery_rejects_sequence_mismatching_header(self):
         raw = bytes.fromhex(STORED["digest_input_hex"])
         ring, boot, sequence = STORED["identity"]
         with self.assertRaisesRegex(ValueError, "header identity"):
             recovery([ring, boot, sequence + 1], raw, stored=True)
 
-    def test_device_scope(self):
+    def test_fixtures_share_device_scope_and_stored_topics_use_nonretained_qos1(self):
         for fixture_data in (VECTORS, STORED):
             self.assertEqual((fixture_data["org"], fixture_data["did"]), ("demo", "CR1-000017"))
         for vector, channel in ((STORED["recovery"], "recover"), (STORED["receipt"], "ack")):
