@@ -54,6 +54,28 @@ fn timing<'a>(record: &'a BootRecord<'_>) -> Option<CanroverTime<'a>> {
 }
 
 impl Records<'_> {
+    // A combined guest dispatches by payload. On a mismatched channel,
+    // verify every returned sample but never apply it or issue a receipt.
+    pub(super) fn verify_discard(
+        self,
+        profile: &BootProfile<'_>,
+        topic: &str,
+        request: &LiveRequest,
+        response: LiveResponse,
+    ) -> Result<(), Failure> {
+        if matches!(self, Records::Telemetry { .. })
+            && response
+                .turn
+                .as_ref()
+                .is_some_and(|t| !t.outputs.is_empty())
+        {
+            profile.discard_damaged_turn(topic, request, response)
+        } else {
+            profile.verify_turn(topic, request, response)
+        }
+        .map_err(|_| Rejected)
+    }
+
     fn evidence<'a>(
         self,
         profile: &'a BootProfile<'_>,
@@ -151,18 +173,8 @@ impl<E: BootTurn, S> Connection<'_, E, S> {
             }
             (_, result) => {
                 if let Some((request, response)) = result {
-                    if matches!(self.records, Records::Telemetry { .. })
-                        && matches!(evidence, BootEvidence::Damaged { .. })
-                        && response
-                            .turn
-                            .as_ref()
-                            .is_some_and(|t| !t.outputs.is_empty())
-                    {
-                        profile.discard_damaged_turn(input.topic, &request, response)
-                    } else {
-                        profile.verify_turn(input.topic, &request, response)
-                    }
-                    .map_err(|_| Rejected)?;
+                    self.records
+                        .verify_discard(&profile, input.topic, &request, response)?;
                 }
                 None
             }

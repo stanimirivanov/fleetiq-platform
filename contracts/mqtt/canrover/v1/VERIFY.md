@@ -375,11 +375,13 @@ on rollback. Cancel a blocked COMMIT and check its outcome before a fresh
 retry. Force the history delivery to wait on the live writer. Verify both
 first-copy orders, full comparison and per-copy authority.
 
-The two opt-in tests admit the component in the release child and use the
+The five opt-in tests admit the component in the release child and use the
 real isolated live worker and database. Check a fresh process owner after
 a QoS 0 winner, the original alarm number on clear and one unknown-ID
 event. Check T1 through T4, normal recovery, both pinned clocks, exact
-decimals and an explicit source null. These tests end at the transport
+decimals and an explicit source null. Also check a recovery-first wrapper,
+a diagnostic closing a T gap, and a matched template producing one sparse
+loss across restarts and a metadata change. These tests end at the transport
 callback. The separate MQTT transport tests exercise receipt publication
 before subscriber PUBACK. No broker delivery of pending normaliser work
 or physical qualification is implied.

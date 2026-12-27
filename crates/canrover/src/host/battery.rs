@@ -165,10 +165,14 @@ impl BootProfile<'_> {
         request: &LiveRequest,
         response: LiveResponse,
     ) -> Result<(), Rejection> {
-        if !matches!(
-            self.normaliser_evidence(topic, &request.unread)?,
-            super::BootEvidence::Damaged { .. }
-        ) {
+        let damaged = match self.suffix(topic) {
+            Some("status" | "meta") => self.snapshot_with_alarms(topic, &request.unread).is_err(),
+            _ => matches!(
+                self.normaliser_evidence(topic, &request.unread)?,
+                super::BootEvidence::Damaged { .. }
+            ),
+        };
+        if !damaged {
             return Err(Mismatch);
         }
         let turn = response.turn.ok_or(InvalidTurn)?;

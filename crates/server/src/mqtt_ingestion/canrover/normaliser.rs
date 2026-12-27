@@ -22,36 +22,48 @@ pub(super) enum Accepted<'a> {
 #[derive(Serialize, Deserialize)]
 struct Resolution {
     t0: u64,
-    anchor: Option<u32>,
-    bounds: Option<(u64, u64)>,
+    basis: Basis,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(tag = "source", rename_all = "snake_case")]
+enum Basis {
+    Device,
+    Anchored { witness: u32 },
+    Estimated { lo: u64, hi: u64 },
+}
+
+impl From<BatchTime> for Resolution {
+    fn from(time: BatchTime) -> Self {
+        match time {
+            BatchTime::Device(t0) => Self {
+                t0,
+                basis: Basis::Device,
+            },
+            BatchTime::Anchored { t0, witness } => Self {
+                t0,
+                basis: Basis::Anchored { witness },
+            },
+            BatchTime::Estimated { t0, lo, hi } => Self {
+                t0,
+                basis: Basis::Estimated { lo, hi },
+            },
+        }
+    }
 }
 
 impl Resolution {
-    fn new(time: &BatchTime) -> Result<Self, MqttAuthorizationError> {
-        let unsigned = |n| u64::try_from(n).map_err(|_| Denied);
-        Ok(Self {
-            t0: unsigned(time.t0)?,
-            anchor: time
-                .anchor
-                .map(u32::try_from)
-                .transpose()
-                .map_err(|_| Denied)?,
-            bounds: match time.bounds {
-                Some((lo, hi)) => Some((unsigned(lo)?, unsigned(hi)?)),
-                None => None,
-            },
-        })
-    }
-
-    fn clock(&self) -> Result<Clock, MqttAuthorizationError> {
-        match (self.anchor, self.bounds) {
-            (None, None) => Ok(Clock::Device),
-            (Some(anchor_sequence), None) => Ok(Clock::Anchored {
+    fn clock(&self) -> Clock {
+        match self.basis {
+            Basis::Device => Clock::Device,
+            Basis::Anchored { witness } => Clock::Anchored {
                 t0_ms: self.t0,
-                anchor_sequence,
-            }),
-            (None, Some((lo_ms, hi_ms))) => Ok(Clock::Estimated { lo_ms, hi_ms }),
-            _ => Err(Denied),
+                anchor_sequence: witness,
+            },
+            Basis::Estimated { lo, hi } => Clock::Estimated {
+                lo_ms: lo,
+                hi_ms: hi,
+            },
         }
     }
 }
@@ -96,14 +108,19 @@ impl From<Template<'_>> for Matched {
 #[derive(Deserialize)]
 struct Replay {
     version: u32,
+    artifact: [u8; 32],
     worker: LiveResponse,
     resolution: Option<Resolution>,
     template: Option<Matched>,
 }
 
-fn restore(equipment: &mut Equipment<'_>, prior: &PriorTurn) -> Result<(), MqttAuthorizationError> {
-    let saved: Replay = serde_json::from_str(&prior.context).map_err(|_| Denied)?;
-    if saved.version != 1 {
+fn restore(
+    equipment: &mut Equipment<'_>,
+    prior: &PriorTurn,
+    profile: &BootProfile<'_>,
+) -> Result<(), MqttAuthorizationError> {
+    let saved: Replay = serde_json::from_str(prior.context()).map_err(|_| Denied)?;
+    if saved.version != 1 || saved.artifact != profile.artifact_sha256 {
         return Err(Denied);
     }
     let entries: Vec<_> = saved
@@ -126,16 +143,12 @@ fn restore(equipment: &mut Equipment<'_>, prior: &PriorTurn) -> Result<(), MqttA
         crc: t.crc,
         entries: &entries,
     });
-    let clock = saved
-        .resolution
-        .as_ref()
-        .map(Resolution::clock)
-        .transpose()?;
+    let clock = saved.resolution.as_ref().map(Resolution::clock);
     equipment
         .restore(
-            &prior.topic,
-            &prior.publication,
-            u8::try_from(prior.qos).map_err(|_| Denied)?,
+            prior.topic(),
+            prior.publication(),
+            prior.qos(),
             saved.worker,
             clock,
             template,
@@ -162,10 +175,10 @@ impl Accepted<'_> {
         let mut equipment = Equipment::new(profile);
         let mut last_event = None;
         for prior in &context.prior {
-            last_event = last_event.max(prior.last_event);
-            restore(&mut equipment, prior)?;
+            last_event = last_event.max(prior.last_event());
+            restore(&mut equipment, prior, profile)?;
         }
-        let resolution = context.time.as_ref().map(Resolution::new).transpose()?;
+        let resolution = context.time.map(Resolution::from);
         let mut matched = None;
         let (revision, changes) = match self {
             Self::Batch(batch) => {
@@ -183,7 +196,7 @@ impl Accepted<'_> {
                     matched = template.map(Matched::from);
                 }
                 let changes = equipment
-                    .apply(batch, time.clock()?, schedule.as_ref())
+                    .apply(batch, time.clock(), schedule.as_ref())
                     .map_err(|_| Denied)?;
                 (Some(messages::revision(batch, time, &changes)?), changes)
             }
@@ -193,13 +206,14 @@ impl Accepted<'_> {
             ),
         };
         let messages = messages::ordered(revision.as_ref(), changes, received, last_event)?;
-        Ok(CanroverTurn {
-            context: json!({
-                "version": 1, "worker": worker, "resolution": resolution, "template": matched
+        CanroverTurn::new(
+            json!({
+                "version": 1, "artifact": profile.artifact_sha256,
+                "worker": worker, "resolution": resolution, "template": matched
             }),
-            equipment: messages::open(&equipment),
+            messages::open(&equipment),
             revision,
             messages,
-        })
+        )
     }
 }

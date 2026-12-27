@@ -241,6 +241,12 @@ impl<'a> Equipment<'a> {
         }
     }
 
+    /// Open activations in rule order, including ones whose visibility
+    /// is unknown. A stale report cannot clear an activation.
+    pub fn activations(&self) -> impl Iterator<Item = &Alarm> {
+        self.timeline.open.values().map(|(_, alarm)| alarm)
+    }
+
     /// Read a condition with the commissioned state reader's battery status.
     /// Pass None for stale, unconfirmed or absent status. A CAN fault affects
     /// only the reported bus. No status can create or clear equipment alarms.

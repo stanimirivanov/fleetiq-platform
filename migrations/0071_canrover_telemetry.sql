@@ -109,10 +109,37 @@ CREATE TABLE ingestion.canrover_normalisations (
         REFERENCES ingestion.canrover_events (tenant_id, normalisation_id) ON DELETE RESTRICT,
     CONSTRAINT ck_canrover_normalisation CHECK (
         catalogue = '778f39368af46d84'
-        AND context @> '{"version":1}' AND jsonb_typeof(equipment) = 'array'
+        AND context @> '{"version":1,"worker":{"turn":{"identity":null,"state":[],"replies":[]}}}'
+        AND context ?& ARRAY['artifact','resolution','template']
+        AND jsonb_typeof(context->'artifact') = 'array'
+        AND jsonb_array_length(context->'artifact') = 32
+        AND jsonb_typeof(context->'template') IN ('object','null')
+        AND (context->'worker') ? 'execution'
+        AND jsonb_array_length(context#>'{worker,execution}') = 32
+        AND (context#>'{worker,turn}') ?& ARRAY['consumed','outputs']
+        AND jsonb_typeof(context#>'{worker,turn,outputs}') = 'array'
+        AND jsonb_typeof(context#>'{worker,turn,consumed}') = 'number'
+        AND (context#>>'{worker,turn,consumed}')::integer BETWEEN 1 AND 16384
+        AND jsonb_typeof(equipment) = 'array'
+        -- At most one revision, 65,536 timeline decisions and no more
+        -- than 65,536 newly reported IDs (grouped before publication).
         AND message_count BETWEEN 0 AND 131073
-        AND (revision IS NULL OR (message_count > 0 AND revision @> '{"rev":1}'
-            AND revision ?& ARRAY['frames', 'samples', 't0', 'tq', 'b', 'sq', 'history'])))
+        AND ((revision IS NULL AND context @> '{"resolution":null,"template":null,"worker":{"turn":{"outputs":[]}}}')
+            OR (revision IS NOT NULL AND message_count > 0
+                AND revision @> '{"mt":"tlm","rev":1,"src":"a1","bus":0,"cat":"778f39368af46d84"}'
+                AND revision ?& ARRAY['frames','samples','lost','t0','tq','b','sq','history','pos_cbor']
+                AND jsonb_typeof(revision->'frames') = 'array'
+                AND jsonb_typeof(revision->'samples') = 'array'
+                AND jsonb_typeof(revision->'lost') = 'array'
+                AND jsonb_typeof(revision->'history') = 'boolean'
+                AND jsonb_typeof(revision->'tq') = 'object'
+                AND jsonb_typeof(revision->'t0') = 'number'
+                AND (revision->>'t0')::bigint BETWEEN 1577836800000 AND 4102444800000
+                AND (jsonb_array_length(revision->'frames') > 0 OR jsonb_typeof(revision->'pos_cbor') = 'array')
+                AND jsonb_typeof(context->'resolution') = 'object'
+                AND (context->'resolution') ?& ARRAY['t0','basis']
+                AND context#>'{resolution,t0}' = revision->'t0'
+                AND (context#>>'{resolution,basis,source}' IN ('device','anchored','estimated')) IS TRUE)))
 );
 ALTER TABLE ingestion.canrover_events
     ADD CONSTRAINT fk_canrover_event_normalisation FOREIGN KEY (tenant_id, normalisation_id)
@@ -135,6 +162,7 @@ CREATE TABLE ingestion.canrover_outbox (
         REFERENCES ingestion.canrover_normalisations (tenant_id, message_id) ON DELETE RESTRICT,
     CONSTRAINT ck_canrover_outbox CHECK (
         ordinal >= 0 AND jsonb_typeof(body) = 'object'
+        AND (body->>'mt' = kind) IS TRUE
         AND ((kind = 'tlm' AND ordinal = 0 AND body @> '{"rev":1}')
             OR (kind = 'alm' AND body @> '{"by":"equip"}' AND body ?& ARRAY['aid', 'st', 't'])
             OR (kind = 'evt' AND body @> '{"k":"data.unknown_id"}' AND body ?& ARRAY['t', 'd'])))
@@ -150,6 +178,8 @@ BEGIN
         SELECT 1 FROM ingestion.canrover_events e
         WHERE e.tenant_id = NEW.tenant_id AND e.normalisation_id = NEW.message_id
             AND (e.requires_work IS NULL) = (NEW.revision IS NOT NULL)
+            AND (NEW.revision IS NULL OR NEW.revision @> jsonb_build_object(
+                'b', e.boot, 'sq', e.ring_sequence, 'history', e.history))
     ) OR (SELECT count(*) FROM ingestion.canrover_outbox o
         WHERE o.tenant_id = NEW.tenant_id AND o.message_id = NEW.message_id) <> NEW.message_count THEN
         RAISE EXCEPTION 'Incomplete CANRover normalisation' USING ERRCODE = '23514';
@@ -184,3 +214,100 @@ CREATE TRIGGER canrover_normalisations_immutable BEFORE UPDATE OR DELETE ON inge
     FOR EACH ROW EXECUTE FUNCTION ingestion.reject_protocol_artifact_mutation();
 CREATE TRIGGER canrover_outbox_immutable BEFORE UPDATE OR DELETE ON ingestion.canrover_outbox
     FOR EACH ROW EXECUTE FUNCTION ingestion.reject_protocol_artifact_mutation();
+
+
+-- Extend the previous-boot bound of 0070 for the first telemetry writer.
+-- Retain its signature, snapshot, caller privileges and all clock checks.
+CREATE OR REPLACE FUNCTION ingestion.canrover_batch_time(
+    p_tenant text, p_device text, p_org text, p_did text, p_boot bigint,
+    p_clock text, p_source bigint, p_age bigint, p_received bigint,
+    p_provisioned bigint, p_offsets bigint[])
+RETURNS TABLE (
+    time_basis text, t0 bigint, lo bigint, hi bigint, anchor_sequence bigint,
+    clock_source text, source_ms bigint, clock_age_seconds bigint,
+    received_at_ms bigint, offsets_ms bigint[], sample_ms bigint[])
+LANGUAGE plpgsql STABLE AS $$
+DECLARE
+    utc_min CONSTANT bigint := 1577836800000;
+    utc_max CONSTANT bigint := 4102444800000;
+    origin bigint;
+    span bigint;
+BEGIN
+    -- Every offset occupies at least one byte of a bounded publication.
+    -- Reject the whole request on bad input, never a partial frame list.
+    IF p_tenant IS NULL OR p_device IS NULL OR p_org IS NULL OR p_did IS NULL
+        OR p_boot IS NULL OR p_boot NOT BETWEEN 1 AND 4294967295
+        OR p_received IS NULL OR p_received < 0 OR p_source IS NULL
+        OR p_offsets IS NULL OR cardinality(p_offsets) > 16384
+        OR array_ndims(p_offsets) > 1 OR array_lower(p_offsets, 1) <> 1
+        OR EXISTS (SELECT 1 FROM unnest(p_offsets) dt WHERE dt IS NULL OR dt NOT BETWEEN 0 AND 4294967295)
+    THEN
+        RETURN;
+    END IF;
+    SELECT coalesce(max(dt), 0) INTO span FROM unnest(p_offsets) dt;
+    IF p_clock IN ('gnss', 'ntp') AND p_source BETWEEN utc_min AND utc_max
+        AND p_age BETWEEN 0 AND 4294967295 THEN
+        time_basis := 'utc';
+        t0 := p_source;
+    ELSIF p_clock = 'none' AND p_source BETWEEN 0 AND 4294967295 AND p_age IS NULL THEN
+        SELECT c.origin_ms, c.anchor_sequence INTO origin, anchor_sequence
+        FROM ingestion.canrover_boot_clocks c
+        WHERE c.tenant_id = p_tenant AND c.device_asset_id = p_device
+            AND c.org = p_org AND c.did = p_did AND c.boot = p_boot;
+        IF FOUND THEN
+            IF origin IS NULL THEN
+                RETURN;
+            END IF;
+            time_basis := 'anchored';
+            t0 := origin + p_source;
+        ELSE
+            -- Only neighboring known boots bound the estimate. A proven
+            -- boot origin can predate its first observed acquisition.
+            -- The last acquisition of a known batch is its final frame,
+            -- including for a formerly estimated boot with a late anchor.
+            -- Never use the original estimate as a known acquisition.
+            SELECT greatest(a.acquisition_ms + coalesce(span_ms, 0), a.anchor_t) INTO lo
+            FROM ingestion.canrover_acquisition_times a
+                LEFT JOIN ingestion.canrover_normalisations n USING (tenant_id, message_id)
+                CROSS JOIN LATERAL (
+                    SELECT max((f->>'dt')::bigint) AS span_ms
+                    FROM jsonb_array_elements(n.revision->'frames') f
+                ) frames
+            WHERE a.tenant_id = p_tenant AND a.device_asset_id = p_device
+                AND a.org = p_org AND a.did = p_did AND a.boot < p_boot
+                AND (a.acquisition_ms IS NOT NULL OR a.anchor_t IS NOT NULL)
+            ORDER BY a.boot DESC, greatest(a.acquisition_ms + coalesce(span_ms, 0), a.anchor_t) DESC
+            LIMIT 1;
+            lo := coalesce(lo, p_provisioned);
+            SELECT least(a.acquisition_ms, a.origin_ms, a.anchor_t) INTO hi
+            FROM ingestion.canrover_acquisition_times a
+            WHERE a.tenant_id = p_tenant AND a.device_asset_id = p_device
+                AND a.org = p_org AND a.did = p_did AND a.boot > p_boot
+                AND (a.acquisition_ms IS NOT NULL OR a.anchor_t IS NOT NULL)
+            ORDER BY a.boot, least(a.acquisition_ms, a.origin_ms, a.anchor_t)
+            LIMIT 1;
+            hi := least(hi, p_received);
+            IF lo IS NULL OR lo NOT BETWEEN utc_min AND utc_max
+                OR hi NOT BETWEEN utc_min AND utc_max OR lo + span > hi THEN
+                RETURN;
+            END IF;
+            -- Move the entire window back together to keep even its last
+            -- frame inside the interval. Never change or collapse offsets.
+            time_basis := 'est';
+            t0 := least(lo + p_source, hi - span);
+        END IF;
+    ELSE
+        RETURN;
+    END IF;
+    IF t0 NOT BETWEEN utc_min AND utc_max OR t0 + span > utc_max THEN
+        RETURN;
+    END IF;
+    clock_source := p_clock;
+    source_ms := p_source;
+    clock_age_seconds := p_age;
+    received_at_ms := p_received;
+    offsets_ms := p_offsets;
+    sample_ms := ARRAY(SELECT t0 + dt FROM unnest(p_offsets) WITH ORDINALITY AS f(dt, n) ORDER BY n);
+    RETURN NEXT;
+END;
+$$;

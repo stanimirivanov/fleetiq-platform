@@ -5,7 +5,7 @@ use fleetiq_canrover::{
     BatteryEvidence, TelemetryDelivery,
     battery::{
         self,
-        equipment::{Alarm, CanId, Changes, Current, Equipment, Rule, TimeQuality, Transition},
+        equipment::{Alarm, CanId, Changes, Equipment, TimeQuality, Transition},
     },
 };
 use fleetiq_domain::UnixTimeMillis;
@@ -33,7 +33,7 @@ pub(super) fn revision(
     changes: &Changes,
 ) -> Result<Value, MqttAuthorizationError> {
     let (source, _, age) = batch.acquisition().map_err(|_| Denied)?;
-    let tq = match time.clock()? {
+    let tq = match time.clock() {
         super::Clock::Device => json!({"src": source, "age": age}),
         super::Clock::Anchored {
             anchor_sequence, ..
@@ -66,7 +66,10 @@ pub(super) fn revision(
     let lost: Vec<_> = changes
         .lost
         .iter()
-        .map(|s| json!([s.index, 0, null, 5]))
+        .map(|s| {
+            let (index, dt, value, quality) = s.sparse();
+            json!([index, dt, value.as_ref().map(number), quality])
+        })
         .collect();
     let key = batch.identity();
     Ok(json!({
@@ -91,21 +94,7 @@ fn alarm(a: &Alarm) -> Value {
 }
 
 pub(super) fn open(equipment: &Equipment<'_>) -> Value {
-    // Visibility changes with status. Persist the activation even while
-    // unknown, never turn lost contact into a clear.
-    Value::Array(
-        [
-            Rule::LowCharge,
-            Rule::TemperatureHigh,
-            Rule::TemperatureCritical,
-            Rule::Fault,
-        ]
-        .into_iter()
-        .filter_map(|rule| match equipment.current(rule, None)? {
-            Current::Active(a) | Current::Unknown(a) => Some(alarm(a)),
-        })
-        .collect(),
-    )
+    Value::Array(equipment.activations().map(alarm).collect())
 }
 
 pub(super) fn ordered(

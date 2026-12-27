@@ -298,9 +298,8 @@ impl<E: BootTurn, S> Connection<'_, E, S> {
             .await?;
         let processed = turn.is_some();
         if let Some((request, response)) = turn {
-            profile
-                .verify_turn(input.topic, &request, response)
-                .map_err(|_| Rejected)?;
+            self.records
+                .verify_discard(&profile, input.topic, &request, response)?;
         }
         let (snapshot, alarms) = match profile.snapshot_with_alarms(input.topic, input.payload) {
             Ok(snapshot) if processed => snapshot,

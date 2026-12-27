@@ -17,8 +17,8 @@ fn batch(sequence: u8, mode: u8) -> Vec<u8> {
     raw
 }
 
-struct Fault;
-impl BootTurn for Fault {
+struct ModeFour;
+impl BootTurn for ModeFour {
     async fn execute(
         &self,
         release: &ProtocolPackageRelease,
@@ -42,7 +42,14 @@ impl BootTurn for Fault {
 async fn complete_revision_and_ordered_effects_precede_confirmation(pool: PgPool) {
     let (mapping, policy) = provision(&pool).await;
     let mut host = Commissioning::new("lab".into(), vec![]).unwrap();
-    let mut live = with_worker(&pool, &mut host, &mapping, &policy, reject_snapshot, &Fault);
+    let mut live = with_worker(
+        &pool,
+        &mut host,
+        &mapping,
+        &policy,
+        reject_snapshot,
+        &ModeFour,
+    );
     live.records = telemetry();
     live.subscribed(false).await.unwrap();
     let raw = batch(1, 4);
@@ -214,7 +221,14 @@ async fn retry_after_restart(pool: PgPool, history_first: bool) {
         .enumerate()
     {
         let mut host = Commissioning::new("lab".into(), vec![]).unwrap();
-        let mut live = with_worker(&pool, &mut host, &mapping, &policy, reject_snapshot, &Fault);
+        let mut live = with_worker(
+            &pool,
+            &mut host,
+            &mapping,
+            &policy,
+            reject_snapshot,
+            &ModeFour,
+        );
         live.records = telemetry();
         live.subscribed(i > 0).await.unwrap();
         let (proof, ack) = live
@@ -248,7 +262,14 @@ async fn history_wins_before_live_copy_and_repeated_lost_responses(pool: PgPool)
 async fn changed_unknown_frame_preserves_the_accepted_winner_and_alerts(pool: PgPool) {
     let (mapping, policy) = provision(&pool).await;
     let mut host = Commissioning::new("lab".into(), vec![]).unwrap();
-    let mut live = with_worker(&pool, &mut host, &mapping, &policy, reject_snapshot, &Fault);
+    let mut live = with_worker(
+        &pool,
+        &mut host,
+        &mapping,
+        &policy,
+        reject_snapshot,
+        &ModeFour,
+    );
     live.records = telemetry();
     live.subscribed(false).await.unwrap();
     let first = batch(1, 4);
@@ -297,4 +318,5 @@ async fn changed_unknown_frame_preserves_the_accepted_winner_and_alerts(pool: Pg
 }
 
 mod atomic;
+mod evidence;
 mod isolated;

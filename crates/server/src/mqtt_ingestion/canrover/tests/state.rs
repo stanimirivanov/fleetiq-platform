@@ -5,7 +5,7 @@ use fleetiq_canrover::Mode;
 const META: &str = "fms/v1/demo/dev/CR1-000017/meta";
 const STATUS: &str = "fms/v1/demo/dev/CR1-000017/status";
 
-fn example(name: &str) -> Vec<u8> {
+pub(super) fn example(name: &str) -> Vec<u8> {
     let examples: serde_json::Value = serde_json::from_str(include_str!(
         "../../../../../../contracts/mqtt/canrover/v1/state-examples.json"
     ))
@@ -445,7 +445,7 @@ async fn same_boot_metadata_replaces_slots_and_counts_only_applicable_progress(p
     );
 }
 
-fn without_slots() -> Vec<u8> {
+pub(super) fn without_slots() -> Vec<u8> {
     let mut changed = example("meta");
     let sources = changed.windows(5).position(|s| s == b"csrc\x82").unwrap();
     let caps = changed.windows(5).position(|s| s == b"dcaps").unwrap();

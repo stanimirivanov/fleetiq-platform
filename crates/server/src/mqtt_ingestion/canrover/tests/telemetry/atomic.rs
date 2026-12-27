@@ -105,7 +105,14 @@ async fn every_write_and_outer_commit_must_succeed_before_either_live_effect(poo
             .await
             .unwrap();
         let mut host = Commissioning::new("lab".into(), vec![]).unwrap();
-        let mut live = with_worker(&pool, &mut host, &mapping, &policy, reject_snapshot, &Fault);
+        let mut live = with_worker(
+            &pool,
+            &mut host,
+            &mapping,
+            &policy,
+            reject_snapshot,
+            &ModeFour,
+        );
         live.records = telemetry();
         live.subscribed(false).await.unwrap();
         let result = live.commit(input(&raw, LIVE, 1, 50)).await;
@@ -134,8 +141,8 @@ async fn history_retry_waits_for_the_live_outbox_and_cannot_repeat_it(pool: PgPo
     let (mapping, policy) = provision(&pool).await;
     let mut a = Commissioning::new("lab".into(), vec![]).unwrap();
     let mut b = Commissioning::new("lab".into(), vec![]).unwrap();
-    let mut first = with_worker(&pool, &mut a, &mapping, &policy, reject_snapshot, &Fault);
-    let mut second = with_worker(&pool, &mut b, &mapping, &policy, reject_snapshot, &Fault);
+    let mut first = with_worker(&pool, &mut a, &mapping, &policy, reject_snapshot, &ModeFour);
+    let mut second = with_worker(&pool, &mut b, &mapping, &policy, reject_snapshot, &ModeFour);
     first.records = telemetry();
     second.records = telemetry();
     first.subscribed(false).await.unwrap();
@@ -201,7 +208,7 @@ async fn cancellation_inside_commit_needs_fresh_authority_to_confirm(pool: PgPoo
     let raw = batch(1, 4);
     tokio::time::timeout(Duration::from_secs(20), async {
         let mut host = Commissioning::new("lab".into(), vec![]).unwrap();
-        let mut first = with_worker(&pool, &mut host, &mapping, &policy, reject_snapshot, &Fault);
+        let mut first = with_worker(&pool, &mut host, &mapping, &policy, reject_snapshot, &ModeFour);
         first.records = telemetry();
         first.subscribed(false).await.unwrap();
         tokio::select! {
@@ -216,7 +223,7 @@ async fn cancellation_inside_commit_needs_fresh_authority_to_confirm(pool: PgPoo
             .await
             .unwrap();
         winner(&pool, &raw, false, 1).await;
-        let mut next = with_worker(&pool, &mut host, &mapping, &policy, reject_snapshot, &Fault);
+        let mut next = with_worker(&pool, &mut host, &mapping, &policy, reject_snapshot, &ModeFour);
         next.records = telemetry();
         next.subscribed(true).await.unwrap();
         let (proof, reply) = next.commit(input(&backlog(), HIST, 1, 100)).await.unwrap();
@@ -249,7 +256,14 @@ async fn omitted_guest_outputs_cannot_commit_or_confirm_a_valid_batch(pool: PgPo
 async fn publication_damage_keeps_the_alert_without_claiming_the_key(pool: PgPool) {
     let (mapping, policy) = provision(&pool).await;
     let mut host = Commissioning::new("lab".into(), vec![]).unwrap();
-    let mut live = with_worker(&pool, &mut host, &mapping, &policy, reject_snapshot, &Fault);
+    let mut live = with_worker(
+        &pool,
+        &mut host,
+        &mapping,
+        &policy,
+        reject_snapshot,
+        &ModeFour,
+    );
     live.records = telemetry();
     live.subscribed(false).await.unwrap();
     let raw = batch(1, 4);
@@ -300,7 +314,14 @@ async fn block_outbox(pool: &PgPool) -> (sqlx::Transaction<'static, sqlx::Postgr
 async fn suspension_while_writing_the_outbox_rolls_back_the_whole_turn(pool: PgPool) {
     let (mapping, policy) = provision(&pool).await;
     let mut host = Commissioning::new("lab".into(), vec![]).unwrap();
-    let mut live = with_worker(&pool, &mut host, &mapping, &policy, reject_snapshot, &Fault);
+    let mut live = with_worker(
+        &pool,
+        &mut host,
+        &mapping,
+        &policy,
+        reject_snapshot,
+        &ModeFour,
+    );
     live.records = telemetry();
     live.subscribed(false).await.unwrap();
     let (mut controller, holder) = block_outbox(&pool).await;
@@ -328,7 +349,14 @@ async fn suspension_while_writing_the_outbox_rolls_back_the_whole_turn(pool: PgP
 async fn committed_revision_is_immutable_tenant_owned_and_outside_application_work(pool: PgPool) {
     let (mapping, policy) = provision(&pool).await;
     let mut host = Commissioning::new("lab".into(), vec![]).unwrap();
-    let mut live = with_worker(&pool, &mut host, &mapping, &policy, reject_snapshot, &Fault);
+    let mut live = with_worker(
+        &pool,
+        &mut host,
+        &mapping,
+        &policy,
+        reject_snapshot,
+        &ModeFour,
+    );
     live.records = telemetry();
     live.subscribed(false).await.unwrap();
     let raw = batch(1, 4);
@@ -338,7 +366,14 @@ async fn committed_revision_is_immutable_tenant_owned_and_outside_application_wo
         "DELETE FROM ingestion.canrover_outbox",
         "UPDATE ingestion.canrover_normalisations SET equipment = '[]'",
         "UPDATE ingestion.canrover_outbox SET ordinal = 3",
-        indoc::indoc! {r"
+    ] {
+        let error = sqlx::query(statement).execute(&pool).await.unwrap_err();
+        assert_eq!(
+            error.as_database_error().unwrap().code().as_deref(),
+            Some("23514")
+        );
+    }
+    let error = sqlx::query(indoc::indoc! {r"
             INSERT INTO ingestion.canrover_outbox (
                 tenant_id,
                 message_id,
@@ -351,14 +386,14 @@ async fn committed_revision_is_immutable_tenant_owned_and_outside_application_wo
                 kind,
                 body
             FROM ingestion.canrover_outbox
-            "},
-    ] {
-        let error = sqlx::query(statement).execute(&pool).await.unwrap_err();
-        assert_eq!(
-            error.as_database_error().unwrap().code().as_deref(),
-            Some("23514")
-        );
-    }
+            "})
+    .execute(&pool)
+    .await
+    .unwrap_err();
+    assert_eq!(
+        error.as_database_error().unwrap().code().as_deref(),
+        Some("23514")
+    );
     let error = sqlx::query(indoc::indoc! {r"
         INSERT INTO ingestion.canrover_normalisations (
             tenant_id,

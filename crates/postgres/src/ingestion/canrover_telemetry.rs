@@ -22,28 +22,91 @@ pub struct CanroverPlan<'a, F = fn(CanroverContext) -> Result<CanroverTurn, Mqtt
 }
 
 /// One selection from the boot clock snapshot.
-#[derive(Debug)]
-pub struct BatchTime {
-    /// Selected UTC base in Unix milliseconds.
-    pub t0: i64,
-    /// Selected E witness, if anchored.
-    pub anchor: Option<i64>,
-    /// Both bounds in Unix milliseconds, if estimated.
-    pub bounds: Option<(i64, i64)>,
+#[derive(Debug, Clone, Copy)]
+pub enum BatchTime {
+    /// Direct device UTC, in Unix milliseconds.
+    Device(u64),
+    /// Boot-relative time resolved by the selected E sequence.
+    Anchored {
+        /// UTC base, in Unix milliseconds.
+        t0: u64,
+        /// Anchor event sequence.
+        witness: u32,
+    },
+    /// Bounded estimate. All three values are Unix milliseconds.
+    Estimated {
+        /// Base adjusted to fit the complete frame list.
+        t0: u64,
+        /// Earliest possible base.
+        lo: u64,
+        /// Latest possible frame.
+        hi: u64,
+    },
 }
 
-/// One immutable first turn, in commit order within this device.
+struct StoredTurn {
+    publication: Vec<u8>,
+    topic: String,
+    qos: i16,
+    context: String,
+    last_event: Option<i64>,
+    channel_id: String,
+    route_revision: i64,
+    authority: String,
+    execution_sha256: Vec<u8>,
+}
+
+/// One immutable first turn, in commit order within this assignment.
 pub struct PriorTurn {
-    /// Exact winner, including the wrapper on recovery.
-    pub publication: Vec<u8>,
-    /// Original topic.
-    pub topic: String,
+    publication: Vec<u8>,
+    topic: String,
+    qos: u8,
+    context: String,
+    last_event: Option<i64>,
+}
+
+impl StoredTurn {
+    fn verify(self, mapping: &Mapping) -> Result<PriorTurn, MqttAuthorizationError> {
+        let route = &mapping.route.route;
+        if self.channel_id != route.channel_id.as_str()
+            || self.route_revision != i64::from(route.revision.get())
+            || self.authority != mapping.authority.as_str()
+            || self.execution_sha256 != fleetiq_protocol_sdk::replay_wire::replay_fingerprint()
+            || !matches!(self.qos, 0 | 1)
+        {
+            return Err(Denied);
+        }
+        Ok(PriorTurn {
+            publication: self.publication,
+            topic: self.topic,
+            qos: u8::try_from(self.qos).map_err(|_| Denied)?,
+            context: self.context,
+            last_event: self.last_event,
+        })
+    }
+}
+
+impl PriorTurn {
+    /// Exact winning publication, including the wrapper on recovery.
+    pub fn publication(&self) -> &[u8] {
+        &self.publication
+    }
+    /// Original authorized topic.
+    pub fn topic(&self) -> &str {
+        &self.topic
+    }
     /// Original delivery quality.
-    pub qos: i16,
+    pub fn qos(&self) -> u8 {
+        self.qos
+    }
     /// Versioned host evidence for equipment replay.
-    pub context: String,
+    pub fn context(&self) -> &str {
+        &self.context
+    }
     /// Last allocated normaliser event instant in Unix milliseconds.
-    pub last_event: Option<i64>,
+    pub fn last_event(&self) -> Option<i64> {
+        self.last_event
+    }
 }
 
 /// Immutable replay inputs, commissioned snapshots and the new clock choice.
@@ -59,14 +122,10 @@ pub struct CanroverContext {
 
 /// Host-verified version 1 projections. No broker or receipt authority.
 pub struct CanroverTurn {
-    /// Inputs sufficient to restore the equipment timeline in commit order.
-    pub context: Value,
-    /// Open conditions after this turn.
-    pub equipment: Value,
-    /// Exact first revision, absent for a diagnostic.
-    pub revision: Option<Value>,
-    /// All messages in publication order, including the first revision.
-    pub messages: Vec<Value>,
+    context: Value,
+    equipment: Value,
+    revision: Option<Value>,
+    messages: Vec<Value>,
 }
 
 impl<F> fmt::Debug for CanroverPlan<'_, F> {
@@ -98,47 +157,88 @@ where
     ) -> Result<(), MqttAuthorizationError> {
         let route = &mapping.route.route;
         let tenant = route.tenant_id.as_str();
-        let device = route.device_asset_id.as_str();
         let time = if kind == RecordDisposition::Batch {
-            let time = record.time.ok_or(Denied)?;
-            let t = sqlx::query!(
-                r#"
-                SELECT t0 AS "t0!",
+            Some(self.resolve(db, mapping, record).await?)
+        } else {
+            None
+        };
+        let prior = history(db, mapping).await?;
+        let snapshots = CanroverSnapshots::latest(db, mapping).await?;
+        let turn = (self.evaluate)(CanroverContext {
+            prior,
+            snapshots,
+            time,
+        })?;
+        turn.append(db, tenant, record.id.as_str()).await
+    }
+
+    async fn resolve(
+        &self,
+        db: &mut PgConnection,
+        mapping: &Mapping,
+        record: &BootPublication<'_>,
+    ) -> Result<BatchTime, MqttAuthorizationError> {
+        let time = record.time.ok_or(Denied)?;
+        let t = sqlx::query!(
+            r#"
+                SELECT time_basis AS "basis!",
+                    t0 AS "t0!",
                     lo,
                     hi,
                     anchor_sequence
                 FROM ingestion.canrover_batch_time ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
                 "#,
-                tenant,
-                device,
-                &mapping.org,
-                &mapping.device.client_id,
-                i64::from(record.boot.get()),
-                time.clock,
-                time.source_ms,
-                time.age.map(i64::from),
-                record.received.get(),
-                self.provisioned.get(),
-                self.offsets
-            )
-            .fetch_optional(&mut *db)
-            .await
-            .map_err(|_| Unavailable)?
-            .ok_or(Denied)?;
-            Some(BatchTime {
-                t0: t.t0,
-                anchor: t.anchor_sequence,
-                bounds: t.lo.zip(t.hi),
-            })
-        } else {
-            None
-        };
-        let prior = sqlx::query_as!(
-            PriorTurn,
-            r#"
+            mapping.route.route.tenant_id.as_str(),
+            mapping.route.route.device_asset_id.as_str(),
+            &mapping.org,
+            &mapping.device.client_id,
+            i64::from(record.boot.get()),
+            time.clock,
+            time.source_ms,
+            time.age.map(i64::from),
+            record.received.get(),
+            self.provisioned.get(),
+            self.offsets
+        )
+        .fetch_optional(&mut *db)
+        .await
+        .map_err(|_| Unavailable)?
+        .ok_or(Denied)?;
+        let unsigned = |n| u64::try_from(n).map_err(|_| Denied);
+        let t0 = unsigned(t.t0)?;
+        match (t.basis.as_str(), t.anchor_sequence, t.lo, t.hi) {
+            ("utc", None, None, None) => Ok(BatchTime::Device(t0)),
+            ("anchored", Some(anchor), None, None) => Ok(BatchTime::Anchored {
+                t0,
+                witness: u32::try_from(anchor).map_err(|_| Denied)?,
+            }),
+            ("est", None, Some(lo), Some(hi)) if lo <= t.t0 && t.t0 <= hi => {
+                Ok(BatchTime::Estimated {
+                    t0,
+                    lo: unsigned(lo)?,
+                    hi: unsigned(hi)?,
+                })
+            }
+            _ => Err(Denied),
+        }
+    }
+}
+
+async fn history(
+    db: &mut PgConnection,
+    mapping: &Mapping,
+) -> Result<Vec<PriorTurn>, MqttAuthorizationError> {
+    let route = &mapping.route.route;
+    let prior = sqlx::query_as!(
+        StoredTurn,
+        r#"
             SELECT m.payload AS "publication!",
                 e.topic,
                 e.qos,
+                e.channel_id,
+                e.route_revision,
+                e.authority,
+                e.execution_sha256,
                 n.context::text AS "context!",
                 (
                     SELECT max((o.body ->> 't')::bigint)
@@ -156,28 +256,57 @@ where
             ORDER BY n.turn_id
             LIMIT 4096
             "#,
-            tenant,
-            device,
-            &mapping.org,
-            &mapping.device.client_id
-        )
-        .fetch_all(&mut *db)
-        .await
-        .map_err(|_| Unavailable)?;
-        if prior.len() >= 4096 {
-            return Err(Denied);
-        }
-        let snapshots = CanroverSnapshots::latest(db, mapping).await?;
-        let turn = (self.evaluate)(CanroverContext {
-            prior,
-            snapshots,
-            time,
-        })?;
-        turn.append(db, tenant, record.id.as_str()).await
+        route.tenant_id.as_str(),
+        route.device_asset_id.as_str(),
+        &mapping.org,
+        &mapping.device.client_id
+    )
+    .fetch_all(&mut *db)
+    .await
+    .map_err(|_| Unavailable)?;
+    if prior.len() >= 4096 {
+        return Err(Denied);
     }
+    prior.into_iter().map(|row| row.verify(mapping)).collect()
 }
 
 impl CanroverTurn {
+    /// Seal a version 1 host projection before staging the transaction.
+    /// # Errors
+    /// Denies incomplete or unordered messages. The database separately
+    /// checks the evidence against the original winning record.
+    pub fn new(
+        context: Value,
+        equipment: Value,
+        revision: Option<Value>,
+        messages: Vec<Value>,
+    ) -> Result<Self, MqttAuthorizationError> {
+        if !context
+            .pointer("/worker/turn")
+            .is_some_and(Value::is_object)
+            || !equipment.is_array()
+            || revision.as_ref().is_some_and(|r| {
+                r.get("mt").and_then(Value::as_str) != Some("tlm") || Some(r) != messages.first()
+            })
+        {
+            return Err(Denied);
+        }
+        let mut events = false;
+        for message in messages.iter().skip(usize::from(revision.is_some())) {
+            match message.get("mt").and_then(Value::as_str) {
+                Some("alm") if !events => {}
+                Some("evt") => events = true,
+                _ => return Err(Denied),
+            }
+        }
+        Ok(Self {
+            context,
+            equipment,
+            revision,
+            messages,
+        })
+    }
+
     async fn append(
         self,
         db: &mut PgConnection,

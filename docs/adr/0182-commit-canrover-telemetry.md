@@ -20,7 +20,13 @@ Opt in to the combined application and battery guest on a fresh synthetic
 assignment. Require [isolated validation](0180-verify-canrover-battery-samples.md)
 on every acceptance attempt. Normal recovery uses the verified inner map.
 Keep the entire wrapper as the winning publication. The approved pin
-supplies no history flag on recovery.
+supplies no history flag on recovery. Acquisition UTC does not prove a
+valid clock at publication. Validate publication time when supplied.
+Only a demonstrably broken stable envelope (such as no parts and no
+position) can earn permanent application quarantine. Unsupported catalogue
+forms and limit failures still stop for review. On a mismatched retained
+channel verify and discard sample proposals before storing the damage
+and alert. Never use such a publication as a snapshot.
 
 Use [the existing arbiter](0173-preserve-canrover-quarantine.md) for all
 T positions. Compare all stable bytes under the registered device and tenant,
@@ -34,9 +40,13 @@ assignment also evaluates diagnostic positions on the equipment timeline.
 At READ COMMITTED, claim the original outcome and then take the existing
 device lock before reading prior decisions, clocks and metadata. Under this
 lock, identity allocation orders successful turns per device. Gaps after
-rollback are harmless. Restore the [equipment timeline](0181-derive-canrover-equipment-alarms.md)
+rollback are harmless. A prior known boot bounds estimates through its last frame, even when
+a later anchor establishes the clock. An estimate alone supplies no
+known acquisition. Restore the [equipment timeline](0181-derive-canrover-equipment-alarms.md)
 from first publications in that order. Recheck the saved worker proposals
-with their original resolution and matched template. Discard historical
+with their original resolution and matched template. Require the
+commissioned channel, authority, route revision, execution fingerprint
+and exact component digest to match before restoring each turn. Discard historical
 effects. Keep the selected [clock](0179-resolve-canrover-acquisition-times.md),
 evidence, open alarms and first revision together, including exact source
 values, nulls, units, frame offsets and position bytes. Stop on missing

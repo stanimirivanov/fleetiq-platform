@@ -47,7 +47,7 @@ pub enum EventContent {
     Application,
     /// Device alarm, including a verified original inside a recovery.
     DeviceAlarm,
-    /// Permanent failure in an event, device alarm or diagnostic outside the boot subset.
+    /// Permanent failure in an event, device alarm, diagnostic or telemetry envelope.
     InvalidApplication,
     /// Permanent failure independent of replaceable publication fields.
     InvalidBoot,
@@ -205,10 +205,10 @@ impl BootProfile<'_> {
             return damaged(Damage::Identity);
         }
         if kind == "tlm"
-            && (!matches!(
+            && !matches!(
                 (self.suffix(topic), map.get("h")),
                 (Some("tlm/live"), None) | (Some("tlm/hist"), Some([0xf5]))
-            ) || (map.get("t0").is_some() && map.get("tp").is_none()))
+            )
         {
             return damaged(Damage::Publication);
         }
@@ -245,7 +245,14 @@ fn event_content(map: &Map<'_>) -> EventContent {
     if map.text("mt") == Some("tlm") {
         // Unsupported slots, forms and exhausted decoder bounds require
         // review. They cannot earn custody as a permanent rejection.
-        if crate::battery::decode(map).is_some() {
+        // The entire stable envelope is available. Missing mandatory fields
+        // cannot be repaired by publishing with a different clock or flag.
+        if (map.get("p").is_none() && map.get("pos").is_none())
+            || map.get("p") == Some(&[0x80])
+            || boot::acquisition(map, "t0", "m0").is_none()
+        {
+            EventContent::InvalidApplication
+        } else if crate::battery::decode(map).is_some() {
             EventContent::Battery
         } else {
             EventContent::Other
