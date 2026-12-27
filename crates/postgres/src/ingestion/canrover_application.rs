@@ -47,7 +47,7 @@ pub struct CanroverResult<'a> {
     pub effect: CanroverEffect<'a>,
 }
 
-/// Only the event or diagnostic belonging to this work can complete it.
+/// Only the event, device alarm or diagnostic belonging to this work can complete it.
 pub enum CanroverEffect<'a> {
     /// A generic device event, including future keys.
     Event {
@@ -56,6 +56,18 @@ pub enum CanroverEffect<'a> {
         /// Reporting slot.
         slot: &'a str,
         /// FMS severity code.
+        severity: u8,
+    },
+    /// Device alarm transition on E. The creating boot and device scope
+    /// the activation sequence. A later sequence for that ID is a clear.
+    DeviceAlarm {
+        /// Original device alarm key, including minor additions.
+        key: &'a str,
+        /// Activation sequence in the original boot.
+        id: u32,
+        /// CAN bus number when applicable.
+        bus: Option<u8>,
+        /// Registry severity.
         severity: u8,
     },
     /// Cumulative diagnostic counters with missing values left absent.
@@ -237,40 +249,7 @@ impl CanroverClaim {
         db: &mut PgConnection,
         result: CanroverResult<'_>,
     ) -> Result<(), MqttAuthorizationError> {
-        let (key, slot, severity, uptime, dropped, quarantined) =
-            match (self.input.ring, result.effect) {
-                (
-                    Ring::Event,
-                    CanroverEffect::Event {
-                        key,
-                        slot,
-                        severity,
-                    },
-                ) => (
-                    Some(key),
-                    Some(slot),
-                    Some(i16::from(severity)),
-                    None,
-                    None,
-                    None,
-                ),
-                (
-                    Ring::Telemetry,
-                    CanroverEffect::Diagnostic {
-                        uptime,
-                        dropped,
-                        quarantined,
-                    },
-                ) => (
-                    None,
-                    None,
-                    None,
-                    Some(i64::from(uptime)),
-                    dropped.map(BigDecimal::from),
-                    quarantined.map(BigDecimal::from),
-                ),
-                _ => return Err(Denied),
-            };
+        let row = ResultColumns::project(&self.input, result.effect)?;
         let saved = sqlx::query!(
             r"
             INSERT INTO ingestion.canrover_application_results (
@@ -285,7 +264,10 @@ impl CanroverClaim {
                 severity,
                 uptime_seconds,
                 dropped,
-                quarantined)
+                quarantined,
+                alarm_key,
+                alarm_id,
+                alarm_bus)
             VALUES (
                 $1,
                 $2,
@@ -298,7 +280,10 @@ impl CanroverClaim {
                 $9,
                 $10,
                 $11,
-                $12)
+                $12,
+                $13,
+                $14,
+                $15)
             ",
             self.tenant.as_str(),
             self.id.as_str(),
@@ -306,16 +291,87 @@ impl CanroverClaim {
             result.clock,
             result.source_ms,
             result.age.map(i64::from),
-            key,
-            slot,
-            severity,
-            uptime,
-            dropped,
-            quarantined
+            row.event_key,
+            row.slot,
+            row.severity,
+            row.uptime,
+            row.dropped,
+            row.quarantined,
+            row.alarm_key,
+            row.alarm_id,
+            row.alarm_bus
         )
         .execute(db)
         .await
         .map_err(|_| Unavailable)?;
         (saved.rows_affected() == 1).then_some(()).ok_or(Denied)
+    }
+}
+
+// Only the selected projection populates its columns. In particular,
+// absent counters and an absent alarm ID must remain NULL.
+#[derive(Default)]
+struct ResultColumns<'a> {
+    event_key: Option<&'a str>,
+    slot: Option<&'a str>,
+    severity: Option<i16>,
+    uptime: Option<i64>,
+    dropped: Option<BigDecimal>,
+    quarantined: Option<BigDecimal>,
+    alarm_key: Option<&'a str>,
+    alarm_id: Option<i64>,
+    alarm_bus: Option<i16>,
+}
+
+impl<'a> ResultColumns<'a> {
+    fn project(
+        input: &CanroverInput,
+        effect: CanroverEffect<'a>,
+    ) -> Result<Self, MqttAuthorizationError> {
+        match (input.ring, effect) {
+            (
+                Ring::Event,
+                CanroverEffect::Event {
+                    key,
+                    slot,
+                    severity,
+                },
+            ) => Ok(Self {
+                event_key: Some(key),
+                slot: Some(slot),
+                severity: Some(i16::from(severity)),
+                ..Self::default()
+            }),
+            (
+                Ring::Event,
+                CanroverEffect::DeviceAlarm {
+                    key,
+                    id,
+                    bus,
+                    severity,
+                },
+            ) if id <= input.sequence => Ok(Self {
+                alarm_key: Some(key),
+                alarm_id: Some(i64::from(id)),
+                alarm_bus: bus.map(i16::from),
+                slot: Some("dev"),
+                severity: Some(i16::from(severity)),
+                ..Self::default()
+            }),
+            (
+                Ring::Telemetry,
+                CanroverEffect::Diagnostic {
+                    uptime,
+                    dropped,
+                    quarantined,
+                },
+            ) => Ok(Self {
+                uptime: Some(i64::from(uptime)),
+                dropped: dropped.map(BigDecimal::from),
+                quarantined: quarantined.map(BigDecimal::from),
+                ..Self::default()
+            }),
+            _ => Err(Denied),
+        }
     }
 }

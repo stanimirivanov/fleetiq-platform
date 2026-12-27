@@ -259,7 +259,7 @@ separate.
    image and ledger before migration. The server's new internal dependency
    changes the locked worker fingerprint even with this profile disabled.
    Follow [replay compatibility](protocol-replay.md#upgrades-and-compatibility).
-2. Apply the complete chain through 0067 with the migration owner.
+2. Apply the complete chain through 0068 with the migration owner.
    Include the [application handoff grants](#application-catch-up). Give the
    test subscriber the commissioning reads and row locks above, schema check
    and artifact reads, plus SELECT and INSERT on `ingestion.accepted_messages`,
@@ -338,8 +338,9 @@ boot and sequence to match. For an unknown header keep the bytes opaque.
 A broken wrapper, conflicting identity, incompatible major or digest
 mismatch permits broker settlement only after evidence and alert commit.
 Keep the journal pending. Do not retry a worker failure as permanent damage.
-An unsupported new telemetry, alarm or boot-only route diagnostic needs
-its ordinary handler. Leave it unsettled and reconcile offline.
+Leave new telemetry unsettled. Device alarms and diagnostics require the
+[application assignment](#application-catch-up). Reconcile unsupported
+deliveries offline.
 
 Run the [isolated recovery drill](../../harness/mqtt/README.md#verify-canrover-recovery)
 before resuming the route. On failure keep both directions fenced and
@@ -405,7 +406,8 @@ automatic background service, broker reader or external effect is enabled.
    Use `CanroverSubscriber::serve_application` with the same commissioning
    and settlement checks. A successful child turn is mandatory. Expect
    immediate receipt attempts after durable acceptance of QoS 1 `evt`,
-   `diag` or their verified normal recoveries even with the worker stopped.
+   device `alm`, `diag` or their verified normal recoveries even with the
+   worker stopped.
 3. Give the trusted FleetIQ application role schema usage and ledger reads,
    SELECT on `metadata.tenants` and UPDATE only on its `runtime_lock_guard`
    for tenant locks. Permit execution of `ingestion.canrover_lease_time()`
@@ -436,3 +438,37 @@ quarantine, inputs, leases and results. Use a forward repair or matching
 isolated restore. The older ledger cannot represent completed projections.
 Run the [outage checks](../../contracts/mqtt/canrover/v1/VERIFY.md#application-outage)
 before resuming.
+
+### Device alarm reconciliation
+
+Follow [ADR 0177](../adr/0177-reconcile-canrover-device-alarms.md).
+Stop ingestion and consumption before 0068. Budget exclusive validation
+scans of the event, quarantine, result and snapshot tables and a new
+snapshot index. Retain all prior evidence. Commission a fresh synthetic
+device asset and DID with no prior snapshots and admit a matching application
+component. Re-admitting the same route can leave an older status that fails
+the new alarm validation. Start with a current non-Will status before
+relying on the active set. Earlier status rows lack this projection.
+
+The handoff view appends `device_alarm` for direct and recovered alarms.
+Older inputs default to false. Keep the existing transport rights and worker
+grants. The result guard reads only the handoff view. The trusted worker
+revalidates the original stable bytes to derive the alarm ID, key and bus.
+
+For authorized internal reads, grant SELECT only on the following views
+to a trusted, tenant-filtering reader. Keep underlying evidence private.
+
+- `ingestion.canrover_device_alarm_history` contains one row per completed
+  transition. Filter by tenant, registered device, org and DID. Pair the
+  same boot, alarm ID, key and bus. Order by boot and E sequence. Preserve
+  the original clock basis and first publication history flag.
+- `ingestion.canrover_current_device_alarms` shows the latest reported set
+  plus completed changes from the first E sequence outside it. Check the
+  application backlog and independent contact evidence. Expiry and Wills
+  leave alarms visible. An empty set alone cannot establish device health.
+
+Investigate rejected status, mismatched keys or buses, delayed completion
+and unexpected changes against authorized evidence. Never synthesize
+clears. On rollback stop both writers and retain snapshots, custody,
+results and progress. Resume with compatible readers after forward
+repair and the [outage checks](../../contracts/mqtt/canrover/v1/VERIFY.md#application-outage).

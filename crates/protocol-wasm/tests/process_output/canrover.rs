@@ -676,6 +676,13 @@ fn isolated_state_rejects_malformed_lists_clocks_and_queue_reports() {
         replace(&change, b"\x81kqueue.stuck", b"\x80"),
         replace(&change, b"ae\x82\x00\x01", b"ae\x81\x00"),
         replace(&change, b"calm\x80", b"calm\x81\xf6"),
+        replace(&change, b"ae\x82\x00\x01", b"ae\x82\x02\x01"),
+        replace(
+            &change,
+            b"calm\x80",
+            b"calm\x81\x84kcan.bus_offcdev\x01\x00",
+        ),
+        replace(&change, b"calm\x80", b"calm\x81\x84kcan.bus_offba1\x00\x00"),
         replace(&change, b"bevfchange", b"bevclwt"),
     ] {
         let output = run_released_worker(
@@ -708,6 +715,18 @@ fn application_guest_checks_diagnostics_and_future_events_without_effects() {
         .iter()
         .find(|r| r["name"] == "T5-diagnostics")
         .unwrap();
+    let alarm = examples["records"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["name"] == "E2-alarm")
+        .unwrap();
+    let active = hex(&alarm["publish_cbor_hex"]);
+    let clear = replace(
+        &replace(&active, b"factive", b"gcleared"),
+        b"bsq\x19\x04k",
+        b"bsq\x19\x04l",
+    );
     let frame = hex(&diag["publish_cbor_hex"]);
     let event = replace(
         &hex(&boot_vector()["publish_cbor_hex"]),
@@ -718,6 +737,14 @@ fn application_guest_checks_diagnostics_and_future_events_without_effects() {
     for bytes in [
         &frame,
         &hex(&diag["digest_input_hex"]),
+        &active,
+        &hex(&alarm["digest_input_hex"]),
+        &clear,
+        &replace(
+            &replace(&active, b"bpv\x82\x01\x00", b"bpv\x82\x01\x01"),
+            b"kcan.bus_off",
+            b"lfuture.alarm",
+        ),
         &event,
         &report.to_vec(),
     ] {
@@ -728,6 +755,14 @@ fn application_guest_checks_diagnostics_and_future_events_without_effects() {
         );
     }
     for bytes in [
+        replace(&active, b"fdevice", b"eequip"),
+        replace(&active, b"cdev", b"ba1"),
+        replace(&active, b"caid\x19\x04k", b"caid\x19\x04j"),
+        replace(&active, b"factive", b"gcleared"),
+        replace(&active, b"cbus", b"cbuz"),
+        replace(&active, b"cbus\x00", b"cbus\x10"),
+        replace(&active, b"csev\x03", b"csev\x02"),
+        replace(&active, b"can.bus_off", b"device.boot"),
         replace(&frame, b"ddrop\x00", b"ddrop\x20"),
         replace(&frame, b"ddrop\x00", b"dquar\xf5"),
         replace(&frame, b"bup", b"buz"),

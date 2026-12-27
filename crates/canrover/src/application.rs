@@ -1,4 +1,4 @@
-//! Pinned FMS sections 4.3.5 and 4.3.7. Leave extensions in the exact CBOR.
+//! Pinned FMS sections 4.3.5 through 4.3.7. Leave extensions in the exact CBOR.
 use crate::{
     boot,
     cbor::{Map, array},
@@ -20,6 +20,10 @@ pub(super) fn validate(map: &Map<'_>) -> Option<()> {
             event(map)?;
             "e"
         }
+        "alm" => {
+            alarm(map)?;
+            "e"
+        }
         "diag" => {
             diagnostics(map)?;
             "t"
@@ -27,6 +31,34 @@ pub(super) fn validate(map: &Map<'_>) -> Option<()> {
         _ => return None,
     };
     (map.get("ring").is_none() || map.text("ring")? == ring).then_some(())
+}
+
+pub(super) fn device_source(map: &Map<'_>) -> bool {
+    map.text("src") == Some("dev")
+        && map.text("by") == Some("device")
+        && map.text("k").is_none_or(|key| !key.starts_with("data."))
+}
+
+fn alarm(map: &Map<'_>) -> Option<()> {
+    device_source(map).then_some(())?;
+    let bus = if map.get("bus").is_some() {
+        Some(map.number("bus")?)
+    } else {
+        None
+    };
+    state::check_alarm(map.text("k")?, bus, Some(map.number("sev")?))?;
+    if let Some([first, ..]) = map.get("v")
+        && !matches!(first, 0..=0x3b | 0x60..=0x7b | 0xf4..=0xf6 | 0xf9..=0xfb)
+    {
+        return None;
+    }
+    let sequence = map.number("sq")?;
+    let id = map.number("aid")?;
+    match map.text("st")? {
+        "active" if id == sequence => Some(()),
+        "cleared" if id < sequence => Some(()),
+        _ => None,
+    }
 }
 
 fn event(map: &Map<'_>) -> Option<()> {
@@ -38,18 +70,11 @@ fn event(map: &Map<'_>) -> Option<()> {
     (!key.starts_with("data.")).then_some(())?;
     state::slot(map.text("src")?)?;
     let severity = map.number("sev")?;
-    let valid = match key {
-        // Device alarms cannot be sent as events.
-        "can.bus_off" | "can.error_passive" | "can.open_failed" | "can.no_frames" => false,
-        "device.shutdown" | "clock.anchor" => severity == 0,
-        "can.id_lost" | "clock.step" | "cfg.changed" => severity == 1,
-        "queue.dropped" | "queue.reset" | "modem.recovery" | "cfg.reverted" | "sec.auth_fail"
-        | "sec.cmd_reject" | "sec.tls_fail" => severity == 2,
-        "queue.error" => severity == 3,
-        "fota.state" => severity <= 3,
-        _ => severity <= 4,
-    };
-    valid.then_some(())?;
+    state::alarm_severity(key).is_none().then_some(())?;
+    state::event_severity(key)
+        .unwrap_or(0..=4)
+        .contains(&severity)
+        .then_some(())?;
     if key == "queue.dropped" {
         // Acceptance closes this range at the sender (§4.8.3). There
         // may be gaps, so recs need not equal the inclusive span.

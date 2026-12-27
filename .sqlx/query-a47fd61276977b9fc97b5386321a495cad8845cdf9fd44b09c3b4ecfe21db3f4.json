@@ -1,0 +1,50 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT did AS \"did!\",\n            boot AS \"boot!\",\n            alarm_id AS \"id!\"\n        FROM ingestion.canrover_current_device_alarms\n        WHERE tenant_id = 'tenant-a'\n        ORDER BY did,\n            boot,\n            alarm_id\n    ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "did!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_current_device_alarms",
+            "name": "did"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "boot!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_current_device_alarms",
+            "name": "boot"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_current_device_alarms",
+            "name": "alarm_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "a47fd61276977b9fc97b5386321a495cad8845cdf9fd44b09c3b4ecfe21db3f4"
+}

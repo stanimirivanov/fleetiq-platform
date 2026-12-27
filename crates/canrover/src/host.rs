@@ -249,6 +249,19 @@ impl BootProfile<'_> {
     /// # Errors
     /// Returns only a bounded damage category, never device identifiers.
     pub fn snapshot(&self, topic: &str, payload: &[u8]) -> Result<crate::Snapshot, Damage> {
+        self.snapshot_with_alarms(topic, payload)
+            .map(|(snapshot, _)| snapshot)
+    }
+
+    /// Check the full status and its active device alarm set together.
+    /// Only non-Will status can supply a replacement set, even an empty one.
+    /// # Errors
+    /// Returns the same bounded damage categories as [`Self::snapshot`].
+    pub fn snapshot_with_alarms<'a>(
+        &self,
+        topic: &str,
+        payload: &'a [u8],
+    ) -> Result<(crate::Snapshot, Option<crate::AlarmSnapshot<'a>>), Damage> {
         let Some(suffix @ ("meta" | "status")) = self.suffix(topic) else {
             return Err(Damage::Identity);
         };
@@ -314,7 +327,7 @@ impl BootProfile<'_> {
         }
         if !matches!(
             self.suffix(topic),
-            Some("evt" | "diag" | "recover" | "status" | "meta")
+            Some("evt" | "alm" | "diag" | "recover" | "status" | "meta")
         ) || request.package_id != "canrover.fms"
             || request.package_version != "1"
             || request.artifact.is_empty()
@@ -336,15 +349,15 @@ impl BootProfile<'_> {
         request: &'a LiveRequest,
         response: LiveResponse,
     ) -> Result<BootEvent<'a>, Rejection> {
-        let Some(kind @ ("evt" | "diag")) = self.suffix(topic) else {
+        let Some(kind @ ("evt" | "alm" | "diag")) = self.suffix(topic) else {
             return Err(Mismatch);
         };
         self.verify_turn(topic, request, response)?;
         let map = Map::publication(&request.unread).ok_or(Format)?;
-        if map.text("mt") != Some(kind) {
-            return Err(Format);
-        }
         crate::application::validate(&map).ok_or(Format)?;
+        if map.text("mt") != Some(kind) {
+            return Err(Mismatch);
+        }
         if map.text("org").is_some_and(|org| org != self.org)
             || map.text("did").is_some_and(|did| did != self.did)
         {
@@ -354,7 +367,7 @@ impl BootProfile<'_> {
             identity: EventIdentity {
                 org: self.org,
                 did: self.did,
-                ring: if kind == "evt" {
+                ring: if matches!(kind, "evt" | "alm") {
                     QueueRing::Event
                 } else {
                     QueueRing::Telemetry

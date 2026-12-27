@@ -20,10 +20,15 @@ fn original_ring(ring: QueueRing) -> Ring {
 
 fn disposition(scope: Records, content: EventContent) -> Option<RecordDisposition> {
     let failure = match content {
-        EventContent::Application | EventContent::InvalidApplication if scope == Records::Boot => {
+        EventContent::Application
+        | EventContent::DeviceAlarm
+        | EventContent::InvalidApplication
+            if scope == Records::Boot =>
+        {
             return None;
         }
         EventContent::Boot | EventContent::Application => return Some(RecordDisposition::Accepted),
+        EventContent::DeviceAlarm => return Some(RecordDisposition::AcceptedAlarm),
         EventContent::InvalidApplication => PermanentFailure::InvalidApplication,
         EventContent::Other => return None,
         EventContent::Stored => PermanentFailure::Stored,
@@ -61,7 +66,7 @@ impl<E: BootTurn, S> Connection<'_, E, S> {
         let accepted = match (&evidence, turn) {
             (BootEvidence::Identified(record), result)
                 if disposition(self.records, record.content())
-                    == Some(RecordDisposition::Accepted) =>
+                    .is_some_and(RecordDisposition::accepted) =>
             {
                 let (request, response) = result.ok_or(Rejected)?;
                 original = request;
@@ -184,7 +189,7 @@ impl<E: BootTurn, S> Connection<'_, E, S> {
             stable: event.stable().as_bytes(),
         };
         let proposed = disposition(self.records, event.content());
-        if proposed == Some(RecordDisposition::Accepted) && accepted.is_none() {
+        if proposed.is_some_and(RecordDisposition::accepted) && accepted.is_none() {
             return Err(Rejected);
         }
         let (tx, outcome) = record

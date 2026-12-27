@@ -1,0 +1,50 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT ring_sequence AS \"sq!\",\n            active AS \"active!\",\n            source_ms AS \"ms!\"\n        FROM ingestion.canrover_device_alarm_history\n        WHERE tenant_id = 'tenant-a'\n            AND device_asset_id = 'device-a'\n            AND boot = 412\n            AND alarm_id = 1131\n            AND alarm_key = 'can.bus_off'\n            AND bus = 0\n            AND severity = 3\n        ORDER BY ring_sequence\n    ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "sq!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_device_alarm_history",
+            "name": "ring_sequence"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "active!",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_device_alarm_history",
+            "name": "active"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "ms!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_device_alarm_history",
+            "name": "source_ms"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "117471d1c0e917435ae57a20e2fa3aea84a1166b29e57711b245512463787cfb"
+}

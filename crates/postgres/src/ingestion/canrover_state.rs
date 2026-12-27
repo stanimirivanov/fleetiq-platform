@@ -65,6 +65,49 @@ pub struct StateUpdate {
     pub advanced: bool,
 }
 
+/// Complete validated alarm list for a non-Will status. Keep the lists
+/// aligned while converting to PostgreSQL arrays for the snapshot insert.
+pub struct CanroverAlarmReport<'a> {
+    boot: i64,
+    next: i64,
+    ids: Vec<i64>,
+    keys: Vec<&'a str>,
+    buses: Vec<Option<i16>>,
+}
+
+impl<'a> CanroverAlarmReport<'a> {
+    /// Preserve the original boot, exclusive E frontier and activation IDs.
+    /// The trusted host supplies the bounded, validated list from the
+    /// same publication. PostgreSQL rechecks the persisted invariants.
+    #[must_use]
+    pub fn new(
+        boot: std::num::NonZeroU32,
+        next: u32,
+        listed: impl Iterator<Item = (u32, &'a str, Option<u8>)>,
+    ) -> Self {
+        let mut report = Self {
+            boot: i64::from(boot.get()),
+            next: i64::from(next),
+            ids: Vec::new(),
+            keys: Vec::new(),
+            buses: Vec::new(),
+        };
+        for (id, key, bus) in listed {
+            report.ids.push(i64::from(id));
+            report.keys.push(key);
+            report.buses.push(bus.map(i16::from));
+        }
+        report
+    }
+}
+
+impl fmt::Debug for CanroverAlarmReport<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CanroverAlarmReport")
+            .finish_non_exhaustive()
+    }
+}
+
 impl CanroverSnapshots {
     /// Read the exact current assignment and adapter evidence in one snapshot.
     /// The caller supplies the latest independent broker audit.
@@ -111,6 +154,21 @@ impl CanroverSnapshots {
         received: UnixTimeMillis,
         reconcile: impl FnOnce(&Self) -> Result<Option<StateUpdate>, MqttAuthorizationError>,
     ) -> Result<PostgresCanroverCommit, MqttAuthorizationError> {
+        Self::stage_with_alarms(pool, candidate, payload, received, None, reconcile).await
+    }
+
+    /// Use the same ordering and commit fence as [`Self::stage`]. Only an
+    /// applicable status may replace its device alarm list.
+    /// # Errors
+    /// Denies inconsistent state or a suppressed write. Cancellation rolls back.
+    pub async fn stage_with_alarms(
+        pool: &PgPool,
+        candidate: &Candidate,
+        payload: &[u8],
+        received: UnixTimeMillis,
+        alarms: Option<CanroverAlarmReport<'_>>,
+        reconcile: impl FnOnce(&Self) -> Result<Option<StateUpdate>, MqttAuthorizationError>,
+    ) -> Result<PostgresCanroverCommit, MqttAuthorizationError> {
         if !candidate.topic().ends_with("/meta") && !candidate.topic().ends_with("/status") {
             return Err(Denied);
         }
@@ -129,7 +187,14 @@ impl CanroverSnapshots {
         let heads = Self::latest(&mut tx, mapping).await?;
         if let Some(update) = reconcile(&heads)? {
             heads
-                .append(&mut tx, candidate, payload, received, update)
+                .append(
+                    &mut tx,
+                    candidate,
+                    payload,
+                    received,
+                    update,
+                    alarms.as_ref(),
+                )
                 .await?;
         }
         Ok(PostgresCanroverCommit::new(tx))
@@ -145,16 +210,10 @@ impl CanroverSnapshots {
         })
     }
 
-    async fn append(
+    fn status_fields(
         &self,
-        db: &mut PgConnection,
-        candidate: &Candidate,
-        payload: &[u8],
-        received: UnixTimeMillis,
-        update: StateUpdate,
-    ) -> Result<(), MqttAuthorizationError> {
-        let mapping = candidate.mapping();
-        let route = &mapping.route.route;
+        update: &StateUpdate,
+    ) -> Result<(Option<i32>, Option<&'static str>), MqttAuthorizationError> {
         let prior = self.status.as_ref().and_then(|s| s.projection.stuck_since);
         let alert = match (update.heartbeat, prior, update.stuck_since) {
             (Some(_), None, Some(_)) => Some("raised"),
@@ -170,7 +229,21 @@ impl CanroverSnapshots {
                 i32::try_from(period.as_secs()).map_err(|_| Denied)
             })
             .transpose()?;
+        Ok((seconds, alert))
+    }
+
+    async fn append(
+        &self,
+        db: &mut PgConnection,
+        candidate: &Candidate,
+        payload: &[u8],
+        received: UnixTimeMillis,
+        update: StateUpdate,
+        alarms: Option<&CanroverAlarmReport<'_>>,
+    ) -> Result<(), MqttAuthorizationError> {
+        let route = &candidate.mapping().route.route;
         let execution = replay_fingerprint();
+        let (seconds, alert) = self.status_fields(&update)?;
         let inserted = sqlx::query_scalar!(
             r#"
             WITH report AS (
@@ -189,7 +262,12 @@ impl CanroverSnapshots {
                     advanced,
                     heartbeat_seconds,
                     stuck_since_ms,
-                    queue_alert)
+                    queue_alert,
+                    alarm_boot,
+                    event_next,
+                    alarm_ids,
+                    alarm_keys,
+                    alarm_buses)
                 VALUES (
                     $1,
                     $2,
@@ -205,7 +283,12 @@ impl CanroverSnapshots {
                     $12,
                     $13,
                     $14,
-                    $15)
+                    $15,
+                    $16,
+                    $17,
+                    $18,
+                    $19,
+                    $20)
             RETURNING *)
             SELECT EXISTS (
                     SELECT 1
@@ -224,15 +307,20 @@ impl CanroverSnapshots {
                         AND advanced = $12
                         AND heartbeat_seconds IS NOT DISTINCT FROM $13
                         AND stuck_since_ms IS NOT DISTINCT FROM $14
-                        AND queue_alert IS NOT DISTINCT FROM $15) AS "written!"
+                        AND queue_alert IS NOT DISTINCT FROM $15
+                        AND alarm_boot IS NOT DISTINCT FROM $16
+                        AND event_next IS NOT DISTINCT FROM $17
+                        AND alarm_ids IS NOT DISTINCT FROM $18
+                        AND alarm_keys IS NOT DISTINCT FROM $19
+                        AND alarm_buses IS NOT DISTINCT FROM $20) AS "written!"
             "#,
             route.tenant_id.as_str(),
             route.device_asset_id.as_str(),
             route.channel_id.as_str(),
             i64::from(route.revision.get()),
-            mapping.authority.as_str(),
-            &mapping.org,
-            &mapping.device.client_id,
+            candidate.mapping().authority.as_str(),
+            &candidate.mapping().org,
+            &candidate.mapping().device.client_id,
             candidate.topic(),
             received.get(),
             payload,
@@ -240,7 +328,12 @@ impl CanroverSnapshots {
             update.advanced,
             seconds,
             update.stuck_since.map(UnixTimeMillis::get),
-            alert
+            alert,
+            alarms.map(|a| a.boot),
+            alarms.map(|a| a.next),
+            alarms.map(|a| a.ids.as_slice()),
+            alarms.map(|a| a.keys.as_slice()) as Option<&[&str]>,
+            alarms.map(|a| a.buses.as_slice()) as Option<&[Option<i16>]>
         )
         .fetch_one(db)
         .await

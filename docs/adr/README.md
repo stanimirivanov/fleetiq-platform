@@ -190,3 +190,4 @@ introducing a new record.
 | [0174](0174-settle-canrover-recovery.md) | Settle CANRover recovery against the original outcome | Proposed |
 | [0175](0175-reconcile-canrover-state.md) | Reconcile CANRover state | Proposed |
 | [0176](0176-consume-canrover-application-work.md) | Consume CANRover application work | Proposed |
+| [0177](0177-reconcile-canrover-device-alarms.md) | Reconcile CANRover device alarms | Proposed |

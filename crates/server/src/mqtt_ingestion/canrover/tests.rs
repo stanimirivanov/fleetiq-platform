@@ -65,6 +65,10 @@ fn hex(field: &str) -> Vec<u8> {
 }
 
 fn boot(field: &str) -> Vec<u8> {
+    vector("E1-boot", field)
+}
+
+fn vector(name: &str, field: &str) -> Vec<u8> {
     let vectors: serde_json::Value = serde_json::from_str(include_str!(
         "../../../../../contracts/mqtt/canrover/v1/canrover-receipt-v1-vectors.json"
     ))
@@ -73,7 +77,7 @@ fn boot(field: &str) -> Vec<u8> {
         .as_array()
         .unwrap()
         .iter()
-        .find(|r| r["name"] == "E1-boot")
+        .find(|r| r["name"] == name)
         .unwrap();
     hex(record[field].as_str().unwrap())
 }
@@ -958,3 +962,5 @@ mod recovery;
 mod state;
 
 mod application;
+
+mod alarms;

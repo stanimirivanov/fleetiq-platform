@@ -125,7 +125,7 @@ pub(crate) async fn seed_guest(
     register_guest(pool, channel, artifact).await;
 }
 
-async fn register_guest(
+pub(crate) async fn register_guest(
     pool: &sqlx::PgPool,
     channel: &RegisteredIdentityChannel,
     artifact: &ProtocolArtifact,

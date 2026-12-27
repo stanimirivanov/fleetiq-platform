@@ -27,7 +27,7 @@ impl BootProfile<'_> {
         if !topic.ends_with("/recover")
             || !matches!(
                 record.content,
-                EventContent::Boot | EventContent::Application
+                EventContent::Boot | EventContent::Application | EventContent::DeviceAlarm
             )
             || request.unread != record.stable.as_bytes()
         {
@@ -96,7 +96,7 @@ impl BootEvent<'_> {
             && map.binary("raw") == Some(self.stable.as_bytes())
             && matches!(
                 self.identity.recovered_content(map, len, &self.stable),
-                Ok(EventContent::Boot | EventContent::Application)
+                Ok(EventContent::Boot | EventContent::Application | EventContent::DeviceAlarm)
             )
     }
 }
@@ -191,6 +191,11 @@ impl EventIdentity<'_> {
         {
             return Err(Damage::Identity);
         }
+        // Even a truncated E record can expose the normaliser's namespace.
+        // Check readable authority before granting unreadable quarantine.
+        if self.ring == QueueRing::Event && map.text("k").is_some_and(|k| k.starts_with("data.")) {
+            return Err(Damage::Identity);
+        }
         let kind = map.text("mt");
         match (self.ring, kind) {
             (QueueRing::Event, Some("evt")) => {
@@ -198,12 +203,19 @@ impl EventIdentity<'_> {
                     return Err(Damage::Identity);
                 }
             }
-            (QueueRing::Event, Some("alm")) => {
-                if (map.get("src").is_some() && map.text("src") != Some("dev"))
-                    || (map.get("by").is_some() && map.text("by") != Some("device"))
+            (QueueRing::Event, Some("alm")) => check_alarm_authority(&map)?,
+            (QueueRing::Event, None) if map.get("mt").is_none() => {
+                // In deterministic CBOR, by precedes mt. A readable publisher
+                // or known alarm key still identifies alarm authority.
+                if map.get("by").is_some()
+                    || map
+                        .text("k")
+                        .and_then(crate::state::alarm_severity)
+                        .is_some()
                 {
-                    return Err(Damage::Identity);
+                    check_alarm_authority(&map)?;
                 }
+                return Ok(EventContent::Unreadable);
             }
             (QueueRing::Telemetry, Some("tlm" | "diag")) => {}
             (_, None) if map.get("mt").is_none() => return Ok(EventContent::Unreadable),
@@ -215,8 +227,20 @@ impl EventIdentity<'_> {
         match kind {
             Some("evt") if super::event_source(&map) => Ok(super::event_content(&map)),
             Some("diag") => Ok(super::event_content(&map)),
-            Some("evt") => Err(Damage::Identity),
+            Some("alm") if crate::application::device_source(&map) => {
+                Ok(super::event_content(&map))
+            }
+            Some("evt" | "alm") => Err(Damage::Identity),
             _ => Ok(EventContent::Other),
         }
     }
+}
+
+fn check_alarm_authority(map: &Map<'_>) -> Result<(), Damage> {
+    if (map.get("src").is_some() && map.text("src") != Some("dev"))
+        || (map.get("by").is_some() && map.text("by") != Some("device"))
+    {
+        return Err(Damage::Identity);
+    }
+    Ok(())
 }

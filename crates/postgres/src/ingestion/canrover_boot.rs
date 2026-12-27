@@ -1,4 +1,4 @@
-//! Validated events and diagnostics need application delivery without a second
+//! Validated events, device alarms and diagnostics need application delivery without a second
 //! decoder queue. The original route revision pins the successful admission.
 use super::{DamagedEvent, PermanentFailure, PostgresCanroverCommit, canrover_quarantine::Reason};
 use fleetiq_domain::UnixTimeMillis;
@@ -39,7 +39,7 @@ impl fmt::Debug for BootPublication<'_> {
 /// A terminal disposition, effective only after the outer commit succeeds.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BootOutcome {
-    /// Complete event or diagnostic and pending application delivery.
+    /// Complete event, device alarm or diagnostic and pending application delivery.
     Accepted,
     /// Permanent rejection or divergent copy with pending operator alert.
     Quarantined,
@@ -48,23 +48,31 @@ pub enum BootOutcome {
 /// Complete first result to verify against immutable evidence.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RecordDisposition {
-    /// Validated record with one pending application handoff.
+    /// Validated event or diagnostic with one pending application handoff.
     Accepted,
+    /// Verified device alarm with the same handoff, including inside recovery.
+    AcceptedAlarm,
     /// Damaged content with a pending operator alert.
     Quarantined(PermanentFailure),
 }
 
 impl RecordDisposition {
+    /// Both accepted kinds require a successful isolated application turn.
+    #[must_use]
+    pub const fn accepted(self) -> bool {
+        matches!(self, Self::Accepted | Self::AcceptedAlarm)
+    }
+
     fn outcome(self) -> BootOutcome {
         match self {
-            Self::Accepted => BootOutcome::Accepted,
+            Self::Accepted | Self::AcceptedAlarm => BootOutcome::Accepted,
             Self::Quarantined(_) => BootOutcome::Quarantined,
         }
     }
 
     fn reason(self) -> &'static str {
         match self {
-            Self::Accepted => "accepted",
+            Self::Accepted | Self::AcceptedAlarm => "accepted",
             Self::Quarantined(failure) => failure.reason(),
         }
     }
@@ -161,7 +169,7 @@ impl BootPublication<'_> {
         let mapping = candidate.mapping();
         let topic = candidate.topic();
         if !(topic.ends_with("/recover")
-            || (ring == Ring::Event && topic.ends_with("/evt"))
+            || (ring == Ring::Event && (topic.ends_with("/evt") || topic.ends_with("/alm")))
             || (ring == Ring::Telemetry && topic.ends_with("/diag")))
         {
             return Err(Denied);
@@ -181,11 +189,18 @@ impl BootPublication<'_> {
         };
         if inserted {
             match proposed.ok_or(Denied)? {
-                RecordDisposition::Accepted => {
+                kind @ (RecordDisposition::Accepted | RecordDisposition::AcceptedAlarm) => {
                     if !self.reserve(&mut tx, mapping).await? {
                         return Err(Denied);
                     }
-                    self.insert(&mut tx, mapping, topic, ring).await?;
+                    self.insert(
+                        &mut tx,
+                        mapping,
+                        topic,
+                        ring,
+                        kind == RecordDisposition::AcceptedAlarm,
+                    )
+                    .await?;
                 }
                 RecordDisposition::Quarantined(failure) => {
                     copy.insert(
@@ -207,7 +222,10 @@ impl BootPublication<'_> {
         )
         .ok_or(Denied)?;
         if first.reason() != winner.reason
-            || (first == RecordDisposition::Accepted) != winner.history.is_some()
+            || first.accepted() != winner.history.is_some()
+            // The outer recovery topic cannot establish the original kind.
+            // Recheck the committed projection even for a conflicting retry.
+            || winner.device_alarm != winner.history.map(|_| first == RecordDisposition::AcceptedAlarm)
             || (inserted
                 && (winner.topic != topic
                     || winner.received != self.received.get()
@@ -255,6 +273,7 @@ impl BootPublication<'_> {
             SELECT m.payload AS "payload!",
                 m.received_at_ms AS "received!",
                 e.history AS "history?",
+                e.device_alarm AS "device_alarm?",
                 e.execution_sha256 AS "execution?",
                 e.stable_bytes AS "stable!",
                 e.topic AS "topic!",
@@ -282,6 +301,7 @@ impl BootPublication<'_> {
             UNION ALL
             SELECT q.payload,
                 q.received_at_ms,
+                NULL,
                 NULL,
                 NULL,
                 q.stable_bytes,
@@ -409,6 +429,7 @@ impl BootPublication<'_> {
         mapping: &Mapping,
         topic: &str,
         ring: Ring,
+        device_alarm: bool,
     ) -> Result<(), MqttAuthorizationError> {
         let route = &mapping.route.route;
         let execution = replay_fingerprint();
@@ -433,6 +454,7 @@ impl BootPublication<'_> {
                     stable_bytes,
                     execution_policy,
                     execution_sha256,
+                    device_alarm,
                     outcome)
                 VALUES (
                     $1,
@@ -452,6 +474,7 @@ impl BootPublication<'_> {
                     $13,
                     1,
                     $14,
+                    $16,
                     'accepted')
             RETURNING tenant_id,
                 message_id)
@@ -478,7 +501,8 @@ impl BootPublication<'_> {
             self.history,
             self.stable,
             execution.as_slice(),
-            ring.tag()
+            ring.tag(),
+            device_alarm
         )
         .execute(db)
         .await
@@ -497,5 +521,6 @@ struct Winner {
     stable: Vec<u8>,
     received: i64,
     history: Option<bool>,
+    device_alarm: Option<bool>,
     execution: Option<Vec<u8>>,
 }

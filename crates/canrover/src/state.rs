@@ -51,6 +51,40 @@ pub struct Status {
     /// Presence of the queue.stuck reason.
     stuck: bool,
     published: Option<u64>,
+    event_next: Option<u32>,
+}
+
+/// A complete non-Will status set. Keys name device conditions only.
+#[derive(Eq, PartialEq)]
+pub struct AlarmSnapshot<'a> {
+    boot: NonZeroU32,
+    next: u32,
+    listed: std::collections::BTreeMap<u32, (&'a str, Option<u8>)>,
+}
+
+impl std::fmt::Debug for AlarmSnapshot<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AlarmSnapshot").finish_non_exhaustive()
+    }
+}
+
+impl<'a> AlarmSnapshot<'a> {
+    /// Creating boot, including after an E ring reset.
+    #[must_use]
+    pub const fn boot(&self) -> NonZeroU32 {
+        self.boot
+    }
+
+    /// First sequence outside this snapshot.
+    #[must_use]
+    pub const fn next_sequence(&self) -> u32 {
+        self.next
+    }
+
+    /// Unique activation sequences with the reported key and optional bus.
+    pub fn entries(&self) -> impl Iterator<Item = (u32, &'a str, Option<u8>)> {
+        self.listed.iter().map(|(&id, &(key, bus))| (id, key, bus))
+    }
 }
 
 /// Bounded, non-secret projection of a retained publication.
@@ -69,7 +103,7 @@ pub enum Snapshot {
     Status(Status),
 }
 
-pub(super) fn validate(map: &Map<'_>) -> Option<Snapshot> {
+pub(super) fn validate<'a>(map: &Map<'a>) -> Option<(Snapshot, Option<AlarmSnapshot<'a>>)> {
     map.version()?;
     let boot = NonZeroU32::new(map.number("b")?)?;
     let did = map.text("did")?;
@@ -88,12 +122,15 @@ pub(super) fn validate(map: &Map<'_>) -> Option<Snapshot> {
         boot::utc(map, "tp")?;
     }
     match map.text("mt")? {
-        "status" => status(map, boot).map(Snapshot::Status),
-        "meta" => Some(Snapshot::Metadata {
-            boot,
-            published: map.unsigned("tp"),
-            lists: metadata::lists(map)?,
-        }),
+        "status" => status(map, boot),
+        "meta" => Some((
+            Snapshot::Metadata {
+                boot,
+                published: map.unsigned("tp"),
+                lists: metadata::lists(map)?,
+            },
+            None,
+        )),
         _ => None,
     }
 }
@@ -114,7 +151,58 @@ pub(super) fn slot(value: &str) -> Option<()> {
     matches!(value.as_bytes(), b"dev" | [b'a', b'1'..=b'9']).then_some(())
 }
 
-fn status(map: &Map<'_>, boot: NonZeroU32) -> Option<Status> {
+// One registry covers events, alarms and status reasons (§4.3.5).
+// A compatible addition has no key-specific semantics on this host.
+pub(super) fn event_severity(name: &str) -> Option<std::ops::RangeInclusive<u32>> {
+    match name {
+        "device.boot" | "device.shutdown" | "clock.anchor" => Some(0..=0),
+        "can.id_lost" | "clock.step" | "cfg.changed" => Some(1..=1),
+        "queue.dropped" | "queue.reset" | "modem.recovery" | "cfg.reverted" | "sec.auth_fail"
+        | "sec.cmd_reject" | "sec.tls_fail" => Some(2..=2),
+        "queue.error" => Some(3..=3),
+        "fota.state" => Some(0..=3),
+        _ => None,
+    }
+}
+
+pub(super) fn alarm_severity(name: &str) -> Option<u32> {
+    match name {
+        "can.bus_off" | "can.open_failed" => Some(3),
+        "can.error_passive" | "can.no_frames" => Some(2),
+        _ => None,
+    }
+}
+
+pub(super) fn check_alarm(name: &str, bus: Option<u32>, severity: Option<u32>) -> Option<()> {
+    key(name)?;
+    if name.starts_with("data.")
+        || (name.starts_with("can.") && bus.is_none())
+        || bus.is_some_and(|n| n > 15)
+        || severity.is_some_and(|n| n > 4)
+    {
+        return None;
+    }
+    if event_severity(name).is_some()
+        || matches!(
+            name,
+            "clock.unsynced"
+                | "queue.full"
+                | "queue.stuck"
+                | "device.error"
+                | "fota.running"
+                | "service.unlocked"
+                | "power.loss"
+        )
+    {
+        return None;
+    }
+    severity
+        .zip(alarm_severity(name))
+        .is_none_or(|(actual, expected)| actual == expected)
+        .then_some(())
+}
+
+fn status<'a>(map: &Map<'a>, boot: NonZeroU32) -> Option<(Snapshot, Option<AlarmSnapshot<'a>>)> {
     let connection = NonZeroU32::new(map.number("cn")?)?;
     let mode = match map.text("st")? {
         "online" => Mode::Online,
@@ -131,16 +219,17 @@ fn status(map: &Map<'_>, boot: NonZeroU32) -> Option<Status> {
         ("change" | "hb", _) => Report::Update(map.number("up")?),
         _ => return None,
     };
-    if report == Report::Will {
+    let alarms = if report == Report::Will {
         if ["q", "up", "alm", "why", "hb", "tp"]
             .iter()
             .any(|k| map.get(k).is_some())
         {
             return None;
         }
+        None
     } else {
-        check_queues_and_alarms(map)?;
-    }
+        Some(queues_and_alarms(map, boot)?)
+    };
     let heartbeat = optional_number(map, "hb").ok()?;
     if heartbeat.is_some_and(|n| !(60..=3600).contains(&n)) {
         return None;
@@ -158,44 +247,60 @@ fn status(map: &Map<'_>, boot: NonZeroU32) -> Option<Status> {
     if stuck && mode != Mode::Degraded {
         return None;
     }
-    Some(Status {
-        published: map.unsigned("tp"),
-        boot,
-        connection,
-        report,
-        mode,
-        heartbeat,
-        stuck,
-    })
+    Some((
+        Snapshot::Status(Status {
+            event_next: alarms.as_ref().map(|a| a.next),
+            published: map.unsigned("tp"),
+            boot,
+            connection,
+            report,
+            mode,
+            heartbeat,
+            stuck,
+        }),
+        alarms,
+    ))
 }
 
-fn check_queues_and_alarms(map: &Map<'_>) -> Option<()> {
+fn queues_and_alarms<'a>(map: &Map<'a>, boot: NonZeroU32) -> Option<AlarmSnapshot<'a>> {
     let q = Map::parse(map.get("q")?)?;
     if optional_number(&q, "pct").ok()?.is_some_and(|n| n > 100) {
         return None;
     }
-    for ring in ["e", "t"] {
+    let queue_next = |ring| {
         let positions = array(q.get(ring)?)?;
         if !matches!(positions.len(), 2 | 4) {
             return None;
         }
-        for item in positions {
+        for item in &positions {
             number(item)?;
         }
-    }
+        let next = number(positions.get(1)?)?;
+        // Never close device alarms from an impossible E window.
+        (ring != "e" || number(positions.first()?)? <= next).then_some(next)
+    };
+    queue_next("t")?;
+    let next = queue_next("e")?;
+    let mut listed = std::collections::BTreeMap::new();
     for alarm in array(map.get("alm")?)? {
         let fields = array(alarm)?;
         let [reason, source, aid, bus] = fields.as_slice() else {
             return None;
         };
-        key(text(reason)?)?;
-        slot(text(source)?)?;
-        number(aid)?;
-        if *bus != [0xf6] && number(bus)? > 15 {
+        let key = text(reason)?;
+        let bus = if *bus == [0xf6] {
+            None
+        } else {
+            Some(number(bus)?)
+        };
+        check_alarm(key, bus, None)?;
+        let bus = bus.map(u8::try_from).transpose().ok()?;
+        let id = number(aid)?;
+        if text(source)? != "dev" || id >= next || listed.insert(id, (key, bus)).is_some() {
             return None;
         }
     }
-    Some(())
+    Some(AlarmSnapshot { boot, next, listed })
 }
 
 fn optional_number(map: &Map<'_>, name: &str) -> Result<Option<u32>, ()> {
@@ -240,9 +345,9 @@ impl Status {
     }
 
     /// FMS 4.5.3 and 4.9.5. A terminal report closes its connection.
-    /// For updates within one uptime second, prefer a later publication
-    /// timestamp. With no ordering clock, use the serialized broker stream
-    /// for distinct changes to mode, queue alert or heartbeat period.
+    /// Within one uptime second prefer a comparable publication
+    /// timestamp. Otherwise use the ordered broker stream for advancing
+    /// E or distinct changes to mode, queue alert or heartbeat period.
     #[must_use]
     pub fn supersedes(self, old: Self) -> bool {
         let connection = (self.boot, self.connection);
@@ -271,7 +376,11 @@ impl Status {
                 {
                     return new > prior;
                 }
-                (self.mode, self.stuck, self.heartbeat) != (old.mode, old.stuck, old.heartbeat)
+                // In one uptime second, an advancing E frontier also
+                // orders resynchronizations without a publication clock.
+                self.event_next > old.event_next
+                    || (self.mode, self.stuck, self.heartbeat)
+                        != (old.mode, old.stuck, old.heartbeat)
             }
             Report::Birth(_) => false,
         }

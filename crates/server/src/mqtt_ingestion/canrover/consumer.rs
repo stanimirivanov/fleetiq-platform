@@ -87,6 +87,17 @@ fn project(input: &CanroverInput) -> Result<CanroverResult<'_>, MqttAuthorizatio
             slot,
             severity,
         },
+        ApplicationKind::DeviceAlarm {
+            key,
+            id,
+            bus,
+            severity,
+        } => CanroverEffect::DeviceAlarm {
+            key,
+            id,
+            bus,
+            severity,
+        },
         ApplicationKind::Diagnostic {
             uptime,
             dropped,
