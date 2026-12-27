@@ -484,3 +484,103 @@ fn only_an_explicit_guest_rejection_can_report_damaged_content() {
     assert_eq!(failed.status.code(), Some(2));
     assert!(failed.stdout.is_empty() && failed.stderr.is_empty());
 }
+
+const RECOVER: &str = "fms/v1/demo/dev/CR1-000017/recover";
+
+#[test]
+fn normal_recovery_preserves_the_pinned_t1_comparison_without_accepting_telemetry() {
+    // Independent wire image from the contract verifier.
+    let wrapper = hex(&json!(concat!(
+        "a7616219019b626d74677265636f766572627076820100627371194236637261775874",
+        "a7616219019b617081a361668484190301004813e000789e4200ff183284190302024802",
+        "5807083fe2010018328419030304450c760c6b4318328419040406410205636275730063",
+        "737263626131626d30194844626d7463746c6d627076820100627371194236627471a163",
+        "737263646e6f6e656472696e676174666469676573745029f073ee3725646c5dbd6588c4236d1e"
+    )));
+    assert_eq!(wrapper.len(), 182);
+    assert_eq!(
+        Sha256::digest(&wrapper).as_slice(),
+        hex(&json!(
+            "03788d4c1719f777011b3ce5ca961f591b82eb3a4aedf85421d5d685721ff122"
+        ))
+    );
+    let host = profile(b"synthetic");
+    let fleetiq_canrover::BootEvidence::Identified(record) =
+        host.evidence(RECOVER, &wrapper).unwrap()
+    else {
+        panic!("verified recovery must retain the original identity");
+    };
+    assert_eq!(record.identity().ring(), "t");
+    assert_eq!(record.identity().boot().get(), 411);
+    assert_eq!(record.identity().sequence(), 16950);
+    assert_eq!(
+        record.stable().as_bytes(),
+        hex(&vectors()["records"][0]["digest_input_hex"])
+    );
+    assert_eq!(record.content(), fleetiq_canrover::EventContent::Other);
+}
+
+#[test]
+fn stored_recovery_matches_the_pinned_quarantine_and_never_proposes_observations() {
+    let vector: Value = serde_json::from_str(include_str!(
+        "../../../../contracts/mqtt/canrover/v1/canrover-stored-recovery-v1-vector.json"
+    ))
+    .unwrap();
+    let wrapper = hex(&vector["recovery"]["recovery_cbor_hex"]);
+    assert_eq!(wrapper.len(), 99);
+    let artifact = build();
+    let host = profile(&artifact);
+    let fleetiq_canrover::BootEvidence::Identified(record) =
+        host.evidence(RECOVER, &wrapper).unwrap()
+    else {
+        panic!("verified header and body must earn quarantine");
+    };
+    assert_eq!(record.stable().as_bytes(), hex(&vector["digest_input_hex"]));
+    let receipt = record.quarantined_receipt();
+    assert_eq!(receipt.len(), 58);
+    assert_eq!(receipt, hex(&vector["receipt"]["receipt_cbor_hex"]));
+    let request = request(&artifact, &wrapper);
+    let result = run_released_worker(
+        &mut Command::new(LIVE_BINARY),
+        serde_json::to_vec(&json!({"classify":request})).unwrap(),
+    );
+    assert!(result.status.success());
+    assert_eq!(
+        serde_json::from_slice::<Value>(&result.stdout).unwrap(),
+        json!({"PackageRejected":{"execution":request.execution,"consumed":99,"code":1}})
+    );
+    host.verify_request(RECOVER, &request, request.execution, 99)
+        .unwrap();
+}
+
+#[test]
+fn normal_boot_recovery_requires_an_isolated_turn_on_the_exact_inner_record() {
+    let wrapper = hex(&json!(concat!(
+        "a7616219019c626d74677265636f766572627076820100627371190469637261775867",
+        "aa616219019c6164a362667767312e322e302b306372737468706f7765725f6f6e64736c",
+        "6f7400616b6b6465766963652e626f6f74616d190352626d746365767462707682010062",
+        "7371190469627471a163737263646e6f6e65637365760063737263636465766472696e67",
+        "616566646967657374505becc32e691fe8edfcb53cc772ad56d8"
+    )));
+    let artifact = build();
+    let host = profile(&artifact);
+    let fleetiq_canrover::BootEvidence::Identified(record) =
+        host.evidence(RECOVER, &wrapper).unwrap()
+    else {
+        panic!("the wrapper should recover E1");
+    };
+    assert_eq!(record.content(), fleetiq_canrover::EventContent::Boot);
+    let raw = hex(&boot_vector()["digest_input_hex"]);
+    assert_eq!(record.stable().as_bytes(), raw);
+    let request = request(&artifact, &raw);
+    let response = serde_json::from_value(live(&request)).unwrap();
+    let event = host
+        .validate_recovered(RECOVER, &wrapper, &request, response)
+        .unwrap();
+    assert_identity(&event, 412, 1129);
+    assert_eq!(event.publication(), wrapper);
+    assert!(event.matches_original(&wrapper, false));
+    assert!(!event.matches_original(&wrapper, true));
+    assert_eq!(event.stable().as_bytes(), raw);
+    assert!(!record.history());
+}

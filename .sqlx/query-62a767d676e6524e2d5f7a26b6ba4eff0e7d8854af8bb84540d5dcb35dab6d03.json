@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        WITH original AS (\n            INSERT INTO ingestion.canrover_quarantine (\n                tenant_id,\n                device_asset_id,\n                channel_id,\n                route_revision,\n                authority,\n                org,\n                did,\n                topic,\n                received_at_ms,\n                payload,\n                reason,\n                boot,\n                ring_sequence,\n                stable_bytes,\n                message_id)\n            SELECT tenant_id,\n                device_asset_id,\n                channel_id,\n                revision,\n                'lab',\n                'demo',\n                'CR1-000017',\n                $1,\n                50,\n                $2,\n                'invalid_boot',\n                412,\n                1129,\n                $3,\n                $4\n            FROM ingestion.protocol_route_revisions\n            WHERE tenant_id = 'tenant-a'\n            RETURNING tenant_id,\n                delivery_id)\n        INSERT INTO ingestion.canrover_operator_alerts (\n            tenant_id,\n            delivery_id,\n            status)\n        SELECT tenant_id,\n            delivery_id,\n            'pending'\n        FROM original\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Bytea",
+        "Bytea",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "62a767d676e6524e2d5f7a26b6ba4eff0e7d8854af8bb84540d5dcb35dab6d03"
+}

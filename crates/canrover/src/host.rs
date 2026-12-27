@@ -57,7 +57,7 @@ impl StableBytes {
         Ok(Self(bytes))
     }
 
-    /// The complete deterministic map after removing top-level publication fields.
+    /// Exact comparison input, including opaque bytes for stored recovery.
     pub fn as_bytes(&self) -> &[u8] {
         &self.0
     }
@@ -86,12 +86,13 @@ pub struct BootProfile<'a> {
     pub artifact_sha256: [u8; 32],
 }
 
-/// Original event key within a tenant's registered device assignment.
-/// The event channel fixes the ring independently of payload claims.
+/// Original queue key within a tenant's registered device assignment.
+/// Ordinary events always use E. Recovery also identifies T records.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct EventIdentity<'a> {
     org: &'a str,
     did: &'a str,
+    ring: &'static str,
     boot: NonZeroU32,
     sequence: u32,
 }
@@ -107,9 +108,9 @@ impl EventIdentity<'_> {
         self.did
     }
 
-    /// Wire name of the event ring.
+    /// Wire name of the original ring.
     pub const fn ring(&self) -> &'static str {
-        "e"
+        self.ring
     }
 
     /// Boot in which the device created the event.
@@ -158,6 +159,9 @@ impl BootEvent<'_> {
         let Some(map) = Map::publication(publication) else {
             return false;
         };
+        if map.text("mt") == Some("recover") {
+            return !history && self.matches_recovery(&map, publication.len());
+        }
         boot::validate(&map).is_some()
             && history == (map.get("h") == Some(&[0xf5]))
             && StableBytes::from_map(&map).is_ok_and(|bytes| bytes == self.stable)
@@ -180,7 +184,8 @@ enum ReceiptOutcome {
 impl EventIdentity<'_> {
     fn receipt(self, outcome: ReceiptOutcome, stable: &StableBytes) -> Vec<u8> {
         // Canonical key order: mt, pv, acks. No publication fields on an ack.
-        let mut bytes = b"\xa3bmtcackbpv\x82\x01\x00dacks\x81\x85ae".to_vec();
+        let mut bytes = b"\xa3bmtcackbpv\x82\x01\x00dacks\x81\x85a".to_vec();
+        bytes.extend(self.ring.as_bytes());
         push_uint(&mut bytes, self.boot.get());
         push_uint(&mut bytes, self.sequence);
         bytes.extend_from_slice(match outcome {
@@ -216,7 +221,9 @@ impl BootProfile<'_> {
                 .did
                 .bytes()
                 .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'-')
-            && topic == format!("fms/v1/{}/dev/{}/evt", self.org, self.did)
+            && topic
+                .strip_prefix(&format!("fms/v1/{}/dev/{}/", self.org, self.did))
+                .is_some_and(|suffix| matches!(suffix, "evt" | "recover"))
     }
 
     /// Verify the assigned package and complete, effect-free guest response.
@@ -287,6 +294,9 @@ impl BootProfile<'_> {
         request: &'a LiveRequest,
         response: LiveResponse,
     ) -> Result<BootEvent<'a>, Rejection> {
+        if !topic.ends_with("/evt") {
+            return Err(Mismatch);
+        }
         self.verify_turn(topic, request, response)?;
         let map = Map::publication(&request.unread).ok_or(Format)?;
         let (boot, sequence) = boot::validate(&map).ok_or(Format)?;
@@ -299,6 +309,7 @@ impl BootProfile<'_> {
             identity: EventIdentity {
                 org: self.org,
                 did: self.did,
+                ring: "e",
                 boot,
                 sequence,
             },

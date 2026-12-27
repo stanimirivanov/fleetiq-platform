@@ -39,7 +39,7 @@ async fn interrupted_send_does_not_claim_the_intact_retry(pool: PgPool) {
     assert_eq!(evidence, [truncated]);
 }
 
-fn invalid_boot(mut frame: Vec<u8>) -> Vec<u8> {
+pub(super) fn invalid_boot(mut frame: Vec<u8>) -> Vec<u8> {
     let severity = frame.windows(4).position(|s| s == b"csev").unwrap();
     frame[severity + 4] = 1;
     frame
@@ -328,9 +328,7 @@ async fn concurrent_t4_change_preserves_first_commit_and_queues_its_own_bytes(po
     assert_eq!(row.digest.unwrap(), hex("392c3d62f5e1f96a604cadf42711fe0b"));
 }
 
-#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
-async fn failed_commit_cannot_reserve_a_key_or_release_a_receipt(pool: PgPool) {
-    let (mapping, policy) = provision(&pool).await;
+pub(super) async fn fail_alert_on_commit(pool: &PgPool) {
     sqlx::raw_sql(indoc::indoc! { r"
         CREATE FUNCTION ingestion.fail_alert ()
             RETURNS TRIGGER
@@ -346,9 +344,15 @@ async fn failed_commit_cannot_reserve_a_key_or_release_a_receipt(pool: PgPool) {
             FOR EACH ROW
             EXECUTE FUNCTION ingestion.fail_alert ();
         " })
-    .execute(&pool)
+    .execute(pool)
     .await
     .unwrap();
+}
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn failed_commit_cannot_reserve_a_key_or_release_a_receipt(pool: PgPool) {
+    let (mapping, policy) = provision(&pool).await;
+    fail_alert_on_commit(&pool).await;
     let mut host = Commissioning::new("lab".into(), vec![]).unwrap();
     let mut first = connection(&pool, &mut host, &mapping, &policy);
     first.subscribed(false).await.unwrap();
@@ -611,7 +615,7 @@ async fn upgrade_keeps_a_previous_boot_as_the_only_winner(pool: PgPool) {
     assert_winner(&pool, &frame).await;
 }
 
-struct GuestRejection(u32);
+pub(super) struct GuestRejection(pub(super) u32);
 impl BootTurn for GuestRejection {
     async fn execute(
         &self,
@@ -628,7 +632,7 @@ impl BootTurn for GuestRejection {
     }
 }
 
-struct FailedTurn(Failure);
+pub(super) struct FailedTurn(pub(super) Failure);
 impl BootTurn for FailedTurn {
     fn execute(
         &self,

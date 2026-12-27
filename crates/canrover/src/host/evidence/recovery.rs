@@ -1,0 +1,209 @@
+//! Check the exact wrapper before trusting any of its original record claims.
+use super::{
+    BootEvidence, BootProfile, BootRecord, Damage, EventContent, EventIdentity, Map, NonZeroU32,
+    Rejection, StableBytes,
+};
+
+use crate::BootEvent;
+use fleetiq_protocol_sdk::live_wire::{LiveRequest, LiveResponse};
+
+impl BootProfile<'_> {
+    /// Bind an isolated ordinary boot turn to a validated normal recovery.
+    /// The original publication remains the entire recovery envelope.
+    /// # Errors
+    /// Denies a different topic, invalid wrapper, stored content, substituted
+    /// worker input, invalid boot or incompatible worker result.
+    pub fn validate_recovered<'a>(
+        &'a self,
+        topic: &str,
+        wrapper: &'a [u8],
+        request: &LiveRequest,
+        response: LiveResponse,
+    ) -> Result<BootEvent<'a>, Rejection> {
+        self.verify_turn(topic, request, response)?;
+        let BootEvidence::Identified(record) = self.evidence(topic, wrapper)? else {
+            return Err(Rejection::Format);
+        };
+        if !topic.ends_with("/recover")
+            || record.content != EventContent::Boot
+            || request.unread != record.stable.as_bytes()
+        {
+            return Err(Rejection::Mismatch);
+        }
+        Ok(BootEvent {
+            identity: record.identity,
+            history: false,
+            publication: wrapper,
+            stable: record.stable,
+        })
+    }
+
+    pub(super) fn recovery(
+        &self,
+        map: &Map<'_>,
+        len: usize,
+        boot: Option<NonZeroU32>,
+        sequence: Option<u32>,
+    ) -> BootEvidence<'_> {
+        let raw = map.binary("raw").filter(|raw| !raw.is_empty());
+        let damaged = |reason| BootEvidence::Damaged {
+            reason,
+            ring: ring(map),
+            boot,
+            sequence,
+            stable: raw.map(|bytes| StableBytes(bytes.to_vec())),
+        };
+        if map.version().is_none() {
+            return damaged(Damage::Version);
+        }
+        let (Some(boot), Some(sequence), Some(ring)) = (boot, sequence, ring(map)) else {
+            return damaged(Damage::Identity);
+        };
+        let identity = EventIdentity {
+            org: self.org,
+            did: self.did,
+            ring,
+            boot,
+            sequence,
+        };
+        let Some(raw) = raw else {
+            return damaged(Damage::Malformed);
+        };
+        let stable = StableBytes(raw.to_vec());
+        let content = match identity.recovered_content(map, len, &stable) {
+            Ok(content) => content,
+            Err(reason) => return damaged(reason),
+        };
+        BootEvidence::Identified(BootRecord {
+            identity,
+            history: false,
+            stable,
+            content,
+        })
+    }
+}
+
+impl BootEvent<'_> {
+    pub(in crate::host) fn matches_recovery(&self, map: &Map<'_>, len: usize) -> bool {
+        map.version().is_some()
+            && map.number("b") == Some(self.identity.boot.get())
+            && map.number("sq") == Some(self.identity.sequence)
+            && ring(map) == Some(self.identity.ring)
+            && map.get("stored").is_none()
+            && map.binary("raw") == Some(self.stable.as_bytes())
+            && self.identity.recovered_content(map, len, &self.stable) == Ok(EventContent::Boot)
+    }
+}
+
+fn ring(map: &Map<'_>) -> Option<&'static str> {
+    match map.text("ring")? {
+        "e" => Some("e"),
+        "t" => Some("t"),
+        _ => None,
+    }
+}
+
+impl EventIdentity<'_> {
+    fn recovered_content(
+        self,
+        map: &Map<'_>,
+        len: usize,
+        raw: &StableBytes,
+    ) -> Result<EventContent, Damage> {
+        if map.text("mt") != Some("recover")
+            || map.get("h").is_some()
+            || map.get("tp").is_some()
+            || len > 1133
+            || map.binary("digest") != Some(raw.digest().as_slice())
+        {
+            return Err(Damage::Malformed);
+        }
+        if !self.matches_claims(map) {
+            return Err(Damage::Identity);
+        }
+        match map.get("stored") {
+            None => self.normal(raw.as_bytes()),
+            Some([0xf5]) if len <= 1103 => self.stored(raw.as_bytes()),
+            _ => Err(Damage::Malformed),
+        }
+    }
+
+    fn matches_claims(self, map: &Map<'_>) -> bool {
+        [("org", self.org), ("did", self.did), ("ring", self.ring)]
+            .iter()
+            .all(|&(key, expected)| map.get(key).is_none() || map.text(key) == Some(expected))
+    }
+
+    fn stored(self, raw: &[u8]) -> Result<EventContent, Damage> {
+        // NORLOG_MAX_DATA bounds every format. In particular, do not treat
+        // a little-endian NOR record marker as a future FMSQ version.
+        if raw.len() > 1024 || raw.starts_with(b"RL") {
+            return Err(Damage::Malformed);
+        }
+        if raw.first() != Some(&1) {
+            return Ok(EventContent::Stored);
+        }
+        let (header, body) = raw.split_first_chunk::<24>().ok_or(Damage::Malformed)?;
+        let [_, kind, clock, flags, b0, b1, b2, b3, s0, s1, s2, s3, ..] = *header;
+        let ring = match kind {
+            1 | 2 => "e",
+            3 | 4 => "t",
+            _ => return Err(Damage::Identity),
+        };
+        if self.ring != ring
+            || self.boot.get() != u32::from_le_bytes([b0, b1, b2, b3])
+            || self.sequence != u32::from_le_bytes([s0, s1, s2, s3])
+        {
+            return Err(Damage::Identity);
+        }
+        if clock > 2
+            || flags != 0
+            || (clock == 0 && !header.ends_with(&[0xff; 4]))
+            || !crate::cbor::single_body(body)
+        {
+            return Err(Damage::Malformed);
+        }
+        Ok(EventContent::Stored)
+    }
+
+    fn normal(self, raw: &[u8]) -> Result<EventContent, Damage> {
+        let parsed = Map::parse(raw);
+        let complete = parsed.is_some();
+        let map = parsed.unwrap_or_else(|| Map::readable_prefix(raw));
+        if map.get("pv").is_some() && map.version().is_none() {
+            return Err(Damage::Version);
+        }
+        if map.get("tp").is_some() || map.get("h").is_some() {
+            return Err(Damage::Publication);
+        }
+        if !self.matches_claims(&map)
+            || (map.get("b").is_some() && map.number("b") != Some(self.boot.get()))
+            || (map.get("sq").is_some() && map.number("sq") != Some(self.sequence))
+        {
+            return Err(Damage::Identity);
+        }
+        let kind = map.text("mt");
+        match (self.ring, kind) {
+            ("e", Some("evt" | "alm")) => {
+                if (map.get("src").is_some() && map.text("src") != Some("dev"))
+                    || (kind == Some("alm")
+                        && map.get("by").is_some()
+                        && map.text("by") != Some("device"))
+                {
+                    return Err(Damage::Identity);
+                }
+            }
+            ("t", Some("tlm" | "diag")) => {}
+            (_, None) if map.get("mt").is_none() => return Ok(EventContent::Unreadable),
+            _ => return Err(Damage::Identity),
+        }
+        if !complete || ["pv", "b", "sq"].iter().any(|key| map.get(key).is_none()) {
+            return Ok(EventContent::Unreadable);
+        }
+        match kind {
+            Some("evt") if map.text("src") == Some("dev") => Ok(super::event_content(&map)),
+            Some("evt") => Err(Damage::Identity),
+            _ => Ok(EventContent::Other),
+        }
+    }
+}

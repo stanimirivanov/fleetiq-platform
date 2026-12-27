@@ -94,7 +94,7 @@ impl<'a> CanroverSubscriber<'a> {
     }
 
     /// Run one MQTT 5 connection with freshly audited effective grants. Drop
-    /// the future to fence the connection. Only boot events are supported.
+    /// the future to fence the connection. Only boot events can be accepted. Recovery can also quarantine records.
     ///
     /// # Errors
     /// Only unavailability permits a bounded retry with fresh authority.
@@ -232,7 +232,7 @@ where
         &mut self,
         input: Delivery<'_>,
     ) -> Result<(Committed, Option<Vec<u8>>), Failure> {
-        if (!input.retained && !input.topic.ends_with("/evt"))
+        if (!input.retained && !input.topic.ends_with("/evt") && !input.topic.ends_with("/recover"))
             || (input.retained && input.payload.is_empty())
             || input.payload.len() > self.max_payload
         {

@@ -160,6 +160,15 @@ impl<'a> Map<'a> {
         input.0.is_empty().then_some(Self(pairs))
     }
 
+    // Only a veto on quarantine of otherwise unreadable recovery bytes.
+    // Never use partial evidence to establish identity or accept a record.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn readable_prefix(bytes: &'a [u8]) -> Self {
+        let mut pairs = Vec::new();
+        let _complete = Cursor(bytes).map(0, |pair| pairs.push(pair));
+        Self(pairs)
+    }
+
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn stable_pairs(&self) -> impl Iterator<Item = &'a [u8]> {
         self.0
@@ -174,6 +183,13 @@ impl<'a> Map<'a> {
 
     pub(super) fn text(&self, name: &str) -> Option<&'a str> {
         Cursor(self.get(name)?).text()
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn binary(&self, name: &str) -> Option<&'a [u8]> {
+        let mut input = Cursor(self.get(name)?);
+        let len = usize::try_from(input.head(2)?).ok()?;
+        input.take(len)
     }
 
     pub(super) fn number(&self, name: &str) -> Option<u32> {
@@ -191,4 +207,12 @@ impl<'a> Map<'a> {
         Cursor(minor).head(0)?;
         Some(())
     }
+}
+
+// Check the v1 queue boundary, never project a stored body as a record.
+// Even a non-map (the independent example is an empty array) is valid.
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn single_body(bytes: &[u8]) -> bool {
+    let mut input = Cursor(bytes);
+    input.value(0).is_some() && input.0.is_empty()
 }

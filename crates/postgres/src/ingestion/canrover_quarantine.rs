@@ -3,7 +3,7 @@ use super::PostgresCanroverCommit;
 use fleetiq_domain::UnixTimeMillis;
 use fleetiq_ingestion::mqtt::{
     MqttAuthorizationError::{self, Denied, Unavailable},
-    canrover::Candidate,
+    canrover::{Candidate, Ring},
 };
 use fleetiq_telemetry::AcceptedMessageId;
 use sqlx::{PgConnection, PgPool};
@@ -22,9 +22,30 @@ pub enum Damage {
     Publication,
 }
 
+/// Only verified permanent failures may reserve a quarantined outcome.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PermanentFailure {
+    /// Invalid stable boot content.
+    InvalidBoot,
+    /// Verified opaque queue header and body.
+    Stored,
+    /// Verified recovery of permanently unreadable stable bytes.
+    Unreadable,
+}
+
+impl PermanentFailure {
+    pub(super) const fn reason(self) -> &'static str {
+        match self {
+            Self::InvalidBoot => "invalid_boot",
+            Self::Stored => "stored",
+            Self::Unreadable => "unreadable",
+        }
+    }
+}
+
 pub(super) enum Reason<'a> {
     Damage(Damage),
-    InvalidBoot(&'a AcceptedMessageId),
+    First(&'a AcceptedMessageId, PermanentFailure),
     Repeat(&'a AcceptedMessageId),
     Conflict(&'a AcceptedMessageId),
 }
@@ -36,7 +57,7 @@ impl<'a> Reason<'a> {
             Self::Damage(Damage::Version) => ("version", None),
             Self::Damage(Damage::Identity) => ("identity", None),
             Self::Damage(Damage::Publication) => ("publication", None),
-            Self::InvalidBoot(id) => ("invalid_boot", Some(id.as_str())),
+            Self::First(id, failure) => (failure.reason(), Some(id.as_str())),
             Self::Repeat(id) => ("repeat", Some(id.as_str())),
             Self::Conflict(id) => ("conflict", Some(id.as_str())),
         }
@@ -74,8 +95,22 @@ impl DamagedEvent<'_> {
         candidate: &Candidate,
         damage: Damage,
     ) -> Result<PostgresCanroverCommit, MqttAuthorizationError> {
+        self.stage_damage(pool, candidate, damage, Some(Ring::Event))
+            .await
+    }
+
+    /// Preserve the readable ring, if any, without reserving an original key.
+    /// # Errors
+    /// Denies incomplete writes. Retry storage failures with fresh authority.
+    pub async fn stage_damage(
+        &self,
+        pool: &PgPool,
+        candidate: &Candidate,
+        damage: Damage,
+        ring: Option<Ring>,
+    ) -> Result<PostgresCanroverCommit, MqttAuthorizationError> {
         let mut tx = pool.begin().await.map_err(|_| Unavailable)?;
-        self.insert(&mut tx, candidate, Reason::Damage(damage))
+        self.insert(&mut tx, candidate, Reason::Damage(damage), ring)
             .await?;
         Ok(PostgresCanroverCommit::new(tx))
     }
@@ -85,6 +120,7 @@ impl DamagedEvent<'_> {
         db: &mut PgConnection,
         candidate: &Candidate,
         cause: Reason<'_>,
+        ring: Option<Ring>,
     ) -> Result<(), MqttAuthorizationError> {
         let (reason, message_id) = cause.columns();
         let mapping = candidate.mapping();
@@ -109,7 +145,8 @@ impl DamagedEvent<'_> {
                     boot,
                     ring_sequence,
                     stable_bytes,
-                    message_id)
+                    message_id,
+                    ring)
                 VALUES (
                     $1,
                     $2,
@@ -125,7 +162,8 @@ impl DamagedEvent<'_> {
                     $12,
                     $13,
                     $14,
-                    $15)
+                    $15,
+                    $16)
             RETURNING *)
             INSERT INTO ingestion.canrover_operator_alerts (
                 tenant_id,
@@ -150,6 +188,7 @@ impl DamagedEvent<'_> {
                 AND ring_sequence IS NOT DISTINCT FROM $13
                 AND stable_bytes IS NOT DISTINCT FROM $14
                 AND message_id IS NOT DISTINCT FROM $15
+                AND ring IS NOT DISTINCT FROM $16
             ",
             route.tenant_id.as_str(),
             route.device_asset_id.as_str(),
@@ -165,7 +204,8 @@ impl DamagedEvent<'_> {
             self.boot.map(|b| i64::from(b.get())),
             self.sequence.map(i64::from),
             self.stable,
-            message_id
+            message_id,
+            ring.map(Ring::tag)
         )
         .execute(db)
         .await
