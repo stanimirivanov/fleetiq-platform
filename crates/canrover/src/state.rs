@@ -52,6 +52,9 @@ pub struct Status {
     stuck: bool,
     published: Option<u64>,
     queues: Option<Queues>,
+    // Presence only. Equipment never consumes the device alarm sequence.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) can_faults: u16,
 }
 
 /// A complete non-Will status set. Keys name device conditions only.
@@ -262,6 +265,13 @@ fn status<'a>(map: &Map<'a>, boot: NonZeroU32) -> Option<(Snapshot, Option<Alarm
     Some((
         Snapshot::Status(Status {
             queues: alarms.as_ref().map(|a| a.queues),
+            #[cfg(not(target_arch = "wasm32"))]
+            can_faults: alarms
+                .iter()
+                .flat_map(AlarmSnapshot::entries)
+                .filter(|(_, key, _)| key.starts_with("can."))
+                .filter_map(|(_, _, bus)| bus)
+                .fold(0, |mask, bus| mask | (1 << bus)),
             published: map.unsigned("tp"),
             boot,
             connection,

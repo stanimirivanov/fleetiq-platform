@@ -2,6 +2,8 @@
 //! independent native proposal check can invoke the bounded decoder.
 mod catalogue;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod equipment;
+#[cfg(not(target_arch = "wasm32"))]
 mod layout;
 use crate::{
     boot,

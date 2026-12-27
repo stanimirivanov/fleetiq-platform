@@ -574,3 +574,6 @@ fn the_reference_starts_a_new_row_for_a_repeated_number_even_across_widths() {
     assert!(!format!("{layout:?}").contains("4242"));
     assert!(!format!("{:?}", layout.rows[0]).contains("4242"));
 }
+
+#[path = "battery/equipment.rs"]
+mod equipment;
