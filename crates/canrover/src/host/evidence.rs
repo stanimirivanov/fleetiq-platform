@@ -85,8 +85,8 @@ impl BootProfile<'_> {
     /// Inspect original bytes independently of a child rejection. An otherwise
     /// valid record still needs a successful [live turn](Self::validate_live).
     /// # Errors
-    /// Rejects uncommissioned topics and excessive input. Other event kinds
-    /// can only identify a conflict, never a new winner or a damaged boot.
+    /// Rejects uncommissioned topics and excessive input. Interpret the event
+    /// kind only after establishing a complete, compatible v1 identity.
     pub fn evidence(&self, topic: &str, payload: &[u8]) -> Result<BootEvidence<'_>, Rejection> {
         if !self.matches_topic(topic) {
             return Err(Mismatch);
@@ -104,11 +104,8 @@ impl BootProfile<'_> {
         };
         let boot = map.number("b").and_then(NonZeroU32::new);
         let sequence = map.number("sq");
-        let other = map.text("k").is_some_and(|kind| kind != "device.boot");
+        // Preserve admitted damage before interpreting version-specific kinds.
         let damaged = |reason| {
-            if other {
-                return Err(Format);
-            }
             Ok(BootEvidence::Damaged {
                 reason,
                 boot,
@@ -144,7 +141,7 @@ impl BootProfile<'_> {
             },
             stable: StableBytes::from_map(&map)?,
             history: map.get("h") == Some(&[0xf5]),
-            content: if other {
+            content: if map.text("k").is_some_and(|kind| kind != "device.boot") {
                 EventContent::Other
             } else if boot::validate(&map).is_some() {
                 EventContent::Boot

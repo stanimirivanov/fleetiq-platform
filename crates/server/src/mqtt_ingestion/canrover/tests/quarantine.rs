@@ -128,6 +128,9 @@ async fn unverifiable_or_incompatible_copies_cannot_poison_the_key(pool: PgPool)
     let mut major = frame.clone();
     let pv = major.windows(3).position(|s| s == b"bpv").unwrap();
     major[pv + 4] = 2;
+    let mut unknown_major = major.clone();
+    let kind = frame.windows(11).position(|w| w == b"device.boot").unwrap();
+    unknown_major[kind..kind + 11].copy_from_slice(b"device.fail");
     let mut wrong_device = frame.clone();
     let sev = frame.windows(4).position(|s| s == b"csev").unwrap();
     wrong_device.splice(sev..sev, *b"cdidcBAD");
@@ -142,6 +145,7 @@ async fn unverifiable_or_incompatible_copies_cannot_poison_the_key(pool: PgPool)
         ("malformed", vec![]),
         ("malformed", frame.repeat(2)),
         ("version", major),
+        ("version", unknown_major),
         ("identity", wrong_device),
         ("identity", wrong_ring),
         ("publication", bad_time),
@@ -740,7 +744,12 @@ async fn a_different_event_kind_can_conflict_but_cannot_win(pool: PgPool) {
     let pv = other.windows(3).position(|s| s == b"bpv").unwrap();
     unknown_major[pv + 4] = 2;
     assert_eq!(
-        live.commit(delivery(&unknown_major, 40)).await.unwrap_err(),
+        live.commit(Delivery {
+            retained: true,
+            ..delivery(&unknown_major, 40)
+        })
+        .await
+        .unwrap_err(),
         Rejected
     );
     assert_eq!(

@@ -306,7 +306,9 @@ No notification worker or automatic deletion runs here.
 
 - Expect broker settlement alone for malformed input, unsupported major,
   invalid publication metadata and missing or mismatched identity. Keep
-  the device record. An intact retry can still win.
+  the device record. Preserve this damage before interpreting event
+  kinds, even if a future version uses an unfamiliar kind. An intact
+  retry can still win.
 - Expect `quarantined` with the incoming digest for a verified permanent
   boot failure or divergent reuse. Check the original winner separately.
   Never count a quarantined copy as accepted or process it as an event.

@@ -3,7 +3,7 @@ use super::{
     ADMISSION_BINARY, DECODE_BINARY, LIVE_BINARY, live_request, replay_request, run_released_worker,
 };
 use fleetiq_canrover::{BootEvent, BootProfile, StableBytes};
-use fleetiq_protocol_sdk::live_wire::LiveRequest;
+use fleetiq_protocol_sdk::live_wire::{LiveDisposition, LiveRequest};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::process::Command;
@@ -467,6 +467,18 @@ fn only_an_explicit_guest_rejection_can_report_damaged_content() {
         serde_json::from_slice::<Value>(&rejection.stdout).unwrap(),
         json!({"PackageRejected":{"execution":request.execution,"consumed":frame.len(),"code":1}})
     );
+    request.unread = hex(&boot_vector()["publish_cbor_hex"]);
+    let intact = classify(&request);
+    assert_eq!(intact.status.code(), Some(0));
+    assert_eq!(intact.stderr, b"");
+    let LiveDisposition::Processed(response) = serde_json::from_slice(&intact.stdout).unwrap()
+    else {
+        panic!("intact boot must complete the live turn");
+    };
+    let expected = profile(&artifact);
+    let event = expected.validate_live(EVENT, &request, response).unwrap();
+    assert_identity(&event, 412, 1129);
+    request.unread = frame;
     request.artifact = vec![0];
     let failed = classify(&request);
     assert_eq!(failed.status.code(), Some(2));
