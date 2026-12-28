@@ -1,0 +1,27 @@
+{
+  "contract": "mqtt-hardware-v2",
+  "run_id": "synthetic-canrover-01",
+  "target": {
+    "role": "canrover-device",
+    "model": "sample-model",
+    "hardware": "rev-1",
+    "firmware": "build-1",
+    "settings_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+    "package_sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+    "route_sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+    "broker_sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+    "mqtt": "3.1.1",
+    "tls": "1.3",
+    "qos": 1
+  },
+  "scenario_revision": "characterization-2",
+  "frozen_at": 100,
+  "window_start": 200,
+  "window_end": 86600,
+  "scope": "synthetic-fixture",
+  "source": {
+    "synthetic": {
+      "fixture_sha256": "6420068308737e96b68c013d6ad1658cad89fddedde728f0be182a56df12795a"
+    }
+  }
+}

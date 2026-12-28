@@ -1,0 +1,22 @@
+{
+  "contract": "mqtt-hardware-v2",
+  "plan_sha256": "01498c85d712d5bc5014bdea8866eeb02d2a40477b64d2999c5b74a61efe7299",
+  "scope": "synthetic-fixture",
+  "verdict": "not-run",
+  "evidence": "not-run",
+  "connect": "not-run",
+  "disconnect": "not-run",
+  "broker_restart": "not-run",
+  "device_reboot": "not-run",
+  "changing_fields": "not-run",
+  "probe_acceptance": "not-run",
+  "probe_quarantine": "not-run",
+  "normal_recovery": "not-run",
+  "stored_recovery": "not-run",
+  "stuck_queue": "not-run",
+  "skip": "not-run",
+  "overflow": "not-run",
+  "installed_acceptance": "not-run",
+  "installed_quarantine": "not-run",
+  "cleanup": "not-run"
+}

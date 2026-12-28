@@ -45,7 +45,7 @@ struct CaptureGrant {
     max_bytes: u64,
 }
 
-impl Plan {
+impl<T, S, C> Plan<T, S, C> {
     fn authorized_limit(
         &self,
         root: &Path,

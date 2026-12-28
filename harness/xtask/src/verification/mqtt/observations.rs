@@ -21,7 +21,7 @@ impl Verdict {
         }
     }
 
-    fn compare<T: Copy + Eq>(actual: T, expected: T, unknown: T) -> Self {
+    pub(super) fn compare<T: Copy + Eq>(actual: T, expected: T, unknown: T) -> Self {
         if actual == unknown {
             Self::Incomplete
         } else if actual == expected {
@@ -55,14 +55,29 @@ pub(super) enum Case<T> {
 
 impl<T: Observations> Case<T> {
     pub(super) fn check(&self, case: &str) -> Result<Verdict, String> {
+        self.check_with(case, Observations::verdict)
+    }
+}
+
+impl<T> Case<T> {
+    pub(super) fn check_with(
+        &self,
+        case: &str,
+        evaluate: impl FnOnce(&T) -> Result<Verdict, ConflictingTrigger>,
+    ) -> Result<Verdict, String> {
         let (claimed, observed) = match self {
             Self::Passed(data) => (Verdict::Passed, data),
             Self::Failed(data) => (Verdict::Failed, data),
             Self::Incomplete(data) => (Verdict::Incomplete, data),
             Self::NotRun => return Ok(Verdict::NotRun),
         };
-        let verdict = observed.verdict().map_err(|ConflictingTrigger| {
-            format!("MQTT {case} deletion trigger contradicts its signal")
+        let verdict = evaluate(observed).map_err(|conflict| match conflict {
+            ConflictingTrigger::Release => {
+                format!("MQTT {case} deletion trigger contradicts its signal")
+            }
+            ConflictingTrigger::DurableDispositions => {
+                format!("MQTT {case} contradictory durable dispositions")
+            }
         })?;
         if claimed != verdict {
             return Err(format!("MQTT {case} verdict contradicts observations"));
@@ -71,7 +86,10 @@ impl<T: Observations> Case<T> {
     }
 }
 
-pub(super) struct ConflictingTrigger;
+pub(super) enum ConflictingTrigger {
+    Release,
+    DurableDispositions,
+}
 
 pub(super) trait Observations {
     fn verdict(&self) -> Result<Verdict, ConflictingTrigger>;
@@ -79,7 +97,7 @@ pub(super) trait Observations {
 
 #[derive(Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-enum Signal {
+pub(super) enum Signal {
     Yes,
     No,
     Unsupported,
@@ -87,7 +105,7 @@ enum Signal {
 }
 
 impl Signal {
-    fn require(self, expected: Self) -> Verdict {
+    pub(super) fn require(self, expected: Self) -> Verdict {
         Verdict::compare(self, expected, Self::Unknown)
     }
 }
@@ -119,7 +137,7 @@ impl Deletion {
             Self::Retained | Self::Other | Self::Unknown | Self::Unsupported => Signal::Unknown,
         };
         if matches!(signal, Signal::No | Signal::Unsupported) {
-            return Err(ConflictingTrigger);
+            return Err(ConflictingTrigger::Release);
         }
         Ok(Verdict::compare(self, expected, Self::Unknown))
     }

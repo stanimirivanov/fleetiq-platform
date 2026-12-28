@@ -1,6 +1,7 @@
 //! Bounded MQTT report checks. No report can confer hardware support.
 mod observations;
 mod provenance;
+mod v2;
 use provenance::{Evidence, Scope, Source};
 
 use observations::{Case, Connect, Installed, ReceiptControl, Recovery, Verdict};
@@ -11,6 +12,19 @@ const JSON_LIMIT: u64 = 32 * 1024;
 const EVIDENCE_LIMIT: u64 = 8 * 1024 * 1024;
 
 #[derive(Deserialize)]
+struct Version {
+    contract: ContractVersion,
+}
+
+#[derive(Deserialize)]
+enum ContractVersion {
+    #[serde(rename = "mqtt-hardware-v1")]
+    V1,
+    #[serde(rename = "mqtt-hardware-v2")]
+    V2,
+}
+
+#[derive(Deserialize)]
 enum Contract {
     #[serde(rename = "mqtt-hardware-v1")]
     V1,
@@ -18,12 +32,12 @@ enum Contract {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Plan {
+struct Plan<T = Target, S = Scenario, C = Contract> {
     #[serde(rename = "contract")]
-    _contract: Contract,
+    _contract: C,
     run_id: String,
-    target: Target,
-    scenario_revision: Scenario,
+    target: T,
+    scenario_revision: S,
     frozen_at: u64,
     window_start: u64,
     window_end: u64,
@@ -74,6 +88,12 @@ impl Plan {
         {
             return Err("invalid MQTT run or target identity".into());
         }
+        self.check_window()
+    }
+}
+
+impl<T, S, C> Plan<T, S, C> {
+    fn check_window(&self) -> Result<(), String> {
         if self.frozen_at >= self.window_start
             || self.window_start >= self.window_end
             || self.window_end - self.window_start > 86_400
@@ -215,7 +235,7 @@ fn parse<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T, ParseError> 
 
 pub(crate) fn run(root: &Path, plan_pin: &str, authorization: Option<&str>) -> Result<(), String> {
     check_bundle(root, plan_pin, authorization)
-        .map_err(|error| format!("{error}. See contracts/hardware/mqtt/v1/README.md"))
+        .map_err(|error| format!("{error}. See contracts/hardware/mqtt/v1/README.md or contracts/hardware/mqtt/v2/README.md"))
 }
 
 fn check_bundle(root: &Path, plan_pin: &str, authorization: Option<&str>) -> Result<(), String> {
@@ -231,6 +251,11 @@ fn check_bundle(root: &Path, plan_pin: &str, authorization: Option<&str>) -> Res
     let bytes = file(root, "plan.json", JSON_LIMIT)?;
     if super::download::verify(&bytes, plan_pin).is_err() {
         return Err("MQTT plan differs from reviewed pin".into());
+    }
+    if serde_json::from_slice::<Version>(&bytes)
+        .is_ok_and(|version| matches!(version.contract, ContractVersion::V2))
+    {
+        return v2::check_bundle(root, plan_pin, authorization, &bytes);
     }
     let plan: Plan = parse(&bytes).map_err(|error| error.diagnostic("plan.json"))?;
     plan.check()?;
