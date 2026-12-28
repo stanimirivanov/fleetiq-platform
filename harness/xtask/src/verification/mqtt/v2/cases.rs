@@ -1,5 +1,3 @@
-//! Case observations for the two `CANRover` campaign scenarios.
-
 use super::{ConflictingTrigger, Observations, Signal, Verdict};
 use serde::Deserialize;
 
@@ -42,6 +40,12 @@ required_signals!(ChangingFields {
     same_stable_bytes,
     qos0_live_copy_outside_window,
     qos0_retained_original,
+    qos0_no_receipt,
+    qos0_not_pending,
+    qos0_not_receipt_eligible,
+    qos0_no_receipt_timer,
+    qos0_no_recovery_progress,
+    qos0_cursor_unchanged,
     qos1_retry,
 });
 #[derive(Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -61,6 +65,15 @@ enum Release {
 }
 
 impl Release {
+    fn receipt_event(self, puback: Signal, probe: Signal, fleet: Signal) -> Signal {
+        match self {
+            Self::BrokerPuback => puback,
+            Self::ProbeAccepted | Self::ProbeQuarantined => probe,
+            Self::FleetAccepted | Self::FleetQuarantined => fleet,
+            _ => Signal::Unknown,
+        }
+    }
+
     fn check(self, expected: Self, event: Signal) -> Result<Verdict, ConflictingTrigger> {
         if !matches!(
             self,
@@ -88,12 +101,9 @@ pub(super) struct Retry {
 
 impl Observations for Retry {
     fn verdict(&self) -> Result<Verdict, ConflictingTrigger> {
-        let event = match self.release {
-            Release::BrokerPuback => self.puback,
-            Release::ProbeAccepted | Release::ProbeQuarantined => self.probe_receipt,
-            Release::FleetAccepted | Release::FleetQuarantined => self.fleet_receipt,
-            _ => Signal::Unknown,
-        };
+        let event = self
+            .release
+            .receipt_event(self.puback, self.probe_receipt, self.fleet_receipt);
         Ok(Verdict::combine(&[
             all_yes([
                 self.puback,
@@ -137,27 +147,13 @@ impl Transfer {
         if self.durable_acceptance == Yes && self.durable_quarantine == Yes {
             return Err(ConflictingTrigger::DurableDispositions);
         }
-        let (expected, release) = match kind {
-            TransferKind::ProbeAccepted => ([Yes, No, No, No, No, No, No], Release::ProbeAccepted),
-            TransferKind::ProbeQuarantined => {
-                ([No, Yes, No, No, No, No, No], Release::ProbeQuarantined)
-            }
-            TransferKind::FleetAccepted => {
-                ([No, No, Yes, No, Yes, No, Yes], Release::FleetAccepted)
-            }
-            TransferKind::FleetQuarantined => {
-                ([No, No, No, Yes, No, Yes, No], Release::FleetQuarantined)
-            }
+        let release = match kind {
+            TransferKind::ProbeAccepted => Release::ProbeAccepted,
+            TransferKind::ProbeQuarantined => Release::ProbeQuarantined,
+            TransferKind::FleetAccepted => Release::FleetAccepted,
+            TransferKind::FleetQuarantined => Release::FleetQuarantined,
         };
-        let actual = [
-            self.probe_accepted,
-            self.probe_quarantined,
-            self.fleet_accepted,
-            self.fleet_quarantined,
-            self.durable_acceptance,
-            self.durable_quarantine,
-            self.downstream_visibility,
-        ];
+        let expected = |matches| if matches { Yes } else { No };
         let event = match self.release {
             Release::BrokerPuback => self.puback,
             Release::ProbeAccepted => self.probe_accepted,
@@ -166,14 +162,24 @@ impl Transfer {
             Release::FleetQuarantined => self.fleet_quarantined,
             _ => Signal::Unknown,
         };
-        let mut results: Vec<_> = actual
-            .into_iter()
-            .zip(expected)
-            .map(|(signal, target)| signal.require(target))
-            .collect();
-        results.push(self.puback.require(Yes));
-        results.push(self.release.check(release, event)?);
-        Ok(Verdict::combine(&results))
+        Ok(Verdict::combine(&[
+            self.puback.require(Yes),
+            self.probe_accepted
+                .require(expected(release == Release::ProbeAccepted)),
+            self.probe_quarantined
+                .require(expected(release == Release::ProbeQuarantined)),
+            self.fleet_accepted
+                .require(expected(release == Release::FleetAccepted)),
+            self.fleet_quarantined
+                .require(expected(release == Release::FleetQuarantined)),
+            self.durable_acceptance
+                .require(expected(release == Release::FleetAccepted)),
+            self.durable_quarantine
+                .require(expected(release == Release::FleetQuarantined)),
+            self.downstream_visibility
+                .require(expected(release == Release::FleetAccepted)),
+            self.release.check(release, event)?,
+        ]))
     }
 }
 
@@ -241,12 +247,9 @@ pub(super) struct StuckQueue {
 
 impl Observations for StuckQueue {
     fn verdict(&self) -> Result<Verdict, ConflictingTrigger> {
-        let event = match self.release {
-            Release::BrokerPuback => self.puback,
-            Release::ProbeAccepted | Release::ProbeQuarantined => self.probe_receipt,
-            Release::FleetAccepted | Release::FleetQuarantined => self.fleet_receipt,
-            _ => Signal::Unknown,
-        };
+        let event = self
+            .release
+            .receipt_event(self.puback, self.probe_receipt, self.fleet_receipt);
         Ok(Verdict::combine(&[
             all_yes([
                 self.status_alert,
@@ -286,13 +289,17 @@ impl DropAccounting {
             DropCause::Skip => (Signal::Yes, Signal::No, Release::LocalSkip),
             DropCause::Overflow => (Signal::No, Signal::Yes, Release::Overflow),
         };
+        if (self.actual_skip == Signal::Yes && self.release != Release::LocalSkip)
+            || (self.actual_overwrite == Signal::Yes && self.release != Release::Overflow)
+        {
+            return Err(ConflictingTrigger::Release);
+        }
         let event = match self.release {
-            Release::BrokerPuback => self.puback,
-            Release::ProbeAccepted | Release::ProbeQuarantined => self.probe_receipt,
-            Release::FleetAccepted | Release::FleetQuarantined => self.fleet_receipt,
             Release::LocalSkip => self.actual_skip,
             Release::Overflow => self.actual_overwrite,
-            _ => Signal::Unknown,
+            _ => self
+                .release
+                .receipt_event(self.puback, self.probe_receipt, self.fleet_receipt),
         };
         Ok(Verdict::combine(&[
             all_yes([

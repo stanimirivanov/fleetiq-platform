@@ -1,5 +1,3 @@
-//! `CANRover` evidence v2 binds a direct sender to the approved FMS profile.
-
 use super::{
     JSON_LIMIT, Plan,
     observations::{Case, ConflictingTrigger, Observations, Signal, Verdict},
@@ -185,6 +183,15 @@ pub(super) fn check_bundle(
     }
     report.check(&plan)?;
     let class = plan.check_source(root, plan_pin, authorization, &report.evidence)?;
+    if class == "original"
+        && matches!(&report.evidence, Evidence::Captured { sha256, .. } if matches!(
+            sha256.as_str(),
+            "d26de6a89c58864d58f2f328cc61f2c64918a89b6b4b793c2b24b3cbdafc8f6f" |
+            "6420068308737e96b68c013d6ad1658cad89fddedde728f0be182a56df12795a"
+        ))
+    {
+        return Err("MQTT published synthetic evidence cannot establish original custody".into());
+    }
     println!(
         "valid {class} report: {}; no support claim",
         report.verdict.label()

@@ -81,7 +81,7 @@ probe emulates an application receipt. It cannot prove a FleetIQ commit.
 | --- | --- |
 | `connect` | All yes. Verify commissioned MQTT/TLS, credential and topic-denial rules, framing, batching, QoS, event identity, clean device session, fresh QoS 1 `ack` SUBACK before any queued, recovery or live copy, and retention rules. |
 | `disconnect`, `broker_restart`, `device_reboot` | PUBACK yes. Withhold both probe and FleetIQ receipts. Confirm flash buffering, retention, retry after the named interruption, same key and same stable bytes. Compare against original evidence. |
-| `changing_fields` | All yes. Retry with changed outer `tp` and `h` while the key and stable bytes stay identical. When T has a backlog verify an extra QoS 0 `tlm/live` delivery outside the 128 queued-send window and retained durable original. Require a later QoS 1 retry of that record. QoS 0 does not grant receipt eligibility, start a receipt timer or count as recovery progress. |
+| `changing_fields` | All yes. Retry with changed outer `tp` and `h` while the key and stable bytes stay identical. When T has a backlog verify an extra QoS 0 `tlm/live` delivery outside the 128 queued-send window and retained durable original. Require a later QoS 1 retry of that record. Independently verify that QoS 0 produces no receipt, does not enter the pending set or become receipt-eligible, starts no timer, contributes no recovery progress and leaves the cursor unchanged. |
 | `probe_acceptance`, `probe_quarantine` | Independent PUBACK, exactly the matching controlled receipt and release caused by that receipt. Neither FleetIQ receipt nor durable disposition nor downstream visibility is present. |
 | `normal_recovery` | Five qualifying connections with progress followed by the normal envelope on the next connection. Verify exact stable raw bytes, matching digest and original identity, no `stored`, `tp` or `h`, and the profile size bound. Wrong receipts leave the record pending. The nested transfer observations follow `probe_acceptance`. |
 | `stored_recovery` | Permanent local encoding failure produces `stored: true` and exact stored header/body bytes with matching outer identity and digest. Verify no outer `tp` or `h` and the stored size bound. An accepted receipt cannot release this record. The nested transfer follows `probe_quarantine`. |
@@ -132,6 +132,11 @@ as incomplete. Keep failed and partial attempts. No report can self-authorize
 hardware qualification or support.
 
 ## Custodian and consumer handoff
+
+V2 rejects the exact published v1 and v2 synthetic fixture digests as original
+evidence, even with a grant. This check covers those bytes only. Authentication
+and review of all other claimed original evidence remain external custody
+responsibilities.
 
 Keep captures and private authorization outside Git and CI. Follow the v1
 [private command invocation](../v1/README.md#authorization-and-custody) with

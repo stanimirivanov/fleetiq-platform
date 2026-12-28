@@ -68,7 +68,13 @@
       "same_stable_bytes": "yes",
       "qos0_live_copy_outside_window": "yes",
       "qos0_retained_original": "yes",
-      "qos1_retry": "yes"
+      "qos1_retry": "yes",
+      "qos0_no_receipt": "yes",
+      "qos0_not_pending": "yes",
+      "qos0_no_receipt_timer": "yes",
+      "qos0_no_recovery_progress": "yes",
+      "qos0_cursor_unchanged": "yes",
+      "qos0_not_receipt_eligible": "yes"
     }
   },
   "probe_acceptance": {

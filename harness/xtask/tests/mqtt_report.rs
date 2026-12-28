@@ -500,6 +500,7 @@ fn checks_direct_canrover_examples() {
     for outcome in ["passed", "failed", "incomplete", "not-run"] {
         let bytes = fs::read(root.join(format!("{outcome}.json"))).expect("v2 example");
         let output = run(root, pin, None, &bytes);
+        assert!(output.status.success(), "{output:?}");
         assert_eq!(
             output.stdout,
             format!("valid synthetic report: {outcome}; no support claim\n").as_bytes(),
@@ -616,8 +617,24 @@ fn canrover_pins_role_and_version_and_requires_authorized_custody() {
         "scope":"isolated-device", "custody":"store-1", "authorization_id":"review-1",
         "issued_at":150, "expires_at":4_102_444_800_u64, "max_bytes":1024
     });
+    reject(&bundle.check(&plan, &report, Some(&auth)), "synthetic");
+    fs::write(bundle.0.join("evidence.bin"), example("evidence.bin")).expect("v1 fixture");
+    report["evidence"]["captured"]["sha256"] =
+        json!("d26de6a89c58864d58f2f328cc61f2c64918a89b6b4b793c2b24b3cbdafc8f6f");
+    reject(&bundle.check(&plan, &report, Some(&auth)), "synthetic");
+    let mock = b"distinct synthetic mock for custody validation";
+    fs::write(bundle.0.join("evidence.bin"), mock).expect("mock custody");
+    report["evidence"]["captured"]["sha256"] = json!(Sha256::digest(mock).iter().fold(
+        String::new(),
+        |mut pin, byte| {
+            write!(pin, "{byte:02x}").expect("digest");
+            pin
+        }
+    ));
+    let output = bundle.check(&plan, &report, Some(&auth));
+    assert!(output.status.success(), "{output:?}");
     assert_eq!(
-        bundle.check(&plan, &report, Some(&auth)).stdout,
+        output.stdout,
         b"valid original report: passed; no support claim\n"
     );
     fs::remove_file(bundle.0.join("evidence.bin")).expect("simulate custody loss");
@@ -662,7 +679,12 @@ fn canrover_release_requires_independent_trigger_and_preserves_failures() {
         reject(&canrover_check(&report), "deletion trigger");
     }
     let mut report = canrover_json("failed.json");
-    assert!(canrover_check(&report).status.success());
+    let output = canrover_check(&report);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        output.stdout,
+        b"valid synthetic report: failed; no support claim\n"
+    );
     report["verdict"] = json!("passed");
     reject(&canrover_check(&report), "verdict");
     let mut report = canrover_json("passed.json");
@@ -693,8 +715,10 @@ fn canrover_installed_requires_both_durable_outcomes_and_independent_visibility(
         "puback":"yes", "probe_accepted":"no", "probe_quarantined":"no", "fleet_accepted":"no", "fleet_quarantined":"yes",
         "durable_acceptance":"no", "durable_quarantine":"yes", "downstream_visibility":"no", "release":"fleet-quarantined"
     }});
+    let output = bundle.check(&plan, &report, None);
+    assert!(output.status.success(), "{output:?}");
     assert_eq!(
-        bundle.check(&plan, &report, None).stdout,
+        output.stdout,
         b"valid synthetic report: passed; no support claim\n"
     );
     reject(&canrover_check(&report), "characterization");
@@ -714,9 +738,72 @@ fn canrover_installed_requires_both_durable_outcomes_and_independent_visibility(
         };
         changed[case] = json!({(verdict): changed[case]["passed"]});
         changed["verdict"] = json!(verdict);
+        let output = bundle.check(&plan, &changed, None);
+        assert!(output.status.success(), "{output:?}");
         assert_eq!(
-            bundle.check(&plan, &changed, None).stdout,
+            output.stdout,
             format!("valid synthetic report: {verdict}; no support claim\n").as_bytes()
         );
+    }
+}
+
+#[test]
+fn canrover_rejects_contradictory_drop_causes_and_records_wrong_cause() {
+    for case in ["skip", "overflow"] {
+        for (skip, overwrite, release) in [
+            ("yes", "yes", "local-skip"),
+            ("yes", "no", "retained"),
+            ("no", "yes", "unknown"),
+        ] {
+            let mut report = canrover_json("passed.json");
+            let mut data = report[case]["passed"].take();
+            data["actual_skip"] = json!(skip);
+            data["actual_overwrite"] = json!(overwrite);
+            data["release"] = json!(release);
+            report[case] = json!({"failed":data});
+            report["verdict"] = json!("failed");
+            reject(&canrover_check(&report), "deletion trigger");
+        }
+        let mut report = canrover_json("passed.json");
+        let other = if case == "skip" { "overflow" } else { "skip" };
+        report[case] = json!({"failed":report[other]["passed"]});
+        report["verdict"] = json!("failed");
+        let output = canrover_check(&report);
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(
+            output.stdout,
+            b"valid synthetic report: failed; no support claim\n"
+        );
+    }
+}
+
+#[test]
+fn canrover_qos0_requires_all_non_effects() {
+    for field in [
+        "qos0_no_receipt",
+        "qos0_not_pending",
+        "qos0_not_receipt_eligible",
+        "qos0_no_receipt_timer",
+        "qos0_no_recovery_progress",
+        "qos0_cursor_unchanged",
+    ] {
+        for value in ["no", "unsupported", "unknown"] {
+            let mut report = canrover_json("passed.json");
+            report["changing_fields"]["passed"][field] = json!(value);
+            reject(&canrover_check(&report), "changing_fields");
+            let verdict = if value == "unknown" {
+                "incomplete"
+            } else {
+                "failed"
+            };
+            report["changing_fields"] = json!({(verdict):report["changing_fields"]["passed"]});
+            report["verdict"] = json!(verdict);
+            let output = canrover_check(&report);
+            assert!(output.status.success(), "{output:?}");
+            assert_eq!(
+                output.stdout,
+                format!("valid synthetic report: {verdict}; no support claim\n").as_bytes()
+            );
+        }
     }
 }
