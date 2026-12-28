@@ -378,7 +378,8 @@ async fn same_second_t_progress_and_fragmented_loss_resume_after_the_last_report
     assert_eq!(before["outbox_head"]["received_at_ms"], 200);
     let first = sqlx::query!(
         r"
-        UPDATE ingestion.canrover_publications
+        UPDATE
+            ingestion.canrover_publications
         SET ordinal = 1
         WHERE tenant_id = 'tenant-a'
             AND device_asset_id = 'device-a'
