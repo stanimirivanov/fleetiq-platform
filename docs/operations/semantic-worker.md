@@ -39,9 +39,21 @@ transaction fails closed even if the semantic worker is not running.
 
 The worker's reviewed runtime role needs reads of the existing immutable
 source/metadata facts and schema usage, `SELECT`/`INSERT`/`UPDATE` on
-`history.semantic_work`, `SELECT`/`UPDATE` on `history.semantic_backfill`,
-`INSERT`/`SELECT` on `history.asset_property_changes`, and the existing tenant row-lock
-privileges for `SELECT ... FOR SHARE`. It never changes tenant state or metadata.
+`history.semantic_work`, `SELECT`/`UPDATE` on `history.semantic_backfill`
+and the existing tenant row-lock privileges for `SELECT ... FOR SHARE`.
+It never changes tenant state or metadata.
+
+Every history writer needs `SELECT` and `INSERT` on
+`history.asset_property_changes`. For lineage after 0074, grant `SELECT`
+on `tenant_id`, `message_id`, `protocol_package_id`, `protocol_package_version`,
+`decoded_revision` and `canrover_message_id` of `ingestion.decoded_message_results`.
+Keep `USAGE` on `analytics` and execution of
+[`analytics.semantic_evidence_id`](postgres-runtime-grants.md#scope-and-authority).
+Install the [projection enqueue grants](current-property-state.md#privileges)
+before starting the worker. The pending queue trigger locks hot history
+with `FOR SHARE`. Give the writer `UPDATE (runtime_lock_guard)` on
+`history.asset_property_changes` after 0075. Keep evidence columns read-only.
+
 Retain read access to the migration ledger for checked startup. Configure these
 permissions through the installation's reviewed role policy; do not give the
 worker DDL authority or apply blanket grants to unrelated roles.
@@ -66,7 +78,9 @@ decoded messages create no semantic work. Discovery is keyset/checkpoint based;
 a newly inserted source behind its cursor is still covered by the trigger.
 
 Policy 1 saves the device-time basis when available, otherwise the receipt-time
-basis, and a database knowledge cutoff at enqueue.
+basis, and a database knowledge cutoff at enqueue. Direct UTC CANRover
+frames always use `device_recorded`. Even a separate replay must use the
+frame acquisition for both event and binding effective time.
 Policy 2 pins the separate `estimated` or `anchored` acquisition of a
 [CANRover](protocol-route-commissioning.md#inspect-canrover-observations)
 boot-relative frame. It retains null device UTC, the original receipt

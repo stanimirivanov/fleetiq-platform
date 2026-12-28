@@ -37,6 +37,12 @@ boot witness. [Event time selection](0006-asset-property-change-contract.md)
 requires that exact conversion for either new basis. Neither signal
 quality nor host receipt provides a clock witness.
 
+Check the immutable result marker on every history insert. For CANRover
+require the original basis and the same frame acquisition for event and
+binding effective time, including on a separate replay. Ordinary inputs
+retain their explicit time choices and the independent lower-level
+append contract in [ADR 0166](0166-align-event-time-on-semantic-history-append.md).
+
 Extend the [result key](0034-store-decoded-message-results-as-atomic-facts.md)
 with the decode revision. Only verified CANRover batteries can have
 multiple revisions of one accepted input. Preserve the existing observation

@@ -694,27 +694,37 @@ on the isolated synthetic assignment only.
 ## Inspect CANRover observations
 
 Use [ADR 0185](../adr/0185-attribute-canrover-observations.md) only for
-isolated synthetic assignments.
+isolated synthetic assignments. The `fleetiq-semantics` version change
+in `Cargo.lock` changes [every replay fingerprint](protocol-replay.md#upgrades-and-compatibility),
+even with CANRover disabled.
 
 1. Qualify the [baseline.41 readers](../../contracts/http/README.md#property-history-baseline)
    and archive readers before enabling this profile or backfilling any
    retained pilot inputs. Before enqueue, bind the commissioned device,
    endpoint `a1` and `battery.voltage` to a decimal property with unit `V`
-   over the intended installation interval. Drain ingestion, correction,
-   publication, semantic and projection workers before migrations 0074
-   and 0075. Plan exclusive locks for the result key replacement,
-   validation scans and current-state index.
+   over the intended installation interval.
+   Stop admission and drain pending TCP and MQTT work on the original
+   image and ledger. Check for stranded leases and poisoned sessions.
+   Drain ingestion, correction, publication, semantic and projection
+   workers before migrations 0074 and 0075. Plan exclusive locks for
+   the result key replacement, validation scans and current-state index.
    Budget time and space for all pilot outputs. Migration 0074 enqueues
    the original and every retained correction with the knowledge available
-   at migration. A conflicting marker or incomplete proposal stops the
-   migration. Preserve the accepted bytes, contexts, history and cursors.
+   at migration. Backfill uses committed revision evidence without running
+   the guest. The new execution fingerprint cannot issue further corrections
+   for batches pinned to the previous fingerprint. A conflicting marker or
+   incomplete proposal stops the migration. Preserve the accepted bytes,
+   contexts, history and cursors.
 2. Keep the [correction grants](#decoded-corrections). Triggers use invoker
    privileges. The normaliser and correction writer need SELECT on
    `ingestion.accepted_messages` and `ingestion.canrover_normalisations`,
-   SELECT and INSERT on `ingestion.decoded_message_results`, INSERT on
+   INSERT on `ingestion.decoded_message_results` and
    `ingestion.decoded_observations`, USAGE on `history` and INSERT on
-   `history.semantic_work`. All decoded observation writers need SELECT
-   on result markers to validate positions.
+   `history.semantic_work`. For position validation, all decoded observation
+   writers need SELECT on the five result marker key columns,
+   `canrover_message_id` and `observation_count`. Keep USAGE on `metadata`
+   and EXECUTE on `metadata.is_valid_identifier(text)`. Both normalisation
+   and correction require EXECUTE on `ingestion.canrover_frame_span(jsonb)`.
 3. The correction writer also needs SELECT on `ingestion.canrover_corrections`,
    USAGE on `projection`, SELECT on `projection.current_properties`,
    SELECT and INSERT only on `tenant_id` of `projection.tenant_heads`,
@@ -725,10 +735,15 @@ isolated synthetic assignments.
    hot sources with `FOR SHARE`. Give the writer SELECT on
    `history.asset_property_changes` and UPDATE only on the generated
    `runtime_lock_guard` columns of this table and the tenant heads. Keep
-   progress and history fields read-only. Retain the reviewed trigger
-   permissions. Give applications no new access.
-4. Resume compatible hosts, the [semantic worker](semantic-worker.md)
-   and the [projector](current-property-state.md#privileges).
+   progress and history fields read-only. Verify these grants with
+   [PUBLIC execution revoked](postgres-runtime-grants.md#scope-and-authority).
+   Give applications no new access.
+4. Rebuild the server and sibling workers from one lockfile. Start the
+   matching replay worker, [semantic worker](semantic-worker.md) and
+   [projector](current-property-state.md#privileges) before resuming
+   writers. Commission a fresh synthetic assignment with the admitted
+   combined guest and matching execution fingerprint for new inputs
+   and corrections.
    Check [retained outcomes](semantic-worker.md#inspect-retained-outcomes)
    for missing or incompatible bindings. Do not infer the target from a
    payload identifier.
@@ -748,5 +763,7 @@ isolated synthetic assignments.
    For boot-relative time require null source UTC on both revisions.
    The event basis changes from `estimated` to `anchored`.
 7. For recovery stop writers and preserve both ledgers and queues.
-   Resume with compatible readers and workers. Do not downgrade the
-   schema, edit old interpretations or resend a batch as new input.
+   Keep the previous image for recovery against its exact schema only.
+   Resume with compatible readers and workers. Never rewrite a fingerprint,
+   downgrade the schema, edit old interpretations or resend a batch as
+   new input.

@@ -4,12 +4,18 @@ use axum::{
     body::{Body, to_bytes},
     http::{Request, StatusCode},
 };
-use fleetiq_history::{SemanticTick, SemanticWorker};
+use fleetiq_history::{
+    SemanticHistoryError, SemanticHistoryProcessor, SemanticTick, SemanticWorker,
+    StoredObservationRequest, StoredSemanticHistoryError, StoredSemanticHistoryProcessor,
+};
 use fleetiq_postgres::{
+    PostgresAssetPropertyChangeLog, PostgresAssetPropertyChangeLogError,
     PostgresCurrentStateRepository, PostgresDecodedObservationView, PostgresDefinitionRepository,
-    PostgresSemanticWorkRepository, PostgresSignalBindingRepository,
+    PostgresRepositoryError, PostgresSemanticWorkRepository, PostgresSignalBindingRepository,
 };
 use fleetiq_projection::ProjectionMaintenance;
+use fleetiq_semantics::{EventTimeBasis, SignalBindingResolver};
+use fleetiq_telemetry::DecodedObservationId;
 use serde_json::Value;
 use serde_json::json;
 use tower::ServiceExt;
@@ -103,6 +109,46 @@ impl BootTurn for Voltage {
     }
 }
 
+async fn reject_receipt_replay(pool: &PgPool, mapping: &Mapping, app: &Router) {
+    let source = read(app, "original", "voltage", "current").await;
+    let message = source["items"][0]["change"]["source"]["message_id"]
+        .as_str()
+        .unwrap();
+    let request = StoredObservationRequest::new(
+        mapping.route.route.tenant_id.clone(),
+        DecodedObservationId::new(
+            AcceptedMessageId::new(message).unwrap(),
+            mapping.route.release.package().clone(),
+            0,
+        ),
+        UnixTimeMillis::new(1_798_106_400_050),
+        EventTimeBasis::ReceivedAt,
+    );
+    let service = StoredSemanticHistoryProcessor::new(
+        PostgresDecodedObservationView::new(pool.clone()),
+        SemanticHistoryProcessor::new(
+            SignalBindingResolver::new(
+                PostgresSignalBindingRepository::new(pool.clone()),
+                PostgresDefinitionRepository::new(pool.clone()),
+            ),
+            PostgresAssetPropertyChangeLog::new(pool.clone()),
+        ),
+    );
+    let error = service.process(&request).await.unwrap_err();
+    assert!(matches!(
+        error,
+        StoredSemanticHistoryError::Processing(SemanticHistoryError::Append {
+            source: PostgresAssetPropertyChangeLogError::Repository(
+                PostgresRepositoryError::InvariantViolation {
+                    constraint: Some(ref constraint),
+                    ..
+                }
+            ),
+            ..
+        }) if constraint == "ck_asset_property_change_lineage"
+    ));
+}
+
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
 async fn inspect_resolves_each_voltage_at_its_frame_time(pool: PgPool) {
     let (mapping, policy) = provision(&pool).await;
@@ -130,7 +176,15 @@ async fn inspect_resolves_each_voltage_at_its_frame_time(pool: PgPool) {
             .1
             .is_some()
     );
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::raw_sql(include_str!("inspect_grants.sql"))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.rollback().await.unwrap();
     drain_semantics_and_project_once(&pool, &[SemanticTick::Completed; 2]).await;
+
+    reject_receipt_replay(&pool, &mapping, &app).await;
 
     for (asset, binding, index, at, volts, quality) in [
         ("original", "first", 0, "1798106400000", "51.1200", "good"),

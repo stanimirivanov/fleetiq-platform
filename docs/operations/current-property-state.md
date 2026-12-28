@@ -42,19 +42,26 @@ coverage. Failed turns emit a bounded category without database/source data.
 No migration grants new permissions to custom runtime roles. All projection
 functions execute with invoker privileges. Review role grants before rollout:
 
-- History writers need projection schema usage, INSERT/SELECT on tenant heads
-  and INSERT on pending changes, as well as immutable history privileges and
-  trigger-function execution. Identity generation needs no sequence grant.
+- All [history writers](semantic-worker.md#database-privileges) need
+  USAGE on `projection`, INSERT (`tenant_id`) on `projection.tenant_heads`
+  and INSERT on `projection.pending_changes`. Grant SELECT and INSERT on
+  `history.asset_property_changes`. For the queue trigger's `FOR SHARE`
+  lock, add `UPDATE (runtime_lock_guard)` on that table only.
+  For lineage grant SELECT on the five primary key columns and
+  `canrover_message_id` of `ingestion.decoded_message_results`.
+  Identity generation needs no sequence grant.
 - The projector needs USAGE on projection, metadata, history and ingestion.
-  Give it SELECT on `projection.eligible_changes`, `ingestion.decoded_message_results`,
-  immutable history and bindings, tenant heads, pending changes and tenants.
+  Give it SELECT on `projection.eligible_changes`, the five primary key
+  columns of `ingestion.decoded_message_results`, immutable history and
+  bindings, tenant heads, pending changes and tenants.
   Grant DELETE on pending changes, UPDATE on the head's revision, processed
   count and scheduling instant, and SELECT, INSERT, UPDATE and DELETE on
   `projection.current_properties`. Even ordinary ticks need DELETE after
   0075. Give UPDATE on the `runtime_lock_guard` columns of metadata.tenants
   and history.asset_property_changes for row locks. Rebuild additionally
   needs INSERT (tenant_id) and UPDATE (generation) on tenant heads.
-  Grant execution of only the relevant maintenance functions.
+  Grant EXECUTE on `projection.project_next()` for ordinary ticks and
+  `projection.rebuild_current(text)` only for rebuild.
 - The HTTP runtime needs SELECT on projection, immutable history/source and
   installed-property metadata, plus its existing identity/access privileges.
 - Checked process startup needs access to the migration ledger.

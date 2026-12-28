@@ -49,8 +49,8 @@ ALTER TABLE ingestion.decoded_observations
 COMMENT ON COLUMN ingestion.decoded_message_results.decoded_revision IS 'Immutable decode number. Revision 1 retains the original package result and count.';
 COMMENT ON COLUMN ingestion.decoded_message_results.canrover_message_id IS 'Same message for a verified battery revision. NULL for ordinary decodes.';
 COMMENT ON COLUMN ingestion.decoded_message_results.correction_rev IS 'NULL for original results. Later results pin the exact same-tenant CANRover correction.';
-COMMENT ON COLUMN ingestion.decoded_observations.decoded_revision IS 'Exact result marker. CANRover output index is (revision - 1) * 2048 + zero-based output ordinal.';
-
+COMMENT ON COLUMN ingestion.decoded_observations.decoded_revision IS 'Exact result marker for the accepted message and pinned package.';
+COMMENT ON COLUMN ingestion.decoded_observations.output_index IS 'Zero-based emission ordinal for ordinary results. CANRover reserves 2048 positions per revision and uses (decoded_revision - 1) * 2048 + zero-based emission ordinal.';
 COMMENT ON COLUMN ingestion.decoded_observations.acquisition_basis IS 'UTC conversion of boot-relative acquisition. NULL for ordinary decodes and direct device UTC.';
 COMMENT ON COLUMN ingestion.decoded_observations.acquisition_at_ms IS 'Resolved frame acquisition in Unix milliseconds. Never a replacement for the device timestamp.';
 
@@ -85,8 +85,9 @@ END;
 $$;
 COMMENT ON FUNCTION history.enqueue_semantic_observation() IS 'Atomically enqueue each immutable decoded output with its explicit event time policy.';
 
--- Preserve every lineage check from 0027. A resolved clock must also match
--- the binding effective time, including on an independently requested replay.
+-- Ordinary results retain the time choices from 0027. Every CANRover
+-- interpretation pins both event and binding time to the frame acquisition,
+-- including on an independently requested replay.
 CREATE OR REPLACE FUNCTION history.check_asset_property_change_lineage()
 RETURNS TRIGGER
 LANGUAGE plpgsql
@@ -95,6 +96,9 @@ BEGIN
     IF NOT EXISTS (
         SELECT 1
         FROM ingestion.decoded_observations AS observation
+        JOIN ingestion.decoded_message_results AS result
+          USING (tenant_id, message_id, protocol_package_id,
+                 protocol_package_version, decoded_revision)
         JOIN ingestion.accepted_messages AS message
           USING (tenant_id, message_id, protocol_package_id,
                  protocol_package_version)
@@ -129,13 +133,14 @@ BEGIN
                 AND later.recorded_at_ms <= NEW.resolution_known_at_ms
           )
           AND (
-              (observation.acquisition_basis IS NULL AND (
+              (result.canrover_message_id IS NULL AND (
                   (NEW.event_time_basis = 'device_recorded'
                    AND observation.device_recorded_at_ms = NEW.event_at_ms)
                   OR (NEW.event_time_basis = 'received_at'
                       AND message.received_at_ms = NEW.event_at_ms)))
-              OR (observation.acquisition_basis = NEW.event_time_basis
-                  AND observation.acquisition_at_ms = NEW.event_at_ms
+              OR (result.canrover_message_id IS NOT NULL
+                  AND NEW.event_time_basis = coalesce(observation.acquisition_basis, 'device_recorded')
+                  AND NEW.event_at_ms = coalesce(observation.acquisition_at_ms, observation.device_recorded_at_ms)
                   AND NEW.resolution_effective_at_ms = NEW.event_at_ms)
           )
     ) THEN
