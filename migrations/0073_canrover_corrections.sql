@@ -70,6 +70,7 @@ RETURNS jsonb LANGUAGE sql STABLE STRICT AS $$
         AND min(a.clock_age_seconds) BETWEEN 0 AND 4294967295
 $$;
 COMMENT ON FUNCTION ingestion.canrover_anchor_quality(ingestion.canrover_events, jsonb) IS 'Original clock source and u32 age in seconds for the unique publishable witness. NULL otherwise.';
+REVOKE EXECUTE ON FUNCTION ingestion.canrover_anchor_quality(ingestion.canrover_events, jsonb) FROM PUBLIC;
 
 -- The host verifies every reading against retained bytes. At the durable
 -- boundary allow one forward step on one axis. A time update cannot change

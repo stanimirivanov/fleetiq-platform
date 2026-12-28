@@ -2,6 +2,17 @@ use super::*;
 use fleetiq_postgres::CanroverBatch;
 use serde_json::Value;
 
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn anchor_quality_requires_an_explicit_grant(pool: PgPool) {
+    let public: bool =
+        sqlx::query_scalar("SELECT has_function_privilege('public', $1::text, 'EXECUTE')")
+            .bind("ingestion.canrover_anchor_quality(ingestion.canrover_events, jsonb)")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert!(!public);
+}
+
 async fn first_turn(pool: &PgPool) -> (Mapping, BrokerPolicy) {
     let (mapping, policy) = provision_sender(pool).await;
     let mut host = Commissioning::new("lab".into(), vec![]).unwrap();
