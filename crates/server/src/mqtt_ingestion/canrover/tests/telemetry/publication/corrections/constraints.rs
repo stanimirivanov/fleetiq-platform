@@ -149,3 +149,81 @@ async fn revision_and_cursor_inserts_require_one_real_forward_step(pool: PgPool)
         );
     }
 }
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn committed_outputs_require_the_matching_revision_and_position(pool: PgPool) {
+    first_turn(&pool).await;
+    for (revision, index, expected) in [(1, 1_i64, "23514"), (1, 2048, "23514"), (2, 2048, "23503")]
+    {
+        let error = sqlx::query!(
+            r"
+            INSERT INTO ingestion.decoded_observations (
+                tenant_id,
+                message_id,
+                protocol_package_id,
+                protocol_package_version,
+                decoded_revision,
+                output_index,
+                endpoint_id,
+                signal_id,
+                device_recorded_at_ms,
+                value_kind,
+                value_integer,
+                source_unit,
+                quality)
+            SELECT tenant_id,
+                message_id,
+                protocol_package_id,
+                protocol_package_version,
+                $1,
+                $2,
+                endpoint_id,
+                signal_id,
+                device_recorded_at_ms,
+                value_kind,
+                value_integer,
+                source_unit,
+                quality
+            FROM ingestion.decoded_observations
+            ",
+            revision,
+            index
+        )
+        .execute(&pool)
+        .await
+        .unwrap_err();
+        assert_eq!(
+            error.as_database_error().unwrap().code().as_deref(),
+            Some(expected)
+        );
+    }
+    let error = sqlx::query!(
+        r"
+        INSERT INTO ingestion.decoded_message_results (
+            tenant_id,
+            message_id,
+            protocol_package_id,
+            protocol_package_version,
+            observation_count,
+            decoded_revision,
+            canrover_message_id,
+            correction_rev)
+        SELECT tenant_id,
+            message_id,
+            protocol_package_id,
+            protocol_package_version,
+            observation_count,
+            2,
+            message_id,
+            2
+        FROM ingestion.decoded_message_results
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap_err();
+    assert_eq!(
+        error.as_database_error().unwrap().constraint(),
+        Some("fk_decoded_result_correction")
+    );
+}

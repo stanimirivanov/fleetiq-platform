@@ -10,7 +10,7 @@
 - Rebuild one active tenant with explicit private runtime configuration; it
   atomically advances generation/revision and preserves later pending commits.
 - D06 and full-profile installation remain deferred. This is not live transport,
-  device health, last-good value selection or automatic correction retraction.
+  device health, last-good value selection or automatic metadata retraction.
 
 ## Start and stop
 
@@ -48,7 +48,9 @@ functions execute with invoker privileges. Review role grants before rollout:
 - The projector/rebuild role needs projection schema usage and table
   SELECT/INSERT/UPDATE/DELETE as used by the maintenance functions, sequence
   access if it also writes history, SELECT on immutable history/bindings and
-  lifecycle row-lock privileges on metadata.tenants. It never changes metadata.
+  lifecycle row-lock privileges on metadata.tenants. Migration 0075 also
+  requires USAGE on ingestion and SELECT on `projection.eligible_changes`
+  and `ingestion.decoded_message_results`. It never changes metadata.
 - The HTTP runtime needs SELECT on projection, immutable history/source and
   installed-property metadata, plus its existing identity/access privileges.
 - Checked process startup needs access to the migration ledger.
@@ -126,7 +128,13 @@ listener. Remove the observer from the status client's routing and revoke its
 
 ## Interpretation and age
 
-Greatest event time wins. Equal times compare message, package ID/version,
+For [CANRover](protocol-route-commissioning.md#inspect-canrover-observations)
+first exclude all superseded decodes of each batch. A correction queues
+old winners for reconsideration even if the new reading moves to another
+asset or remains unresolved. Reconsideration advances the projection
+revision without adding another processed history record.
+
+Greatest eligible event time wins. Equal times compare message, package ID/version,
 output index, binding ID/revision and time basis. Text uses byte order; revisions
 and indices are numeric. Quality does not filter candidates: the newest invalid
 value remains visible instead of silently showing older good data. Source and

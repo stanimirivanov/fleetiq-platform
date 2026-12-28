@@ -690,3 +690,56 @@ on the isolated synthetic assignment only.
    from the anchor correspondence. To roll back, stop corrections
    and preserve all revisions, cursors and original evidence. Resume only
    with compatible readers. Never replace an admitted artifact in place.
+
+## Inspect CANRover observations
+
+Use [ADR 0185](../adr/0185-attribute-canrover-observations.md) only for
+isolated synthetic assignments.
+
+1. Drain ingestion, correction, publication, semantic and projection
+   workers before migrations 0074 and 0075. Plan exclusive locks for the
+   result key replacement, foreign key scans and current-state index.
+   Budget time and space for all pilot outputs. Migration 0074 enqueues
+   the original and every retained correction with the knowledge available
+   at migration. A conflicting marker or incomplete proposal stops the
+   migration. Preserve the accepted bytes, contexts, history and cursors.
+2. Keep the [correction grants](#decoded-corrections). Triggers use invoker
+   privileges. The normaliser and correction writer need SELECT on
+   `ingestion.accepted_messages` and `ingestion.canrover_normalisations`,
+   SELECT and INSERT on `ingestion.decoded_message_results`, INSERT on
+   `ingestion.decoded_observations`, USAGE on `history` and INSERT on
+   `history.semantic_work`. All decoded observation writers need SELECT
+   on result markers to validate positions.
+3. The correction writer also needs SELECT on `ingestion.canrover_corrections`,
+   USAGE on `projection`, SELECT on `projection.current_properties`,
+   SELECT and INSERT on `projection.tenant_heads`, INSERT on
+   `projection.pending_changes` and USAGE on its identity sequence.
+   The queue trigger locks hot sources with `FOR SHARE`. Give the writer
+   SELECT on `history.asset_property_changes` and UPDATE only on the
+   generated `runtime_lock_guard` columns of this table and the tenant
+   heads. Keep progress and history fields read-only. Retain the reviewed
+   trigger-function permissions. Give applications no new access.
+4. Resume compatible hosts, the [semantic worker](semantic-worker.md)
+   and the [projector](current-property-state.md#privileges). Bind the
+   commissioned device, endpoint `a1` and `battery.voltage` to a decimal
+   property with unit `V` over the intended installation interval.
+   Check [retained outcomes](semantic-worker.md#inspect-retained-outcomes)
+   for missing or incompatible bindings. Do not infer the target from a
+   payload identifier.
+5. Run the [admitted worker tests](../../contracts/mqtt/canrover/v1/VERIFY.md#telemetry-custody).
+   Check the [Inspect example](../../crates/server/src/mqtt_ingestion/canrover/tests/telemetry/inspect.rs)
+   through the existing current and history routes with fresh
+   `telemetry.read`. Raw `0x13f8` gives 5,112 × 0.01 V = 51.12 V, good.
+   A separate frame six milliseconds later starts the new installation.
+   Raw `0x2711` gives 100.01 V, uncertain. Deny a different tenant or a
+   revoked grant.
+6. For CANRover v1 use `1 + floor(source.output_index / 2048)` to read
+   the decode revision. The remainder is the output ordinal.
+   `binding_revision` identifies the installation decision. Compare the
+   [late anchor](../../crates/server/src/mqtt_ingestion/canrover/tests/telemetry/publication/corrections/inspect.rs)
+   before and after projection and rebuild. Keep both histories. Match
+   tenant, message and decode revision to the private normaliser evidence
+   to distinguish an estimate from witnessed time.
+7. For recovery stop writers and preserve both ledgers and queues.
+   Resume with compatible readers and workers. Do not downgrade the
+   schema, edit old interpretations or resend a batch as new input.

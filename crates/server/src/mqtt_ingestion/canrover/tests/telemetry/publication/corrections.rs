@@ -1,5 +1,6 @@
 mod constraints;
 mod durability;
+mod inspect;
 use super::*;
 use fleetiq_canrover::battery::Catalogue;
 use serde_json::json;

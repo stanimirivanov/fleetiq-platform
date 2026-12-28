@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            SELECT output_index,\n                endpoint_id,\n                signal_id,\n                device_recorded_at_ms,\n                value_kind,\n                value_boolean,\n                value_integer,\n                value_decimal,\n                value_text,\n                source_unit,\n                quality\n            FROM ingestion.decoded_observations\n            WHERE tenant_id = $1\n                AND message_id = $2\n                AND protocol_package_id = $3\n                AND protocol_package_version = $4\n            ORDER BY output_index\n            ",
+  "query": "\n            SELECT output_index,\n                endpoint_id,\n                signal_id,\n                device_recorded_at_ms,\n                value_kind,\n                value_boolean,\n                value_integer,\n                value_decimal,\n                value_text,\n                source_unit,\n                quality\n            FROM ingestion.decoded_observations\n            WHERE tenant_id = $1\n                AND message_id = $2\n                AND protocol_package_id = $3\n                AND protocol_package_version = $4\n                AND decoded_revision = 1\n            ORDER BY output_index\n            ",
   "describe": {
     "columns": [
       {
@@ -147,5 +147,5 @@
       false
     ]
   },
-  "hash": "cae57155f72b03329970575954279fc930bcefaa547236ff4a8b9f7c33bbccd7"
+  "hash": "d8a82ead87ede4ef1f44681f74ea99febfd53906881bb002bfa7b909990bac2f"
 }

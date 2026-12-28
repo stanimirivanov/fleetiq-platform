@@ -66,7 +66,10 @@ decoded messages create no semantic work. Discovery is keyset/checkpoint based;
 a newly inserted source behind its cursor is still covered by the trigger.
 
 Policy 1 saves the device-time basis when available, otherwise the receipt-time
-basis, and a database knowledge cutoff at enqueue. It does not validate clock
+basis, and a database knowledge cutoff at enqueue.
+[CANRover](protocol-route-commissioning.md#inspect-canrover-observations)
+uses the device acquisition converted to UTC per revision, including
+bounded estimates for unanchored ticks. Policy 1 does not validate clock
 accuracy. It does not change those choices on restart. A compatible binding is
 pinned before append; corrections never overwrite original history. A saved
 revision that fails immutable lineage checks remains a failure, not permission

@@ -34,6 +34,7 @@ impl DecodedResultRow {
                 AND result.message_id = $2
                 AND result.protocol_package_id = $3
                 AND result.protocol_package_version = $4
+                AND result.decoded_revision = 1
             "#,
             message.tenant_id().as_str(),
             message.id().as_str(),
@@ -89,6 +90,7 @@ impl DecodedObservationRow {
                 AND message_id = $2
                 AND protocol_package_id = $3
                 AND protocol_package_version = $4
+                AND decoded_revision = 1
             ORDER BY output_index
             ",
             message.tenant_id().as_str(),

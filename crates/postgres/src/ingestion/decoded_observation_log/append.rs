@@ -63,7 +63,8 @@ impl PostgresDecodedObservationLog {
             ON CONFLICT (tenant_id,
                 message_id,
                 protocol_package_id,
-                protocol_package_version)
+                protocol_package_version,
+                decoded_revision)
                 DO NOTHING
             RETURNING TRUE AS "inserted!"
             "#,

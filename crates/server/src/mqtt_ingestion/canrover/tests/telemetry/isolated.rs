@@ -561,3 +561,53 @@ async fn admitted_worker_reinterprets_retained_inputs_without_losing_prior_corre
     assert_eq!(outbox(&pool).await, first);
     assert_eq!(counts(&pool).await, (3, 3, 1, 0));
 }
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+#[ignore = "requires candidate release workers and combined synthetic component"]
+async fn admitted_worker_exposes_the_pinned_voltage_through_inspect(pool: PgPool) {
+    use super::inspect::{HISTORY, inspector, process, read};
+    use fleetiq_history::SemanticTick::{Completed, Unresolved};
+    let (mapping, policy, workers) = admit(&pool).await;
+    let app = inspector(&pool).await;
+    let mut host = Commissioning::new("lab".into(), vec![]).unwrap();
+    let worker = IsolatedLive::new(pool.clone(), workers.join("fleetiq-protocol-live"));
+    let mut live = with_worker(
+        &pool,
+        &mut host,
+        &mapping,
+        &policy,
+        reject_snapshot,
+        &worker,
+    );
+    live.records = telemetry();
+    live.subscribed(false).await.unwrap();
+    let raw = hex(include_str!(
+        "../../../../../../../contracts/mqtt/canrover/v1/battery/tlm-battery-raw.hex"
+    )
+    .trim());
+    assert!(
+        live.commit(input(&raw, LIVE, 1, 10_900))
+            .await
+            .unwrap()
+            .1
+            .is_some()
+    );
+
+    let mut expected = [Unresolved; 21];
+    for index in [1, 10, 12, 20] {
+        expected[index] = Completed;
+    }
+    process(&pool, &expected).await;
+    for (asset, acquired) in [
+        ("original", "1798106400000"),
+        ("replacement", "1798106405000"),
+    ] {
+        let snapshot = read(&app, asset, "voltage", "current").await;
+        let change = &snapshot["items"][0]["change"];
+        assert_eq!(change["event_at_ms"], acquired);
+        assert_eq!(change["value"]["value"], "51.1200");
+        assert_eq!(change["quality"], "good");
+        let page = read(&app, asset, "voltage", HISTORY).await;
+        assert_eq!(page["changes"], serde_json::json!([change]));
+    }
+}

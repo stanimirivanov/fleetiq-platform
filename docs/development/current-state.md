@@ -228,6 +228,10 @@ resumes committed telemetry, equipment alarms and data events, including
 confirmed losses, across interruptions. [Historical corrections](../operations/protocol-route-commissioning.md#decoded-corrections)
 append higher revisions for better clock evidence or an explicit synthetic
 catalogue selection. The first turn still determines equipment effects.
+[Inspect and history](../operations/protocol-route-commissioning.md#inspect-canrover-observations)
+resolve each battery reading against its installation at acquisition.
+History retains earlier interpretations. Only the newest committed
+decode of a batch can supply current state after projection.
 
 ## WebAssembly protocol components
 

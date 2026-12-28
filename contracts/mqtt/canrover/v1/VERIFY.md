@@ -375,15 +375,18 @@ on rollback. Cancel a blocked COMMIT and check its outcome before a fresh
 retry. Force the history delivery to wait on the live writer. Verify both
 first-copy orders, full comparison and per-copy authority.
 
-The six opt-in tests admit the component in the release child and use the
+The seven opt-in tests admit the component in the release child and use the
 real isolated live worker and database. Check a fresh process owner after
 a QoS 0 winner, the original alarm number on clear and one unknown-ID
 event. Check T1 through T4, normal recovery, both pinned clocks, exact
 decimals and an explicit source null. Also check a recovery-first wrapper,
 a diagnostic closing a T gap, and a matched template producing one sparse
-loss across restarts and a metadata change. These tests end at the transport
-callback. The separate MQTT transport tests exercise receipt publication
-before subscriber PUBACK.
+loss across restarts and a metadata change. For the [Inspect case](../../../../docs/operations/protocol-route-commissioning.md#inspect-canrover-observations)
+run semantic processing and projection on the pinned raw batch. Check
+51.12 V, good, in protected current state and history on the original asset
+and again five seconds later on its replacement. Transport coverage ends
+at the callback. The separate MQTT transport tests exercise receipt
+publication before subscriber PUBACK.
 
 ## Normaliser delivery
 
