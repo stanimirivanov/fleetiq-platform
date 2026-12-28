@@ -35,6 +35,8 @@ def head(major, value):
 
 def cbor(value):
     """Encode the deterministic CBOR subset used by the typed examples."""
+    if value is None:
+        return b"\xf6"
     if isinstance(value, bool):
         return b"\xf5" if value else b"\xf4"
     if isinstance(value, int):
