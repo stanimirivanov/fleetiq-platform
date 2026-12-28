@@ -170,6 +170,39 @@ async fn migrate_71_to_72_keeps_legacy_anchor_and_both_historical_orders(pool: P
         .execute(&pool)
         .await
         .unwrap();
+    let queued = || async {
+        sqlx::query_as::<_, (i64, Option<String>, i32, i32)>(indoc::indoc! { r"
+            SELECT publication_id,
+                ring,
+                ordinal,
+                message_count
+            FROM ingestion.canrover_publications
+            ORDER BY publication_id
+            " })
+        .fetch_all(&pool)
+        .await
+        .unwrap()
+    };
+    let backfill = queued().await;
+    assert_eq!(
+        backfill,
+        [
+            (1, Some("e".into()), 0, 1),
+            (2, Some("t".into()), 0, 1),
+            (3, Some("e".into()), 0, 1),
+            (4, Some("t".into()), 0, 1),
+            (5, None, 0, 2),
+        ]
+    );
+    let correction = fleetiq_postgres::MIGRATOR
+        .iter()
+        .find(|m| m.version == 73)
+        .unwrap();
+    sqlx::raw_sql(correction.sql.clone())
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(queued().await, backfill);
     let mut host = Commissioning::new("lab".into(), vec![]).unwrap();
     let mut live = connection(&pool, &mut host, &mapping, &policy);
     live.subscribed(true).await.unwrap();

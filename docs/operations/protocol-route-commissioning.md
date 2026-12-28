@@ -651,3 +651,37 @@ only in the private synthetic lab. Keep one owner per assignment.
    isolation. Leave ambiguous work blocked pending a compatible reader.
    Never skip a head, edit accepted evidence, transplant a session,
    redirect retries or downgrade the schema.
+
+## Decoded corrections
+
+Follow [ADR 0184](../adr/0184-correct-canrover-decoded-revisions.md)
+on the isolated synthetic assignment only.
+
+1. Drain ingestion and the publisher before migration 0073. Allow
+   exclusive locks for the cursor validation scan and index replacement.
+   Rebuild all hosts against the new ledger. Retain earlier assignments
+   and their exact artifacts. A guest without the v2 selector rejects
+   catalogue corrections. Use a fresh assignment with the [combined guest](#telemetry-custody)
+   to exercise both interpretations.
+2. Keep the [normaliser permissions](#normaliser-delivery). Give the
+   trusted normaliser SELECT on `ingestion.canrover_latest_decoded`,
+   `ingestion.canrover_publication_messages` and their underlying tables.
+   Give only the correction writer INSERT on `ingestion.canrover_corrections`.
+   Keep the private clock and cursor grants. Give applications no new access.
+3. Between connections, use the same subscriber and fresh audited grants
+   including `Norm::Telemetry`. Call `CanroverSubscriber::refresh_telemetry_times`
+   after new clock evidence. Repeat after interruption. Each pass considers
+   up to 4,096 estimated batches, with one isolated turn and transaction
+   per batch. For one retained boot and T sequence, call
+   `CanroverSubscriber::correct_telemetry` with `CanroverCorrection::Clock`
+   or explicitly select `CanroverCorrection::ExampleBatteryV2`.
+4. Check the returned revision against `ingestion.canrover_latest_decoded`
+   for the authorized tenant and original message ID. Each improvement
+   adds one row and one cursor with `correction_rev`. Verify the original
+   accepted bytes, receipt instant and alarm state. Resume the same sender.
+   Check the [wire examples](../../contracts/mqtt/canrover/v1/VERIFY.md#decoded-corrections).
+5. Retry an uncertain commit or a concurrent catalogue change with fresh
+   authority and bounded backoff. Stop for review on conflicting evidence,
+   exhausted bounds or an incompatible pin. To roll back, stop corrections
+   and preserve all revisions, cursors and original evidence. Resume only
+   with compatible readers. Never replace an admitted artifact in place.

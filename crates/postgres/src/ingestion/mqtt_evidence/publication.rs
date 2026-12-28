@@ -68,7 +68,8 @@ impl CanroverConnection {
         let row = sqlx::query!(
             r#"
             WITH head AS (
-                SELECT *
+                SELECT *,
+                    coalesce(correction_rev, 1) AS rev
                 FROM ingestion.canrover_publications
                 WHERE tenant_id = $1
                     AND device_asset_id = $2
@@ -107,7 +108,7 @@ impl CanroverConnection {
                         jsonb_build_object('mt', 'evt', 'k', l.event_key, 'sev', l.severity, 't', p.event_ms, 'src', 'dev', 'd', jsonb_build_object('ring', l.ring, 'sq', l.sq))
                     END) AS "body?"
             FROM head p
-                LEFT JOIN ingestion.canrover_outbox o USING (tenant_id, message_id, ordinal)
+                LEFT JOIN ingestion.canrover_publication_messages o USING (tenant_id, message_id, ordinal, rev)
                 LEFT JOIN ingestion.canrover_events e USING (tenant_id, device_asset_id, message_id)
                 LEFT JOIN ingestion.accepted_messages m USING (tenant_id, device_asset_id, message_id)
                 LEFT JOIN ingestion.canrover_snapshots s USING (tenant_id, device_asset_id, evidence_id)

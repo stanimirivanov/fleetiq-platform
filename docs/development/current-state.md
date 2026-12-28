@@ -225,7 +225,9 @@ verified first revisions. The opt-in
 commits the first revision, equipment state and ordered outbox with the raw
 winner. With exact output grants the [normaliser](../operations/protocol-route-commissioning.md#normaliser-delivery)
 resumes committed telemetry, equipment alarms and data events, including
-confirmed losses, across interruptions. Telemetry corrections remain separate.
+confirmed losses, across interruptions. [Historical corrections](../operations/protocol-route-commissioning.md#decoded-corrections)
+append higher revisions for better clock evidence or an explicit synthetic
+catalogue selection. The first turn still determines equipment effects.
 
 ## WebAssembly protocol components
 

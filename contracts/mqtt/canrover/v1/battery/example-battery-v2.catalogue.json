@@ -1,0 +1,145 @@
+{
+  "fmt": "fms-catalogue",
+  "fv": 1,
+  "name": "example-battery",
+  "ver": 2,
+  "kind": "battery",
+  "desc": "Invented signal map for the examples; not the map of a real battery",
+  "m": [
+    {
+      "i": 0,
+      "k": "battery.soc",
+      "u": "%",
+      "ty": "f32",
+      "per": 5000,
+      "res": 0.5,
+      "rng": [0, 100],
+      "can": {
+        "id": "0x301",
+        "start": 32,
+        "len": 8,
+        "end": "be",
+        "scale": 0.5,
+        "na": [255],
+        "err": [254]
+      }
+    },
+    {
+      "i": 1,
+      "k": "battery.voltage",
+      "u": "V",
+      "ty": "f32",
+      "per": 5000,
+      "res": 0.01,
+      "rng": [0, 100],
+      "can": {"id": "0x301", "start": 0, "len": 16, "end": "be", "scale": 0.01}
+    },
+    {
+      "i": 2,
+      "k": "battery.current",
+      "u": "A",
+      "ty": "f32",
+      "per": 5000,
+      "res": 0.1,
+      "rng": [-1000, 1000],
+      "note": "positive = into the battery (charging)",
+      "can": {
+        "id": "0x301",
+        "start": 16,
+        "len": 16,
+        "end": "be",
+        "sgn": true,
+        "scale": 0.1,
+        "err": [32767]
+      }
+    },
+    {
+      "i": 3,
+      "k": "battery.temperature",
+      "u": "Cel",
+      "ty": "i16",
+      "per": 5000,
+      "rng": [-40, 120],
+      "can": {
+        "id": "0x301",
+        "start": 40,
+        "len": 8,
+        "end": "be",
+        "off": -42,
+        "na": [255]
+      }
+    },
+    {
+      "i": 4,
+      "k": "battery.status_bits",
+      "u": "1",
+      "ty": "bits",
+      "per": 5000,
+      "bits": ["temp_high", "temp_critical", "balancing_error"],
+      "can": {"id": "0x301", "start": 48, "len": 8, "end": "le"}
+    },
+    {
+      "i": 5,
+      "k": "battery.charge_current_limit",
+      "u": "A",
+      "ty": "f32",
+      "per": 5000,
+      "res": 0.1,
+      "can": {"id": "0x302", "start": 0, "len": 16, "end": "be", "scale": 0.1}
+    },
+    {
+      "i": 6,
+      "k": "battery.discharge_current_limit",
+      "u": "A",
+      "ty": "f32",
+      "per": 5000,
+      "res": 0.1,
+      "can": {"id": "0x302", "start": 16, "len": 16, "end": "be", "scale": 0.1}
+    },
+    {
+      "i": 7,
+      "k": "battery.discharged_energy",
+      "u": "kW.h",
+      "ty": "f64",
+      "per": 5000,
+      "res": 0.1,
+      "ctr": {"wrap": 429496729.5, "reset": "never"},
+      "can": {"id": "0x302", "start": 32, "len": 32, "end": "le", "scale": 0.1}
+    },
+    {
+      "i": 8,
+      "k": "battery.cell_voltage_max",
+      "u": "mV",
+      "ty": "u16",
+      "per": 5000,
+      "can": {"id": "0x303", "start": 0, "len": 16, "end": "be", "na": [65535]}
+    },
+    {
+      "i": 9,
+      "k": "battery.cell_voltage_min",
+      "u": "mV",
+      "ty": "u16",
+      "per": 5000,
+      "can": {"id": "0x303", "start": 16, "len": 16, "end": "be", "na": [65535]}
+    },
+    {
+      "i": 10,
+      "k": "battery.mode",
+      "u": "1",
+      "ty": "enum",
+      "per": 5000,
+      "enum": {"0": "off", "1": "idle", "2": "charging", "3": "discharging", "4": "fault"},
+      "can": {"id": "0x404", "start": 0, "len": 8, "end": "le"}
+    }
+  ],
+  "alarms": [
+    {
+      "k": "battery.soc_low",
+      "sev": 2,
+      "from": {"i": 0, "lt": 20, "clr": 22}
+    },
+    {"k": "battery.temp_high", "sev": 2, "from": {"i": 4, "bit": 0}},
+    {"k": "battery.temp_critical", "sev": 3, "from": {"i": 4, "bit": 1}},
+    {"k": "battery.fault", "sev": 3, "from": {"i": 10, "eq": 4}}
+  ]
+}

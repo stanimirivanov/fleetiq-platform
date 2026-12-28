@@ -141,6 +141,27 @@ impl super::BootRecord<'_> {
 }
 
 impl BootProfile<'_> {
+    /// Reinterpret a retained frame using the commissioned artifact and
+    /// a host-selected catalogue. The caller must match the request bytes
+    /// against the original publication or verified recovery input.
+    /// # Errors
+    /// Rejects unverified inputs, changed package state, effects or any
+    /// disagreement with the complete ordered interpretation.
+    pub fn interpret_battery<'a>(
+        &self,
+        catalogue: battery::Catalogue,
+        request: &'a LiveRequest,
+        response: LiveResponse,
+    ) -> Result<battery::Batch<'a>, Rejection> {
+        let turn = response.turn.ok_or(InvalidTurn)?;
+        let selector = catalogue.selector();
+        self.verify_invocation(request, response.execution, turn.consumed, selector)?;
+        let map = Map::publication(&request.unread).ok_or(Format)?;
+        let batch = self.decode_battery(&map, catalogue)?;
+        verify_outputs(&batch, turn, selector)?;
+        Ok(batch)
+    }
+
     /// Verify a normal recovery wrapper and its exact isolated T input.
     /// The approved pin supplies neither a history flag nor publication time.
     /// # Errors
@@ -191,8 +212,8 @@ impl BootProfile<'_> {
         let turn = response.turn.ok_or(InvalidTurn)?;
         self.verify_request(topic, request, response.execution, turn.consumed)?;
         let map = Map::publication(&request.unread).ok_or(Format)?;
-        let batch = battery::decode(&map).ok_or(Format)?;
-        verify_outputs(&batch, turn).map(drop)
+        let batch = battery::decode(&map, battery::Catalogue::Original).ok_or(Format)?;
+        verify_outputs(&batch, turn, &[]).map(drop)
     }
 
     /// Verify a complete isolated telemetry turn against the unmodified host
@@ -221,6 +242,19 @@ impl BootProfile<'_> {
         self.verify_samples(&request.unread, &map, delivery, turn)
     }
 
+    fn decode_battery<'a>(
+        &self,
+        map: &Map<'a>,
+        catalogue: battery::Catalogue,
+    ) -> Result<battery::Batch<'a>, Rejection> {
+        if map.text("org").is_some_and(|org| org != self.org)
+            || map.text("did").is_some_and(|did| did != self.did)
+        {
+            return Err(Mismatch);
+        }
+        battery::decode(map, catalogue).ok_or(Format)
+    }
+
     fn verify_samples<'a>(
         &'a self,
         frame: &'a [u8],
@@ -228,13 +262,8 @@ impl BootProfile<'_> {
         delivery: TelemetryDelivery,
         turn: LiveTurn,
     ) -> Result<BatteryEvidence<'a>, Rejection> {
-        if map.text("org").is_some_and(|org| org != self.org)
-            || map.text("did").is_some_and(|did| did != self.did)
-        {
-            return Err(Mismatch);
-        }
-        let batch = battery::decode(map).ok_or(Format)?;
-        let observations = verify_outputs(&batch, turn)?;
+        let batch = self.decode_battery(map, battery::Catalogue::Original)?;
+        let observations = verify_outputs(&batch, turn, &[])?;
         Ok(BatteryEvidence {
             identity: EventIdentity {
                 org: self.org,
@@ -258,8 +287,9 @@ impl BootProfile<'_> {
 fn verify_outputs(
     batch: &battery::Batch<'_>,
     turn: LiveTurn,
+    initial_state: &[u8],
 ) -> Result<Vec<DecodedOutput>, Rejection> {
-    if turn.identity.is_some() || !turn.state.is_empty() || !turn.replies.is_empty() {
+    if turn.identity.is_some() || turn.state != initial_state || !turn.replies.is_empty() {
         return Err(InvalidTurn);
     }
     let mut proposed = turn.outputs.into_iter();

@@ -410,3 +410,154 @@ async fn admitted_worker_restores_matched_timing_and_keeps_sparse_loss_once(pool
     assert_eq!(messages[1]["lost"], serde_json::json!([[10, 0, null, 5]]));
     assert_eq!(messages[2]["lost"], serde_json::json!([]));
 }
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+#[ignore = "requires candidate release workers and combined synthetic component"]
+async fn admitted_worker_reinterprets_retained_inputs_without_losing_prior_corrections(
+    pool: PgPool,
+) {
+    use fleetiq_ingestion::mqtt::canrover::Norm;
+    use std::num::NonZeroU32;
+    let (mut mapping, mut policy, workers) = admit(&pool).await;
+    mapping.norm.insert(Norm::Telemetry);
+    policy.grants.push(Grant {
+        peer: mapping.normaliser.clone(),
+        topic: "fms/v1/demo/norm/CR1-000017/tlm".into(),
+        access: Access::Publish,
+    });
+    let worker = IsolatedLive::new(pool.clone(), workers.join("fleetiq-protocol-live"));
+    let mut host = Commissioning::new("lab".into(), vec![]).unwrap();
+    let mut live = with_worker(
+        &pool,
+        &mut host,
+        &mapping,
+        &policy,
+        reject_snapshot,
+        &worker,
+    );
+    live.records = telemetry();
+    live.subscribed(false).await.unwrap();
+    let wrapper = recovery();
+    live.commit(input(&wrapper, RECOVER, 1, 100)).await.unwrap();
+    let mut history = hex(include_str!(
+        "../../../../../../../contracts/mqtt/canrover/v1/battery/tlm-battery-raw-hist-unsynced.hex"
+    )
+    .trim());
+    history[5] = 0x9c;
+    live.commit(input(&history, HIST, 1, 150)).await.unwrap();
+    let first = outbox(&pool).await;
+    assert_eq!(first.len(), 2);
+    for body in &first {
+        assert_eq!(body["samples"][3]["v"], 26);
+        assert_eq!(body["tq"]["src"], "est");
+    }
+    let old = NonZeroU32::new(411).unwrap();
+    let current = NonZeroU32::new(412).unwrap();
+    for _ in 0..2 {
+        let permit = live
+            .host
+            .adapter_permit(live.session.as_ref().unwrap())
+            .unwrap();
+        assert_eq!(
+            normaliser::correct(
+                &pool,
+                &permit,
+                old,
+                16_950,
+                CanroverCorrection::ExampleBatteryV2,
+                16_384,
+                &worker
+            )
+            .await
+            .unwrap(),
+            2
+        );
+    }
+    let anchor = hex(include_str!("../../../../../../canrover/tests/fixtures/anchor.hex").trim());
+    live.commit(delivery(&anchor, BASE + 200)).await.unwrap();
+    let permit = live
+        .host
+        .adapter_permit(live.session.as_ref().unwrap())
+        .unwrap();
+    for _ in 0..2 {
+        normaliser::refresh_times(&pool, &permit, 16_384, &worker)
+            .await
+            .unwrap();
+        assert_eq!(
+            normaliser::correct(
+                &pool,
+                &permit,
+                current,
+                16_950,
+                CanroverCorrection::ExampleBatteryV2,
+                16_384,
+                &worker
+            )
+            .await
+            .unwrap(),
+            3
+        );
+    }
+    let rows = sqlx::query!(
+        r#"
+        SELECT e.boot,
+            m.payload,
+            m.received_at_ms,
+            c.rev,
+            c.context AS "context!",
+            c.body AS "body!"
+        FROM ingestion.canrover_corrections c
+            JOIN ingestion.canrover_events e USING (tenant_id, message_id)
+            JOIN ingestion.accepted_messages m USING (tenant_id, message_id)
+        WHERE c.tenant_id = 'tenant-a'
+        ORDER BY e.boot,
+            c.rev
+        "#
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(rows.len(), 4);
+    for (row, rev) in rows.iter().zip([2, 3, 2, 3]) {
+        assert_eq!(row.rev, rev);
+        let recovered = row.boot == 411;
+        assert_eq!(
+            row.payload,
+            if recovered { &wrapper } else { &history }.as_slice()
+        );
+        assert_eq!(
+            row.received_at_ms,
+            if recovered {
+                1_798_106_400_100
+            } else {
+                1_798_106_400_150
+            }
+        );
+        assert_eq!(row.body["history"], !recovered);
+        if rev == 3 || recovered {
+            assert_eq!(row.body["cat"], "b5a1faa0f7f14870");
+            assert_eq!(row.body["samples"][3]["v"], 24);
+            assert_eq!(
+                row.context["worker"]["turn"]["outputs"][3]["value"]["Integer"],
+                24
+            );
+        } else {
+            assert_eq!(row.body["cat"], "778f39368af46d84");
+            assert_eq!(row.body["samples"][3]["v"], 26);
+        }
+        if recovered {
+            let hi = if rev == 2 {
+                BASE + 100
+            } else {
+                1_798_105_668_000
+            };
+            assert_eq!(row.body["tq"]["hi"], hi);
+        } else {
+            assert_eq!(row.body["t0"], 1_798_105_686_500_u64);
+            assert_eq!(row.body["frames"][3]["t"], 1_798_105_686_506_u64);
+            assert_eq!(row.body["tq"]["anchor_sequence"], 1130);
+        }
+    }
+    assert_eq!(outbox(&pool).await, first);
+    assert_eq!(counts(&pool).await, (3, 3, 1, 0));
+}

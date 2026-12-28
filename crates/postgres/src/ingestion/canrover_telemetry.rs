@@ -22,7 +22,7 @@ pub struct CanroverPlan<'a, F = fn(CanroverContext) -> Result<CanroverTurn, Mqtt
 }
 
 /// One selection from the boot clock snapshot.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub enum BatchTime {
     /// Direct device UTC, in Unix milliseconds.
     Device(u64),
@@ -204,15 +204,27 @@ where
         .await
         .map_err(|_| Unavailable)?
         .ok_or(Denied)?;
+        BatchTime::checked(&t.basis, t.t0, t.anchor_sequence, t.lo, t.hi)
+    }
+}
+
+impl BatchTime {
+    pub(super) fn checked(
+        basis: &str,
+        base: i64,
+        anchor_sequence: Option<i64>,
+        lo: Option<i64>,
+        hi: Option<i64>,
+    ) -> Result<Self, MqttAuthorizationError> {
         let unsigned = |n| u64::try_from(n).map_err(|_| Denied);
-        let t0 = unsigned(t.t0)?;
-        match (t.basis.as_str(), t.anchor_sequence, t.lo, t.hi) {
+        let t0 = unsigned(base)?;
+        match (basis, anchor_sequence, lo, hi) {
             ("utc", None, None, None) => Ok(BatchTime::Device(t0)),
             ("anchored", Some(anchor), None, None) => Ok(BatchTime::Anchored {
                 t0,
                 witness: u32::try_from(anchor).map_err(|_| Denied)?,
             }),
-            ("est", None, Some(lo), Some(hi)) if lo <= t.t0 && t.t0 <= hi => {
+            ("est", None, Some(lo), Some(hi)) if lo <= base && base <= hi => {
                 Ok(BatchTime::Estimated {
                     t0,
                     lo: unsigned(lo)?,

@@ -1,0 +1,43 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT e.boot,\n                e.ring_sequence\n            FROM ingestion.canrover_events e\n                JOIN ingestion.canrover_latest_decoded d USING (tenant_id, message_id)\n            WHERE e.tenant_id = $1\n                AND e.device_asset_id = $2\n                AND e.org = $3\n                AND e.did = $4\n                AND d.context #>> '{resolution,basis,source}' = 'estimated'\n            ORDER BY e.boot,\n                e.ring_sequence\n            LIMIT 4097\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "boot",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_events",
+            "name": "boot"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "ring_sequence",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_events",
+            "name": "ring_sequence"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "36ace0bf825e16fac8f9c7b2ee538137f01523b407e4974c63ae216040d799e1"
+}

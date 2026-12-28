@@ -1,0 +1,86 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT e.boot,\n            m.payload,\n            m.received_at_ms,\n            c.rev,\n            c.context AS \"context!\",\n            c.body AS \"body!\"\n        FROM ingestion.canrover_corrections c\n            JOIN ingestion.canrover_events e USING (tenant_id, message_id)\n            JOIN ingestion.accepted_messages m USING (tenant_id, message_id)\n        WHERE c.tenant_id = 'tenant-a'\n        ORDER BY e.boot,\n            c.rev\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "boot",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_events",
+            "name": "boot"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "payload",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "ingestion.accepted_messages",
+            "name": "payload"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "received_at_ms",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.accepted_messages",
+            "name": "received_at_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "rev",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_corrections",
+            "name": "rev"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "context!",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_corrections",
+            "name": "context"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "body!",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_corrections",
+            "name": "body"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "b8d62d0ac51b9760fca6591e839e89fd48c9246d1e47ec13a7eb0e0b3173c0eb"
+}
