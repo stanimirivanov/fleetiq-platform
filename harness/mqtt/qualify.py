@@ -1,4 +1,3 @@
-"""Qualify the pinned CANRover software path using only fresh, synthetic lab state."""
 from contextlib import contextmanager
 from hashlib import file_digest, sha256
 import json
@@ -20,12 +19,33 @@ from fms import DEVICE, admission, publish as probe
 from ingest import (PSQL, component, expect_line, laboratory, no_receipt, process, read, require,
                     run_quiet, send, sql, until)
 from normaliser import audit, configure_output, consumer
-from qualification_faults import exercise as faults, subscriber
+from qualification_faults import Assignment, exercise as faults, fence
 from qualification_inspect import T6, commission, inspect
 from qualification_profile import BATTERY, CASES, SNAPSHOTS, decoded, verify_sender, verify_snapshots
 from run import REVISION as FIXTURE
 from simulator import simulator
 from state import ADAPTER
+
+
+class CaseFailure(Exception):
+    pass
+
+
+def sender_result(code, raw):
+    exits = {"complete": 0, "incomplete": 3, "cancelled": 130, "quarantined": 3}
+    try:
+        result = json.loads(raw)
+    except (ValueError, RecursionError):
+        raise CaseFailure("failed", "malformed sender report") from None
+    require(isinstance(result, dict) and result.keys() == {"status", "accepted"}
+            and isinstance(result["status"], str) and result["status"] in exits
+            and type(result["accepted"]) is int and result["accepted"] >= 0, "malformed sender report")
+    status = result["status"]
+    require(exits[status] == code, "sender exit mismatch")
+    if status in ("incomplete", "cancelled"):
+        raise CaseFailure("incomplete", "sender " + status)
+    require(status == "complete", "unexpected sender quarantine")
+    return result
 
 
 def forward_tls(listener, host, deadline, live):
@@ -34,9 +54,11 @@ def forward_tls(listener, host, deadline, live):
         sender.settimeout(5)
         while True:
             remaining = deadline - time.monotonic()
-            require(remaining > 0, "sender deadline")
+            if remaining <= 0:
+                raise TimeoutError()
             ready, _, _ = select.select([sender, broker, live.stdout], [], [], remaining)
-            require(ready, "sender progress")
+            if not ready:
+                raise TimeoutError()
             if live.stdout in ready:
                 code = live.wait(timeout=5)
                 raise SystemExit(f"MQTT drill failed: subscriber stopped during publication (exit {code})")
@@ -59,15 +81,22 @@ def publish(cli, state, endpoint, name, live):
                "--allow-test-target", f"127.0.0.1:{port}"]
     with process(command, {"PATH": os.environ["PATH"]}) as sender:
         deadline = time.monotonic() + 50
-        for _ in range(3 if name == "journal-replay" else 1):
+        expected = 3 if name == "journal-replay" else 1
+        connections = 0
+        while connections < expected:
+            ready, _, _ = select.select([endpoint.listener, sender.stdout], [], [], 10)
+            if sender.stdout in ready:
+                break
+            if not ready:
+                raise TimeoutError()
             forward_tls(endpoint.listener, endpoint.host, deadline, live)
-        code = sender.wait(timeout=5)
-        result = json.loads(sender.stdout.read())
+            connections += 1
+        result = sender_result(sender.wait(timeout=5), sender.stdout.read())
+        require(connections == expected, "sender connections")
         journal = json.loads((state / "private-qualification/checkpoint.json").read_text())
         require(sha256(journal["body"].encode()).hexdigest() == journal["checksum"],
                 "sender journal checksum")
         verify_sender(CASES[name], result, json.loads(journal["body"]))
-        require(code == 0, "sender exit")
 
 
 def replay_live_copy(endpoint):
@@ -79,11 +108,8 @@ def replay_live_copy(endpoint):
         no_receipt(peer[0])
 
 
-def catch_up(name, db, binaries, worker_url):
-    def drain():
-        run_quiet("restricted consumer", [binaries / "examples/application_consumer"],
-                  env={"DATABASE_URL": worker_url}, timeout=30)
-
+def catch_up(name, assignment):
+    db = assignment.db
     expected = 2 if CASES[name] == BATTERY else 5
     require(sql(db, PENDING) == f"{expected}|{expected}|0", "application offline at receipt")
     if expected == 5:
@@ -93,7 +119,7 @@ def catch_up(name, db, binaries, worker_url):
                 WHERE ring = 'e' AND ring_sequence = 1131 FOR UPDATE OF p;
 """)
             expect_line(lock.stdout, b"1131")
-            drain()
+            assignment.drain()
             waiting = sql(db, """SELECT ring, ring_sequence FROM ingestion.canrover_events
                 JOIN ingestion.canrover_application_progress USING (tenant_id, message_id)
                 WHERE available_at IS NOT NULL""")
@@ -104,7 +130,7 @@ def catch_up(name, db, binaries, worker_url):
     events = ("device.boot\ndevice.boot\nqueue.dropped\ndevice.boot\nqueue.reset"
               if name == "journal-replay" else "device.boot\nclock.anchor")
     for _ in range(2):
-        drain()
+        assignment.drain()
         require(sql(db, PENDING) == f"{expected}|0|{expected}", "one application completion per input")
         require(sql(db, """SELECT event_key FROM ingestion.canrover_application_results
                             JOIN ingestion.canrover_application_inputs USING (tenant_id, message_id)
@@ -118,18 +144,19 @@ def catch_up(name, db, binaries, worker_url):
                     "one diagnostic")
 
 
-def exercise(cli, binaries, state, endpoint, name, db, url, worker_url, compose):
+def exercise(cli, name, assignment):
+    endpoint, db = assignment.endpoint, assignment.db
+    state, binaries = assignment.state, assignment.binaries
     lab = endpoint.lab
     for source in (binaries / "examples/boot_subscriber", binaries / "fleetiq-protocol-live"):
         shutil.copy(source, state / source.name)
     (lab / "session").mkdir()
     commission(db)
     audit(lab)
-    command = [state / "boot_subscriber", endpoint.host, "--normaliser"]
     if name == "boot-faults":
-        return faults(cli, binaries, state, endpoint, command, db, url, worker_url, compose)
+        return faults(cli, assignment)
     case = CASES[name]
-    with consumer(lab, endpoint.host) as reader, subscriber(command, {"DATABASE_URL": url}, lab) as live:
+    with consumer(lab, endpoint.host) as reader, assignment.subscriber() as live:
         until(db, ADAPTER, "1|subscribed")
         publish(cli, state, endpoint, name, live)
         until(db, "SELECT count(*) FROM ingestion.canrover_snapshots", str(case.snapshots))
@@ -138,12 +165,13 @@ def exercise(cli, binaries, state, endpoint, name, db, url, worker_url, compose)
             replay_live_copy(endpoint)
         decoded(name, db, reader, state / "outputs.db")
     require(live.returncode == 0 and sql(db, ADAPTER) == "1|disconnected", "subscriber fenced")
-    catch_up(name, db, binaries, worker_url)
-    inspect(name, binaries / "fleetiq-server", db, url)
-
-
-class CaseFailure(Exception):
-    pass
+    if name == "offline-application":
+        fence(assignment.compose)
+        require(sql(db, PENDING) == "5|5|0", "work preserved behind broker fence")
+        assignment.retire()
+        assignment.denied_restart()
+    catch_up(name, assignment)
+    inspect(name, binaries / "fleetiq-server", db, assignment.url)
 
 
 def deadline(_signum, _frame):
@@ -185,7 +213,8 @@ def run(cli, binaries, version, name):
             admission(lab, host)
             endpoint = Endpoint(lab, host, version, listener)
             with attempt():
-                exercise(cli, binaries, Path(state), endpoint, name, db, url, worker_url, compose)
+                assignment = Assignment(endpoint, binaries, Path(state), db, url, worker_url, compose)
+                exercise(cli, name, assignment)
         return sha256(artifact).hexdigest()
 
 
@@ -195,29 +224,34 @@ CANROVER = "cd8a61068cdb5c573c13933947fbb4cfdf6633b9"
 
 def manifest(binaries):
     def git(*args):
-        return run_quiet("platform source", ["git", "--no-replace-objects", *args],
+        return run_quiet("platform source", ["git", "--no-replace-objects", "--no-optional-locks", *args],
                          env={"PATH": os.environ["PATH"]}, stdout=subprocess.PIPE,
                          text=True, timeout=30).strip()
 
+    root = Path.cwd()
+    require(Path(__file__).resolve() == root / "harness/mqtt/qualify.py"
+            and Path(git("rev-parse", "--show-toplevel")).resolve() == root, "runner checkout")
+    require(not git("status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none"),
+            "dirty platform checkout")
     inputs = ("crates", "packages", "migrations", "contracts/mqtt", "Cargo.toml", "Cargo.lock",
               ".cargo", ".sqlx", "rust-toolchain.toml")
     git("diff", "--quiet", RUNTIME, "--", *inputs)
     require(not git("ls-files", "--others", "--exclude-standard", "--", *inputs),
             "untracked platform input")
     candidate = git("rev-parse", "--verify", "HEAD")
-    dirty = git("status", "--porcelain", "--untracked-files=normal", "--", "harness/mqtt")
+    profile = git("rev-parse", candidate + ":contracts/mqtt/canrover/v1")
+    require(profile == git("rev-parse", RUNTIME + ":contracts/mqtt/canrover/v1"), "reviewed profile")
     artifacts = {}
     for name in ("fleetiq-server", "fleetiq-protocol-live", "fleetiq-protocol-admission",
-                 "examples/boot_subscriber", "examples/application_consumer", "examples/componentize"):
+                 "fleetiq-protocol-decode", "examples/boot_subscriber", "examples/application_consumer",
+                 "examples/componentize"):
         with (binaries / name).open("rb") as stream:
             artifacts[name] = file_digest(stream, "sha256").hexdigest()
     guest = Path("target/telemetry-guest/wasm32-unknown-unknown/release/fleetiq_canrover.wasm")
     with guest.open("rb") as stream:
         artifacts[guest.name] = file_digest(stream, "sha256").hexdigest()
-    print(json.dumps(dict(platform=RUNTIME, simulator=REVISION, fixture=FIXTURE, canrover=CANROVER,
-                          profile=git("rev-parse", RUNTIME + ":contracts/mqtt/canrover/v1"),
-                          runner=None if dirty else candidate, sha256=artifacts)))
-    return not dirty
+    return dict(platform=RUNTIME, simulator=REVISION, fixture=FIXTURE, canrover=CANROVER,
+                profile=profile, runner=candidate, sha256=artifacts)
 
 
 @contextmanager
@@ -235,11 +269,13 @@ def outcome(version, name):
         report.update(status="passed")
         if name == "boot-faults":
             report.update(pending_after=["database-interruption", "receipt-loss", "wrong-digest"],
-                          accepted=1, quarantined=2, rollback="drained")
+                          accepted=1, quarantined=2, revocation="denied", application="drained")
         else:
             case = CASES[name]
             report.update(receipts=case.receipts, originals=len(case.events) + len(case.telemetry),
                           application="drained", inspect="passed", other_tenant=403)
+            if name == "offline-application":
+                report.update(rollback="broker-stopped-route-retired-work-drained")
     print(json.dumps(dict(report, cleanup="passed")))
 
 
@@ -249,7 +285,12 @@ def main():
             "check qualification prerequisites")
     binaries = Path(sys.argv[1]).resolve(strict=True)
     os.umask(0o077)
-    clean = manifest(binaries)
+    qualify(binaries)
+
+
+def qualify(binaries):
+    before = manifest(binaries)
+    print(json.dumps(before))
     results = []
     with simulator(REVISION) as cli:
         for version in ("3.1.1", "5.0"):
@@ -258,7 +299,7 @@ def main():
                     result["component_sha256"] = run(cli, binaries, version, name)
                 results.append(result["status"])
     require(all(status == "passed" for status in results), "incomplete CANRover case matrix")
-    require(clean, "uncommitted runner cannot supply qualification evidence")
+    require(manifest(binaries) == before, "platform source or supplied builds changed")
     print("Both CANRover software versions and cleanup passed")
 
 

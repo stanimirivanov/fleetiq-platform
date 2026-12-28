@@ -12,27 +12,30 @@ class Schedule:
     events: tuple[tuple[int, int], ...]
     telemetry: tuple[tuple[int, int], ...]
     receipts: int
-    cursors: tuple[int, int, int]
+    final_boot: int
+    next_event: int
+    next_telemetry: int
     snapshots: int
 
 
-BATTERY = Schedule(((412, 1129), (412, 1130)), ((412, 17101), (412, 17102), (412, 17103)),
-                   5, (412, 1131, 17104), 3)
+BATTERY = Schedule(events=((412, 1129), (412, 1130)), telemetry=((412, 17101), (412, 17102), (412, 17103)),
+                   receipts=5, final_boot=412, next_event=1131, next_telemetry=17104, snapshots=3)
 CASES = {
     "live-first": BATTERY,
     "history-first": BATTERY,
-    "offline-application": Schedule(((412, 1129), (412, 1130), (412, 1131), (412, 1132)),
-                                    ((412, 17191), (412, 17192)), 6, (412, 1133, 17193), 5),
-    "journal-replay": Schedule(((411, 1128), (412, 1129), (412, 1130), (413, 1131), (413, 1132)),
-                               ((411, 16950), (413, 0)), 8, (413, 1133, 1), 10),
+    "offline-application": Schedule(
+        events=((412, 1129), (412, 1130), (412, 1131), (412, 1132)), telemetry=((412, 17191), (412, 17192)),
+        receipts=6, final_boot=412, next_event=1133, next_telemetry=17193, snapshots=5),
+    "journal-replay": Schedule(
+        events=((411, 1128), (412, 1129), (412, 1130), (413, 1131), (413, 1132)), telemetry=((411, 16950), (413, 0)),
+        receipts=8, final_boot=413, next_event=1133, next_telemetry=1, snapshots=10),
 }
 
 
 def verify_sender(case, result, saved):
     require(result == dict(status="complete", accepted=case.receipts), "matching receipt count")
-    boot, events, telemetry = case.cursors
-    require(saved == dict(version="canrover-qualification-v1", b=boot,
-                          e=dict(next=events, rows=[]), t=dict(next=telemetry, rows=[])),
+    require(saved == dict(version="canrover-qualification-v1", b=case.final_boot,
+                          e=dict(next=case.next_event, rows=[]), t=dict(next=case.next_telemetry, rows=[])),
             "settled sender journal")
 
 
@@ -63,7 +66,7 @@ SNAPSHOTS = """SELECT split_part(topic, '/', -1), encode(payload, 'hex')
 def verify_snapshots(name, saved):
     case = CASES[name]
     rows = saved.splitlines()
-    boot, e, t = case.cursors
+    boot, e, t = case.final_boot, case.next_event, case.next_telemetry
     metadata = dict(pv=[1, 0], mt="meta", did=DEVICE, b=boot,
                     dev=dict(type="canrover", prof="battery", fw="1.2.0+0", bl="0.2.0",
                              hw=dict(model="CANRover-H5", rev="proto1", hwid="canrover-h5e5-proto1")),

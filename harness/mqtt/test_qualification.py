@@ -85,3 +85,109 @@ class QualificationTests(unittest.TestCase):
         self.assertEqual(record["status"], "failed")
         self.assertEqual(record["cleanup"], "passed")
         self.assertNotIn("receipts", record)
+
+    def test_rollback_requires_the_same_private_broker_to_be_stopped(self):
+        from unittest.mock import Mock, call
+        from qualification_faults import fence
+
+        for running, stopped in (("", ""), ("broker-a", ""), ("broker-a", "other"), ("a\nb", "a\nb")):
+            with self.assertRaisesRegex(SystemExit, "broker"):
+                fence(Mock(side_effect=[running, "", stopped]))
+        compose = Mock(side_effect=["broker-a", "", "broker-a"])
+        fence(compose)
+        self.assertEqual(compose.call_args_list, [
+            call("ps", "-q", "--status", "running", "broker"),
+            call("stop", "broker"),
+            call("ps", "-aq", "--status", "exited", "broker")])
+
+    def test_live_revocation_is_distinct_from_fenced_rollback(self):
+        for name in ("boot-faults", "offline-application"):
+            report = io.StringIO()
+            with redirect_stdout(report), outcome("3.1.1", name):
+                pass
+            record = json.loads(report.getvalue())
+            if name == "boot-faults":
+                self.assertNotIn("rollback", record)
+                self.assertEqual(record["revocation"], "denied")
+            else:
+                self.assertEqual(record["rollback"], "broker-stopped-route-retired-work-drained")
+
+    def test_sender_failure_statuses_are_sanitized_and_fatal_to_the_matrix(self):
+        import qualify
+        from contextlib import nullcontext
+        from unittest.mock import patch
+
+        def run(*_):
+            with attempt():
+                result = qualify.sender_result(code, raw)
+                verify_sender(CASES["live-first"], result, {})
+
+        for code, raw, expected, check in (
+                (3, b'{"status":"incomplete","accepted":2}', "incomplete", "sender incomplete"),
+                (130, b'{"status":"cancelled","accepted":0}', "incomplete", "sender cancelled"),
+                (3, b'{"status":"quarantined","accepted":0}', "failed", "unexpected sender quarantine"),
+                (3, b'{"status":"complete","accepted":5}', "failed", "sender exit"),
+                (0, b'{"status":"incomplete","accepted":2}', "failed", "sender exit"),
+                (0, b'{"status":"complete","accepted":4}', "failed", "receipt"),
+                (3, b'{"status":"incomplete","accepted":false}', "failed", "malformed"),
+                (3, b'{"status":"private","accepted":1}', "failed", "malformed"),
+                (2, b"private detail", "failed", "malformed")):
+            report = io.StringIO()
+            with (self.subTest(code=code, raw=raw), redirect_stdout(report),
+                  patch.object(qualify, "manifest", return_value={}),
+                  patch.object(qualify, "simulator", return_value=nullcontext()),
+                  patch.object(qualify, "run", run), self.assertRaisesRegex(SystemExit, "matrix")):
+                qualify.qualify(None)
+            cases = [json.loads(line) for line in report.getvalue().splitlines()[1:]]
+            self.assertEqual(len(cases), 10)
+            for record in cases:
+                self.assertEqual(record["status"], expected)
+                self.assertIn(check, record["check"])
+                self.assertEqual(record["cleanup"], "passed")
+            self.assertNotIn("private", report.getvalue())
+
+    def test_only_the_same_clean_checkout_and_staged_inputs_can_pass(self):
+        import qualify
+        from contextlib import nullcontext
+        from pathlib import Path
+        from unittest.mock import patch
+
+        root = Path(qualify.__file__).resolve().parents[2]
+
+        def git(_label, command, **kwargs):
+            if "--show-toplevel" in command:
+                return str(root / "elsewhere" if change == "checkout" else root)
+            if "--verify" in command:
+                return "new" if finished and change == "head" else "runner"
+            if "status" in command:
+                self.assertNotIn("--", command)
+                if change == "dirty" or (finished and change == "edit"):
+                    return "?? private-file"
+            if "diff" in command and finished and change == "runtime":
+                raise SystemExit("platform source failed")
+            if "rev-parse" in command:
+                return "new" if finished and change == "profile" else "profile"
+            return ""
+
+        def opened(path, mode):
+            changed = finished and path.name == change
+            return io.BytesIO(b"altered" if changed else b"original")
+
+        def run(*_):
+            nonlocal finished
+            finished = True
+            return "component"
+
+        for change in ("dirty", "checkout", "edit", "head", "runtime", "profile",
+                       "fleetiq-protocol-decode", "fleetiq_canrover.wasm"):
+            finished = False
+            report = io.StringIO()
+            with (self.subTest(change=change), redirect_stdout(report),
+                  patch.object(qualify, "run_quiet", git), patch.object(Path, "open", opened),
+                  patch.object(Path, "cwd", return_value=root),
+                  patch.object(qualify, "simulator", return_value=nullcontext()),
+                  patch.object(qualify, "run", run), self.assertRaises(SystemExit)):
+                qualify.qualify(root)
+            self.assertEqual(finished, change not in ("dirty", "checkout"))
+            self.assertNotIn("private-file", report.getvalue())
+            self.assertNotIn("cleanup passed", report.getvalue())
