@@ -90,11 +90,13 @@ pub trait Handler {
     /// and cancelled immediately by a delivery or disconnect.
     async fn refresh(&self) {}
 
-    /// Attempt one committed output under fresh authority. Return true
-    /// after a matched acknowledgement and durable progress. No queued
-    /// output or device receipt is required to start a new connection.
+    /// Attempt one committed output under fresh authority. Return `true`
+    /// only after a matching successful PUBACK and durable progress.
+    /// Return `false` when idle or if the broker replies with
+    /// `NoMatchingSubscribers` or `QuotaExceeded`. Both replies leave the
+    /// output pending for retry on the same connection under fresh authority.
     /// # Errors
-    /// Propagate any failed or uncertain exchange and stop this epoch.
+    /// Propagate any other rejection or uncertain exchange and stop this epoch.
     async fn publish_next(&mut self, _sender: Publisher<'_>) -> Result<bool, Failure> {
         Ok(false)
     }
