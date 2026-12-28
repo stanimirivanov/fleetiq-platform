@@ -54,12 +54,7 @@ async fn estimated_batches_are_confined_to_the_original_assignment(pool: PgPool)
             .unwrap_err(),
         MqttAuthorizationError::Denied
     );
-    assert!(
-        CanroverBatch::estimated(&pool, &permit)
-            .await
-            .unwrap()
-            .is_empty()
-    );
+    assert_eq!(CanroverBatch::estimated(&pool, &permit).await.unwrap(), []);
 }
 
 async fn append(pool: &PgPool, context: &Value, body: &Value) -> Result<(), sqlx::Error> {
