@@ -156,10 +156,11 @@ impl Timeline {
             // both messages belong to history.
             let history = !run.live
                 || (run.published.is_none() && run.end.is_some_and(|end| Some(end) <= self.newest));
-            let mark = |at, transition, evidence: &Evidence| Alarm {
+            let mark = |at: Point, transition, evidence: &Evidence| Alarm {
+                boot: at.boot,
                 aid,
                 rule,
-                at_ms: at,
+                at_ms: at.at_ms,
                 history,
                 quality: evidence.quality,
                 transition,
@@ -169,7 +170,7 @@ impl Timeline {
             if let Some(start) = trail.get_mut(&run.start)
                 && start.published.is_none()
             {
-                let alarm = mark(run.start.at_ms, Transition::Active, start);
+                let alarm = mark(run.start, Transition::Active, start);
                 start.published = Some(aid);
                 if run.end.is_none() {
                     self.open.insert(rule, (run.start, alarm.clone()));
@@ -183,7 +184,7 @@ impl Timeline {
                 if !history {
                     self.open.remove(&rule);
                 }
-                changes.push((end, mark(end.at_ms, Transition::Cleared, clear)));
+                changes.push((end, mark(end, Transition::Cleared, clear)));
             }
         }
         changes.sort_by_key(|(at, alarm)| (*at, alarm.rule));

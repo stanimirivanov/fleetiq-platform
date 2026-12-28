@@ -2,14 +2,22 @@
 //! The caller owns commissioning and durable disposition. This transport
 //! owns exact subscriptions, manual settlement and connection-local effects.
 mod connection;
+pub use connection::Publisher;
 
 use crate::{Failure, store::Store};
 use rumqttc::{AckMode, MqttOptions, Transport};
 use std::{fmt, path::PathBuf, time::SystemTime};
 
-const INPUTS: [&str; 8] = [
+pub(super) const INPUTS: [&str; 8] = [
     "status", "meta", "tlm/live", "tlm/hist", "evt", "alm", "diag", "recover",
 ];
+const PUBLISH_IDS: u16 = 1024;
+
+pub(super) fn output(prefix: &str, topic: &str, size: usize) -> bool {
+    matches!(topic.strip_prefix(prefix), Some("tlm" | "alm" | "evt"))
+        && (1..=16_384).contains(&size)
+}
+
 const EXPIRY: u32 = 86_400;
 // Fixed header (including three remaining-length octets), prefixed topic,
 // packet identifier and zero property length.
@@ -82,6 +90,15 @@ pub trait Handler {
     /// and cancelled immediately by a delivery or disconnect.
     async fn refresh(&self) {}
 
+    /// Attempt one committed output under fresh authority. Return true
+    /// after a matched acknowledgement and durable progress. No queued
+    /// output or device receipt is required to start a new connection.
+    /// # Errors
+    /// Propagate any failed or uncertain exchange and stop this epoch.
+    async fn publish_next(&mut self, _sender: Publisher<'_>) -> Result<bool, Failure> {
+        Ok(false)
+    }
+
     /// Resolve and commit this input. Return a deterministic CBOR receipt
     /// only for an eligible terminal outcome. The transport treats it as opaque.
     /// # Errors
@@ -106,6 +123,7 @@ pub trait Handler {
 pub struct Subscriber {
     options: MqttOptions,
     prefix: String,
+    normaliser: Option<String>,
     max_payload: usize,
     inbound: connection::Window,
     receipts: connection::Window,
@@ -127,6 +145,19 @@ impl Subscriber {
     /// # Errors
     /// Rejects invalid FMS settings or inaccessible checkpoints.
     pub fn open(config: Config) -> Result<Self, Failure> {
+        Self::configured(config, false)
+    }
+
+    /// Open a dedicated checkpoint for a database-backed normaliser.
+    /// Use the same mode on every reconnect. The caller must retry every
+    /// unfinished output from durable storage via [`Handler::publish_next`].
+    /// # Errors
+    /// Rejects invalid FMS settings or inaccessible checkpoints.
+    pub fn open_with_outbox(config: Config) -> Result<Self, Failure> {
+        Self::configured(config, true)
+    }
+
+    fn configured(config: Config, outbox: bool) -> Result<Self, Failure> {
         let Config {
             host,
             port,
@@ -165,8 +196,12 @@ impl Subscriber {
         }
         let prefix = format!("fms/v1/{org}/dev/{did}/");
         let scope = format!("fms/{host}:{port}/{client_id}/{prefix}{max_payload}");
-        let store = Store::open(&session_dir, scope.clone(), client_id.clone(), None)
+        let normaliser = outbox.then(|| format!("fms/v1/{org}/norm/{did}/"));
+        let mut store = Store::open(&session_dir, scope.clone(), client_id.clone(), None)
             .map_err(|_| Failure::Session)?;
+        if let Some(output) = &normaliser {
+            store.outbox(&prefix, output);
+        }
         let mut options = MqttOptions::new(client_id, (host, port));
         options
             .set_transport(Transport::tls(ca, Some((certificate, private_key)), None))
@@ -176,7 +211,7 @@ impl Subscriber {
             .set_receive_maximum(Some(1))
             .set_max_packet_size(Some(PACKET))
             .set_topic_alias_max(Some(0))
-            .set_outgoing_inflight_upper_limit(1)
+            .set_outgoing_inflight_upper_limit(if outbox { PUBLISH_IDS } else { 1 })
             .set_read_batch_size(1)
             .set_session_expiry_interval(Some(EXPIRY))
             .set_session_store_scope(scope)
@@ -184,6 +219,7 @@ impl Subscriber {
         Ok(Self {
             options,
             prefix,
+            normaliser,
             max_payload,
             inbound: connection::Window::default(),
             receipts: connection::Window::default(),

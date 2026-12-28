@@ -20,7 +20,7 @@ use fleetiq_ingestion::{
 };
 use fleetiq_mqtt::{
     Failure::{self, Configuration, Rejected, Unavailable},
-    canrover::{Config, Delivery, Effect, Handler, Subscriber},
+    canrover::{Config, Delivery, Effect, Handler, Publisher, Subscriber},
 };
 use fleetiq_postgres::{
     CanroverConnection, PostgresCanroverCommit, PostgresIngestionDiagnostics,
@@ -94,7 +94,11 @@ impl<'a> CanroverSubscriber<'a> {
             .map_err(|_| Unavailable)?;
         Ok(Self {
             max_payload: config.max_payload,
-            transport: Subscriber::open(config)?,
+            transport: if mapping.norm.is_empty() {
+                Subscriber::open(config)?
+            } else {
+                Subscriber::open_with_outbox(config)?
+            },
             host,
             mapping,
             subscriber,
@@ -355,6 +359,21 @@ where
         {
             observe(adapter.subscribed(permit)).await;
         }
+    }
+
+    async fn publish_next(&mut self, sender: Publisher<'_>) -> Result<bool, Failure> {
+        let adapter = self.adapter.as_ref().ok_or(Rejected)?;
+        let permit = self
+            .host
+            .adapter_permit(self.session.as_ref().ok_or(Rejected)?)
+            .map_err(authorization)?;
+        let Some(pending) = adapter.pending(permit).await.map_err(authorization)? else {
+            return Ok(false);
+        };
+        let payload = normaliser::encode(pending.body())?;
+        sender.publish(pending.topic(), payload).await?;
+        pending.acknowledge().await.map_err(authorization)?;
+        Ok(true)
     }
 
     async fn commit(

@@ -462,7 +462,7 @@ impl StateScope {
     }
 }
 
-/// Authority for a single adapter observation, borrowed from the live owner.
+/// Authority for one adapter operation, borrowed from the live owner.
 /// Cannot be retained across disconnect or used for settlement.
 pub struct AdapterPermit<'a>(&'a Entry);
 
@@ -484,9 +484,22 @@ impl AdapterPermit<'_> {
         &self.0.mapping
     }
 
-    /// Recheck the original pin under lock before recording connectivity.
+    /// Recheck the original pin under lock before each operation.
     pub fn registration(&self) -> (&RegisteredIdentityChannel, &DeviceIdentityClaim) {
         self.0.pin.registration()
+    }
+
+    /// Resolve a separately commissioned output for a committed outbox row.
+    /// The caller must recheck the route and adapter generation under lock
+    /// before sending, then keep this permit through broker acknowledgement.
+    /// # Errors
+    /// Denies any output missing from the exact policy for this session.
+    pub fn output_topic(&self, output: Norm) -> Result<String, MqttAuthorizationError> {
+        let mapping = self.mapping();
+        if !mapping.norm.contains(&output) {
+            return Err(Denied);
+        }
+        Ok(mapping.norm_topic(output))
     }
 }
 

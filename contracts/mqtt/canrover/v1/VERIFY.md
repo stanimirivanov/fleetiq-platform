@@ -383,5 +383,29 @@ decimals and an explicit source null. Also check a recovery-first wrapper,
 a diagnostic closing a T gap, and a matched template producing one sparse
 loss across restarts and a metadata change. These tests end at the transport
 callback. The separate MQTT transport tests exercise receipt publication
-before subscriber PUBACK. No broker delivery of pending normaliser work
-or physical qualification is implied.
+before subscriber PUBACK.
+
+## Normaliser delivery
+
+Follow [commissioning](../../../../docs/operations/protocol-route-commissioning.md#normaliser-delivery)
+and run the [disposable broker drill](../../../../harness/mqtt/README.md#verify-canrover-normaliser-delivery).
+Verify non-retained QoS 1 CBOR on the exact `fms/v1/{org}/norm/{did}`
+destinations. Scope by tenant and take org and DID from the commissioned
+topic. Apply [FMS §7.2](https://github.com/dannypm/CANRover/blob/cd8a61068cdb5c573c13933947fbb4cfdf6633b9/docs/server/07-fms-contract.md#72-storing-keys-and-duplicates)
+on every delivery, including a resend with a different `tp` or MQTT packet
+identifier.
+
+| Suffix | Key within DID | Consumer action |
+| --- | --- | --- |
+| `tlm` | `b, sq` | Keep the highest `rev`. The current sender publishes revision 1. |
+| `alm` | `aid, st` | Replace a changed transition, including an earlier active start. |
+| `evt` | `k, src, t` plus `d.bus` or `d.ring` | Apply each group once. |
+
+Check sparse samples including explicit nulls, original offsets, position
+and acquisition quality. Keep raw frames, worker evidence and internal
+anchor identifiers private. For `data.unknown_id`, compare numeric `d.ids`.
+If any ID is extended, the additional parallel `d.extended` flags distinguish
+the two widths even when the numeric IDs coincide. For `data.lost`, check
+the ring and inclusive sequence ranges. Both events carry an estimate
+bounded by original input reception and the reserved event millisecond.
+No physical qualification follows from this drill.

@@ -23,14 +23,15 @@ def run_quiet(operation, command, **kwargs):
         raise SystemExit(f"MQTT {operation} failed ({type(error).__name__})") from None
 
 
-def issue(directory, address, *, gateway="alpha", localhost=False):
+def issue(directory, address, *, gateway="alpha", localhost=False, consumer=False):
     """Issue disposable synthetic identities. Only the server mount enters Docker."""
     def openssl(operation, *args):
         run_quiet("OpenSSL " + operation, ["openssl", *args], cwd=directory,
                   timeout=10, stdout=subprocess.DEVNULL)
 
     (directory / "server").mkdir()
-    for name in ("ca", "stranger", "server/broker", "probe", gateway):
+    identities = ("ca", "stranger", "server/broker", "probe", gateway)
+    for name in (*identities, "reader") if consumer else identities:
         request = ["req", "-new", "-newkey", "ec", "-pkeyopt",
                    "ec_paramgen_curve:prime256v1", "-nodes", "-keyout", name + ".key",
                    "-subj", "/CN=" + Path(name).name]

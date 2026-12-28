@@ -483,3 +483,39 @@ that clears the alert. Check subscriber generations, stored evidence,
 quarantine and receipt silence. Follow the [cleanup guidance](#run-the-trial)
 for the disposable project and database. Remove only owned temporary
 `fms-state-*` and `fms-worker-*` directories after interruption.
+
+## Verify CANRover normaliser delivery
+
+Use the [boot drill prerequisites](#prove-the-first-canrover-receipt)
+with PostgreSQL 18.6, a writable executable temporary directory and the
+private broker lab. Build the combined telemetry guest separately. Run
+from the repository root with synthetic inputs only.
+
+```sh
+cargo build --locked --release --target wasm32-unknown-unknown -p fleetiq-canrover \
+  --features application-records,battery-catalogue --target-dir target/telemetry-guest
+cargo build --locked -p fleetiq-protocol-wasm -p fleetiq-server --bins --example componentize --example boot_subscriber
+python3 -IBu harness/mqtt/normaliser.py "${CARGO_TARGET_DIR:-target}/debug"
+cargo test --locked -p fleetiq-mqtt --test transport canrover::
+cargo test --locked -p fleetiq-server --lib canrover::tests::telemetry::publication
+```
+
+The [driver](normaliser.py) uses a separate mutual TLS reader restricted
+to three literal outputs and a private SQLite database. Check exact CBOR,
+topic, QoS and retain flags. Block database progress after the broker PUBACK
+and kill the subscriber. Stop Mosquitto and attempt delivery offline. Resume
+both sessions and require the telemetry resend before the equipment alarm
+and unknown-ID group. Repeat the crash with a confirmed sequence loss.
+Check [four logical results](../../contracts/mqtt/canrover/v1/VERIFY.md#normaliser-delivery),
+one device receipt and no extra application work. The broker negotiates
+one publication identifier per connection. Require a reconnect after each
+receipt or normaliser publication, then a fresh grant before the next send.
+
+Expect `normaliser output and cleanup passed` for both 3.1.1 and 5.0
+device publishers and exit zero. The separate Rust transport peer injects
+a delayed duplicate PUBACK during the next exchange. PostgreSQL tests
+replace the owner, remove a grant, change the destination, repeat a clock
+sequence and revoke authority during delivery. Keep all existing drills.
+After interruption follow [project cleanup](#run-the-trial) for the owned
+project and database. Inspect only this run's `fms-*` and `fms-worker-*`
+temporary directories and keep private files out of reports.

@@ -101,6 +101,8 @@ pub enum Transition {
 /// A normaliser alarm for the pinned slot. No device E identity or authority.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Alarm {
+    /// Creating boot of the transition, even on a delayed start correction.
+    pub boot: NonZeroU32,
     /// Unique per device, shared by the activation and clear.
     pub aid: u32,
     /// Catalogue alarm and severity.

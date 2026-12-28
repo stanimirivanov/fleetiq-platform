@@ -64,7 +64,7 @@ def broker(lab, queue=None, *, simulator=False):
 
 
 @contextmanager
-def laboratory(lab, gateway, *, localhost=False):
+def laboratory(lab, gateway, *, localhost=False, consumer=False):
     """Start only the keeper. The caller owns the temporary broker profile."""
     project = "mqtt-" + uuid.uuid4().hex
     env = dict(PATH=os.environ["PATH"], LAB_UID=str(os.getuid()),
@@ -100,7 +100,7 @@ def laboratory(lab, gateway, *, localhost=False):
                            "basicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign,cRLSign\n"
                            "subjectKeyIdentifier=hash\n")
         os.environ["OPENSSL_CONF"] = str(profile)
-        issue(lab, address, gateway=gateway, localhost=localhost)
+        issue(lab, address, gateway=gateway, localhost=localhost, consumer=consumer)
         yield address, compose
     finally:
         try:

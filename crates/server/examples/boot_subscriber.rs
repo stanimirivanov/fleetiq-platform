@@ -1,10 +1,9 @@
-//! Private lab composition for the one-boot interoperability drill. Run only
-//! through the boot, recovery, state or application drill with its disposable database and broker.
+//! `CANRover` subscriber for the private MQTT drills with a disposable broker and database.
 use fleetiq_domain::{ExternalIdentifierAuthority, TenantId};
 use fleetiq_ingestion::{
     ProtocolAdmissionWorld, ProtocolChannelId, ProtocolRouteSelection, ProtocolRoutingRepository,
     RegisteredIdentityChannel,
-    mqtt::canrover::{Access, BrokerPolicy, Grant, Mapping, Peer, Subscriber},
+    mqtt::canrover::{Access, BrokerPolicy, Grant, Mapping, Norm, Peer, Subscriber},
 };
 use fleetiq_mqtt::{
     Failure,
@@ -31,8 +30,7 @@ fn peer(name: &str) -> Peer {
     }
 }
 
-fn policy() -> Result<BrokerPolicy, Box<dyn Error>> {
-    let inventory: [[String; 3]; 18] = serde_json::from_slice(&fs::read("inventory.json")?)?;
+fn policy<const N: usize>(inventory: [[String; 3]; N]) -> Result<BrokerPolicy, Box<dyn Error>> {
     let mut grants = Vec::new();
     for [user, access, topic] in inventory {
         grants.push(Grant {
@@ -115,7 +113,12 @@ async fn run() -> Result<(), Box<dyn Error>> {
     {
         return Err(Failure::Configuration.into());
     }
-    let mapping = assignment(&database).await?;
+    let mut mapping = assignment(&database).await?;
+    if env::args().nth(2).as_deref() == Some("--normaliser") {
+        mapping
+            .norm
+            .extend([Norm::Telemetry, Norm::Alarm, Norm::Event]);
+    }
     let identity = Subscriber {
         broker: BROKER,
         peer: &mapping.normaliser,
@@ -134,12 +137,25 @@ async fn run() -> Result<(), Box<dyn Error>> {
         private_key: fs::read("probe.key")?,
         session_dir: "session".into(),
     };
-    let policy = policy()?;
+    let inventory = fs::read("inventory.json")?;
+    let policy = if mapping.norm.is_empty() {
+        policy::<18>(serde_json::from_slice(&inventory)?)?
+    } else {
+        policy::<21>(serde_json::from_slice(&inventory)?)?
+    };
     let mut termination =
         tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     let mut live = CanroverSubscriber::open(config, identity, &mapping, vec![], database).await?;
     let run = async {
         match env::args().nth(2).as_deref() {
+            Some("--normaliser") => {
+                live.serve_telemetry(
+                    &policy,
+                    fleetiq_domain::UnixTimeMillis::new(1_798_100_000_000),
+                    None,
+                )
+                .await
+            }
             Some("--state") => live.serve(&policy).await,
             Some("--application") => live.serve_application(&policy).await,
             _ => live.serve_with_snapshots(&policy, stage).await,
@@ -159,6 +175,12 @@ async fn run() -> Result<(), Box<dyn Error>> {
 async fn main() -> ExitCode {
     match run().await {
         Ok(()) => ExitCode::SUCCESS,
+        Err(error)
+            if env::args().nth(2).as_deref() == Some("--normaliser")
+                && error.downcast_ref::<Failure>() == Some(&Failure::Unavailable) =>
+        {
+            ExitCode::from(3)
+        }
         Err(_) => ExitCode::FAILURE,
     }
 }

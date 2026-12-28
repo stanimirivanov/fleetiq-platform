@@ -85,6 +85,32 @@ impl Packet {
 struct Link {
     client: AsyncClient,
     control: mpsc::Receiver<Event>,
+    remaining_publish_ids: Option<u16>,
+}
+
+/// One outbox exchange on this subscribed connection.
+pub struct Publisher<'a> {
+    link: &'a mut Link,
+    prefix: &'a str,
+}
+
+impl std::fmt::Debug for Publisher<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Publisher").finish_non_exhaustive()
+    }
+}
+
+impl Publisher<'_> {
+    /// Publish once at non-retained `QoS` 1. Keep the exact destination's
+    /// live permit borrowed through this call.
+    /// # Errors
+    /// Rejects invalid topics, size, missing or mismatched positive PUBACK.
+    pub async fn publish(self, topic: &str, body: Vec<u8>) -> Result<(), Failure> {
+        if !super::output(self.prefix, topic, body.len()) {
+            return Err(Rejected);
+        }
+        self.link.publish(topic, body).await
+    }
 }
 
 fn disconnected(reason: DisconnectReasonCode) -> Failure {
@@ -104,7 +130,11 @@ pub(super) async fn run(sub: &mut Subscriber, mut handler: impl Handler) -> Resu
         .build();
     let (packets, mut deliveries) = mpsc::channel(1);
     let (responses, control) = mpsc::channel(2);
-    let mut link = Link { client, control };
+    let mut link = Link {
+        client,
+        control,
+        remaining_publish_ids: sub.normaliser.as_ref().map(|_| super::PUBLISH_IDS),
+    };
     let ping = tokio::sync::Notify::new();
     let network = async {
         loop {
@@ -123,6 +153,11 @@ pub(super) async fn run(sub: &mut Subscriber, mut handler: impl Handler) -> Resu
                     | StateError::ConnectionAborted
                     | StateError::CollisionTimeout,
                 ) => Unavailable,
+                ConnectionError::MqttState(StateError::Unsolicited(_))
+                    if sub.normaliser.is_some() =>
+                {
+                    Unavailable
+                }
                 ConnectionError::MqttState(_) => Rejected,
                 _ => Configuration,
             })?;
@@ -157,14 +192,34 @@ pub(super) async fn run(sub: &mut Subscriber, mut handler: impl Handler) -> Resu
                 handler.subscribed(resumed).await
             }).await.map_err(|_| Unavailable)??;
             let ack = format!("{}ack", sub.prefix);
+            let mut work = sub.normaliser.as_deref();
+            let mut next = Instant::now();
             loop {
-                let packet = tokio::select! {
+                if link.remaining_publish_ids == Some(0) {
+                    return Err(Unavailable);
+                }
+                tokio::select! {
                     biased;
-                    input = deliveries.recv() => input.ok_or(Unavailable)?,
-                    () = async { ping.notified().await; handler.refresh().await } => continue,
-                };
-                let exchange = link.exchange(&mut handler, &packet, &ack, &mut sub.receipts);
-                timeout_at(packet.deadline, exchange).await.map_err(|_| Unavailable)??;
+                    () = async {
+                        if next > Instant::now() { tokio::time::sleep_until(next).await; }
+                    }, if work.is_some() => {
+                        let prefix = work.ok_or(Configuration)?;
+                        let sender = Publisher { link: &mut link, prefix };
+                        if !timeout(DEADLINE, handler.publish_next(sender)).await.map_err(|_| Unavailable)?? {
+                            work = None;
+                        }
+                        next = Instant::now() + Duration::from_millis(125);
+                    }
+                    input = deliveries.recv() => {
+                        let packet = input.ok_or(Unavailable)?;
+                        let exchange = link.exchange(&mut handler, &packet, &ack, &mut sub.receipts);
+                        timeout_at(packet.deadline, exchange).await.map_err(|_| Unavailable)??;
+                        work = sub.normaliser.as_deref();
+                    }
+                    () = async { ping.notified().await; handler.refresh().await } => {
+                        work = sub.normaliser.as_deref();
+                    }
+                }
             }
         } => result,
     }
@@ -175,6 +230,14 @@ impl Link {
         let Some(Event::Incoming(Incoming::ConnAck(ack))) = self.control.recv().await else {
             return Err(Configuration);
         };
+        // rumqttc wraps PUBLISH identifiers at the negotiated inflight
+        // limit. Keep one in flight and reconnect before any ID can repeat,
+        // including across receipts and normaliser messages.
+        if let Some(remaining_publish_ids) = &mut self.remaining_publish_ids
+            && let Some(max) = ack.properties.as_ref().and_then(|p| p.receive_max)
+        {
+            *remaining_publish_ids = (*remaining_publish_ids).min(max);
+        }
         if ack.properties.is_some_and(|p| {
             p.session_expiry_interval.is_some_and(|n| n < EXPIRY)
                 || p.receive_max == Some(0)
@@ -212,6 +275,28 @@ impl Link {
         Ok(ack.session_present)
     }
 
+    async fn publish(&mut self, topic: &str, payload: Vec<u8>) -> Result<(), Failure> {
+        if let Some(left) = &mut self.remaining_publish_ids {
+            *left = left.checked_sub(1).ok_or(Unavailable)?;
+        }
+        self.client
+            .try_publish(topic, payload, PublishOptions::new(QOS))
+            .map_err(|_| Unavailable)?;
+        let Some(Event::Outgoing(Outgoing::Publish(id))) = self.control.recv().await else {
+            return Err(Unavailable);
+        };
+        let Some(Event::Incoming(Incoming::PubAck(reply))) = self.control.recv().await else {
+            return Err(Unavailable);
+        };
+        if reply.reason == PubAckReason::NotAuthorized {
+            return Err(Rejected);
+        }
+        if reply.pkid != id || reply.reason != PubAckReason::Success {
+            return Err(Unavailable);
+        }
+        Ok(())
+    }
+
     async fn exchange(
         &mut self,
         handler: &mut impl Handler,
@@ -230,21 +315,7 @@ impl Link {
             let _permit = handler.authorize(&proof, Effect::Receipt(ack)).await?;
             packet.live()?;
             receipts.charge(payload.len(), 8, 2048)?;
-            self.client
-                .try_publish(ack, payload, PublishOptions::new(QOS))
-                .map_err(|_| Unavailable)?;
-            let Some(Event::Outgoing(Outgoing::Publish(id))) = self.control.recv().await else {
-                return Err(Unavailable);
-            };
-            let Some(Event::Incoming(Incoming::PubAck(reply))) = self.control.recv().await else {
-                return Err(Unavailable);
-            };
-            if reply.reason == PubAckReason::NotAuthorized {
-                return Err(Rejected);
-            }
-            if reply.pkid != id || reply.reason != PubAckReason::Success {
-                return Err(Unavailable);
-            }
+            self.publish(ack, payload).await?;
         }
         if publish.qos == QOS {
             packet.live()?;

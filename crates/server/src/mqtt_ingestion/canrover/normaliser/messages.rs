@@ -82,13 +82,19 @@ pub(super) fn revision(
 }
 
 fn alarm(a: &Alarm) -> Value {
+    let tq = match a.quality {
+        TimeQuality::Anchored { anchor_sequence } => {
+            json!({"anchor_sequence": anchor_sequence, "anchor_boot": a.boot})
+        }
+        other => quality(other),
+    };
     let state = match a.transition {
         Transition::Active => "active",
         Transition::Cleared => "cleared",
     };
     json!({
         "mt": "alm", "aid": a.aid, "k": a.rule.key(), "st": state, "by": a.authority(),
-        "t": a.at_ms, "tq": quality(a.quality), "src": a.source(), "sev": a.rule.severity(),
+        "t": a.at_ms, "tq": tq, "src": a.source(), "sev": a.rule.severity(),
         "v": number(&a.value), "history": a.history,
     })
 }

@@ -1,6 +1,7 @@
 //! Rebuild a private equipment timeline from immutable first decisions.
 //! Only the new T winner contributes work. No connection or permits here.
 mod messages;
+mod wire;
 use fleetiq_canrover::{
     BatteryEvidence, BootEvent, BootProfile,
     battery::equipment::{Cadence, Clock, Equipment, Schedule, Template},
@@ -11,6 +12,7 @@ use fleetiq_postgres::{BatchTime, CanroverContext, CanroverTurn, PriorTurn};
 use fleetiq_protocol_sdk::live_wire::LiveResponse;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+pub(super) use wire::encode;
 
 pub(super) enum Accepted<'a> {
     Batch(BatteryEvidence<'a>),

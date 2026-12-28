@@ -178,6 +178,11 @@ impl<'a> Map<'a> {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn retain(&mut self, names: &[&str]) {
+        self.0.retain(|pair| names.contains(&pair.name));
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn stable_pairs(&self) -> impl Iterator<Item = &'a [u8]> {
         self.0
             .iter()
