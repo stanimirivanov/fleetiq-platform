@@ -632,3 +632,84 @@ Give [#772](https://github.com/stanimirivanov/fleetiq-platform/issues/772)
 only the sanitized manifest, case records, cleanup and separate check
 outcomes. Report missing, failed and unsupported cases explicitly.
 Capacity, installed behavior, firmware and physical support remain unqualified.
+
+## Measure the CANRover recovery budget
+
+See the [measured limits, failures and rollback](recovery-budget.md).
+
+Use the same clean checkout, staged binaries, synthetic TLS fixtures and
+loopback database as the [software qualification](#qualify-the-canrover-v10-software-path).
+Run both MQTT publisher versions in alternating pairs. Each command creates
+fresh databases and broker projects for its two cases. Reserve an idle host.
+
+```bash
+python3 -IB -m unittest discover -s harness/mqtt -v
+for trial in 1 2 3 4 5; do
+  python3 -IBu harness/mqtt/budget.py "$stage" 3.1.1
+  python3 -IBu harness/mqtt/budget.py "$stage" 5.0
+done
+```
+
+The manifest identifies the reviewed runtime, profile tree, peer revisions,
+runner and hashes of the staged builds. Use the existing qualified simulator
+suite for the separate real sender checkpoint, reboot and drop evidence. The
+budget runner uses an independent, bounded TLS test publisher with the same
+profile to measure overload against known original records.
+
+Both cases use a broker queue ceiling of two messages, a 524,288-byte ceiling
+and one in-flight message. The normal case sends one boot, one terminal stored
+recovery quarantine, six historical telemetry batches and one event with
+0.15-second pacing after completed exchanges. The impaired case holds the
+boot's application work insert under a PostgreSQL lock. It requires the
+blocked writer, a publisher PUBACK, receipt silence and absence of committed
+custody before releasing the lock. After the first two terminals, it stops the
+subscriber and sends all six telemetry batches. On reconnect, require exactly
+two broker deliveries and four absent originals. Send the event, verify its
+committed custody, discard its valid application receipt without acknowledging
+it and reopen the device connection while the subscriber stays live. Replay
+the outstanding event on the fresh publisher connection before sending the
+four telemetry originals. Require its matching receipt and one effect. The
+test publisher enforces the modeled `lim.inflight=1` limit by requiring a
+matching broker PUBACK before another publication. Match each receipt to
+exact stable bytes, disposition and committed effects. Drain the restricted
+application worker twice after fencing the broker and retiring the route.
+
+The JSON records distinguish publisher PUBACKs, device receipt outcomes and
+unconfirmed broker copies. The device ledger retains all originals until the
+matching application receipt arrives. A late retry retains the original
+send timestamp. The end-to-end `acknowledgement_s` includes reconnect and
+broker queue delay and is subject to a conservative 120-second first-send
+recovery target. Separately, each connection starts a receipt timer upon
+publication of the record and ends it on receipt or disconnect. A reconnect
+without republication does not start a timer. Report any connection interval
+that reaches 120 seconds as a timeout, even if a later receipt settles the
+record. This workload forces an early reconnect and does not wait for timer
+expiry. Its independent publisher expects broker PUBACK before reading the
+application receipt. This measurement excludes other legal receipt and
+PUBACK orderings. No device record is deliberately overwritten by this independent probe. The separate
+simulator journal case checks the modeled ring behavior and reboot separately.
+
+The report includes application MQTT bytes after connection establishment,
+including PUBLISH headers, receipt frames, PUBACKs and PING packets. It excludes
+TLS, IP, TCP, CONNECT, SUBSCRIBE, DISCONNECT and reconnect handshakes. Compare
+receipt exchange bytes separately with the draft monthly estimate. Record
+throughput is measured over the workload including setup of its subscriber,
+pacing and the recovery path. The subscriber timing samples are advisory.
+The scheduler may supersede them when another delivery is ready. The report
+retains each available sample and the missing count. The intentionally lost
+event receipt contributes its observed MQTT bytes and may yield one more
+advisory sample than the number of unique confirmed records. Wait for the final
+receipt sample on each subscriber connection while the sender is idle. Require the device
+ledger, durable effects and clean subscriber exit in every case.
+Database size includes all database objects.
+Outbox relation bytes include indexes and retained rows, including already
+published rows. Broker and subscriber memory samples represent Linux process
+RSS and high-water marks. Aggregate host consumption remains unmeasured.
+
+Both cases must report `passed` and `cleanup: passed`. An incomplete case,
+late receipt, mismatched digest, absent custody, extra effect or unexpected
+broker queue behavior fails qualification. Follow the [cleanup
+procedure](#run-the-trial) for any unconfirmed cleanup. Preserve the existing
+independent server admission windows documented under [FMS software limits and recovery](#fms-software-limits-and-recovery). Record only sanitized JSON
+metrics, exact versions and host context. Do not retain the disposable TLS
+credentials, journal data, database or raw captures.
