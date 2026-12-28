@@ -1,4 +1,4 @@
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field as dataclass_field
 from hashlib import sha256
 import json
@@ -26,6 +26,7 @@ from state import ADAPTER
 
 BUDGET = 120
 OFFER_INTERVAL_S = 0.15
+PUBLISH_INFLIGHT = 1
 Key = tuple[str, int, int]
 
 
@@ -53,12 +54,31 @@ class Observation:
 
 
 @dataclass
+class ConnectionTimer:
+    connection: int
+    started: float
+    ended: float | None = None
+    reason: str | None = None
+
+    def close(self, now, reason):
+        require(self.ended is None and now >= self.started, "invalid connection timer close")
+        self.ended, self.reason = now, reason
+
+    def report(self, now):
+        elapsed = (self.ended if self.ended is not None else now) - self.started
+        return dict(connection=self.connection, elapsed_s=elapsed, ended_by=self.reason,
+                    timeout=elapsed >= BUDGET)
+
+
+@dataclass
 class Progress:
     record: Record
     sends: list[float] = dataclass_field(default_factory=list)
+    timers: list[ConnectionTimer] = dataclass_field(default_factory=list)
     send_bytes: int = 0
     receipt_at: float | None = None
     receipt_bytes: int = 0
+    lost_receipts: list[tuple[float, int]] = dataclass_field(default_factory=list)
     broker_acks: int = 0
     custody: Observation | None = None
 
@@ -67,19 +87,53 @@ class Ledger:
     def __init__(self, records):
         self.rows = {record.key: Progress(record) for record in records}
         self.traffic = {"sent_bytes": 0, "received_bytes": 0}
+        self.connection = 0
+        self.connected = False
+        self.inflight: Key | None = None
         require(len(self.rows) == len(records), "unique workload keys")
+
+    def connect(self):
+        require(not self.connected, "overlapping publisher connections")
+        self.connection += 1
+        self.connected = True
+
+    def disconnect(self, now):
+        require(self.connected, "missing publisher connection")
+        for row in self.rows.values():
+            if row.timers and row.timers[-1].ended is None:
+                row.timers[-1].close(now, "disconnect")
+        self.connected = False
+        self.inflight = None
 
     def sent(self, key, now, size):
         row = self.rows[key]
-        require(row.receipt_at is None and len(row.sends) < 3, "bounded pending retry")
+        require(self.connected and row.receipt_at is None and len(row.sends) < 3, "bounded pending retry")
+        require(self.inflight is None, "one publication in flight")
+        self.inflight = key
+        if not row.timers or row.timers[-1].connection != self.connection:
+            row.timers.append(ConnectionTimer(self.connection, now))
         row.sends.append(now)
         row.send_bytes += size
+
+    def puback(self, key):
+        require(self.inflight == key, "matching publisher PUBACK")
+        self.rows[key].broker_acks += 1
+        self.inflight = None
+
+    def lose_receipt(self, key, now, evidence, size):
+        row = self.rows[key]
+        require(self.connected and row.receipt_at is None and row.sends and not row.lost_receipts,
+                "bounded receipt loss")
+        require(evidence == self.expected(row.record), "exact durable custody before lost receipt")
+        row.lost_receipts.append((now, size))
 
     def confirm(self, key, now, evidence, size):
         row = self.rows[key]
         require(row.receipt_at is None, "duplicate receipt release")
-        require(row.sends and now >= row.sends[0], "receipt without publication")
+        require(self.connected and row.sends and now >= row.sends[0], "receipt without publication")
         require(evidence == self.expected(row.record), "exact durable custody before receipt")
+        if row.timers[-1].ended is None:
+            row.timers[-1].close(now, "receipt")
         row.receipt_at, row.receipt_bytes, row.custody = now, size, evidence
 
     @staticmethod
@@ -90,18 +144,25 @@ class Ledger:
         require(observations == {key: self.expected(row.record) for key, row in self.rows.items()},
                 "reconcile original custody and effects")
         require(all(row.receipt_at is not None for row in self.rows.values()), "reconcile outstanding rings")
+        require(self.inflight is None and all(row.broker_acks == len(row.sends) for row in self.rows.values()),
+                "reconcile publisher PUBACKs")
 
     def advisory_timings(self, samples):
-        observed = set()
+        observed = {}
         for key, outcome, latency in samples:
-            require(key in self.rows and key not in observed, "unexpected host receipt sample")
+            require(key in self.rows, "unexpected host receipt sample")
             row = self.rows[key]
-            require(row.custody is not None and row.custody.outcome == outcome and latency >= 0,
+            possible = len(row.lost_receipts) + int(row.receipt_at is not None)
+            observed[key] = observed.get(key, 0) + 1
+            require(observed[key] <= possible, "unexpected host receipt sample")
+            require(row.record.outcome == outcome and latency >= 0,
                     "host receipt sample disagrees with device evidence")
-            observed.add(key)
         return dict(samples=[dict(ring=key[0], boot=key[1], sequence=key[2], outcome=outcome,
                                   latency_ms=latency) for key, outcome, latency in samples],
-                    missing_confirmed=sum(row.receipt_at is not None for row in self.rows.values()) - len(samples))
+                    missing_confirmed=sum(row.receipt_at is not None and key not in observed
+                                          for key, row in self.rows.items()),
+                    missing_receipt_samples=sum(len(row.lost_receipts) + int(row.receipt_at is not None)
+                                                for row in self.rows.values()) - len(samples))
 
     def report(self, now):
         rows = list(self.rows.values())
@@ -113,15 +174,21 @@ class Ledger:
                     quarantined=sum(row.record.outcome == "quarantined" for row in confirmed),
                     outstanding=len(rows) - len(confirmed), dropped=0,
                     deadline_misses=len(misses),
+                    connection_timeouts=sum(timer.report(now)["timeout"] for row in rows for timer in row.timers),
                     retry_amplification=sum(len(row.sends) for row in rows) / len(rows),
                     mqtt_traffic_after_connect=self.traffic,
                     receipt_payload_bytes=sum(len(row.record.reply) for row in confirmed),
                     receipt_mqtt_exchange_bytes=sum(row.receipt_bytes + 4 for row in confirmed),
+                    lost_receipt_mqtt_bytes=sum(size for row in rows for _, size in row.lost_receipts),
+                    publisher_inflight_limit=PUBLISH_INFLIGHT,
                     records=[dict(ring=row.record.key[0], boot=row.record.key[1], sequence=row.record.key[2],
                                   attempts=len(row.sends), broker_pubacks=row.broker_acks,
                                   first_send_s=row.sends[0] - first if row.sends else None,
                                   last_send_s=row.sends[-1] - first if row.sends else None,
                                   acknowledgement_s=row.receipt_at - row.sends[0] if row.receipt_at is not None else None,
+                                  connection_timers=[timer.report(now) for timer in row.timers],
+                                  lost_receipts=[dict(elapsed_s=at - row.sends[0], mqtt_bytes=size)
+                                                 for at, size in row.lost_receipts],
                                   outcome=row.custody.outcome if row.custody else "outstanding",
                                   work=row.custody.work if row.custody else None,
                                   observations=row.custody.observations if row.custody else None,
@@ -182,15 +249,20 @@ def send_record(peer, record, ledger):
     size = len(field(f"fms/v1/demo/dev/{DEVICE}/{record.topic}")) + 2 + len(peer[1]) + len(record.payload)
     ledger.sent(record.key, time.monotonic(), packet_size(size))
     publish(peer, record.topic, record.payload)
-    ledger.rows[record.key].broker_acks += 1
+    ledger.puback(record.key)
 
 
-def accept_record(peer, record, ledger, db, version):
+def accept_record(peer, record, ledger, db, version, *, lose=False):
     raw = read(peer[0])
     at = time.monotonic()
     number = receipt_number(raw, version, ACK, record.reply)
-    ledger.confirm(record.key, at, custody(db).get(record.key), packet_size(len(raw[1])))
-    send(peer[0], 0x40, number)
+    evidence = custody(db).get(record.key)
+    size = packet_size(len(raw[1]))
+    if lose:
+        ledger.lose_receipt(record.key, at, evidence, size)
+    else:
+        ledger.confirm(record.key, at, evidence, size)
+        send(peer[0], 0x40, number)
 
 
 def decoded(reader, db, record, store):
@@ -229,7 +301,11 @@ class WireSocket:
 @contextmanager
 def publisher(endpoint, ledger):
     with endpoint.publisher() as (client, props):
-        yield WireSocket(client, ledger.traffic), props
+        ledger.connect()
+        try:
+            yield WireSocket(client, ledger.traffic), props
+        finally:
+            ledger.disconnect(time.monotonic())
 
 
 def broker_memory(compose):
@@ -265,6 +341,7 @@ def stalled(assignment, peer, record, ledger, report):
         until(db, "SELECT count(*) FROM (" + WAITER + ") w", "1", timeout=3)
         no_receipt(peer[0])
         require(not custody(db), "no durable custody during PostgreSQL stall")
+        no_receipt(peer[0])
         release(gate)
         report['postgres_stall_s'] = time.monotonic() - started
     accept_record(peer, record, ledger, db, assignment.endpoint.version)
@@ -308,23 +385,35 @@ def exercise(assignment, ledger, impaired, report, reader):
             require(set(custody(db)) == {boot.key, quarantine.key}, "offline broker PUBACK is not custody")
         report['broker_memory_queued_kib'] = broker_memory(assignment.compose)
         recovered = time.monotonic()
-        with publisher(endpoint, ledger) as peer, assignment.subscriber() as live:
-            until(db, ADAPTER, "2|subscribed")
-            for record in telemetry[:2]:
-                accept_record(peer, record, ledger, db, endpoint.version)
-                decoded(reader, db, record, store)
-            no_receipt(peer[0])
-            require(set(custody(db)) == {boot.key, quarantine.key, *(record.key for record in telemetry[:2])},
-                    "finite broker queue applied exactly two originals")
-            report['broker_queued'] = 2
-            report['broker_overflow_unconfirmed'] = 4
-            transfer(peer, event, ledger, db, endpoint.version, reader, store)
-            report['telemetry_pending_at_event_receipt'] = sum(ledger.rows[r.key].receipt_at is None for r in telemetry)
-            for record in telemetry[2:]:
-                transfer(peer, record, ledger, db, endpoint.version, reader, store)
-            settle_publications(db)
-            last_receipt_observed(db, telemetry[-1])
-            no_receipt(peer[0])
+        with ExitStack() as subscriber_owner:
+            with publisher(endpoint, ledger) as peer:
+                live = subscriber_owner.enter_context(assignment.subscriber())
+                until(db, ADAPTER, "2|subscribed")
+                for record in telemetry[:2]:
+                    accept_record(peer, record, ledger, db, endpoint.version)
+                    decoded(reader, db, record, store)
+                no_receipt(peer[0])
+                require(set(custody(db)) == {boot.key, quarantine.key, *(record.key for record in telemetry[:2])},
+                        "finite broker queue applied exactly two originals")
+                report['broker_queued'] = 2
+                report['broker_overflow_unconfirmed'] = 4
+                send_record(peer, event, ledger)
+                accept_record(peer, event, ledger, db, endpoint.version, lose=True)
+                require(ledger.rows[event.key].receipt_at is None, "lost event retained for replay")
+            with publisher(endpoint, ledger) as peer:
+                require(sql(db, ADAPTER) == "2|subscribed", "subscriber survived publisher reconnect")
+                outstanding = [r for r in telemetry if ledger.rows[r.key].receipt_at is None]
+                require(outstanding == telemetry[2:] and len(outstanding) > PUBLISH_INFLIGHT
+                        and all(ledger.rows[r.key].timers[-1].connection != ledger.connection for r in outstanding),
+                        "four unsent telemetry originals on fresh connection")
+                transfer(peer, event, ledger, db, endpoint.version, reader, store)
+                report['telemetry_pending_at_event_receipt'] = len(outstanding)
+                for record in outstanding:
+                    transfer(peer, record, ledger, db, endpoint.version, reader, store)
+                settle_publications(db)
+                last_receipt_observed(db, telemetry[-1])
+                no_receipt(peer[0])
+                report['recovered_subscriber_memory_kib'] = rss(Path(f"/proc/{live.pid}/status").read_text())
         require(live.returncode == 0 and sql(db, ADAPTER) == "2|disconnected", "recovery subscriber fenced")
         report['recovery_s'] = time.monotonic() - recovered
     else:
@@ -372,7 +461,9 @@ def rollback(assignment, ledger, report):
           JOIN ingestion.canrover_application_inputs USING (tenant_id, message_id)
           ORDER BY boot, ring_sequence""") == "device.boot\nsensor.future", "two exact application results")
     report['after_drain'] = sizes(db)
-    require(ledger.report(time.monotonic())['deadline_misses'] == 0, "120-second device receipt budget")
+    measurements = ledger.report(time.monotonic())
+    require(measurements['connection_timeouts'] == 0, "120-second per-connection receipt budget")
+    require(measurements['deadline_misses'] == 0, "120-second first-send recovery target")
 
 
 def run(binaries, version, impaired):
