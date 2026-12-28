@@ -1,3 +1,4 @@
+mod upgrade;
 use super::*;
 use fleetiq_ingestion::mqtt::canrover::Norm;
 
@@ -84,6 +85,56 @@ async fn restart_resends_only_the_unconfirmed_head_under_the_new_generation(pool
     assert!(next.pending(permit()).await.unwrap().is_none());
     assert_eq!(counts(&pool).await, (2, 2, 0, 0));
     assert_eq!(outbox(&pool).await.len(), 5);
+}
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn unknown_ids_keep_the_reserved_event_time_after_an_off_profile_clock_regression(
+    pool: PgPool,
+) {
+    let (mapping, policy) = provision_sender(&pool).await;
+    let mut host = Commissioning::new("lab".into(), vec![]).unwrap();
+    let mut live = with_worker(
+        &pool,
+        &mut host,
+        &mapping,
+        &policy,
+        reject_snapshot,
+        &ModeFour,
+    );
+    live.records = telemetry();
+    live.subscribed(false).await.unwrap();
+    live.commit(input(&batch(1, 4), LIVE, 1, 50)).await.unwrap();
+    let mut second = batch(2, 4);
+    let can_id = second.windows(3).position(|k| k == [0x19, 5, 1]).unwrap();
+    second[can_id + 2] = 2;
+    live.commit(Delivery {
+        topic: LIVE,
+        ..delivery(&second, 200)
+    })
+    .await
+    .unwrap();
+    let permit = || {
+        live.host
+            .adapter_permit(live.session.as_ref().unwrap())
+            .unwrap()
+    };
+    let sender = PostgresIngestionDiagnostics::new(pool.clone())
+        .begin_canrover_connection(permit())
+        .await
+        .unwrap();
+    sender.subscribed(permit()).await.unwrap();
+    let mut events = Vec::new();
+    while let Some(pending) = sender.pending(permit()).await.unwrap() {
+        let body = pending.body();
+        normaliser::encode(body).unwrap();
+        if body["k"] == "data.unknown_id" {
+            let at = body["t"].as_u64().unwrap();
+            assert_eq!(body["tq"], serde_json::json!({"src":"est","lo":at,"hi":at}));
+            events.push(at);
+        }
+        pending.acknowledge().await.unwrap();
+    }
+    assert_eq!(events, [BASE + 50, BASE + 51]);
 }
 
 struct Unsynced;

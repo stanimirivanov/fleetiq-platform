@@ -131,7 +131,11 @@ async fn run() -> Result<(), Box<dyn Error>> {
         client_id: NORMALISER.into(),
         org: "demo".into(),
         did: DEVICE.into(),
-        max_payload: 1400,
+        max_payload: if mapping.norm.is_empty() {
+            1400
+        } else {
+            16_384
+        },
         ca: fs::read("ca.crt")?,
         certificate: fs::read("probe.crt")?,
         private_key: fs::read("probe.key")?,

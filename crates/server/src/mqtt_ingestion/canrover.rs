@@ -371,7 +371,9 @@ where
             return Ok(false);
         };
         let payload = normaliser::encode(pending.body())?;
-        sender.publish(pending.topic(), payload).await?;
+        if !sender.publish(pending.topic(), payload).await? {
+            return Ok(false);
+        }
         pending.acknowledge().await.map_err(authorization)?;
         Ok(true)
     }

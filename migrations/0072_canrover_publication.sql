@@ -12,6 +12,7 @@ CREATE TABLE ingestion.canrover_publications (
     message_id text,
     evidence_id bigint,
     ring text,
+    event_start_ms bigint,
     event_ms bigint,
     ordinal integer NOT NULL DEFAULT 0,
     message_count integer NOT NULL,
@@ -23,14 +24,18 @@ CREATE TABLE ingestion.canrover_publications (
     CONSTRAINT fk_canrover_publication_loss FOREIGN KEY (tenant_id, evidence_id, ring)
         REFERENCES ingestion.canrover_sequence_checks (tenant_id, evidence_id, ring) ON DELETE RESTRICT,
     CONSTRAINT ck_canrover_publication_source CHECK (
-        (message_id IS NOT NULL AND evidence_id IS NULL AND ring IS NULL AND event_ms IS NULL)
+        (message_id IS NOT NULL AND evidence_id IS NULL AND ring IS NULL
+            AND event_start_ms IS NULL AND event_ms IS NULL)
         OR (message_id IS NULL AND evidence_id IS NOT NULL AND ring IS NOT NULL
-            AND event_ms IS NOT NULL AND message_count = 1)),
+            AND event_start_ms IS NOT NULL AND event_ms IS NOT NULL AND message_count = 1
+            AND event_start_ms BETWEEN 1577836800000 AND 4102444800000
+            AND event_ms BETWEEN event_start_ms AND 4102444800000)),
     CONSTRAINT ck_canrover_publication_progress CHECK (
         message_count > 0 AND ordinal BETWEEN 0 AND message_count)
 );
 COMMENT ON TABLE ingestion.canrover_publications IS 'Broker progress only. No application work, device receipts or mutation of the committed outbox.';
 COMMENT ON COLUMN ingestion.canrover_publications.ordinal IS 'Next zero-based message. Equality with message_count means all messages received PUBACK.';
+COMMENT ON COLUMN ingestion.canrover_publications.event_start_ms IS 'Lower estimate in UTC milliseconds. Use reception within v1 bounds, otherwise the loss reservation instant including backfill.';
 COMMENT ON COLUMN ingestion.canrover_publications.event_ms IS 'Stable UTC milliseconds since Unix epoch for data.lost. Other messages use their immutable body.';
 
 -- Only the oldest unfinished work can advance, even during a backlog.
@@ -53,14 +58,16 @@ BEGIN
                 JOIN ingestion.canrover_events e USING (tenant_id, message_id)
             WHERE n.tenant_id = NEW.tenant_id AND n.message_id = NEW.message_id;
         ELSE
-            SELECT s.device_asset_id, s.received_at_ms
-            INTO STRICT NEW.device_asset_id, NEW.event_ms
+            SELECT s.device_asset_id,
+                CASE WHEN s.received_at_ms BETWEEN 1577836800000 AND 4102444800000 THEN s.received_at_ms
+                    ELSE floor(extract(epoch FROM statement_timestamp()) * 1000)::bigint END
+            INTO STRICT NEW.device_asset_id, NEW.event_start_ms
             FROM ingestion.canrover_snapshots s
                 JOIN ingestion.canrover_sequence_checks c USING (tenant_id, evidence_id)
             WHERE s.tenant_id = NEW.tenant_id AND s.evidence_id = NEW.evidence_id
                 AND c.ring = NEW.ring AND NOT isempty(c.lost);
             NEW.message_count := 1;
-            SELECT greatest(NEW.event_ms, max(event_ms) + 1) INTO NEW.event_ms
+            SELECT greatest(NEW.event_start_ms, max(event_ms) + 1) INTO NEW.event_ms
             FROM ingestion.canrover_publications
             WHERE tenant_id = NEW.tenant_id AND device_asset_id = NEW.device_asset_id
                 AND ring = NEW.ring;

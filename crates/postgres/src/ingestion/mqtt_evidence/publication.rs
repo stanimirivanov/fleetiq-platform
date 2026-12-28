@@ -84,7 +84,7 @@ impl CanroverConnection {
                 AND coalesce(e.route_revision, s.route_revision) = $6
                 AND coalesce(e.authority, s.authority) = $7
                 AND coalesce(e.execution_sha256, s.execution_sha256) = $8 AS "matches?",
-                coalesce(m.received_at_ms, s.received_at_ms) AS "received?",
+                coalesce(m.received_at_ms, p.event_start_ms) AS "start?",
                 (
                     SELECT jsonb_build_object('src', min(a.clock_source), 'age', min(a.clock_age_seconds))
                     FROM ingestion.canrover_events a
@@ -140,7 +140,7 @@ impl CanroverConnection {
             Some("evt") => Norm::Event,
             _ => return Err(Denied),
         };
-        resolve_clock(&mut body, output, row.anchor, row.received)?;
+        resolve_clock(&mut body, output, row.anchor, row.start)?;
         Ok(Some(CanroverPublication {
             connection: self,
             id: row.id,
@@ -156,14 +156,19 @@ fn resolve_clock(
     body: &mut Value,
     output: Norm,
     anchor: Option<Value>,
-    received: Option<i64>,
+    start: Option<i64>,
 ) -> Result<(), MqttAuthorizationError> {
     if output == Norm::Event {
-        let lo = received.ok_or(Denied)?;
+        let received = start.ok_or(Denied)?;
         let hi = body.get("t").and_then(Value::as_i64).ok_or(Denied)?;
-        if lo > hi {
+        if received > hi {
             return Err(Denied);
         }
+        let lo = if received < 1_577_836_800_000 && body["k"] == "data.unknown_id" {
+            hi
+        } else {
+            received
+        };
         body.as_object_mut().ok_or(Denied)?.insert(
             "tq".into(),
             serde_json::json!({"src": "est", "lo": lo, "hi": hi}),

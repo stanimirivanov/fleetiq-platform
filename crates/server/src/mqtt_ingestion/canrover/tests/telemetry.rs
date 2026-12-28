@@ -320,4 +320,5 @@ async fn changed_unknown_frame_preserves_the_accepted_winner_and_alerts(pool: Pg
 mod atomic;
 mod evidence;
 mod isolated;
+mod projection;
 mod publication;

@@ -10,13 +10,13 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from boot import COUNTS, inventory, terminate
+from boot import COUNTS, inventory, subscriber, terminate
 from canrover import cbor, publication, receipt, typed_record
 from fms import ACK, DEVICE, INPUTS, admission, configure, publish, publisher
 from ingest import (component, connection, database, field, laboratory, no_receipt, process,
                     read, receipt_number, require, send, sql, until)
 from state import ADAPTER
-from sequences import heartbeat
+from sequences import CHECKS, heartbeat
 from ingest import PSQL, expect_line
 
 TOPICS = [f"fms/v1/demo/norm/{DEVICE}/{kind}" for kind in ("tlm", "alm", "evt")]
@@ -121,22 +121,93 @@ def receive(reader, expected, store, *, duplicate=False):
 
 WAITING = """SELECT count(*) FROM pg_locks WHERE NOT granted AND locktype = 'advisory'
              AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
-             AND objid = 767"""
+             AND objid = {}"""
+PENDING = "0|3\n0|1"
+
+
+def blocked_by(db, waiter, blocker, event):
+    until(db, f"""SELECT count(*) FROM pg_stat_activity w
+                  JOIN pg_stat_activity b ON b.pid = ANY(pg_blocking_pids(w.pid))
+                  WHERE w.datname = current_database() AND b.datname = w.datname
+                    AND w.application_name = '{waiter}' AND b.application_name = '{blocker}'
+                    AND w.wait_event = '{event}'""", "1")
+
+
+def release(gate):
+    gate.stdin.write(b"COMMIT; SELECT 1;\n")
+    expect_line(gate.stdout, b"1")
 
 
 @contextmanager
-def crash_after_publish(command, url, lab, db):
+def barrier(db, key):
     with process(PSQL, db) as gate:
-        gate.stdin.write(b"BEGIN; SELECT pg_advisory_xact_lock(767) IS NOT NULL;\n")
+        gate.stdin.write(f"BEGIN; SELECT pg_advisory_xact_lock({key}) IS NOT NULL;\n".encode())
         expect_line(gate.stdout, b"t")
-        with process(command, {"DATABASE_URL": url}, cwd=lab) as live:
-            yield
-            until(db, WAITING, "1")
-            live.kill()
-            require(live.wait(timeout=10) == -signal.SIGKILL, "publisher crash")
-            # A PostgreSQL backend can outlive its client. Keep the barrier
-            # through the original lock timeout so completion cannot commit.
-            until(db, WAITING, "0")
+        yield gate
+
+
+@contextmanager
+def crash_after_publish(command, url, lab, db, key):
+    with barrier(db, key), process(command, {"DATABASE_URL": url}, cwd=lab) as live:
+        yield
+        until(db, WAITING.format(key), "1")
+        live.kill()
+        require(live.wait(timeout=10) == -signal.SIGKILL, "publisher crash")
+        # A PostgreSQL backend can outlive its client. Keep the barrier
+        # through the original lock timeout so completion cannot commit.
+        until(db, WAITING.format(key), "0")
+
+
+def replace_owner(command, url, lab, db, reader, store):
+    with (process(PSQL, dict(db, PGAPPNAME="gate")) as gate,
+          process(PSQL, dict(db, PGAPPNAME="replacement")) as replacement):
+        gate.stdin.write(b"BEGIN; LOCK ingestion.canrover_publications IN ACCESS EXCLUSIVE MODE; SELECT 1;\n")
+        expect_line(gate.stdout, b"1")
+        with process(command, {"DATABASE_URL": url + "?application_name=sender"}, cwd=lab) as live:
+            until(db, ADAPTER, "4|subscribed")
+            blocked_by(db, "sender", "gate", "relation")
+            until(db, """SELECT count(*) FROM pg_locks WHERE NOT granted AND mode='AccessShareLock'
+                         AND relation='ingestion.canrover_publications'::regclass""", "1")
+            replacement.stdin.write(b"""BEGIN; UPDATE ingestion.mqtt_subscriber_evidence
+                SET generation = generation + 1, state = 'connecting'
+                WHERE tenant_id = 'tenant-a' AND device_asset_id = 'asset-01' RETURNING generation;
+""")
+            blocked_by(db, "replacement", "sender", "transactionid")
+            release(gate)
+            expect_line(replacement.stdout, b"5")
+            receive(reader, TLM, store, duplicate=True)
+            blocked_by(db, "sender", "replacement", "transactionid")
+            release(replacement)
+            require(live.wait(timeout=10) == 1, "stale sender refused")
+    require(sql(db, PROGRESS) == PENDING and sql(db, ADAPTER) == "5|connecting",
+            "stale owner cannot advance or disconnect its replacement")
+
+
+def ingress(command, url, lab, db, peer, version):
+    wire = cbor(typed_record(RECORD))
+    identity, stable = publication(RECORD, wire)
+    expected = receipt([[*identity, "accepted", sha256(stable).digest()[:16]]])
+    with subscriber(command, {"DATABASE_URL": url}, lab):
+        until(db, ADAPTER, "1|subscribed")
+        for up, oldest in enumerate((1129, 1129, 1132, 1132), 1):
+            heartbeat(peer, up, oldest)
+            until(db, CHECKS, str(up - 1))
+            publish(peer, "tlm/live", wire, qos=int(up == 1))
+            if up == 1:
+                number = receipt_number(read(peer[0]), version, ACK, expected)
+                send(peer[0], 0x40, number)
+                require(sql(db, PROGRESS) == "0|3", "device receipt cannot acknowledge outbox")
+            no_receipt(peer[0])
+        require(sql(db, ADAPTER) == "1|subscribed", "one connection for heartbeat progress")
+        require(sql(db, PROGRESS) == PENDING, "reader outage leaves both cursors pending")
+    at = int(sql(db, "SELECT received_at_ms FROM ingestion.accepted_messages"))
+    event = dict(pv=[1, 0], mt="evt", k="data.unknown_id", sev=1, src="a1", t=at,
+                 tq=dict(src="est", lo=at, hi=at), d=dict(bus=0, ids=[1281, 1281], extended=[False, True]))
+    at = int(sql(db, """SELECT received_at_ms FROM ingestion.canrover_loss_events
+                        JOIN ingestion.canrover_snapshots USING (tenant_id, evidence_id)"""))
+    lost = dict(pv=[1, 0], mt="evt", k="data.lost", sev=2, src="dev", t=at,
+                tq=dict(src="est", lo=at, hi=at), d=dict(ring="e", sq=[[1129, 1131]]))
+    return event, lost
 
 
 def exercise(lab, workers, host, binaries, db, url, version, level, compose):
@@ -147,56 +218,41 @@ def exercise(lab, workers, host, binaries, db, url, version, level, compose):
     store = workers / "consumer.db"
     sql(db, """CREATE FUNCTION block_progress() RETURNS trigger LANGUAGE plpgsql AS $$
                BEGIN
-                   PERFORM pg_advisory_xact_lock(767);
+                   PERFORM pg_advisory_xact_lock(CASE WHEN OLD.ring IS NULL THEN 767 + OLD.ordinal ELSE 770 END);
                    RETURN NEW;
                END;
                $$;
                CREATE TRIGGER block_progress BEFORE UPDATE ON ingestion.canrover_publications
                    FOR EACH ROW EXECUTE FUNCTION block_progress();""")
     audit(lab)
-    with consumer(lab, host) as reader, publisher(lab, host, level) as peer:
-        with process(command, {"DATABASE_URL": url}, cwd=lab) as live:
-            until(db, ADAPTER, "1|subscribed")
-            wire = cbor(typed_record(RECORD))
-            identity, stable = publication(RECORD, wire)
-            publish(peer, "tlm/live", wire)
-            expected = receipt([[*identity, "accepted", sha256(stable).digest()[:16]]])
-            number = receipt_number(read(peer[0]), version, ACK, expected)
-            send(peer[0], 0x40, number)
-            require(live.wait(timeout=10) == 3, "one negotiated packet identifier per session")
-        require(sql(db, PROGRESS) == "0|3", "device receipt cannot acknowledge outbox")
-        at = int(sql(db, "SELECT received_at_ms FROM ingestion.accepted_messages"))
-        event = dict(pv=[1, 0], mt="evt", k="data.unknown_id", sev=1, src="a1", t=at,
-                     tq=dict(src="est", lo=at, hi=at), d=dict(bus=0, ids=[1281, 1281], extended=[False, True]))
-        with crash_after_publish(command, url, lab, db):
+    with publisher(lab, host, level) as peer:
+        event, lost = ingress(command, url, lab, db, peer, version)
+        with consumer(lab, host) as reader, crash_after_publish(command, url, lab, db, 767):
             receive(reader, TLM, store)
         no_receipt(peer[0])
-        require(sql(db, PROGRESS) == "0|3", "no progress after publisher crash")
+        require(sql(db, PROGRESS) == PENDING, "no progress after publisher crash")
     compose("stop", "broker")
     with process(command, {"DATABASE_URL": url}, cwd=lab) as live:
-        require(live.wait(timeout=10) == 3 and sql(db, PROGRESS) == "0|3", "broker loss")
+        require(live.wait(timeout=10) == 3 and sql(db, PROGRESS) == PENDING, "broker loss")
     compose("up", "-d", "--wait", "broker")
     audit(lab)
     with consumer(lab, host, resumed=True) as reader, publisher(lab, host, level) as peer:
-        for ordinal, expected in enumerate((TLM, ALARM, event), 1):
-            with process(command, {"DATABASE_URL": url}, cwd=lab) as live:
-                receive(reader, expected, store, duplicate=ordinal == 1)
-                require(live.wait(timeout=10) == 3, "single exchange")
-            require(sql(db, PROGRESS) == f"{ordinal}|3", "matched broker acknowledgement")
-            no_receipt(peer[0])
-        with crash_after_publish(command, url, lab, db):
-            until(db, ADAPTER, "7|subscribed")
-            for up, oldest in enumerate((1129, 1129, 1132, 1132), 1):
-                heartbeat(peer, up, oldest)
-            until(db, PROGRESS, "3|3\n0|1")
-            at = int(sql(db, """SELECT received_at_ms FROM ingestion.canrover_loss_events
-                                JOIN ingestion.canrover_snapshots USING (tenant_id, evidence_id)"""))
-            lost = dict(pv=[1, 0], mt="evt", k="data.lost", sev=2, src="dev", t=at,
-                        tq=dict(src="est", lo=at, hi=at), d=dict(ring="e", sq=[[1129, 1131]]))
+        replace_owner(command, url, lab, db, reader, store)
+        no_receipt(peer[0])
+        with (barrier(db, 767) as first, barrier(db, 768) as second, barrier(db, 769) as third,
+              crash_after_publish(command, url, lab, db, 770)):
+            for ordinal, (expected, gate) in enumerate(((TLM, first), (ALARM, second), (event, third))):
+                receive(reader, expected, store, duplicate=ordinal == 0)
+                until(db, WAITING.format(767 + ordinal), "1")
+                require(sql(db, PROGRESS) == f"{ordinal}|3\n0|1", "only the head may advance")
+                release(gate)
+                until(db, PROGRESS, f"{ordinal + 1}|3\n0|1")
+                no_receipt(peer[0])
             receive(reader, lost, store)
-        with process(command, {"DATABASE_URL": url}, cwd=lab) as live:
+        require(sql(db, PROGRESS) == "3|3\n0|1", "loss remains pending after crash")
+        with subscriber(command, {"DATABASE_URL": url}, lab):
             receive(reader, lost, store, duplicate=True)
-            require(live.wait(timeout=10) == 3, "loss retry completed")
+            until(db, PROGRESS, "3|3\n1|1")
         require(sql(db, PROGRESS) == "3|3\n1|1", "one acknowledgement per message")
         require(sql(db, COUNTS) == "1|1|0|0", "no additional application effects")
         with sqlite3.connect(store) as results:

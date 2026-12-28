@@ -200,7 +200,9 @@ impl Accepted<'_> {
                 let changes = equipment
                     .apply(batch, time.clock(), schedule.as_ref())
                     .map_err(|_| Denied)?;
-                (Some(messages::revision(batch, time, &changes)?), changes)
+                let revision = messages::revision(batch, time, &changes)?;
+                wire::check_revision(&revision).map_err(|_| Denied)?;
+                (Some(revision), changes)
             }
             Self::Application(event) => (
                 None,

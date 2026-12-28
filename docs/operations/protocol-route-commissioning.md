@@ -622,17 +622,31 @@ only in the private synthetic lab. Keep one owner per assignment.
 3. Supervise bounded retries with backoff and renewed commissioning on
    `Unavailable`. Resume the same broker session and local checkpoint.
    The sender checks work on startup, after ingress and on keepalive.
-   It allows one exchange at a time and reconnects before reusing a
-   PUBLISH identifier, at most 1024 publications per connection and
-   only one on the [private broker](../../harness/mqtt/README.md#verify-canrover-normaliser-delivery).
+   It gives queued ingress an initial 125 ms opportunity and waits at
+   least 125 ms between successful output attempts. A missing reader
+   or broker quota refusal leaves the ordinal pending for a fresh
+   check after at least a second. Device receipts and status can still
+   progress. Require one outstanding publication, including receipts,
+   and reconnect before reusing any of the 1,024 PUBLISH identifiers.
+   The [private broker](../../harness/mqtt/README.md#verify-canrover-normaliser-delivery)
+   grants a receive maximum of one.
    Check the oldest `publication_id` per tenant and device with
    `ordinal < message_count`. After a crash an unchanged ordinal may
    resend the same logical message. Completion never releases a device
    record. Keep the original receipt and QoS 0 rules.
-4. Stop and fence on rejection, repeated failures, an incompatible
-   assignment, missing or ambiguous clock evidence, output exceeding
-   16384 bytes, session loss or an unresolved receipt. Preserve journals,
-   checkpoints, broker state, cursors and immutable sources on rollback.
+4. Verify host and database UTC within 1577836800000 through
+   4102444800000 Unix milliseconds inclusive. For losses with an
+   out-of-range original reception, inspect `event_start_ms` as the
+   database reservation instant, including the upgrade instant for
+   historical rows. Exhausting the ring clock aborts the transaction.
+   For an unknown-ID event received before 2020 after an in-range
+   event, expect both estimate bounds at the reserved event time.
+   A batch without a lossless projection within 16,384 bytes cannot
+   earn custody. Stop and fence on rejection, repeated failures, an
+   incompatible assignment, missing or ambiguous clock evidence,
+   oversized legacy output, session loss or an unresolved receipt.
+   Preserve journals, checkpoints, broker state, cursors and immutable
+   sources on rollback.
    Verify legacy anchors against the original boot and E sequence in
    isolation. Leave ambiguous work blocked pending a compatible reader.
    Never skip a head, edit accepted evidence, transplant a session,

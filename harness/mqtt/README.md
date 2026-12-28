@@ -497,25 +497,33 @@ cargo build --locked --release --target wasm32-unknown-unknown -p fleetiq-canrov
 cargo build --locked -p fleetiq-protocol-wasm -p fleetiq-server --bins --example componentize --example boot_subscriber
 python3 -IBu harness/mqtt/normaliser.py "${CARGO_TARGET_DIR:-target}/debug"
 cargo test --locked -p fleetiq-mqtt --test transport canrover::
-cargo test --locked -p fleetiq-server --lib canrover::tests::telemetry::publication
+cargo test --locked -p fleetiq-server --lib -- canrover::tests::telemetry::publication \
+  canrover::tests::telemetry::projection canrover::normaliser::wire
 ```
 
 The [driver](normaliser.py) uses a separate mutual TLS reader restricted
 to three literal outputs and a private SQLite database. Check exact CBOR,
-topic, QoS and retain flags. Block database progress after the broker PUBACK
-and kill the subscriber. Stop Mosquitto and attempt delivery offline. Resume
-both sessions and require the telemetry resend before the equipment alarm
-and unknown-ID group. Repeat the crash with a confirmed sequence loss.
-Check [four logical results](../../contracts/mqtt/canrover/v1/VERIFY.md#normaliser-delivery),
-one device receipt and no extra application work. The broker negotiates
-one publication identifier per connection. Require a reconnect after each
-receipt or normaliser publication, then a fresh grant before the next send.
+topic, QoS and retain flags. Before attaching the reader, interleave
+heartbeats and telemetry. Require the initial snapshot exclusion, one
+eligible receipt and a confirmed loss on one connection with broker
+receive maximum one. The normaliser drill alone allows a 16,384-byte
+device payload. Keep the other private drills at their existing limits.
+
+Block database progress after a broker PUBACK and kill the subscriber.
+Stop Mosquitto and attempt delivery offline. Resume both sessions. Queue
+a new owner while the sender holds its pre-publication authority, then
+commit that replacement while the post-PUBACK check waits. Expect no
+progress by the old owner. Verify the telemetry resend before the
+equipment alarm and unknown-ID group, then repeat the crash on the
+confirmed loss. Check [four logical results](../../contracts/mqtt/canrover/v1/VERIFY.md#normaliser-delivery),
+one device receipt and no extra application work.
 
 Expect `normaliser output and cleanup passed` for both 3.1.1 and 5.0
-device publishers and exit zero. The separate Rust transport peer injects
-a delayed duplicate PUBACK during the next exchange. PostgreSQL tests
-replace the owner, remove a grant, change the destination, repeat a clock
-sequence and revoke authority during delivery. Keep all existing drills.
+device publishers and exit zero. The separate Rust transport peer
+injects a delayed duplicate PUBACK during the next exchange and
+checks the single in-flight limit during reader outage. PostgreSQL tests
+exercise the populated 0071 to 0072 upgrade, UTC exhaustion, changed
+authorities and 1,200-sample revisions. Keep all existing drills.
 After interruption follow [project cleanup](#run-the-trial) for the owned
 project and database. Inspect only this run's `fms-*` and `fms-worker-*`
 temporary directories and keep private files out of reports.

@@ -401,11 +401,19 @@ identifier.
 | `alm` | `aid, st` | Replace a changed transition, including an earlier active start. |
 | `evt` | `k, src, t` plus `d.bus` or `d.ring` | Apply each group once. |
 
-Check sparse samples including explicit nulls, original offsets, position
-and acquisition quality. Keep raw frames, worker evidence and internal
-anchor identifiers private. For `data.unknown_id`, compare numeric `d.ids`.
+Check sparse samples including explicit nulls, quality 5, original
+offsets, position and acquisition quality. Follow the [pinned layouts](https://github.com/dannypm/CANRover/blob/cd8a61068cdb5c573c13933947fbb4cfdf6633b9/docs/protocol/04-protocol-spec.md#433-tlm--telemetry-batch-qos-1)
+on a 400-frame periodic 0x302 batch. Require all 1,200 values and exact
+offsets in one bounded revision using `i` and `r`. The same oversized
+batch marked on-change must stay sparse and cannot earn custody.
+Keep raw frames, worker evidence and internal anchor identifiers private.
+For `data.unknown_id`, compare numeric `d.ids`.
 If any ID is extended, the additional parallel `d.extended` flags distinguish
 the two widths even when the numeric IDs coincide. For `data.lost`, check
 the ring and inclusive sequence ranges. Both events carry an estimate
-bounded by original input reception and the reserved event millisecond.
-No physical qualification follows from this drill.
+from reception to the reserved event millisecond. If a loss snapshot was
+received outside the valid window, use the persisted reservation instant
+as its lower bound. For unknown IDs received before 2020 after a valid
+event, expect both bounds at the new reserved time. Check all UTC values
+in the inclusive range 1577836800000 to 4102444800000 ms. No physical
+qualification follows from this drill.

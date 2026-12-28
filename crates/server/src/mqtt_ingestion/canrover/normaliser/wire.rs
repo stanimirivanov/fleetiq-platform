@@ -1,3 +1,4 @@
+mod readings;
 use fleetiq_mqtt::Failure::{self, Rejected, Unavailable};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -9,14 +10,6 @@ enum Quality {
     Gnss { age: u32 },
     Ntp { age: u32 },
     Est { lo: u64, hi: u64 },
-}
-
-#[derive(Deserialize)]
-struct Sample {
-    i: u16,
-    dt: u32,
-    v: Value,
-    q: u8,
 }
 
 #[derive(Deserialize)]
@@ -35,10 +28,8 @@ enum Message {
         history: bool,
         t0: u64,
         tq: Quality,
-        src: String,
-        cat: String,
-        samples: Vec<Sample>,
-        lost: Vec<(u16, u32, Value, u8)>,
+        #[serde(flatten)]
+        readings: readings::Readings,
         pos_cbor: Option<Vec<u8>>,
     },
     Alm {
@@ -62,6 +53,25 @@ enum Message {
     },
 }
 
+const UTC: std::ops::RangeInclusive<u64> = 1_577_836_800_000..=4_102_444_800_000;
+
+impl Message {
+    fn checked(body: &Value) -> Result<Self, Failure> {
+        let message = Self::deserialize(body).map_err(|_| Rejected)?;
+        let (at, quality) = match &message {
+            Self::Tlm { t0, tq, .. } => (t0, tq),
+            Self::Alm { t, tq, .. } | Self::Evt { t, tq, .. } => (t, tq),
+        };
+        if !UTC.contains(at)
+            || matches!(quality, Quality::Est { lo, hi }
+            if !UTC.contains(lo) || !UTC.contains(hi) || lo > hi)
+        {
+            return Err(Rejected);
+        }
+        Ok(message)
+    }
+}
+
 fn reading(v: Value) -> Result<Value, Failure> {
     match v {
         Value::String(decimal) => {
@@ -75,15 +85,6 @@ fn reading(v: Value) -> Result<Value, Failure> {
         Value::Null | Value::Number(_) => Ok(v),
         _ => Err(Rejected),
     }
-}
-
-fn sparse(sample: Sample) -> Result<Value, Failure> {
-    let v = reading(sample.v)?;
-    Ok(if sample.q == 0 {
-        json!([sample.i, sample.dt, v])
-    } else {
-        json!([sample.i, sample.dt, v, sample.q])
-    })
 }
 
 fn event_details(key: &str, d: &Value) -> Result<Value, Failure> {
@@ -111,8 +112,37 @@ fn event_details(key: &str, d: &Value) -> Result<Value, Failure> {
 }
 
 pub(in super::super) fn encode(body: &Value) -> Result<Vec<u8>, Failure> {
+    let tp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|_| Unavailable)?
+        .as_millis();
+    encode_at(body, u64::try_from(tp).map_err(|_| Unavailable)?)
+}
+
+fn with_largest_anchor_quality(body: &Value) -> Result<Value, Failure> {
+    let mut anchored = body.clone();
+    *anchored.get_mut("tq").ok_or(Rejected)? = json!({"src": "gnss", "age": u32::MAX});
+    Ok(anchored)
+}
+
+pub(super) fn check_revision(body: &Value) -> Result<(), Failure> {
+    let anchored;
+    let revision = if body.pointer("/tq/anchor_sequence").is_some() {
+        anchored = with_largest_anchor_quality(body)?;
+        &anchored
+    } else {
+        body
+    };
+    encode_at(revision, *UTC.end()).map(drop)
+}
+
+fn encode_at(body: &Value, tp: u64) -> Result<Vec<u8>, Failure> {
+    if !UTC.contains(&tp) {
+        return Err(Unavailable);
+    }
     let mut position = None;
-    let (mut message, history) = match Message::deserialize(body).map_err(|_| Rejected)? {
+    let mut fallback = None;
+    let (mut message, history) = match Message::checked(body)? {
         Message::Tlm {
             b,
             sq,
@@ -120,22 +150,11 @@ pub(in super::super) fn encode(body: &Value) -> Result<Vec<u8>, Failure> {
             history,
             t0,
             tq,
-            src,
-            cat,
-            mut samples,
-            lost,
+            mut readings,
             pos_cbor,
         } => {
-            samples.extend(lost.into_iter().map(|(i, dt, v, q)| Sample { i, dt, v, q }));
-            samples.sort_by_key(|s| s.dt);
-            let mut parts = Vec::new();
-            if !samples.is_empty() {
-                let s = samples
-                    .into_iter()
-                    .map(sparse)
-                    .collect::<Result<Vec<_>, _>>()?;
-                parts.push(json!({"src": src, "cat": cat, "s": s}));
-            }
+            let parts = readings.sparse()?;
+            fallback = Some(readings);
             position = pos_cbor
                 .as_deref()
                 .map(fleetiq_canrover::BatteryEvidence::normaliser_position)
@@ -186,14 +205,15 @@ pub(in super::super) fn encode(body: &Value) -> Result<Vec<u8>, Failure> {
         header.insert("pos".into(), Value::Null);
     }
     header.insert("pv".into(), json!([1, 0]));
-    let tp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(|_| Unavailable)?
-        .as_millis();
     header.insert("tp".into(), json!(tp));
     let mut bytes = Vec::new();
-    encode_value(&mut bytes, &message, position.as_deref())?;
-    Ok(bytes)
+    match encode_value(&mut bytes, &message, position.as_deref()) {
+        Ok(()) => Ok(bytes),
+        Err(Rejected) if bytes.len() > 16_384 => fallback
+            .ok_or(Rejected)?
+            .compact(&mut message, position.as_deref()),
+        Err(error) => Err(error),
+    }
 }
 
 fn head(bytes: &mut Vec<u8>, major: u8, value: u64) {
@@ -284,4 +304,30 @@ fn encode_value(
         return Err(Rejected);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn event_publication_and_estimate_must_fit_the_inclusive_utc_window() {
+        let start = 1_577_836_800_000;
+        let end = 4_102_444_800_000;
+        let loss = |at: u64, lo: u64, hi: u64| {
+            json!({
+                "mt":"evt", "k":"data.lost", "t":at, "src":"dev", "sev":2,
+                "d":{"ring":"e", "sq":[[1,2]]}, "tq":{"src":"est", "lo":lo, "hi":hi}
+            })
+        };
+        for tp in [start, end] {
+            assert!(encode_at(&loss(tp, start, end), tp).is_ok());
+            assert!(encode_at(&loss(tp, end, start), tp).is_err());
+            for bad in [start - 1, end + 1] {
+                assert!(encode_at(&loss(tp, start, end), bad).is_err());
+                assert!(encode_at(&loss(bad, start, end), tp).is_err());
+                assert!(encode_at(&loss(tp, bad, end), tp).is_err());
+                assert!(encode_at(&loss(tp, start, bad), tp).is_err());
+            }
+        }
+    }
 }

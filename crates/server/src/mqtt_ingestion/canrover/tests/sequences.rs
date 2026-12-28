@@ -12,7 +12,7 @@ fn status(payload: &[u8]) -> Delivery<'_> {
 }
 
 // Each literal window is the complete, encoded q.e or q.t array.
-fn report(boot: u16, up: u8, e: &[u8], t: &[u8]) -> Vec<u8> {
+pub(super) fn report(boot: u16, up: u8, e: &[u8], t: &[u8]) -> Vec<u8> {
     let mut bytes = b"\xaaab\x19".to_vec();
     bytes.extend(boot.to_be_bytes());
     bytes.extend(b"aq\xa2ae");
