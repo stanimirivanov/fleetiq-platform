@@ -31,7 +31,7 @@ pub(super) async fn inspector(pool: &PgPool) -> Router {
         .unwrap()
 }
 
-pub(super) async fn process(pool: &PgPool, expected: &[SemanticTick]) {
+pub(super) async fn drain_semantics(pool: &PgPool, expected: &[SemanticTick]) {
     let worker = SemanticWorker::new(
         PostgresSemanticWorkRepository::new(pool.clone()),
         PostgresDecodedObservationView::new(pool.clone()),
@@ -42,6 +42,10 @@ pub(super) async fn process(pool: &PgPool, expected: &[SemanticTick]) {
         assert_eq!(&worker.run_once().await.unwrap(), tick);
     }
     assert_eq!(worker.run_once().await.unwrap(), SemanticTick::Idle);
+}
+
+pub(super) async fn drain_semantics_and_project_once(pool: &PgPool, expected: &[SemanticTick]) {
+    drain_semantics(pool, expected).await;
     PostgresCurrentStateRepository::new(pool.clone())
         .tick()
         .await
@@ -126,7 +130,7 @@ async fn inspect_resolves_each_voltage_at_its_frame_time(pool: PgPool) {
             .1
             .is_some()
     );
-    process(&pool, &[SemanticTick::Completed; 2]).await;
+    drain_semantics_and_project_once(&pool, &[SemanticTick::Completed; 2]).await;
 
     for (asset, binding, index, at, volts, quality) in [
         ("original", "first", 0, "1798106400000", "51.1200", "good"),
@@ -149,6 +153,7 @@ async fn inspect_resolves_each_voltage_at_its_frame_time(pool: PgPool) {
         assert_eq!(change["event_at_ms"], at);
         assert_eq!(change["first_resolution_effective_at_ms"], at);
         assert_eq!(change["source"]["device_recorded_at_ms"], at);
+        assert_eq!(change["event_time_basis"], "device_recorded");
         assert_eq!(change["source"]["received_at_ms"], "1798106400050");
         assert_eq!(change["source"]["device_asset_id"], "device-a");
         assert_eq!(change["source"]["endpoint_id"], "a1");

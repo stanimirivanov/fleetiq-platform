@@ -7,13 +7,13 @@ WITH cursor AS MATERIALIZED (
     -- indexed range, rescanning old keys on every batch.
     SELECT source.* FROM cursor c CROSS JOIN LATERAL (
         (SELECT o.tenant_id,o.message_id,o.protocol_package_id,
-                o.protocol_package_version,o.output_index,o.device_recorded_at_ms
+                o.protocol_package_version,o.output_index,o.device_recorded_at_ms,o.acquisition_basis
          FROM ingestion.decoded_observations o WHERE c.tenant_id IS NULL
          ORDER BY o.tenant_id,o.message_id,o.protocol_package_id,o.protocol_package_version,o.output_index
          LIMIT 32)
         UNION ALL
         (SELECT o.tenant_id,o.message_id,o.protocol_package_id,
-                o.protocol_package_version,o.output_index,o.device_recorded_at_ms
+                o.protocol_package_version,o.output_index,o.device_recorded_at_ms,o.acquisition_basis
          FROM ingestion.decoded_observations o WHERE c.tenant_id IS NOT NULL AND
              (o.tenant_id,o.message_id,o.protocol_package_id,o.protocol_package_version,o.output_index)
              > (c.tenant_id,c.message_id,c.protocol_package_id,c.protocol_package_version,c.output_index)
@@ -23,9 +23,10 @@ WITH cursor AS MATERIALIZED (
 ), inserted AS (
     INSERT INTO history.semantic_work
         (tenant_id,message_id,protocol_package_id,protocol_package_version,
-         output_index,event_time_basis,known_at_ms)
+         output_index,policy_version,event_time_basis,known_at_ms)
     SELECT tenant_id,message_id,protocol_package_id,protocol_package_version,output_index,
-           CASE WHEN device_recorded_at_ms IS NULL THEN 'received_at' ELSE 'device_recorded' END,
+           CASE WHEN acquisition_basis IS NULL THEN 1 ELSE 2 END,
+           coalesce(acquisition_basis, CASE WHEN device_recorded_at_ms IS NULL THEN 'received_at' ELSE 'device_recorded' END),
            floor(extract(epoch FROM clock_timestamp())*1000)::bigint
     FROM batch ON CONFLICT DO NOTHING
 ), last_key AS (

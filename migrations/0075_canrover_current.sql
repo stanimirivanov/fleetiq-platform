@@ -36,7 +36,7 @@ BEGIN
         output_index, binding_id, binding_revision, event_time_basis, TRUE
     FROM projection.current_properties
     WHERE tenant_id = NEW.tenant_id AND message_id = NEW.message_id
-    ON CONFLICT DO NOTHING;
+    ON CONFLICT ON CONSTRAINT pk_projection_pending_changes DO NOTHING;
     RETURN NULL;
 END;
 $$;

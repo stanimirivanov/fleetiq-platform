@@ -10,7 +10,7 @@ use fleetiq_semantics::{AssetPropertyChangeId, EventTimeBasis, ResolutionContext
 use fleetiq_telemetry::{
     AcceptedMessageId, DecodedMeasurement, DecodedObservation, DecodedObservationId,
     ObservationQuality, ObservationTimes, ProtocolPackageId, ProtocolPackageRef,
-    ProtocolPackageVersion,
+    ProtocolPackageVersion, ResolvedAcquisition,
 };
 pub(crate) const NAMES: [&str; 23] = [
     "tenant",
@@ -74,6 +74,8 @@ pub(crate) fn fields(c: &StoredPropertyChange) -> Result<Fields, CodecError> {
         match id.event_time_basis() {
             EventTimeBasis::DeviceRecorded => "device",
             EventTimeBasis::ReceivedAt => "received",
+            EventTimeBasis::Estimated => "estimated",
+            EventTimeBasis::Anchored => "anchored",
         }
         .into(),
         c.event_at().get().to_string(),
@@ -150,18 +152,28 @@ pub(crate) fn reconstruct(f: &Fields) -> Result<StoredPropertyChange, CodecError
     } else {
         Some(UnixTimeMillis::new(invalid(f[17].parse())?))
     };
-    let source = DecodedObservation::new(
-        observation.clone(),
-        tenant,
-        source,
-        measurement,
-        ObservationTimes::new(device, UnixTimeMillis::new(invalid(f[18].parse())?)),
-    );
-    let basis = match f[7].as_str() {
-        "device" => EventTimeBasis::DeviceRecorded,
-        "received" => EventTimeBasis::ReceivedAt,
+    let received = UnixTimeMillis::new(invalid(f[18].parse())?);
+    let event = UnixTimeMillis::new(invalid(f[8].parse())?);
+    let (basis, times) = match f[7].as_str() {
+        "device" => (
+            EventTimeBasis::DeviceRecorded,
+            ObservationTimes::new(device, received),
+        ),
+        "received" => (
+            EventTimeBasis::ReceivedAt,
+            ObservationTimes::new(device, received),
+        ),
+        "estimated" if device.is_none() => (
+            EventTimeBasis::Estimated,
+            ObservationTimes::from_resolution(ResolvedAcquisition::Estimated(event), received),
+        ),
+        "anchored" if device.is_none() => (
+            EventTimeBasis::Anchored,
+            ObservationTimes::from_resolution(ResolvedAcquisition::Anchored(event), received),
+        ),
         _ => return Err(CodecError::Evidence),
     };
+    let source = DecodedObservation::new(observation.clone(), tenant, source, measurement, times);
     let id = AssetPropertyChangeId::from_parts(
         observation,
         invalid(SignalBindingId::new(&f[5]))?,
@@ -179,7 +191,7 @@ pub(crate) fn reconstruct(f: &Fields) -> Result<StoredPropertyChange, CodecError
         id,
         source,
         target,
-        UnixTimeMillis::new(invalid(f[8].parse())?),
+        event,
         ResolutionContext::new(
             UnixTimeMillis::new(invalid(f[9].parse())?),
             UnixTimeMillis::new(invalid(f[10].parse())?),

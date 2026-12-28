@@ -127,16 +127,12 @@ impl PagedChangeRow {
             .map_err(|error| corrupt("asset_property_changes.binding_revision", error))?;
         let revision = RecordRevision::new(revision)
             .map_err(|error| corrupt("asset_property_changes.binding_revision", error))?;
-        let basis = match self.event_time_basis.as_str() {
-            "device_recorded" => EventTimeBasis::DeviceRecorded,
-            "received_at" => EventTimeBasis::ReceivedAt,
-            _ => {
-                return Err(corrupt(
-                    "asset_property_changes.event_time_basis",
-                    "unknown event-time basis",
-                ));
-            }
-        };
+        let basis = EventTimeBasis::from_name(&self.event_time_basis).ok_or_else(|| {
+            corrupt(
+                "asset_property_changes.event_time_basis",
+                "unknown event-time basis",
+            )
+        })?;
         let id = AssetPropertyChangeId::from_parts(
             observation.id().clone(),
             binding_id,

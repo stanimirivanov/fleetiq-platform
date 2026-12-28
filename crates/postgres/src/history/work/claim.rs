@@ -142,11 +142,8 @@ impl WorkRow {
         );
         let output =
             u32::try_from(self.output_index).map_err(|_| PostgresSemanticWorkError::Invalid)?;
-        let basis = match self.event_time_basis.as_str() {
-            "device_recorded" => EventTimeBasis::DeviceRecorded,
-            "received_at" => EventTimeBasis::ReceivedAt,
-            _ => return Err(PostgresSemanticWorkError::Invalid),
-        };
+        let basis = EventTimeBasis::from_name(&self.event_time_basis)
+            .ok_or(PostgresSemanticWorkError::Invalid)?;
         Ok(StoredObservationRequest::new(
             tenant,
             DecodedObservationId::new(message, package, output),

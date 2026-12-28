@@ -8,11 +8,21 @@ use super::{
     DecodedMeasurement, DecodedObservationId, DecodedValue, ObservationQuality, ProtocolPackageRef,
 };
 
-/// Preserves device and server time evidence without selecting an event time.
+/// UTC conversion of a device acquisition recorded in boot-relative ticks.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum ResolvedAcquisition {
+    /// Bounded estimate without a device clock anchor.
+    Estimated(UnixTimeMillis),
+    /// Conversion using an accepted device clock anchor.
+    Anchored(UnixTimeMillis),
+}
+
+/// Source timestamps and any independently resolved boot-relative acquisition.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct ObservationTimes {
     device_recorded_at: Option<UnixTimeMillis>,
     received_at: UnixTimeMillis,
+    resolved: Option<ResolvedAcquisition>,
 }
 
 impl ObservationTimes {
@@ -24,6 +34,19 @@ impl ObservationTimes {
         Self {
             device_recorded_at,
             received_at,
+            resolved: None,
+        }
+    }
+
+    /// Retains a resolved acquisition separately from the absent device UTC.
+    pub const fn from_resolution(
+        resolved: ResolvedAcquisition,
+        received_at: UnixTimeMillis,
+    ) -> Self {
+        Self {
+            device_recorded_at: None,
+            received_at,
+            resolved: Some(resolved),
         }
     }
 
@@ -135,6 +158,11 @@ impl DecodedObservation {
     /// Returns when the host received the source message.
     pub const fn received_at(&self) -> UnixTimeMillis {
         self.times.received_at()
+    }
+
+    /// Returns the independent UTC conversion of boot-relative ticks, if any.
+    pub const fn resolved_acquisition(&self) -> Option<ResolvedAcquisition> {
+        self.times.resolved
     }
 
     /// Returns the exact package release that produced this output.

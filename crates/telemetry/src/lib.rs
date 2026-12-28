@@ -12,7 +12,7 @@ mod protocol_artifact;
 pub use accepted_message::{AcceptedMessage, AcceptedPayload};
 pub use decoded_observation::{
     DecodedMeasurement, DecodedMeasurementError, DecodedObservation, DecodedObservationId,
-    DecodedValue, ObservationQuality, ObservationTimes, ProtocolPackageRef,
+    DecodedValue, ObservationQuality, ObservationTimes, ProtocolPackageRef, ResolvedAcquisition,
 };
 pub use identifier::{
     AcceptedMessageId, PipelineIdentifierError, ProtocolPackageId, ProtocolPackageVersion,

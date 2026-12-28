@@ -696,9 +696,14 @@ on the isolated synthetic assignment only.
 Use [ADR 0185](../adr/0185-attribute-canrover-observations.md) only for
 isolated synthetic assignments.
 
-1. Drain ingestion, correction, publication, semantic and projection
-   workers before migrations 0074 and 0075. Plan exclusive locks for the
-   result key replacement, foreign key scans and current-state index.
+1. Qualify the [baseline.41 readers](../../contracts/http/README.md#property-history-baseline)
+   and archive readers before enabling this profile or backfilling any
+   retained pilot inputs. Before enqueue, bind the commissioned device,
+   endpoint `a1` and `battery.voltage` to a decimal property with unit `V`
+   over the intended installation interval. Drain ingestion, correction,
+   publication, semantic and projection workers before migrations 0074
+   and 0075. Plan exclusive locks for the result key replacement,
+   validation scans and current-state index.
    Budget time and space for all pilot outputs. Migration 0074 enqueues
    the original and every retained correction with the knowledge available
    at migration. A conflicting marker or incomplete proposal stops the
@@ -712,17 +717,18 @@ isolated synthetic assignments.
    on result markers to validate positions.
 3. The correction writer also needs SELECT on `ingestion.canrover_corrections`,
    USAGE on `projection`, SELECT on `projection.current_properties`,
-   SELECT and INSERT on `projection.tenant_heads`, INSERT on
-   `projection.pending_changes` and USAGE on its identity sequence.
-   The queue trigger locks hot sources with `FOR SHARE`. Give the writer
-   SELECT on `history.asset_property_changes` and UPDATE only on the
-   generated `runtime_lock_guard` columns of this table and the tenant
-   heads. Keep progress and history fields read-only. Retain the reviewed
-   trigger-function permissions. Give applications no new access.
+   SELECT and INSERT only on `tenant_id` of `projection.tenant_heads`,
+   and INSERT on `projection.pending_changes`. The targeted conflict check
+   requires SELECT on the pending primary key columns (tenant, message,
+   package ID/version, output index, binding ID/revision and event basis).
+   Identity generation requires no sequence rights. The queue trigger locks
+   hot sources with `FOR SHARE`. Give the writer SELECT on
+   `history.asset_property_changes` and UPDATE only on the generated
+   `runtime_lock_guard` columns of this table and the tenant heads. Keep
+   progress and history fields read-only. Retain the reviewed trigger
+   permissions. Give applications no new access.
 4. Resume compatible hosts, the [semantic worker](semantic-worker.md)
-   and the [projector](current-property-state.md#privileges). Bind the
-   commissioned device, endpoint `a1` and `battery.voltage` to a decimal
-   property with unit `V` over the intended installation interval.
+   and the [projector](current-property-state.md#privileges).
    Check [retained outcomes](semantic-worker.md#inspect-retained-outcomes)
    for missing or incompatible bindings. Do not infer the target from a
    payload identifier.
@@ -738,8 +744,9 @@ isolated synthetic assignments.
    `binding_revision` identifies the installation decision. Compare the
    [late anchor](../../crates/server/src/mqtt_ingestion/canrover/tests/telemetry/publication/corrections/inspect.rs)
    before and after projection and rebuild. Keep both histories. Match
-   tenant, message and decode revision to the private normaliser evidence
-   to distinguish an estimate from witnessed time.
+   tenant, message and decode revision to private normaliser evidence.
+   For boot-relative time require null source UTC on both revisions.
+   The event basis changes from `estimated` to `anchored`.
 7. For recovery stop writers and preserve both ledgers and queues.
    Resume with compatible readers and workers. Do not downgrade the
    schema, edit old interpretations or resend a batch as new input.

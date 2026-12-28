@@ -227,3 +227,17 @@ async fn committed_outputs_require_the_matching_revision_and_position(pool: PgPo
         Some("fk_decoded_result_correction")
     );
 }
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn projection_and_reconsideration_work_with_restricted_roles(pool: PgPool) {
+    use super::super::super::inspect::{drain_semantics, inspector};
+    first_turn(&pool).await;
+    let _app = inspector(&pool).await;
+    drain_semantics(&pool, &[fleetiq_history::SemanticTick::Completed]).await;
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::raw_sql(include_str!("projection_grants.sql"))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.rollback().await.unwrap();
+}

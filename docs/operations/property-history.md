@@ -66,6 +66,14 @@ and decoded output indexes are u32 numbers.
 
 ## Ordering and completeness
 
+For [CANRover v1](protocol-route-commissioning.md#inspect-canrover-observations),
+`device_recorded` means direct device UTC. With boot-relative ticks the
+source UTC remains null. `estimated` uses the bounded acquisition estimate
+and `anchored` uses the boot's UTC correspondence. Both carry the resolved
+frame acquisition in `event_at_ms` and `first_resolution_effective_at_ms`.
+The original receipt is independent. Preserve a revision's exact provenance
+using its token. A later interpretation can precede it in the time window.
+
 Rows sort by event time then full interpretation identity. Two bindings or two
 time policies for the same source are separate facts, even when their event
 instants coincide. Ordering does not select a latest, best-quality or preferred

@@ -2,9 +2,10 @@ use crate::{AcceptedMessageId, ProtocolPackageId, ProtocolPackageVersion};
 
 /// Identifies one decoder output deterministically within an accepted message.
 ///
-/// A protocol package can emit several observations from one wire message. The
-/// zero-based output index makes each identity stable when the same accepted
-/// message is replayed through the same immutable package release.
+/// Ordinary decodes use the zero-based emission position within the message
+/// and immutable package release. For `CANRover` v1 the normaliser reserves
+/// 2,048 positions per revision so a corrected interpretation retains the
+/// original accepted identity without overwriting an earlier output.
 /// The ID is scoped to the tenant. Pair it with the tenant ID for replay
 /// lookups and deduplication.
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -38,7 +39,9 @@ impl DecodedObservationId {
         &self.decoded_by
     }
 
-    /// Returns the zero-based position in the package's decoded output.
+    /// Returns the stable output position. For `CANRover` v1, divide by 2,048
+    /// and add one for the decode revision. The remainder is the zero-based
+    /// emission position within that revision.
     pub const fn output_index(&self) -> u32 {
         self.output_index
     }

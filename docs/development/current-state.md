@@ -264,7 +264,8 @@ implement two append-only boundaries:
 1. accepted messages retain tenant, device, package release, receipt time, and
    exact wire bytes; and
 2. decoded results retain one completion marker and the complete ordered set of
-   typed observations for that accepted message.
+   typed observations per result. A CANRover battery message can have
+   multiple verified results, one per immutable decode revision.
 
 Both distinguish first append, exact retry, and immutable identity collision.
 Decoded marker and child rows append atomically, including zero-output results.

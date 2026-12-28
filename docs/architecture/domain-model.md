@@ -55,9 +55,11 @@ flowchart LR
     Current --> Browser[Browser-visible evidence]
 ```
 
-A property change can repeat a value. The semantic worker prefers device event
-time when present, otherwise receipt time, and retains a selected knowledge
-cutoff. This does not validate clock accuracy. Effective time and recorded time
+A property change can repeat a value. The semantic worker retains a
+knowledge cutoff. Policy 1 prefers device UTC and otherwise uses receipt.
+Policy 2 uses the estimated or anchored acquisition of a [CANRover boot-relative
+frame](../adr/0185-attribute-canrover-observations.md). A newer decode
+supersedes the earlier one for current state while keeping both histories. This does not validate clock accuracy. Effective time and recorded time
 answer different questions; shared cutoffs do not imply a cross-request snapshot.
 
 Corrections add interpretations. A corrected binding can attribute evidence to

@@ -95,10 +95,15 @@ bytes. The caller assigns its identity before append. First append and an exact
 retry are successful outcomes; reuse of the identity with different immutable
 content is an error.
 
-One accepted message's decoded result is stored as a marker plus its complete,
+Each decoded result is stored as a marker plus its complete,
 ordered observation collection in one transaction. The marker records
 successful decoding even when the package emits no observations. Child rows are
 batched with set-based SQL. A retry compares the complete immutable batch.
+Ordinary decoders own one result per accepted message and pinned release.
+[CANRover v1](../adr/0185-attribute-canrover-observations.md) stores one
+such result per verified normaliser revision. A correction carries the
+original accepted identity and a separate block of output positions.
+Generic append cannot create a clock resolution or a correction.
 
 The `fleetiq-ingestion` application capability returns the exact pending value
 after an ambiguous storage failure so the caller can retry without

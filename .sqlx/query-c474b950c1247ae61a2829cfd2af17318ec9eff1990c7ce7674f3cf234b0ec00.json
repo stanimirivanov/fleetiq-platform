@@ -1,21 +1,32 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            SELECT output_index,\n                endpoint_id,\n                signal_id,\n                device_recorded_at_ms,\n                value_kind,\n                value_boolean,\n                value_integer,\n                value_decimal,\n                value_text,\n                source_unit,\n                quality\n            FROM ingestion.decoded_observations\n            WHERE tenant_id = $1\n                AND message_id = $2\n                AND protocol_package_id = $3\n                AND protocol_package_version = $4\n                AND decoded_revision = 1\n            ORDER BY output_index\n            ",
+  "query": "\n            SELECT message.device_asset_id,\n                message.received_at_ms,\n                observation.endpoint_id,\n                observation.signal_id,\n                observation.device_recorded_at_ms,\n                observation.acquisition_basis,\n                observation.acquisition_at_ms,\n                observation.value_kind,\n                observation.value_boolean,\n                observation.value_integer,\n                observation.value_decimal,\n                observation.value_text,\n                observation.source_unit,\n                observation.quality\n            FROM ingestion.decoded_observations AS observation\n                JOIN ingestion.accepted_messages AS message USING (tenant_id, message_id, protocol_package_id, protocol_package_version)\n            WHERE observation.tenant_id = $1\n                AND observation.message_id = $2\n                AND observation.protocol_package_id = $3\n                AND observation.protocol_package_version = $4\n                AND observation.output_index = $5\n            ",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "output_index",
-        "type_info": "Int8",
+        "name": "device_asset_id",
+        "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "ingestion.decoded_observations",
-            "name": "output_index"
+            "table": "ingestion.accepted_messages",
+            "name": "device_asset_id"
           }
         }
       },
       {
         "ordinal": 1,
+        "name": "received_at_ms",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.accepted_messages",
+            "name": "received_at_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
         "name": "endpoint_id",
         "type_info": "Text",
         "origin": {
@@ -26,7 +37,7 @@
         }
       },
       {
-        "ordinal": 2,
+        "ordinal": 3,
         "name": "signal_id",
         "type_info": "Text",
         "origin": {
@@ -37,7 +48,7 @@
         }
       },
       {
-        "ordinal": 3,
+        "ordinal": 4,
         "name": "device_recorded_at_ms",
         "type_info": "Int8",
         "origin": {
@@ -48,7 +59,29 @@
         }
       },
       {
-        "ordinal": 4,
+        "ordinal": 5,
+        "name": "acquisition_basis",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ingestion.decoded_observations",
+            "name": "acquisition_basis"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "acquisition_at_ms",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.decoded_observations",
+            "name": "acquisition_at_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
         "name": "value_kind",
         "type_info": "Text",
         "origin": {
@@ -59,7 +92,7 @@
         }
       },
       {
-        "ordinal": 5,
+        "ordinal": 8,
         "name": "value_boolean",
         "type_info": "Bool",
         "origin": {
@@ -70,7 +103,7 @@
         }
       },
       {
-        "ordinal": 6,
+        "ordinal": 9,
         "name": "value_integer",
         "type_info": "Int8",
         "origin": {
@@ -81,7 +114,7 @@
         }
       },
       {
-        "ordinal": 7,
+        "ordinal": 10,
         "name": "value_decimal",
         "type_info": "Numeric",
         "origin": {
@@ -92,7 +125,7 @@
         }
       },
       {
-        "ordinal": 8,
+        "ordinal": 11,
         "name": "value_text",
         "type_info": "Text",
         "origin": {
@@ -103,7 +136,7 @@
         }
       },
       {
-        "ordinal": 9,
+        "ordinal": 12,
         "name": "source_unit",
         "type_info": "Text",
         "origin": {
@@ -114,7 +147,7 @@
         }
       },
       {
-        "ordinal": 10,
+        "ordinal": 13,
         "name": "quality",
         "type_info": "Text",
         "origin": {
@@ -130,13 +163,17 @@
         "Text",
         "Text",
         "Text",
-        "Text"
+        "Text",
+        "Int8"
       ]
     },
     "nullable": [
       false,
       false,
       false,
+      false,
+      true,
+      true,
       true,
       false,
       true,
@@ -147,5 +184,5 @@
       false
     ]
   },
-  "hash": "d8a82ead87ede4ef1f44681f74ea99febfd53906881bb002bfa7b909990bac2f"
+  "hash": "c474b950c1247ae61a2829cfd2af17318ec9eff1990c7ce7674f3cf234b0ec00"
 }

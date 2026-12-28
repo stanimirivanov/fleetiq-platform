@@ -565,7 +565,7 @@ async fn admitted_worker_reinterprets_retained_inputs_without_losing_prior_corre
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
 #[ignore = "requires candidate release workers and combined synthetic component"]
 async fn admitted_worker_exposes_the_pinned_voltage_through_inspect(pool: PgPool) {
-    use super::inspect::{HISTORY, inspector, process, read};
+    use super::inspect::{HISTORY, drain_semantics_and_project_once, inspector, read};
     use fleetiq_history::SemanticTick::{Completed, Unresolved};
     let (mapping, policy, workers) = admit(&pool).await;
     let app = inspector(&pool).await;
@@ -597,7 +597,7 @@ async fn admitted_worker_exposes_the_pinned_voltage_through_inspect(pool: PgPool
     for index in [1, 10, 12, 20] {
         expected[index] = Completed;
     }
-    process(&pool, &expected).await;
+    drain_semantics_and_project_once(&pool, &expected).await;
     for (asset, acquired) in [
         ("original", "1798106400000"),
         ("replacement", "1798106405000"),

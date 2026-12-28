@@ -12,6 +12,13 @@
 ALTER TABLE ingestion.decoded_observations
     DROP CONSTRAINT fk_decoded_observations_result,
     ADD COLUMN decoded_revision integer NOT NULL DEFAULT 1,
+    ADD COLUMN acquisition_basis text,
+    ADD COLUMN acquisition_at_ms bigint,
+    ADD CONSTRAINT ck_decoded_acquisition CHECK (
+        (acquisition_basis IS NULL AND acquisition_at_ms IS NULL)
+        OR (acquisition_basis IS NOT NULL AND acquisition_basis IN ('estimated','anchored')
+            AND acquisition_at_ms IS NOT NULL AND acquisition_at_ms BETWEEN 1577836800000 AND 4102444800000
+            AND device_recorded_at_ms IS NULL)),
     ADD CONSTRAINT ck_decoded_output_revision CHECK (
         decoded_revision = 1 OR (decoded_revision > 1
             AND output_index / 2048 = decoded_revision - 1 AND output_index % 2048 < 1200));
@@ -44,21 +51,120 @@ COMMENT ON COLUMN ingestion.decoded_message_results.canrover_message_id IS 'Same
 COMMENT ON COLUMN ingestion.decoded_message_results.correction_rev IS 'NULL for original results. Later results pin the exact same-tenant CANRover correction.';
 COMMENT ON COLUMN ingestion.decoded_observations.decoded_revision IS 'Exact result marker. CANRover output index is (revision - 1) * 2048 + zero-based output ordinal.';
 
+COMMENT ON COLUMN ingestion.decoded_observations.acquisition_basis IS 'UTC conversion of boot-relative acquisition. NULL for ordinary decodes and direct device UTC.';
+COMMENT ON COLUMN ingestion.decoded_observations.acquisition_at_ms IS 'Resolved frame acquisition in Unix milliseconds. Never a replacement for the device timestamp.';
+
+-- Preserve policy 1 for every existing source. Policy 2 requires a pinned
+-- clock resolution for the same immutable output.
+ALTER TABLE history.semantic_work
+    DROP CONSTRAINT semantic_work_policy_version_check,
+    DROP CONSTRAINT ck_semantic_work_basis,
+    ADD CONSTRAINT ck_semantic_work_basis CHECK (
+        (policy_version = 1 AND event_time_basis IN ('device_recorded','received_at'))
+        OR (policy_version = 2 AND event_time_basis IN ('estimated','anchored')));
+ALTER TABLE history.asset_property_changes
+    DROP CONSTRAINT ck_asset_property_changes_event_time_basis,
+    ADD CONSTRAINT ck_asset_property_changes_event_time_basis CHECK (
+        event_time_basis IN ('device_recorded','received_at','estimated','anchored'));
+COMMENT ON TABLE history.semantic_work IS 'Recoverable interpretation of an exact decoded output. Policy 2 pins resolved boot time. Policy 1 retains device or receipt time.';
+COMMENT ON COLUMN history.asset_property_changes.event_time_basis IS 'Explicit device, receipt, estimated or anchored acquisition. Resolutions require the exact matching source conversion.';
+
+CREATE OR REPLACE FUNCTION history.enqueue_semantic_observation() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    INSERT INTO history.semantic_work (
+        tenant_id, message_id, protocol_package_id, protocol_package_version,
+        output_index, policy_version, event_time_basis, known_at_ms)
+    VALUES (NEW.tenant_id, NEW.message_id, NEW.protocol_package_id,
+        NEW.protocol_package_version, NEW.output_index,
+        CASE WHEN NEW.acquisition_basis IS NULL THEN 1 ELSE 2 END,
+        coalesce(NEW.acquisition_basis,
+            CASE WHEN NEW.device_recorded_at_ms IS NULL THEN 'received_at' ELSE 'device_recorded' END),
+        floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint);
+    RETURN NEW;
+END;
+$$;
+COMMENT ON FUNCTION history.enqueue_semantic_observation() IS 'Atomically enqueue each immutable decoded output with its explicit event time policy.';
+
+-- Preserve every lineage check from 0027. A resolved clock must also match
+-- the binding effective time, including on an independently requested replay.
+CREATE OR REPLACE FUNCTION history.check_asset_property_change_lineage()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1
+        FROM ingestion.decoded_observations AS observation
+        JOIN ingestion.accepted_messages AS message
+          USING (tenant_id, message_id, protocol_package_id,
+                 protocol_package_version)
+        JOIN metadata.signal_binding_revisions AS binding
+          ON binding.tenant_id = observation.tenant_id
+         AND binding.binding_id = NEW.binding_id
+         AND binding.revision = NEW.binding_revision
+        JOIN metadata.property_definitions AS property
+          ON property.tenant_id = binding.tenant_id
+         AND property.property_id = binding.target_property_id
+         AND property.version = binding.target_property_version
+        WHERE observation.tenant_id = NEW.tenant_id
+          AND observation.message_id = NEW.message_id
+          AND observation.protocol_package_id = NEW.protocol_package_id
+          AND observation.protocol_package_version = NEW.protocol_package_version
+          AND observation.output_index = NEW.output_index
+          AND message.device_asset_id = binding.source_device_asset_id
+          AND observation.endpoint_id = binding.source_endpoint_id
+          AND observation.signal_id = binding.source_signal_id
+          AND property.value_kind = observation.value_kind
+          AND property.canonical_unit IS NOT DISTINCT FROM observation.source_unit
+          AND binding.recorded_at_ms <= NEW.resolution_known_at_ms
+          AND binding.effective_start_ms <= NEW.resolution_effective_at_ms
+          AND (binding.effective_end_ms IS NULL
+               OR NEW.resolution_effective_at_ms < binding.effective_end_ms)
+          AND NOT EXISTS (
+              SELECT 1
+              FROM metadata.signal_binding_revisions AS later
+              WHERE later.tenant_id = binding.tenant_id
+                AND later.binding_id = binding.binding_id
+                AND later.revision > binding.revision
+                AND later.recorded_at_ms <= NEW.resolution_known_at_ms
+          )
+          AND (
+              (observation.acquisition_basis IS NULL AND (
+                  (NEW.event_time_basis = 'device_recorded'
+                   AND observation.device_recorded_at_ms = NEW.event_at_ms)
+                  OR (NEW.event_time_basis = 'received_at'
+                      AND message.received_at_ms = NEW.event_at_ms)))
+              OR (observation.acquisition_basis = NEW.event_time_basis
+                  AND observation.acquisition_at_ms = NEW.event_at_ms
+                  AND NEW.resolution_effective_at_ms = NEW.event_at_ms)
+          )
+    ) THEN
+        RAISE EXCEPTION 'Asset property change lineage is inconsistent'
+            USING ERRCODE = '23514',
+                  CONSTRAINT = 'ck_asset_property_change_lineage';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
 -- A position-only or all-null batch has a marker but no observations.
 -- The same marker trigger covers in-flight decodes and historical seeding.
 CREATE FUNCTION ingestion.publish_canrover_observations() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
     body jsonb;
     outputs jsonb;
+    basis text;
     written integer;
 BEGIN
     IF NEW.decoded_revision = 1 THEN
-        SELECT n.revision, n.context#>'{worker,turn,outputs}' INTO STRICT body, outputs
+        SELECT n.revision, n.context#>'{worker,turn,outputs}', n.context#>>'{resolution,basis,source}'
+        INTO STRICT body, outputs, basis
         FROM ingestion.canrover_normalisations n
         WHERE n.tenant_id = NEW.tenant_id AND n.message_id = NEW.message_id
             AND n.revision IS NOT NULL;
     ELSE
-        SELECT c.body, c.context#>'{worker,turn,outputs}' INTO STRICT body, outputs
+        SELECT c.body, c.context#>'{worker,turn,outputs}', c.context#>>'{resolution,basis,source}'
+        INTO STRICT body, outputs, basis
         FROM ingestion.canrover_corrections c
         WHERE c.tenant_id = NEW.tenant_id AND c.message_id = NEW.message_id
             AND c.rev = NEW.decoded_revision;
@@ -79,11 +185,11 @@ BEGIN
     INSERT INTO ingestion.decoded_observations (
         tenant_id, message_id, protocol_package_id, protocol_package_version,
         decoded_revision, output_index, endpoint_id, signal_id, device_recorded_at_ms,
-        value_kind, value_integer, value_decimal, source_unit, quality)
+        acquisition_basis, acquisition_at_ms, value_kind, value_integer, value_decimal, source_unit, quality)
     SELECT NEW.tenant_id, NEW.message_id, NEW.protocol_package_id, NEW.protocol_package_version,
         NEW.decoded_revision, (NEW.decoded_revision - 1)::bigint * 2048 + position - 1,
-        o->>'endpoint', o->>'signal',
-        (body->>'t0')::bigint + (s->>'dt')::bigint,
+        o->>'endpoint', o->>'signal', (o->>'time')::bigint, nullif(basis, 'device'),
+        CASE WHEN basis <> 'device' THEN (body->>'t0')::bigint + (s->>'dt')::bigint END,
         CASE WHEN o->'value' ? 'Integer' THEN 'integer' ELSE 'decimal' END,
         (o#>>'{value,Integer}')::bigint, (o#>>'{value,Decimal}')::numeric, o->>'unit', o->>'quality'
     FROM samples
@@ -91,6 +197,8 @@ BEGIN
     WHERE o->>'endpoint' = body->>'src' AND o->>'signal' = s->>'key' AND o->>'unit' = s->>'unit'
         AND o->>'quality' = CASE s->>'q' WHEN '0' THEN 'good' WHEN '4' THEN 'uncertain' END
         AND coalesce(o#>'{value,Integer}', o#>'{value,Decimal}') = s->'v'
+        AND ((basis = 'device' AND (o->>'time')::bigint = (body->>'t0')::bigint + (s->>'dt')::bigint)
+            OR (basis IN ('estimated','anchored') AND o->'time' = 'null'::jsonb))
         AND (body->'frames'->((s->>'frame')::integer))->'dt' = s->'dt';
     GET DIAGNOSTICS written = ROW_COUNT;
     IF written <> NEW.observation_count THEN
@@ -113,9 +221,10 @@ BEGIN
     IF EXISTS (
         SELECT 1 FROM inserted o JOIN ingestion.decoded_message_results d USING
             (tenant_id, message_id, protocol_package_id, protocol_package_version, decoded_revision)
-        WHERE d.canrover_message_id IS NOT NULL
-            AND (o.output_index / 2048 <> d.decoded_revision - 1
-                OR o.output_index % 2048 >= d.observation_count)
+        WHERE (d.canrover_message_id IS NULL AND o.acquisition_basis IS NOT NULL)
+            OR (d.canrover_message_id IS NOT NULL
+                AND (o.output_index / 2048 <> d.decoded_revision - 1
+                    OR o.output_index % 2048 >= d.observation_count))
     ) THEN
         RAISE EXCEPTION 'Unexpected CANRover output position' USING ERRCODE = '23514';
     END IF;

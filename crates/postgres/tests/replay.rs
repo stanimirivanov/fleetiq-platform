@@ -295,6 +295,8 @@ fn committed_snapshot(work: &ReplayWork, generation: i64) -> ReplaySnapshot {
             "endpoint_id": "main",
             "signal_id": "sample",
             "device_recorded_at_ms": null,
+            "acquisition_at_ms": null,
+            "acquisition_basis": null,
             "value_kind": "integer",
             "value_boolean": null,
             "value_integer": value,

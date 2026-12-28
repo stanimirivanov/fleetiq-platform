@@ -1,10 +1,8 @@
 use bigdecimal::BigDecimal;
-use fleetiq_domain::{
-    DeviceEndpointId, PropertyValue, SignalSource, SourceSignalId, UnitId, UnixTimeMillis,
-};
+use fleetiq_domain::{DeviceEndpointId, PropertyValue, SignalSource, SourceSignalId, UnitId};
 use fleetiq_ingestion::DecodedObservationBatch;
 use fleetiq_telemetry::{
-    AcceptedMessage, DecodedMeasurement, DecodedObservation, ObservationQuality, ObservationTimes,
+    AcceptedMessage, DecodedMeasurement, DecodedObservation, ObservationQuality,
 };
 
 use crate::error::{PostgresRepositoryError, classify_database_error, corrupt};
@@ -55,6 +53,8 @@ pub(super) struct DecodedObservationRow {
     endpoint_id: String,
     signal_id: String,
     device_recorded_at_ms: Option<i64>,
+    acquisition_basis: Option<String>,
+    acquisition_at_ms: Option<i64>,
     value_kind: String,
     value_boolean: Option<bool>,
     value_integer: Option<i64>,
@@ -78,6 +78,8 @@ impl DecodedObservationRow {
                 endpoint_id,
                 signal_id,
                 device_recorded_at_ms,
+                acquisition_basis,
+                acquisition_at_ms,
                 value_kind,
                 value_boolean,
                 value_integer,
@@ -131,10 +133,12 @@ impl DecodedObservationRow {
                     .map_err(|error| corrupt("decoded_observations.signal_id", error))?,
             ),
             measurement,
-            ObservationTimes::new(
-                self.device_recorded_at_ms.map(UnixTimeMillis::new),
-                message.received_at(),
-            ),
+            crate::observation_times::decode(
+                self.device_recorded_at_ms,
+                message.received_at().get(),
+                self.acquisition_basis.as_deref(),
+                self.acquisition_at_ms,
+            )?,
         ))
     }
 

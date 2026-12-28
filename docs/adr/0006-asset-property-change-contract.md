@@ -2,6 +2,7 @@
 
 - Status: accepted
 - Date: 2026-09-11
+- Proposed boot-relative event time refinement: [ADR 0185](0185-attribute-canrover-observations.md)
 
 ## Context
 

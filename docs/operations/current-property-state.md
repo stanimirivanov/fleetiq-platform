@@ -42,15 +42,19 @@ coverage. Failed turns emit a bounded category without database/source data.
 No migration grants new permissions to custom runtime roles. All projection
 functions execute with invoker privileges. Review role grants before rollout:
 
-- History writers need projection schema usage, INSERT/SELECT on tenant heads,
-  INSERT on pending changes and USAGE on its identity sequence, as well as the
-  existing immutable history privileges and trigger-function execution.
-- The projector/rebuild role needs projection schema usage and table
-  SELECT/INSERT/UPDATE/DELETE as used by the maintenance functions, sequence
-  access if it also writes history, SELECT on immutable history/bindings and
-  lifecycle row-lock privileges on metadata.tenants. Migration 0075 also
-  requires USAGE on ingestion and SELECT on `projection.eligible_changes`
-  and `ingestion.decoded_message_results`. It never changes metadata.
+- History writers need projection schema usage, INSERT/SELECT on tenant heads
+  and INSERT on pending changes, as well as immutable history privileges and
+  trigger-function execution. Identity generation needs no sequence grant.
+- The projector needs USAGE on projection, metadata, history and ingestion.
+  Give it SELECT on `projection.eligible_changes`, `ingestion.decoded_message_results`,
+  immutable history and bindings, tenant heads, pending changes and tenants.
+  Grant DELETE on pending changes, UPDATE on the head's revision, processed
+  count and scheduling instant, and SELECT, INSERT, UPDATE and DELETE on
+  `projection.current_properties`. Even ordinary ticks need DELETE after
+  0075. Give UPDATE on the `runtime_lock_guard` columns of metadata.tenants
+  and history.asset_property_changes for row locks. Rebuild additionally
+  needs INSERT (tenant_id) and UPDATE (generation) on tenant heads.
+  Grant execution of only the relevant maintenance functions.
 - The HTTP runtime needs SELECT on projection, immutable history/source and
   installed-property metadata, plus its existing identity/access privileges.
 - Checked process startup needs access to the migration ledger.

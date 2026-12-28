@@ -36,10 +36,16 @@ properties:
     minLength: 1
     maxLength: 128
   output_index:
+    description: >-
+      Stable zero-based output position. CANRover v1 reserves 2048
+      positions per decode revision. The revision is one plus the
+      integer quotient of output_index by 2048. The remainder is the
+      ordinal among emitted values in that revision.
     type: integer
     minimum: 0
     maximum: 4294967295
   device_recorded_at_ms:
+    description: Device-supplied UTC only. Null for boot-relative time.
     oneOf:
     - $ref: ./HistoryMillis.yaml
     - type: 'null'

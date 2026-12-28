@@ -20,9 +20,11 @@ and receipt time from one durably accepted frame. Reconstruction takes those
 facts from validated historical evidence, which may record an interpretation
 under a different decoder release.
 
-One accepted message owns one atomic ordered decoded result, including a valid
-zero-output result. This is the handoff from device-specific interpretation to
-semantic processing.
+An accepted message normally owns one atomic ordered decoded result,
+including a valid zero-output result. [CANRover v1](../adr/0185-attribute-canrover-observations.md)
+adds one result for each verified correction of the same battery input.
+The output key reserves 2,048 positions per decode revision. A semantic
+binding revision identifies a separate decision.
 
 ## Semantic resolution
 
@@ -39,10 +41,13 @@ multi-source authority policies require explicit versioned contracts so replay
 does not depend on mutable global configuration.
 
 `fleetiq-history::SemanticHistoryProcessor` composes the read-only resolver
-with the durable append port for one observation. The caller chooses device or
-receipt time and an explicit recorded-time knowledge cutoff. The selected
-timestamp is both event time and binding effective time. Missing device time
-fails before a lookup; unresolved configuration retains the observation.
+with the durable append port for one observation. The caller selects an
+explicit time basis and recorded-time knowledge cutoff. The selected
+timestamp is both event time and binding effective time. Direct device
+UTC and host receipt stay independent. A boot-relative CANRover frame
+has no device UTC. Its revision carries a separate estimated or anchored
+acquisition. Missing or mismatched time evidence fails before lookup.
+Unresolved configuration retains the observation.
 Read failures return the observation and its selected time policy for
 re-resolution, while append failures return the exact change for retry without
 selecting a later binding revision.

@@ -359,6 +359,18 @@ Deploy readers/client types for this expanded action vocabulary before issuing
 new grants. Online SQLx freshness, Rust/HTTP integration and OpenAPI gates run
 in CI for this task at the owner's request.
 
+Baseline.41 adds `estimated` and `anchored` to `event_time_basis` for
+[CANRover boot-relative acquisitions](../../docs/operations/property-history.md#ordering-and-completeness).
+Existing sources, tokens and grants keep their meanings. Before enabling
+the pilot or migrating retained pilot messages, pin the merged bundle and
+regenerate transport types. The UI owner must also extend the evidence model
+and `parse-property-evidence.ts`. Strict clients on baseline.39 reject the
+new bases. Require null device UTC, preserve the original receipt and use
+the resolved event time for the binding cutoff. Verify history, exact
+provenance, current and live responses against the two published examples,
+both existing bases and an unknown-basis rejection. Scope rollout to
+updated clients. Keep the pilot disabled for older consumers.
+
 ## Semantic graph baseline
 
 Baseline.17 adds `exploreSemanticGraph` under the selected tenant/asset, using

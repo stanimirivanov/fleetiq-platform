@@ -4,7 +4,9 @@
 
 Proposed, 28 December 2026.
 
-Supersedes: none. Superseded by: none.
+Supersedes: ADR 0002 (CANRover output positions and boot clock evidence only),
+ADR 0034 (CANRover result key only), ADR 0006 (additional explicit time
+bases only). Superseded by: none.
 
 ## Context
 
@@ -25,18 +27,21 @@ Require matching slot, signal, frame offset, value, unit, quality and count.
 Keep nulls and loss reports in the original evidence. An empty result
 produces no observations. A failed handoff rolls back the turn.
 
-For CANRover v1, represent the recorded device acquisition in UTC using
-that revision's [clock resolution](0179-resolve-canrover-acquisition-times.md).
-Each frame has a device time, either direct UTC or boot-relative ticks.
-Use the revision's base plus the frame's own millisecond offset for
-`device_recorded_at_ms`. With ticks this may be an estimate. Preserve
-the original worker timestamp (including absence), ticks, clock basis,
-bounds or witness and host receipt separately. Neither `device_recorded`
-nor the signal quality attests to clock accuracy.
+Keep [device UTC and host receipt](0002-decoded-observation-contract.md)
+intact. For direct UTC verify the device timestamp equals the frame
+acquisition and use `device_recorded`. For boot-relative ticks keep
+`device_recorded_at_ms` null. Store the revision's [resolved base](0179-resolve-canrover-acquisition-times.md)
+plus the individual frame offset as a separate acquisition. Pin its
+basis as `estimated` for a bounded estimate or `anchored` for a matching
+boot witness. [Event time selection](0006-asset-property-change-contract.md)
+requires that exact conversion for either new basis. Neither signal
+quality nor host receipt provides a clock witness.
 
-Keep the [observation identity](0002-decoded-observation-contract.md)
-and reserve 2,048 output positions per revision for this profile's at
-most 1,200 values. Encode the zero-based output ordinal plus
+Extend the [result key](0034-store-decoded-message-results-as-atomic-facts.md)
+with the decode revision. Only verified CANRover batteries can have
+multiple revisions of one accepted input. Preserve the existing observation
+key by reserving 2,048 positions per revision for this profile's at most
+1,200 values. Encode the zero-based output ordinal plus
 `(decoded_revision - 1) * 2048`. Only the original result contributes
 to generic retry and receipt diagnostics. Corrections must reference
 the exact same-tenant message and committed correction. They require
@@ -60,8 +65,20 @@ and the existing policy for metadata corrections.
 
 The [rollout](../operations/protocol-route-commissioning.md#inspect-canrover-observations)
 backfills retained pilot revisions. Each gets its first knowledge cutoff
-at migration. The HTTP shape and permissions stay unchanged. Current
-state converges asynchronously and can be empty until new work completes.
+at migration. The [HTTP migration](../../contracts/http/README.md#property-history-baseline)
+follows [ADR 0048](0048-establish-versioned-http-api-boundary.md).
+Baseline.41 adds two values to the closed time basis vocabulary only
+for boot-relative CANRover readings. Update strict readers before
+enabling those readings or backfilling the pilot. Preserve existing
+basis names, opaque tokens and per-action authorization.
+
+Version the unpublished `fleetiq-semantics` crate at 0.3.0 for new enum
+variants. Rebuild consumers together. Upgrade archive readers before
+publishing segments with the new basis names. Keep the v1 column layout.
+The event and basis identify the conversion. Old segments retain their
+original encoding and interpretation.
+
+Current state converges asynchronously and can be empty until new work completes.
 Reconsideration consumes queue capacity without double-counting history.
 Recovery of a prior winner can scan that target's hot history. Beyond
 2,097,152 revisions the unsigned output key would overflow. Reject the
