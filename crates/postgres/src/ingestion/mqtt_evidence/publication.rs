@@ -68,7 +68,8 @@ impl CanroverConnection {
         let row = sqlx::query!(
             r#"
             WITH head AS (
-                SELECT *
+                SELECT *,
+                    coalesce(correction_rev, 1) AS rev
                 FROM ingestion.canrover_publications
                 WHERE tenant_id = $1
                     AND device_asset_id = $2
@@ -85,29 +86,12 @@ impl CanroverConnection {
                 AND coalesce(e.authority, s.authority) = $7
                 AND coalesce(e.execution_sha256, s.execution_sha256) = $8 AS "matches?",
                 coalesce(m.received_at_ms, p.event_start_ms) AS "start?",
-                (
-                    SELECT jsonb_build_object('src', min(a.clock_source), 'age', min(a.clock_age_seconds))
-                    FROM ingestion.canrover_events a
-                    WHERE a.tenant_id = e.tenant_id
-                        AND a.device_asset_id = e.device_asset_id
-                        AND a.org = e.org
-                        AND a.did = e.did
-                        AND a.channel_id = e.channel_id
-                        AND a.route_revision = e.route_revision
-                        AND a.authority = e.authority
-                        AND a.anchor_m IS NOT NULL
-                        AND a.ring_sequence = (o.body #>> '{tq,anchor_sequence}')::bigint
-                        AND a.boot = CASE WHEN o.kind = 'tlm' THEN
-                            e.boot
-                        ELSE
-                            coalesce((o.body #>> '{tq,anchor_boot}')::bigint, a.boot)
-                        END
-                    HAVING count(*) = 1) AS "anchor?",
+                ingestion.canrover_anchor_quality (e, o.body) AS "anchor?",
                 coalesce(o.body, CASE WHEN l.sq IS NOT NULL THEN
                         jsonb_build_object('mt', 'evt', 'k', l.event_key, 'sev', l.severity, 't', p.event_ms, 'src', 'dev', 'd', jsonb_build_object('ring', l.ring, 'sq', l.sq))
                     END) AS "body?"
             FROM head p
-                LEFT JOIN ingestion.canrover_outbox o USING (tenant_id, message_id, ordinal)
+                LEFT JOIN ingestion.canrover_publication_messages o USING (tenant_id, message_id, ordinal, rev)
                 LEFT JOIN ingestion.canrover_events e USING (tenant_id, device_asset_id, message_id)
                 LEFT JOIN ingestion.accepted_messages m USING (tenant_id, device_asset_id, message_id)
                 LEFT JOIN ingestion.canrover_snapshots s USING (tenant_id, device_asset_id, evidence_id)

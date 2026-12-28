@@ -1,5 +1,10 @@
 //! Rebuild a private equipment timeline from immutable first decisions.
 //! Only the new T winner contributes work. No connection or permits here.
+mod correction;
+pub use correction::CanroverCorrection;
+#[cfg(test)]
+pub(super) use correction::HistoricalTurn;
+pub(super) use correction::{correct, refresh_times};
 mod messages;
 mod wire;
 use fleetiq_canrover::{
@@ -201,7 +206,7 @@ impl Accepted<'_> {
                     .apply(batch, time.clock(), schedule.as_ref())
                     .map_err(|_| Denied)?;
                 let revision = messages::revision(batch, time, &changes)?;
-                wire::check_revision(&revision).map_err(|_| Denied)?;
+                wire::check_revision_size(&revision).map_err(|_| Denied)?;
                 (Some(revision), changes)
             }
             Self::Application(event) => (

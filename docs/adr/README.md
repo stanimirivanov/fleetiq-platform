@@ -197,3 +197,4 @@ introducing a new record.
 | [0181](0181-derive-canrover-equipment-alarms.md) | Derive CANRover equipment alarms | Proposed |
 | [0182](0182-commit-canrover-telemetry.md) | Commit CANRover telemetry | Proposed |
 | [0183](0183-deliver-canrover-normaliser-messages.md) | Deliver CANRover normaliser messages | Proposed |
+| [0184](0184-correct-canrover-decoded-revisions.md) | Correct CANRover decoded revisions | Proposed |

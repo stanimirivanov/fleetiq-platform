@@ -4,6 +4,7 @@ mod consumer;
 pub use consumer::CanroverConsumer;
 mod delivery;
 mod normaliser;
+pub use normaliser::CanroverCorrection;
 mod state;
 pub use state::{CanroverDeviceState, CanroverMetadata, CanroverStateReader, DeviceEvidence};
 #[cfg(test)]
@@ -158,6 +159,51 @@ impl<'a> CanroverSubscriber<'a> {
             None::<fn(&mut PgConnection, Delivery<'_>) -> std::future::Ready<Result<(), Failure>>>,
         )
         .await
+    }
+
+    /// Reinterpret a single retained T batch without connecting to the broker.
+    /// Return the highest committed revision, including on an exact retry.
+    /// Only the normaliser publisher can deliver pending telemetry.
+    /// # Errors
+    /// Rejects missing authority, incompatible input and conflicting evidence.
+    /// Retry an uncertain commit or concurrent catalogue change with fresh grants.
+    pub async fn correct_telemetry(
+        &mut self,
+        policy: &BrokerPolicy,
+        boot: std::num::NonZeroU32,
+        sequence: u32,
+        correction: CanroverCorrection,
+    ) -> Result<u32, Failure> {
+        let routing = Routing::new(PostgresProtocolRoutingRepository::new(self.pool.clone()));
+        let session = self.preflight(&routing, policy).await?;
+        let permit = self.host.adapter_permit(&session).map_err(authorization)?;
+        let result = normaliser::correct(
+            &self.pool,
+            &permit,
+            boot,
+            sequence,
+            correction,
+            self.max_payload,
+            &self.execution,
+        )
+        .await;
+        self.host.disconnect();
+        result
+    }
+
+    /// Revisit all estimated T batches after new boot evidence. Run between
+    /// connections with fresh grants. Each batch commits independently.
+    /// # Errors
+    /// Stop at the first failure. Repeating the pass preserves committed
+    /// improvements and resumes any unfinished work.
+    pub async fn refresh_telemetry_times(&mut self, policy: &BrokerPolicy) -> Result<(), Failure> {
+        let routing = Routing::new(PostgresProtocolRoutingRepository::new(self.pool.clone()));
+        let session = self.preflight(&routing, policy).await?;
+        let permit = self.host.adapter_permit(&session).map_err(authorization)?;
+        let result =
+            normaliser::refresh_times(&self.pool, &permit, self.max_payload, &self.execution).await;
+        self.host.disconnect();
+        result
     }
 
     /// Run the same boot service with a trusted disposition for retained

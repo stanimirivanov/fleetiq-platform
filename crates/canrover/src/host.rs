@@ -321,11 +321,21 @@ impl BootProfile<'_> {
         execution: [u8; 32],
         consumed: usize,
     ) -> Result<(), Rejection> {
+        self.verify_invocation(request, execution, consumed, &[])
+    }
+
+    fn verify_invocation(
+        &self,
+        request: &LiveRequest,
+        execution: [u8; 32],
+        consumed: usize,
+        initial_state: &[u8],
+    ) -> Result<(), Rejection> {
         if request.policy != 1
             || request.execution != replay_fingerprint()
             || request.execution != execution
             || request.identify
-            || !request.state.is_empty()
+            || request.state != initial_state
             || consumed == 0
             || consumed != request.unread.len()
         {

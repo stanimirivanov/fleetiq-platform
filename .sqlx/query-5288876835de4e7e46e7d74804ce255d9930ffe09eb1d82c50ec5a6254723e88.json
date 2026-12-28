@@ -1,0 +1,68 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT e.topic,\n                e.stable_bytes,\n                m.payload AS \"publication!\",\n                d.body ->> 'cat' AS \"catalogue!\"\n            FROM ingestion.canrover_events e\n                JOIN ingestion.accepted_messages m USING (tenant_id, message_id, device_asset_id)\n                JOIN ingestion.canrover_latest_decoded d USING (tenant_id, message_id)\n            WHERE e.tenant_id = $1\n                AND e.device_asset_id = $2\n                AND e.message_id = $3\n                AND e.org = $4\n                AND e.did = $5\n                AND e.channel_id = $6\n                AND e.route_revision = $7\n                AND e.authority = $8\n                AND e.execution_sha256 = $9\n                AND d.context -> 'artifact' = $10::jsonb\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "topic",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_events",
+            "name": "topic"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "stable_bytes",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_events",
+            "name": "stable_bytes"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "publication!",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "ingestion.accepted_messages",
+            "name": "payload"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "catalogue!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Int8",
+        "Text",
+        "Bytea",
+        "Jsonb"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "5288876835de4e7e46e7d74804ce255d9930ffe09eb1d82c50ec5a6254723e88"
+}

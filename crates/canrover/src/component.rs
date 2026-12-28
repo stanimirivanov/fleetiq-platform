@@ -17,11 +17,24 @@ struct Package;
 
 const INVALID: PackageError = PackageError { code: 1 };
 
+#[cfg(feature = "battery-catalogue")]
+fn catalogue(state: &[u8]) -> Result<crate::battery::Catalogue, PackageError> {
+    use crate::battery::Catalogue;
+    [Catalogue::Original, Catalogue::Corrected]
+        .into_iter()
+        .find(|c| state == c.selector())
+        .ok_or(INVALID)
+}
+
 impl Guest for Package {
     fn locate_frame(input: InvocationInput) -> Result<FrameBoundary, PackageError> {
-        if !input.session_state.is_empty()
-            || !(1..=crate::cbor::MAX_BYTES).contains(&input.payload.len())
-        {
+        #[cfg(feature = "battery-catalogue")]
+        catalogue(&input.session_state)?;
+        #[cfg(not(feature = "battery-catalogue"))]
+        if !input.session_state.is_empty() {
+            return Err(INVALID);
+        }
+        if !(1..=crate::cbor::MAX_BYTES).contains(&input.payload.len()) {
             return Err(INVALID);
         }
         u32::try_from(input.payload.len())
@@ -30,13 +43,13 @@ impl Guest for Package {
     }
 
     fn process_frame(input: InvocationInput) -> Result<FrameProcessingOutput, PackageError> {
-        if !input.session_state.is_empty() {
-            return Err(INVALID);
-        }
         let map = crate::cbor::Map::publication(&input.payload).ok_or(INVALID)?;
         #[cfg(feature = "battery-catalogue")]
         if map.text("mt") == Some("tlm") {
-            return battery_outputs(&map);
+            return battery_outputs(&map, catalogue(&input.session_state)?);
+        }
+        if !input.session_state.is_empty() {
+            return Err(INVALID);
         }
         if matches!(map.text("mt"), Some("meta" | "status")) {
             crate::state::validate(&map).ok_or(INVALID)?;
@@ -62,12 +75,15 @@ impl identification::Guest for Package {
 }
 
 #[cfg(feature = "battery-catalogue")]
-fn battery_outputs(map: &crate::cbor::Map<'_>) -> Result<FrameProcessingOutput, PackageError> {
+fn battery_outputs(
+    map: &crate::cbor::Map<'_>,
+    catalogue: crate::battery::Catalogue,
+) -> Result<FrameProcessingOutput, PackageError> {
     use crate::battery::{self, Reading, Value};
     use bindings::exports::fleetiq::protocol_package::runtime::{
         DecodedOutput, DecodedValue, ObservationQuality,
     };
-    let batch = battery::decode(map).ok_or(INVALID)?;
+    let batch = battery::decode(map, catalogue).ok_or(INVALID)?;
     let mut decoded_outputs = Vec::new();
     for sample in batch.samples {
         let (quality, value) = match sample.reading {

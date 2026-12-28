@@ -111,7 +111,11 @@ fn decimal(hundredths: i64) -> Value {
     Value::Decimal(text.trim_end_matches('0').trim_end_matches('.').into())
 }
 
-pub(super) fn extract(index: u16, data: &[u8]) -> Option<(i64, Reading)> {
+pub(super) fn extract(
+    catalogue: super::Catalogue,
+    index: u16,
+    data: &[u8],
+) -> Option<(i64, Reading)> {
     use Reading::{Good, NotAvailable, OutOfRange, SourceError};
     use Value::Integer;
     let raw = match index {
@@ -134,8 +138,18 @@ pub(super) fn extract(index: u16, data: &[u8]) -> Option<(i64, Reading)> {
         (1, _) => OutOfRange(decimal(raw)),
         (2, -10000..=10000) | (5..=7, _) => Good(decimal(raw * 10)),
         (2, _) => OutOfRange(decimal(raw * 10)),
-        (3, 0..=160) => Good(Integer(raw - 40)),
-        (3, _) => OutOfRange(Integer(raw - 40)),
+        (3, _) => {
+            let temperature = raw
+                - match catalogue {
+                    super::Catalogue::Original => 40,
+                    super::Catalogue::Corrected => 42,
+                };
+            if (-40..=120).contains(&temperature) {
+                Good(Integer(temperature))
+            } else {
+                OutOfRange(Integer(temperature))
+            }
+        }
         _ => Good(Integer(raw)),
     };
     Some((raw, reading))

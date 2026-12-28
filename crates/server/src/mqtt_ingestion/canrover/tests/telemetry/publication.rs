@@ -1,3 +1,4 @@
+mod corrections;
 mod upgrade;
 use super::*;
 use fleetiq_ingestion::mqtt::canrover::Norm;

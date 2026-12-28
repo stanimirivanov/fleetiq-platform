@@ -27,13 +27,8 @@ fn quality(q: TimeQuality) -> Value {
     }
 }
 
-pub(super) fn revision(
-    batch: &BatteryEvidence<'_>,
-    time: &Resolution,
-    changes: &Changes,
-) -> Result<Value, MqttAuthorizationError> {
-    let (source, _, age) = batch.acquisition().map_err(|_| Denied)?;
-    let tq = match time.clock() {
+pub(super) fn time_quality(time: &Resolution, source: &str, age: Option<u32>) -> Value {
+    match time.clock() {
         super::Clock::Device => json!({"src": source, "age": age}),
         super::Clock::Anchored {
             anchor_sequence, ..
@@ -41,9 +36,11 @@ pub(super) fn revision(
         super::Clock::Estimated { lo_ms, hi_ms } => {
             quality(TimeQuality::Estimated { lo_ms, hi_ms })
         }
-    };
-    let frames: Vec<_> = batch
-        .frames()
+    }
+}
+
+pub(super) fn frames(input: &[battery::Frame<'_>], time: &Resolution) -> Vec<Value> {
+    input
         .iter()
         .map(|f| {
             json!({
@@ -51,9 +48,11 @@ pub(super) fn revision(
                 "data": f.data, "n": f.count, "fl": f.flags
             })
         })
-        .collect();
-    let samples: Vec<_> = batch
-        .samples()
+        .collect()
+}
+
+pub(super) fn samples(input: &[battery::Sample]) -> Vec<Value> {
+    input
         .iter()
         .map(|s| {
             json!({
@@ -62,7 +61,18 @@ pub(super) fn revision(
                 "v": s.reading.value().map(number), "q": s.reading.quality()
             })
         })
-        .collect();
+        .collect()
+}
+
+pub(super) fn revision(
+    batch: &BatteryEvidence<'_>,
+    time: &Resolution,
+    changes: &Changes,
+) -> Result<Value, MqttAuthorizationError> {
+    let (source, _, age) = batch.acquisition().map_err(|_| Denied)?;
+    let tq = time_quality(time, source, age);
+    let frames = frames(batch.frames(), time);
+    let samples = samples(batch.samples());
     let lost: Vec<_> = changes
         .lost
         .iter()

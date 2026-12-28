@@ -375,7 +375,7 @@ on rollback. Cancel a blocked COMMIT and check its outcome before a fresh
 retry. Force the history delivery to wait on the live writer. Verify both
 first-copy orders, full comparison and per-copy authority.
 
-The five opt-in tests admit the component in the release child and use the
+The six opt-in tests admit the component in the release child and use the
 real isolated live worker and database. Check a fresh process owner after
 a QoS 0 winner, the original alarm number on clear and one unknown-ID
 event. Check T1 through T4, normal recovery, both pinned clocks, exact
@@ -397,7 +397,7 @@ identifier.
 
 | Suffix | Key within DID | Consumer action |
 | --- | --- | --- |
-| `tlm` | `b, sq` | Keep the highest `rev`. The current sender publishes revision 1. |
+| `tlm` | `b, sq` | Keep the highest `rev`, including after [correction](#decoded-corrections). |
 | `alm` | `aid, st` | Replace a changed transition, including an earlier active start. |
 | `evt` | `k, src, t` plus `d.bus` or `d.ring` | Apply each group once. |
 
@@ -417,3 +417,36 @@ as its lower bound. For unknown IDs received before 2020 after a valid
 event, expect both bounds at the new reserved time. Check all UTC values
 in the inclusive range 1577836800000 to 4102444800000 ms. No physical
 qualification follows from this drill.
+
+## Decoded corrections
+
+Follow the [private procedure](../../../../docs/operations/protocol-route-commissioning.md#decoded-corrections)
+and run the [telemetry custody tests](#telemetry-custody), including the
+admitted worker. Run the independent component check on Linux.
+
+```bash
+cargo test --locked -p fleetiq-protocol-wasm --test process_output historical_catalogue_decodes_the_same_frame
+```
+
+[Example-battery v2](battery/example-battery-v2.catalogue.json) is a
+FleetIQ synthetic correction. Its JSON SHA-256 is
+`e48724d12d2912028216088b07db27d8310a92f9e1d5667030cc09944e099793`.
+Apply the [canonical catalogue rule](https://github.com/dannypm/CANRover/blob/cd8a61068cdb5c573c13933947fbb4cfdf6633b9/docs/server/06-decoding.md)
+to obtain hash16 `b5a1faa0f7f14870`. Verify that only the version and
+the offset of index 3 change. Raw 67 yields 27 °C under v1 and 25 °C
+under v2. A live call must reject the historical selector.
+
+Verify the following [PostgreSQL cases](../../../../crates/server/src/mqtt_ingestion/canrover/tests/telemetry/publication/corrections.rs).
+
+- Deliver the boot 412 anchor late. Both estimates of that boot acquire
+  GNSS time. Boot 411 keeps its estimate with a tighter upper bound.
+  Keep the original alarm and the QoS 0 winner without a device reply.
+- Deliver catalogue revisions in order 2, 2, 1, 2, 1. Compare exact
+  CBOR apart from publication time. Check the history flag independently.
+  Keep one latest interpretation at revision 2 and both original messages.
+- Interrupt cursor insertion and race two retries under the device lock.
+  Require one correction and one publication after recovery. Deny a
+  different tenant and a suspended owner.
+- With the real worker, apply both corrections in opposite orders to a
+  recovery wrapper and a history publication. Check revision 3 for each,
+  including the improved clock, corrected temperature and original receipt.

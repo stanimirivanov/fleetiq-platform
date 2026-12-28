@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT body AS \"body!\"\n        FROM ingestion.canrover_latest_decoded\n        WHERE tenant_id = 'tenant-a'\n        ORDER BY body -> 'b',\n            body -> 'sq'\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "body!",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_latest_decoded",
+            "name": "body"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "72e51921b921a1af944e7e2fa162e801de0120e82b2b6ee0036263cffe739a66"
+}

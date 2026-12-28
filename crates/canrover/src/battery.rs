@@ -25,6 +25,34 @@ pub const VERSION: u32 = 1;
 /// Canonical CBOR hash16 for example-battery v1.
 pub const HASH: &str = "778f39368af46d84";
 
+/// The two registered synthetic interpretations share signal identities.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Catalogue {
+    /// The original and only live interpretation.
+    Original,
+    /// Example-battery v2 corrects the temperature offset during replay.
+    Corrected,
+}
+
+impl Catalogue {
+    /// Canonical CBOR hash16 on the decoded part.
+    pub const fn hash(self) -> &'static str {
+        match self {
+            Self::Original => HASH,
+            Self::Corrected => "b5a1faa0f7f14870",
+        }
+    }
+
+    /// Fixed initial package state for a single isolated interpretation.
+    /// Live input always uses empty state. A device cannot pick a catalogue.
+    pub const fn selector(self) -> &'static [u8] {
+        match self {
+            Self::Original => &[],
+            Self::Corrected => self.hash().as_bytes(),
+        }
+    }
+}
+
 // Bound work even for unknown frames and explicit nulls that emit nothing.
 const LIMIT: usize = 1_200;
 const EXTENDED: u8 = 1;
@@ -134,9 +162,23 @@ impl fmt::Debug for Sample {
     }
 }
 
-pub(crate) struct Batch<'a> {
+/// Verified historical readings. Carry no device receipt or alarm authority.
+#[derive(Debug)]
+pub struct Batch<'a> {
     pub(crate) frames: Vec<Frame<'a>>,
     pub(crate) samples: Vec<Sample>,
+}
+
+impl Batch<'_> {
+    /// Source frames in wire order, including unrecognised identifiers.
+    pub fn frames(&self) -> &[Frame<'_>] {
+        &self.frames
+    }
+
+    /// Verified readings, including explicit nulls.
+    pub fn samples(&self) -> &[Sample] {
+        &self.samples
+    }
 }
 
 fn frames<'a>(map: &Map<'a>) -> Option<Vec<Frame<'a>>> {
@@ -297,7 +339,7 @@ pub(crate) fn permanent_failure(map: &Map<'_>) -> bool {
     !has_base
 }
 
-pub(crate) fn decode<'a>(map: &Map<'a>) -> Option<Batch<'a>> {
+pub(crate) fn decode<'a>(map: &Map<'a>, catalogue: Catalogue) -> Option<Batch<'a>> {
     validate(map)?;
     let frames = frames(map)?;
     let mut ordered: Vec<_> = frames.iter().enumerate().collect();
@@ -326,7 +368,7 @@ pub(crate) fn decode<'a>(map: &Map<'a>) -> Option<Batch<'a>> {
         }
         seen.insert(frame.id);
         for &index in catalogue::indexes(frame.id, frame.extended()) {
-            let Some((raw, reading)) = catalogue::extract(index, frame.data) else {
+            let Some((raw, reading)) = catalogue::extract(catalogue, index, frame.data) else {
                 continue;
             };
             if samples.len() == LIMIT {

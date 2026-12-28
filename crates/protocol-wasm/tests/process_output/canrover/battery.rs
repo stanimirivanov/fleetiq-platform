@@ -577,3 +577,65 @@ fn the_reference_starts_a_new_row_for_a_repeated_number_even_across_widths() {
 
 #[path = "battery/equipment.rs"]
 mod equipment;
+
+#[test]
+fn historical_catalogue_decodes_the_same_frame_without_live_authority() {
+    use fleetiq_canrover::battery::{Catalogue, Value as Number};
+    use sha2::{Digest, Sha256};
+    let mut expected: Value =
+        serde_json::from_str(fixture!("example-battery-v1.catalogue.json")).unwrap();
+    expected["ver"] = json!(2);
+    expected["m"][3]["can"]["off"] = json!(-42);
+    let corrected = fixture!("example-battery-v2.catalogue.json");
+    assert_eq!(serde_json::from_str::<Value>(corrected).unwrap(), expected);
+    assert_eq!(
+        Sha256::digest(corrected.as_bytes()).as_slice(),
+        hex(&json!(
+            "e48724d12d2912028216088b07db27d8310a92f9e1d5667030cc09944e099793"
+        ))
+    );
+    let artifact = battery();
+    let host = super::profile(&artifact);
+    let raw = hex(&json!(fixture!("tlm-battery-raw.hex").trim()));
+    let mut input = request(&artifact, &raw);
+    let original = live(&input);
+    assert_eq!(
+        original["turn"]["outputs"][3]["value"],
+        json!({"Integer":27})
+    );
+    input.state = b"b5a1faa0f7f14870".to_vec();
+    let output = live(&input);
+    assert_eq!(output["turn"]["outputs"][3]["value"], json!({"Integer":25}));
+    assert_eq!(output["turn"]["state"], json!(input.state));
+    assert_eq!(output["turn"]["replies"], json!([]));
+    assert!(
+        host.validate_battery(
+            LIVE,
+            1,
+            false,
+            &input,
+            serde_json::from_value(output.clone()).unwrap()
+        )
+        .is_err()
+    );
+    let check = |selected, proposal| {
+        host.interpret_battery(selected, &input, serde_json::from_value(proposal).unwrap())
+    };
+    let result = check(Catalogue::Corrected, output.clone()).unwrap();
+    assert_eq!(result.samples()[3].raw, 67);
+    assert_eq!(
+        result.samples()[3].reading.value(),
+        Some(&Number::Integer(25))
+    );
+    assert_eq!(result.samples()[13].reading.quality(), 3);
+    assert!(check(Catalogue::Original, output.clone()).is_err());
+    for (field, invalid) in [
+        ("/turn/state", json!([])),
+        ("/turn/outputs", original["turn"]["outputs"].clone()),
+        ("/turn/consumed", json!(1)),
+    ] {
+        let mut proposal = output.clone();
+        *proposal.pointer_mut(field).unwrap() = invalid;
+        assert!(check(Catalogue::Corrected, proposal).is_err());
+    }
+}

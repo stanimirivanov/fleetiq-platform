@@ -243,7 +243,7 @@ fn event_source(map: &Map<'_>) -> bool {
 
 fn event_content(map: &Map<'_>) -> EventContent {
     if map.text("mt") == Some("tlm") {
-        if crate::battery::decode(map).is_some() {
+        if crate::battery::decode(map, crate::battery::Catalogue::Original).is_some() {
             EventContent::Battery
         } else if crate::battery::permanent_failure(map) {
             EventContent::InvalidApplication

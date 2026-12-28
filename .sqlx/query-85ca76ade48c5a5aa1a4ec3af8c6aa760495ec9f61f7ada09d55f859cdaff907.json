@@ -1,0 +1,27 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO ingestion.canrover_corrections (\n            tenant_id,\n            message_id,\n            rev,\n            context,\n            body)\n        VALUES (\n            $1,\n            $2,\n            $3,\n            $4,\n            $5)\n        RETURNING tenant_id = $1\n            AND message_id = $2\n            AND rev = $3\n            AND context = $4\n            AND body = $5\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "?column?",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int4",
+        "Jsonb",
+        "Jsonb"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "85ca76ade48c5a5aa1a4ec3af8c6aa760495ec9f61f7ada09d55f859cdaff907"
+}

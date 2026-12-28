@@ -1,0 +1,88 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT d.rev AS \"rev!\",\n                d.context AS \"context!\",\n                d.body AS \"body!\",\n                t.time_basis AS \"basis?\",\n                t.t0 AS \"t0?\",\n                t.lo,\n                t.hi,\n                t.anchor_sequence\n            FROM ingestion.canrover_latest_decoded d\n                JOIN ingestion.canrover_normalisations n USING (tenant_id, message_id)\n                JOIN ingestion.canrover_events e USING (tenant_id, message_id)\n                JOIN ingestion.accepted_messages m USING (tenant_id, message_id, device_asset_id)\n                LEFT JOIN LATERAL ingestion.canrover_batch_time (e.tenant_id, e.device_asset_id, e.org, e.did, e.boot, e.clock_source, e.source_ms, e.clock_age_seconds, m.received_at_ms, p_provisioned => (n.context #>> '{resolution,basis,lo}')::bigint, p_offsets => ARRAY[n.frame_span_ms]) t ON TRUE\n            WHERE d.tenant_id = $1\n                AND d.message_id = $2\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "rev!",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_latest_decoded",
+            "name": "rev"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "context!",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_latest_decoded",
+            "name": "context"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "body!",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_latest_decoded",
+            "name": "body"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "basis?",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "t0?",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "lo",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "hi",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "anchor_sequence",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "ef97d7dec17dbde92800c2af8b32d2205a025344de9da8e7c13c66c59de899a9"
+}
