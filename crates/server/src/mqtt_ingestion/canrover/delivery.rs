@@ -207,8 +207,9 @@ impl<E: BootTurn, S> Connection<'_, E, S> {
             }
             BootEvidence::Identified(record) => record,
         };
-        self.commit_record(candidate, input, received, &profile, &event, accepted)
-            .await
+        // Keep the transaction state out of the transport's inline future.
+        // This delivery still owns and cancels all staging and commit work.
+        Box::pin(self.commit_record(candidate, input, received, &profile, &event, accepted)).await
     }
 
     pub(super) async fn checked_turn(
