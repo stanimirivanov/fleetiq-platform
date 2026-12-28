@@ -636,7 +636,7 @@ Capacity, installed behavior, firmware and physical support remain unqualified.
 ## Measure the CANRover recovery budget
 
 Use the same clean checkout, staged binaries, synthetic TLS fixtures and
-loopback database as the [software qualification](#prove-the-first-canrover-receipt).
+loopback database as the [software qualification](#qualify-the-canrover-v10-software-path).
 Run both MQTT publisher versions in alternating pairs. Each command creates
 fresh databases and broker projects for its two cases. Reserve an idle host.
 
@@ -673,15 +673,18 @@ matching application receipt arrives. A late retry retains the original
 send timestamp. The 120-second threshold covers the oldest send through the
 matching receipt, including reconnect and broker queue delay. No device
 record is deliberately overwritten by this independent probe. The separate
-simulator journal case qualifies physical-ring behavior only at the modeled
-software boundary.
+simulator journal case checks the modeled ring behavior and reboot separately.
 
 The report includes application MQTT bytes after connection establishment,
 including PUBLISH headers, receipt frames, PUBACKs and PING packets. It excludes
 TLS, IP, TCP, CONNECT, SUBSCRIBE, DISCONNECT and reconnect handshakes. Compare
 receipt exchange bytes separately with the draft monthly estimate. Record
 throughput is measured over the workload including setup of its subscriber,
-pacing and the recovery path. Database size includes all database objects.
+pacing and the recovery path. The subscriber timing samples are advisory.
+The scheduler may supersede them when another delivery is ready. The report
+retains each available sample and the missing count. Wait for the final
+receipt sample on each connection while the sender is idle. Require the device
+ledger, durable effects and clean subscriber exit in every case. Database size includes all database objects.
 Outbox relation bytes include indexes and retained rows, including already
 published rows. Broker and subscriber memory samples represent Linux process
 RSS and high-water marks; they do not measure peak aggregate host consumption.
@@ -690,7 +693,6 @@ Both cases must report `passed` and `cleanup: passed`. An incomplete case,
 late receipt, mismatched digest, absent custody, extra effect or unexpected
 broker queue behavior fails qualification. Follow the [cleanup
 procedure](#run-the-trial) for any unconfirmed cleanup. Preserve the existing
-independent server admission windows documented under [FMS software limits
-and recovery](#fms-software-limits-and-recovery). Record only sanitized JSON
+independent server admission windows documented under [FMS software limits and recovery](#fms-software-limits-and-recovery). Record only sanitized JSON
 metrics, exact versions and host context. Do not retain the disposable TLS
 credentials, journal data, database or raw captures.

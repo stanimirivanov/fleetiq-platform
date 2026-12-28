@@ -35,3 +35,38 @@ class RecoveryBudgetTests(unittest.TestCase):
         self.assertEqual(ledger.report(122)['outstanding'], 1)
         with self.assertRaisesRegex(SystemExit, 'reconcile'):
             ledger.reconcile({item.key: Observation('accepted', b'stable', 2, 0)})
+
+    def test_partial_advisory_samples_do_not_invalidate_complete_device_evidence(self):
+        first = Record(('e', 412, 1129), 'evt', b'original', b'stable', 'accepted', 1, 0)
+        last = Record(('t', 412, 1), 'recover', b'wrapped', b'damaged', 'quarantined', 0, 0)
+        ledger = Ledger([first, last])
+        accepted = Observation('accepted', b'stable', 1, 0)
+        quarantined = Observation('quarantined', b'damaged', 0, 0)
+        for item, disposition in ((first, accepted), (last, quarantined)):
+            ledger.sent(item.key, 100, 25)
+            ledger.confirm(item.key, 101, disposition, 55)
+        ledger.reconcile({first.key: accepted, last.key: quarantined})
+        report = ledger.advisory_timings([(last.key, 'quarantined', 12)])
+        self.assertEqual(report, {'samples': [{'ring': 't', 'boot': 412, 'sequence': 1,
+                                               'outcome': 'quarantined', 'latency_ms': 12}],
+                                  'missing_confirmed': 1})
+        with self.assertRaisesRegex(SystemExit, 'disagrees'):
+            ledger.advisory_timings([(last.key, 'accepted', 12)])
+        with self.assertRaisesRegex(SystemExit, 'unexpected'):
+            ledger.advisory_timings([(first.key, 'accepted', 1), (first.key, 'accepted', 2)])
+
+    def test_traffic_counts_application_mqtt_bytes_in_each_direction(self):
+        class Peer:
+            def sendall(self, data):
+                self.sent = data
+
+            def recv(self, size):
+                return b'\x40\x02\0\x02'[:size]
+
+        from budget import WireSocket, packet_size
+        traffic = {'sent_bytes': 0, 'received_bytes': 0}
+        socket = WireSocket(Peer(), traffic)
+        socket.sendall(b'\xc0\0')
+        self.assertEqual(socket.recv(4), b'\x40\x02\0\x02')
+        self.assertEqual(traffic, {'sent_bytes': 2, 'received_bytes': 4})
+        self.assertEqual(packet_size(128), 131)

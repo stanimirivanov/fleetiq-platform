@@ -1,4 +1,3 @@
-"""Bounded CANRover recovery measurements in the private qualification lab."""
 from contextlib import contextmanager
 from dataclasses import dataclass, field as dataclass_field
 from hashlib import sha256
@@ -26,6 +25,7 @@ from qualify import CaseFailure, attempt, manifest
 from state import ADAPTER
 
 BUDGET = 120
+OFFER_INTERVAL_S = 0.15
 Key = tuple[str, int, int]
 
 
@@ -90,6 +90,18 @@ class Ledger:
         require(observations == {key: self.expected(row.record) for key, row in self.rows.items()},
                 "reconcile original custody and effects")
         require(all(row.receipt_at is not None for row in self.rows.values()), "reconcile outstanding rings")
+
+    def advisory_timings(self, samples):
+        observed = set()
+        for key, outcome, latency in samples:
+            require(key in self.rows and key not in observed, "unexpected host receipt sample")
+            row = self.rows[key]
+            require(row.custody is not None and row.custody.outcome == outcome and latency >= 0,
+                    "host receipt sample disagrees with device evidence")
+            observed.add(key)
+        return dict(samples=[dict(ring=key[0], boot=key[1], sequence=key[2], outcome=outcome,
+                                  latency_ms=latency) for key, outcome, latency in samples],
+                    missing_confirmed=sum(row.receipt_at is not None for row in self.rows.values()) - len(samples))
 
     def report(self, now):
         rows = list(self.rows.values())
@@ -197,8 +209,7 @@ def transfer(peer, record, ledger, db, version, reader, store):
     send_record(peer, record, ledger)
     accept_record(peer, record, ledger, db, version)
     decoded(reader, db, record, store)
-    # The offered load is capped below the independent eight-receipts/second window.
-    time.sleep(0.15)
+    time.sleep(OFFER_INTERVAL_S)
 
 
 class WireSocket:
@@ -238,10 +249,10 @@ def sizes(db):
         coalesce((SELECT sum(pg_column_size(body)) FROM ingestion.canrover_outbox), 0),
         (SELECT count(*) FROM ingestion.canrover_outbox),
         (SELECT count(*) FROM ingestion.canrover_receipt_timings),
-        coalesce((SELECT max(latency_ms) FROM ingestion.canrover_receipt_timings), 0)""")
+        (SELECT max(latency_ms) FROM ingestion.canrover_receipt_timings)""")
     names = ("database_bytes", "outbox_relation_bytes", "outbox_body_bytes", "outbox_rows",
              "host_receipts", "host_max_receipt_ms")
-    return dict(zip(names, map(int, value.split("|")), strict=True))
+    return dict(zip(names, (int(item) if item else None for item in value.split("|")), strict=True))
 
 
 def stalled(assignment, peer, record, ledger, report):
@@ -259,10 +270,15 @@ def stalled(assignment, peer, record, ledger, report):
     accept_record(peer, record, ledger, db, assignment.endpoint.version)
 
 
-def settled(db):
+def last_receipt_observed(db, record):
+    ring, boot, seq = record.key
+    until(db, f"""SELECT outcome FROM ingestion.canrover_receipt_timings
+                  WHERE ring='{ring}' AND boot={boot} AND ring_sequence={seq}""", record.outcome)
+
+
+def settle_publications(db):
     until(db, """SELECT count(*), sum(ordinal), sum(message_count)
         FROM ingestion.canrover_publications""", "6|6|6")
-    until(db, "SELECT count(*) FROM ingestion.canrover_receipt_timings", "9")
 
 
 def exercise(assignment, ledger, impaired, report, reader):
@@ -281,9 +297,10 @@ def exercise(assignment, ledger, impaired, report, reader):
             until(db, ADAPTER, "1|subscribed")
             stalled(assignment, peer, boot, ledger, report)
             transfer(peer, quarantine, ledger, db, endpoint.version, reader, store)
-            until(db, "SELECT count(*) FROM ingestion.canrover_receipt_timings", "2")
+            last_receipt_observed(db, quarantine)
+            no_receipt(peer[0])
             report['subscriber_memory_kib'] = rss(Path(f"/proc/{live.pid}/status").read_text())
-        require(sql(db, ADAPTER) == "1|disconnected", "offline subscriber for queue fill")
+        require(live.returncode == 0 and sql(db, ADAPTER) == "1|disconnected", "offline subscriber for queue fill")
         with publisher(endpoint, ledger) as peer:
             for record in telemetry:
                 send_record(peer, record, ledger)
@@ -291,7 +308,7 @@ def exercise(assignment, ledger, impaired, report, reader):
             require(set(custody(db)) == {boot.key, quarantine.key}, "offline broker PUBACK is not custody")
         report['broker_memory_queued_kib'] = broker_memory(assignment.compose)
         recovered = time.monotonic()
-        with publisher(endpoint, ledger) as peer, assignment.subscriber():
+        with publisher(endpoint, ledger) as peer, assignment.subscriber() as live:
             until(db, ADAPTER, "2|subscribed")
             for record in telemetry[:2]:
                 accept_record(peer, record, ledger, db, endpoint.version)
@@ -305,17 +322,21 @@ def exercise(assignment, ledger, impaired, report, reader):
             report['telemetry_pending_at_event_receipt'] = sum(ledger.rows[r.key].receipt_at is None for r in telemetry)
             for record in telemetry[2:]:
                 transfer(peer, record, ledger, db, endpoint.version, reader, store)
-            settled(db)
+            settle_publications(db)
+            last_receipt_observed(db, telemetry[-1])
             no_receipt(peer[0])
+        require(live.returncode == 0 and sql(db, ADAPTER) == "2|disconnected", "recovery subscriber fenced")
         report['recovery_s'] = time.monotonic() - recovered
     else:
         with assignment.subscriber() as live, publisher(endpoint, ledger) as peer:
             until(db, ADAPTER, "1|subscribed")
             for record in records:
                 transfer(peer, record, ledger, db, endpoint.version, reader, store)
-            settled(db)
+            settle_publications(db)
+            last_receipt_observed(db, records[-1])
             no_receipt(peer[0])
             report['subscriber_memory_kib'] = rss(Path(f"/proc/{live.pid}/status").read_text())
+        require(live.returncode == 0 and sql(db, ADAPTER) == "1|disconnected", "normal subscriber fenced")
     no_receipt(reader)
     duration = time.monotonic() - start
     report['duration_s'] = duration
@@ -329,6 +350,12 @@ def exercise(assignment, ledger, impaired, report, reader):
     require(sql(db, """SELECT count(*), count(*) FILTER (WHERE observation_count=11)
         FROM ingestion.decoded_message_results""") == "6|6", "one revision per original telemetry")
     require(sql(db, "SELECT count(*) FROM ingestion.canrover_operator_alerts") == "1", "one quarantine alert")
+    timings = []
+    for line in sql(db, """SELECT ring, boot, ring_sequence, outcome, latency_ms
+                           FROM ingestion.canrover_receipt_timings ORDER BY observation_id""").splitlines():
+        ring, boot, sequence, outcome, latency = line.split("|")
+        timings.append(((ring, int(boot), int(sequence)), outcome, int(latency)))
+    report['host_timing'] = ledger.advisory_timings(timings)
     report['before_drain'] = sizes(db)
 
 
