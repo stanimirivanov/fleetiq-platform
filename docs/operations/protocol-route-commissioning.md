@@ -196,8 +196,9 @@ cannot prove who sent it. See [ADR 0170](../adr/0170-fence-canrover-route-author
    Verify mutual TLS, exclusive client ownership, exact subscriptions and
    delivery. Supply all eight device publish and normaliser receive pairs,
    the reverse pair for `ack`, and only the selected normaliser publication
-   rights. No command, bridge, wildcard or application reader belongs on this
-   dedicated route. Refuse activation on incomplete evidence.
+   rights. Forbid commands, bridges, wildcards and application access to
+   device topics. Audit any [normaliser reader](#normaliser-delivery)
+   separately. Refuse activation on incomplete evidence.
 4. Call `commission` with this evidence and the authenticated subscriber's
    broker, identity, tenant and channel. Keep the resulting session with its
    connection. Call `resolve` with original topic, QoS and retain flag. Supply
@@ -584,8 +585,8 @@ exact migration ledger. Keep previous guests on their original assignments.
 3. Check one complete turn per accepted batch. Compare original tenant,
    device, org, DID and message ID. Expect the ordinal-zero revision and
    exactly `message_count` entries. Diagnostics retain application work
-   and can add a turn with no publication. A rising outbox is expected
-   until the separate sender is available. Count quarantines separately.
+   and can add a turn with no publication. With outputs disabled, work
+   accumulates until [delivery](#normaliser-delivery). Count quarantines separately.
    Preserve immutable rows and alert handoffs even when a retry succeeds.
 4. Stop and fence on disagreement, missing evidence, incompatible context
    or exhausted [equipment limits](../../contracts/mqtt/canrover/v1/VERIFY.md#equipment-alarm-timelines).
@@ -594,3 +595,59 @@ exact migration ledger. Keep previous guests on their original assignments.
    preserve device journals, broker state, all outcomes and the pending
    outbox. Resume with compatible readers and fresh authority. Do not
    downgrade the schema or move the assignment to another decoder.
+
+## Normaliser delivery
+
+Follow [ADR 0183](../adr/0183-deliver-canrover-normaliser-messages.md)
+only in the private synthetic lab. Keep one owner per assignment.
+
+1. Drain ingestion before migration 0072. Allow trigger locks, scans of
+   turns and sequence checks, and space for one cursor per nonempty turn
+   or loss. Rebuild all hosts against the new ledger. Give the sequence
+   and telemetry writers SELECT and INSERT on
+   `ingestion.canrover_publications` and usage on its identity sequence.
+   Triggers also read the original normalisations and events or sequence
+   checks and snapshots. Keep the existing authority and lock privileges.
+   Give only the sender UPDATE on `ordinal` and verify its reads of the
+   outbox, loss view, accepted messages and subscriber evidence. Grant
+   no new database access to applications.
+2. Start with a fresh [telemetry assignment](#telemetry-custody) and
+   checkpoint directory. Audit the fixed normaliser principal for exact
+   publication to `fms/v1/{org}/norm/{did}/tlm`, `alm` and `evt`.
+   Give a separate authenticated reader only literal subscriptions and
+   receive rights on those destinations. Establish its persistent session
+   before enabling the three corresponding `Mapping.norm` grants.
+   Require [consumer deduplication](../../contracts/mqtt/canrover/v1/VERIFY.md#normaliser-delivery).
+   Broker success alone cannot establish consumer processing.
+3. Supervise bounded retries with backoff and renewed commissioning on
+   `Unavailable`. Resume the same broker session and local checkpoint.
+   The sender checks work on startup, after ingress and on keepalive.
+   It gives queued ingress an initial 125 ms opportunity and waits at
+   least 125 ms between successful output attempts. A missing reader
+   or broker quota refusal leaves the ordinal pending for a fresh
+   check after at least a second. Device receipts and status can still
+   progress. Require one outstanding publication, including receipts,
+   and reconnect before reusing any of the 1,024 PUBLISH identifiers.
+   The [private broker](../../harness/mqtt/README.md#verify-canrover-normaliser-delivery)
+   grants a receive maximum of one.
+   Check the oldest `publication_id` per tenant and device with
+   `ordinal < message_count`. After a crash an unchanged ordinal may
+   resend the same logical message. Completion never releases a device
+   record. Keep the original receipt and QoS 0 rules.
+4. Verify host and database UTC within 1577836800000 through
+   4102444800000 Unix milliseconds inclusive. For losses with an
+   out-of-range original reception, inspect `event_start_ms` as the
+   database reservation instant, including the upgrade instant for
+   historical rows. Exhausting the ring clock aborts the transaction.
+   For an unknown-ID event received before 2020 after an in-range
+   event, expect both estimate bounds at the reserved event time.
+   A batch without a lossless projection within 16,384 bytes cannot
+   earn custody. Stop and fence on rejection, repeated failures, an
+   incompatible assignment, missing or ambiguous clock evidence,
+   oversized legacy output, session loss or an unresolved receipt.
+   Preserve journals, checkpoints, broker state, cursors and immutable
+   sources on rollback.
+   Verify legacy anchors against the original boot and E sequence in
+   isolation. Leave ambiguous work blocked pending a compatible reader.
+   Never skip a head, edit accepted evidence, transplant a session,
+   redirect retries or downgrade the schema.

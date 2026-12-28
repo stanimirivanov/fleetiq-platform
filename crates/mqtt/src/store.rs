@@ -23,6 +23,7 @@ pub(super) struct Store {
     path: PathBuf,
     key: SessionStoreKey,
     gateway_uplink: Option<String>,
+    outbox: Option<(String, String)>,
 }
 
 impl Store {
@@ -43,7 +44,44 @@ impl Store {
             path: path.join("checkpoint"),
             key: SessionStoreKey::new(scope, client),
             gateway_uplink: gateway_uplink.map(str::to_owned),
+            outbox: None,
         })
+    }
+
+    pub(super) fn outbox(&mut self, input: &str, output: &str) {
+        self.outbox = Some((input.to_owned(), output.to_owned()));
+    }
+
+    fn can_omit_replay(&self, session: &PersistedSession) -> bool {
+        let Some((input, output)) = &self.outbox else {
+            return false;
+        };
+        match session.replay.as_slice() {
+            [PersistedRequest::Publish(p)] => {
+                p.pkid != 0
+                    && p.qos == PersistedQoS::AtLeastOnce
+                    && !p.retain
+                    && p.properties.is_none()
+                    && std::str::from_utf8(&p.topic)
+                        .is_ok_and(|topic| crate::canrover::output(output, topic, p.payload.len()))
+            }
+            [PersistedRequest::Subscribe(sub)] => {
+                let inputs = crate::canrover::INPUTS;
+                sub.pkid != 0
+                    && sub.pkid == session.last_pkid
+                    && sub.properties.is_none()
+                    && sub.filters.len() == inputs.len()
+                    && sub.filters.iter().zip(inputs).all(|(filter, suffix)| {
+                        filter.path.strip_prefix(input) == Some(suffix)
+                            && filter.qos == PersistedQoS::AtLeastOnce
+                            && !filter.nolocal
+                            && filter.preserve_retain
+                            && filter.retain_forward_rule
+                                == PersistedRetainForwardRule::OnNewSubscribe
+                    })
+            }
+            _ => false,
+        }
     }
 
     fn disk<T: Send + 'static>(
@@ -112,7 +150,13 @@ impl SessionStore for Store {
         key: &'a SessionStoreKey,
         session: &'a PersistedSession,
     ) -> Operation<'a, ()> {
-        let encoded = session.encode();
+        let encoded = if self.can_omit_replay(session) {
+            let mut checkpoint = session.clone();
+            checkpoint.replay.clear();
+            checkpoint.encode()
+        } else {
+            session.encode()
+        };
         self.disk(key, move |store, directory| {
             let raw = encoded?;
             let scope = store.key.scope().as_bytes();

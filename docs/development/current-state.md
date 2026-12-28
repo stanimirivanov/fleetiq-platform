@@ -223,8 +223,9 @@ derives alarm changes, silent measurements and unknown-ID events from
 verified first revisions. The opt-in
 [telemetry subscriber](../operations/protocol-route-commissioning.md#telemetry-custody)
 commits the first revision, equipment state and ordered outbox with the raw
-winner. Normaliser publication, external loss delivery and corrections
-remain separate.
+winner. With exact output grants the [normaliser](../operations/protocol-route-commissioning.md#normaliser-delivery)
+resumes committed telemetry, equipment alarms and data events, including
+confirmed losses, across interruptions. Telemetry corrections remain separate.
 
 ## WebAssembly protocol components
 

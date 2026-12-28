@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            UPDATE\n                ingestion.canrover_publications\n            SET ordinal = ordinal + 1\n            WHERE tenant_id = $1\n                AND device_asset_id = $2\n                AND publication_id = $3\n                AND ordinal = $4\n                AND ordinal < message_count\n            RETURNING ordinal\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "ordinal",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_publications",
+            "name": "ordinal"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int8",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "e86888f05aa2957590ed4173b46171cc0d2f573345e823c27818765525c0fe0f"
+}

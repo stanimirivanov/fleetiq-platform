@@ -86,6 +86,19 @@ impl BatteryEvidence<'_> {
         self.position
     }
 
+    /// Keep the v1 fields of a committed position with their original
+    /// precision. Unknown extensions remain in the private source only.
+    /// # Errors
+    /// Rejects invalid CBOR or a missing fix indicator.
+    pub fn normaliser_position(bytes: &[u8]) -> Result<Vec<u8>, Rejection> {
+        let mut map = Map::parse(bytes).ok_or(Format)?;
+        if !matches!(map.number("fix"), Some(0 | 2 | 3)) {
+            return Err(Format);
+        }
+        map.retain(&["t", "lat", "lon", "alt", "spd", "cog", "fix", "sat", "hdop"]);
+        Ok(StableBytes::from_map(&map)?.0)
+    }
+
     /// Frame list in wire order, including short frames and unknown identifiers.
     pub fn frames(&self) -> &[Frame<'_>] {
         &self.batch.frames

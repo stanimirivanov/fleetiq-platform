@@ -1,4 +1,5 @@
 //! Mutable subscriber evidence is independent of immutable acceptance and replay.
+mod publication;
 use super::{PostgresCanroverCommit, PostgresIngestionDiagnostics};
 use crate::error::{PostgresRepositoryError, classify_database_error};
 use fleetiq_domain::{AssetId, TenantId};
@@ -7,6 +8,7 @@ use fleetiq_ingestion::mqtt::{
     canrover::{AdapterPermit, Mapping},
 };
 use fleetiq_ingestion::{MqttBinding, MqttConnectionEvidence, MqttConnectionState};
+pub use publication::CanroverPublication;
 use sqlx::{Executor, PgConnection, PgPool, Postgres, Transaction};
 
 /// Fenced writer for one subscriber attempt. Never supplied to a replay worker.

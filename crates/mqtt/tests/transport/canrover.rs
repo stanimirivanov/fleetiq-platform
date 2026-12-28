@@ -18,6 +18,9 @@ const INPUTS: [&str; 8] = [
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Case {
     Accepted,
+    Resumed,
+    Single,
+    SingleResume,
     PartialGrant,
     Uncommissioned,
     ReceiptCount,
@@ -50,6 +53,19 @@ impl Handler for Host<'_> {
         } else {
             Ok(())
         })
+    }
+
+    async fn publish_next(
+        &mut self,
+        sender: fleetiq_mqtt::canrover::Publisher<'_>,
+    ) -> Result<bool, Failure> {
+        assert!(self.1 == Case::Single);
+        assert!(
+            !sender
+                .publish("fms/v1/demo/norm/ABC/tlm", vec![0; 16_384])
+                .await?
+        );
+        Ok(false)
     }
 
     async fn commit(&mut self, input: Delivery<'_>) -> Result<((), Option<Vec<u8>>), Failure> {
@@ -129,7 +145,14 @@ async fn grant(
     ] {
         assert!(connect.windows(property.len()).any(|w| w == property));
     }
-    wire.write_all(&[0x20, 3, 0, 0, 0]).await.unwrap();
+    let resumed = u8::from(matches!(case, Case::Resumed | Case::SingleResume));
+    if matches!(case, Case::Single | Case::SingleResume) {
+        wire.write_all(&[0x20, 6, resumed, 0, 3, 0x21, 0, 1])
+            .await
+            .unwrap();
+    } else {
+        wire.write_all(&[0x20, 3, resumed, 0, 0]).await.unwrap();
+    }
     assert_eq!(wire.read_u8().await.unwrap(), 0x82);
     let len = wire.read_u8().await.unwrap();
     assert!(len >= 128);
@@ -412,4 +435,182 @@ async fn bound_live_copy_rate_bytes_and_pending_work() {
 async fn ownership_loss_and_broker_denial_are_terminal() {
     exercise(Case::Takeover).await;
     exercise(Case::AuthorizationLost).await;
+}
+
+struct Outbox<'a>(&'a std::cell::Cell<u8>);
+
+impl Handler for Outbox<'_> {
+    type Confirmation = ();
+
+    fn subscribed(&mut self, resumed: bool) -> impl Future<Output = Result<(), Failure>> {
+        assert_eq!(resumed, self.0.get() != 0);
+        std::future::ready(Ok(()))
+    }
+
+    fn commit(
+        &mut self,
+        _: Delivery<'_>,
+    ) -> impl Future<Output = Result<((), Option<Vec<u8>>), Failure>> {
+        std::future::ready(Err(Failure::Rejected))
+    }
+
+    fn authorize(
+        &mut self,
+        (): &(),
+        _: Effect<'_>,
+    ) -> impl Future<Output = Result<impl Sized + '_, Failure>> {
+        std::future::ready(Err::<(), _>(Failure::Rejected))
+    }
+
+    async fn publish_next(
+        &mut self,
+        sender: fleetiq_mqtt::canrover::Publisher<'_>,
+    ) -> Result<bool, Failure> {
+        let n = self.0.get();
+        if n == 2 {
+            return Ok(false);
+        }
+        assert!(
+            sender
+                .publish("fms/v1/demo/norm/ABC/tlm", vec![n; 16_384])
+                .await?
+        );
+        self.0.set(n + 1);
+        Ok(true)
+    }
+}
+
+async fn output(wire: &mut (impl tokio::io::AsyncRead + Unpin), n: u8) -> [u8; 2] {
+    assert_eq!(wire.read_u8().await.unwrap(), 0x32);
+    let topic = b"fms/v1/demo/norm/ABC/tlm";
+    let size = u8::try_from(topic.len()).unwrap();
+    let mut prefix = [0; 5];
+    wire.read_exact(&mut prefix).await.unwrap();
+    assert_eq!(prefix, [128 + size + 5, 128, 1, 0, size]);
+    let mut name = vec![0; topic.len()];
+    wire.read_exact(&mut name).await.unwrap();
+    assert_eq!(name, topic);
+    let id = wire.read_u16().await.unwrap();
+    assert_ne!(id, 0);
+    assert_eq!(wire.read_u8().await.unwrap(), 0);
+    let mut body = vec![0; 16_384];
+    wire.read_exact(&mut body).await.unwrap();
+    assert_eq!(body, vec![n; 16_384]);
+    id.to_be_bytes()
+}
+
+#[tokio::test]
+async fn delayed_puback_cannot_confirm_the_next_row_or_trigger_automatic_replay() {
+    delayed_puback([Case::Accepted, Case::Resumed]).await;
+}
+
+#[tokio::test]
+async fn one_in_flight_allows_distinct_packet_identifiers_on_the_same_connection() {
+    delayed_puback([Case::Single, Case::SingleResume]).await;
+}
+
+async fn delayed_puback([first, second]: [Case; 2]) {
+    let (listener, tls, config) = fixture().await;
+    let dir = config.session_dir.clone();
+    let mut subscriber = outbox(config);
+    let confirmed = std::cell::Cell::new(0);
+    for resumed in [false, true] {
+        let peer = async {
+            let mut wire = tls
+                .accept(listener.accept().await.unwrap().0)
+                .await
+                .unwrap();
+            let grant = grant(&mut wire, if resumed { second } else { first }).await;
+            wire.write_all(&grant).await.unwrap();
+            if resumed {
+                let [a, b] = output(&mut wire, 1).await;
+                wire.write_all(&[0x40, 2, a, b]).await.unwrap();
+                assert_eq!(packet(&mut wire).await, (0xc0, vec![]));
+                wire.write_all(&[0xe0, 0]).await.unwrap();
+            } else {
+                let [a, b] = output(&mut wire, 0).await;
+                wire.write_all(&[0x40, 2, a, b]).await.unwrap();
+                assert_ne!(output(&mut wire, 1).await, [a, b]);
+                wire.write_all(&[0x40, 2, a, b]).await.unwrap();
+            }
+            assert!(closed(&mut wire).await);
+        };
+        tokio::time::timeout(Duration::from_secs(8), async {
+            let (result, ()) = tokio::join!(subscriber.serve(Outbox(&confirmed)), peer);
+            assert_eq!(result, Err(Failure::Unavailable));
+        })
+        .await
+        .unwrap();
+        assert_eq!(confirmed.get(), if resumed { 2 } else { 1 });
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+fn outbox(config: super::Config) -> Subscriber {
+    Subscriber::open_with_outbox(Config {
+        host: config.host,
+        port: config.port,
+        ca: config.ca,
+        certificate: config.certificate,
+        private_key: config.private_key,
+        client_id: config.client_id,
+        session_dir: config.session_dir,
+        org: "demo".into(),
+        did: "ABC".into(),
+        max_payload: 1400,
+    })
+    .unwrap()
+}
+
+#[tokio::test]
+async fn queued_inputs_and_receipts_progress_while_a_subscriber_is_missing() {
+    let (listener, tls, config) = fixture().await;
+    let dir = config.session_dir.clone();
+    let mut subscriber = outbox(config);
+    let work = Notify::new();
+    let peer = async {
+        let mut wire = tls
+            .accept(listener.accept().await.unwrap().0)
+            .await
+            .unwrap();
+        let rights = grant(&mut wire, Case::Single).await;
+        let event = publication(0x32, &format!("{PREFIX}evt"), 23);
+        let mut queued = event.clone();
+        queued.extend(rights);
+        wire.write_all(&queued).await.unwrap();
+        work.notify_one();
+        let first = read_receipt(&mut wire, 55).await;
+        wire.write_all(&[0x40, 2, first[0], first[1]])
+            .await
+            .unwrap();
+        assert_eq!(packet(&mut wire).await, (0x40, vec![0, 5]));
+        let output = output(&mut wire, 0).await;
+        assert_ne!(first, output);
+        wire.write_all(&event).await.unwrap();
+        work.notify_one();
+        assert!(
+            tokio::time::timeout(Duration::from_millis(150), wire.read_u8())
+                .await
+                .is_err()
+        );
+        wire.write_all(&[0x40, 4, output[0], output[1], 0x10, 0])
+            .await
+            .unwrap();
+        let second = read_receipt(&mut wire, 55).await;
+        assert_ne!(first, second);
+        assert_ne!(output, second);
+        wire.write_all(&[0x40, 2, second[0], second[1]])
+            .await
+            .unwrap();
+        assert_eq!(packet(&mut wire).await, (0x40, vec![0, 5]));
+        wire.write_all(&[0xe0, 0]).await.unwrap();
+        assert!(closed(&mut wire).await);
+    };
+    tokio::time::timeout(Duration::from_secs(8), async {
+        let (result, ()) = tokio::join!(subscriber.serve(Host(&work, Case::Single)), peer);
+        assert_eq!(result, Err(Failure::Unavailable));
+    })
+    .await
+    .unwrap();
+    fs::remove_dir_all(dir).unwrap();
 }
