@@ -39,6 +39,12 @@ impl PostgresAssetPropertyChangeLog {
         let target = change.target();
         let encoded = EncodedValue::from(change.value());
         let revision = BigDecimal::from(binding.revision().get());
+        let conversion = observation
+            .resolved_acquisition()
+            .map(|_| change.event_time_basis().name());
+        let acquisition = observation
+            .resolved_acquisition()
+            .map(|_| change.event_at().get());
         let matches = sqlx::query_scalar!(
             r#"
             SELECT EXISTS (
@@ -61,6 +67,8 @@ impl PostgresAssetPropertyChangeLog {
                         AND observation.endpoint_id = $8
                         AND observation.signal_id = $9
                         AND observation.device_recorded_at_ms IS NOT DISTINCT FROM $10::bigint
+                        AND observation.acquisition_basis IS NOT DISTINCT FROM $25::text
+                        AND observation.acquisition_at_ms IS NOT DISTINCT FROM $26::bigint
                         AND observation.value_kind = $11
                         AND observation.value_boolean IS NOT DISTINCT FROM $12::boolean
                         AND observation.value_integer IS NOT DISTINCT FROM $13::bigint
@@ -113,7 +121,9 @@ impl PostgresAssetPropertyChangeLog {
             target.property().id().as_str(),
             i64::from(target.property().version().get()),
             context.known_at().get(),
-            context.effective_at().get()
+            context.effective_at().get(),
+            conversion,
+            acquisition
         )
         .fetch_one(&mut **transaction)
         .await
@@ -285,11 +295,8 @@ impl From<PostgresRepositoryError> for PostgresAssetPropertyChangeLogError {
     }
 }
 
-pub(super) fn basis_name(basis: EventTimeBasis) -> &'static str {
-    match basis {
-        EventTimeBasis::DeviceRecorded => "device_recorded",
-        EventTimeBasis::ReceivedAt => "received_at",
-    }
+pub(super) const fn basis_name(basis: EventTimeBasis) -> &'static str {
+    basis.name()
 }
 
 fn quality_name(quality: ObservationQuality) -> &'static str {

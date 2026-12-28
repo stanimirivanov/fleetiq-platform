@@ -5,6 +5,7 @@ SELECT message.message_id, message.protocol_package_id, message.protocol_package
        change.resolution_known_at_ms, binding.target_asset_id, binding.target_property_id,
        binding.target_property_version, message.device_asset_id, message.received_at_ms,
        observation.endpoint_id, observation.signal_id, observation.device_recorded_at_ms,
+       observation.acquisition_basis, observation.acquisition_at_ms,
        observation.value_kind, observation.value_boolean, observation.value_integer,
        CASE WHEN length(observation.value_decimal::text)<=2048 THEN observation.value_decimal ELSE NULL END AS value_decimal, observation.value_text, observation.source_unit, observation.quality
 FROM metadata.signal_binding_revisions AS binding

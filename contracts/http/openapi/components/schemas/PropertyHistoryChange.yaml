@@ -48,6 +48,14 @@ properties:
     enum:
     - device_recorded
     - received_at
+    - estimated
+    - anchored
+    description: >-
+      device_recorded uses device UTC and received_at uses host receipt.
+      For CANRover boot-relative samples, estimated uses a bounded time
+      estimate and anchored uses the device boot's UTC correspondence.
+      Both leave source.device_recorded_at_ms null and use the resolved
+      acquisition for event_at_ms and first_resolution_effective_at_ms.
   event_at_ms:
     $ref: ./HistoryMillis.yaml
   first_resolution_effective_at_ms:
@@ -68,3 +76,56 @@ properties:
     - invalid
   source:
     $ref: ./PropertyHistorySource.yaml
+examples:
+- interpretation: v1.7b226d6573736167655f6964223a2273616d706c65222c227061636b6167655f6964223a2262617474657279222c227061636b6167655f76657273696f6e223a2231222c226f75747075745f696e646578223a302c2262696e64696e675f6964223a226d6f64652d6f6c64222c227265766973696f6e223a2231222c226261736973223a22657374696d61746564227d
+  tenant_id: tenant-a
+  asset_id: original
+  property_id: mode
+  property_version: 1
+  binding_id: mode-old
+  binding_revision: '1'
+  event_time_basis: estimated
+  event_at_ms: '1798106399010'
+  first_resolution_effective_at_ms: '1798106399010'
+  first_resolution_known_at_ms: '1798106400050'
+  value:
+    kind: integer
+    value: '4'
+  source_unit: '1'
+  quality: good
+  source:
+    message_id: sample
+    protocol_package_id: battery
+    protocol_package_version: '1'
+    output_index: 0
+    device_asset_id: device-a
+    endpoint_id: a1
+    signal_id: battery.mode
+    device_recorded_at_ms: null
+    received_at_ms: '1798106400050'
+- interpretation: v1.7b226d6573736167655f6964223a2273616d706c65222c227061636b6167655f6964223a2262617474657279222c227061636b6167655f76657273696f6e223a2231222c226f75747075745f696e646578223a323034382c2262696e64696e675f6964223a226d6f64652d6f6c64222c227265766973696f6e223a2231222c226261736973223a22616e63686f726564227d
+  tenant_id: tenant-a
+  asset_id: original
+  property_id: mode
+  property_version: 1
+  binding_id: mode-old
+  binding_revision: '1'
+  event_time_basis: anchored
+  event_at_ms: '1798105668010'
+  first_resolution_effective_at_ms: '1798105668010'
+  first_resolution_known_at_ms: '1798106402098'
+  value:
+    kind: integer
+    value: '4'
+  source_unit: '1'
+  quality: good
+  source:
+    message_id: sample
+    protocol_package_id: battery
+    protocol_package_version: '1'
+    output_index: 2048
+    device_asset_id: device-a
+    endpoint_id: a1
+    signal_id: battery.mode
+    device_recorded_at_ms: null
+    received_at_ms: '1798106400050'

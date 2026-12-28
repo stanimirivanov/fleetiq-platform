@@ -30,15 +30,11 @@ impl Interpretation {
             output_index: source.output_index(),
             binding_id: id.binding_id().as_str().to_owned(),
             revision: id.binding_revision().get().to_string(),
-            basis: basis_name(id.event_time_basis()).to_owned(),
+            basis: id.event_time_basis().name().to_owned(),
         }
     }
     pub(super) fn id(self) -> Option<AssetPropertyChangeId> {
-        let basis = match self.basis.as_str() {
-            "device_recorded" => EventTimeBasis::DeviceRecorded,
-            "received_at" => EventTimeBasis::ReceivedAt,
-            _ => return None,
-        };
+        let basis = EventTimeBasis::from_name(&self.basis)?;
         Some(AssetPropertyChangeId::from_parts(
             DecodedObservationId::new(
                 AcceptedMessageId::new(self.message_id).ok()?,
@@ -52,12 +48,6 @@ impl Interpretation {
             crate::protected_request::parse_record_revision(&self.revision)?,
             basis,
         ))
-    }
-}
-pub(super) const fn basis_name(basis: EventTimeBasis) -> &'static str {
-    match basis {
-        EventTimeBasis::DeviceRecorded => "device_recorded",
-        EventTimeBasis::ReceivedAt => "received_at",
     }
 }
 #[derive(Serialize, Deserialize)]

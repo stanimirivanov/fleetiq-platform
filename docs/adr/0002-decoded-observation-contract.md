@@ -2,6 +2,7 @@
 
 - Status: accepted
 - Date: 2026-09-10
+- Proposed CANRover output position and time evidence refinement: [ADR 0185](0185-attribute-canrover-observations.md)
 
 ## Context
 

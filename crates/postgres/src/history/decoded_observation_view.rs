@@ -5,12 +5,10 @@ use std::future::Future;
 use bigdecimal::BigDecimal;
 use fleetiq_domain::{
     AssetId, DeviceEndpointId, PropertyValue, SignalSource, SourceSignalId, TenantId, UnitId,
-    UnixTimeMillis,
 };
 use fleetiq_history::DecodedObservationView;
 use fleetiq_telemetry::{
     DecodedMeasurement, DecodedObservation, DecodedObservationId, ObservationQuality,
-    ObservationTimes,
 };
 use sqlx::PgPool;
 
@@ -44,6 +42,8 @@ impl PostgresDecodedObservationView {
                 observation.endpoint_id,
                 observation.signal_id,
                 observation.device_recorded_at_ms,
+                observation.acquisition_basis,
+                observation.acquisition_at_ms,
                 observation.value_kind,
                 observation.value_boolean,
                 observation.value_integer,
@@ -92,6 +92,8 @@ pub(super) struct StoredObservationRow {
     pub(super) endpoint_id: String,
     pub(super) signal_id: String,
     pub(super) device_recorded_at_ms: Option<i64>,
+    pub(super) acquisition_basis: Option<String>,
+    pub(super) acquisition_at_ms: Option<i64>,
     pub(super) value_kind: String,
     pub(super) value_boolean: Option<bool>,
     pub(super) value_integer: Option<i64>,
@@ -152,10 +154,12 @@ impl StoredObservationRow {
                     .map_err(|error| corrupt("decoded_observations.signal_id", error))?,
             ),
             measurement,
-            ObservationTimes::new(
-                self.device_recorded_at_ms.map(UnixTimeMillis::new),
-                UnixTimeMillis::new(self.received_at_ms),
-            ),
+            crate::observation_times::decode(
+                self.device_recorded_at_ms,
+                self.received_at_ms,
+                self.acquisition_basis.as_deref(),
+                self.acquisition_at_ms,
+            )?,
         ))
     }
 }

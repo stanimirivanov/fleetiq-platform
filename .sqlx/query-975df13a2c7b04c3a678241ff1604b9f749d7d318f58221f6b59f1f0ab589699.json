@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "-- Exact immutable binding joins; no latest-revision or current-metadata filter.\nSELECT message.message_id, message.protocol_package_id, message.protocol_package_version,\n       observation.output_index, change.binding_id, change.binding_revision,\n       change.event_time_basis, change.event_at_ms, change.resolution_effective_at_ms,\n       change.resolution_known_at_ms, binding.target_asset_id, binding.target_property_id,\n       binding.target_property_version, message.device_asset_id, message.received_at_ms,\n       observation.endpoint_id, observation.signal_id, observation.device_recorded_at_ms,\n       observation.value_kind, observation.value_boolean, observation.value_integer,\n       observation.value_decimal, observation.value_text, observation.source_unit, observation.quality\nFROM metadata.signal_binding_revisions AS binding\nJOIN history.asset_property_changes AS change\n  ON change.tenant_id = binding.tenant_id AND change.binding_id = binding.binding_id\n AND change.binding_revision = binding.revision\nJOIN ingestion.decoded_observations AS observation\n  ON observation.tenant_id = change.tenant_id AND observation.message_id = change.message_id\n AND observation.protocol_package_id = change.protocol_package_id\n AND observation.protocol_package_version = change.protocol_package_version\n AND observation.output_index = change.output_index\nJOIN ingestion.accepted_messages AS message\n  ON message.tenant_id = observation.tenant_id AND message.message_id = observation.message_id\n AND message.protocol_package_id = observation.protocol_package_id\n AND message.protocol_package_version = observation.protocol_package_version\nWHERE change.tenant_id=$1 AND binding.target_asset_id=$2\n AND binding.target_property_id=$3 AND binding.target_property_version=$4\n AND change.message_id=$5 AND change.protocol_package_id=$6\n AND change.protocol_package_version=$7 AND change.output_index=$8\n AND change.binding_id=$9 AND change.binding_revision=$10 AND change.event_time_basis=$11\n",
+  "query": "-- Exact immutable binding joins; no latest-revision or current-metadata filter.\nSELECT message.message_id, message.protocol_package_id, message.protocol_package_version,\n       observation.output_index, change.binding_id, change.binding_revision,\n       change.event_time_basis, change.event_at_ms, change.resolution_effective_at_ms,\n       change.resolution_known_at_ms, binding.target_asset_id, binding.target_property_id,\n       binding.target_property_version, message.device_asset_id, message.received_at_ms,\n       observation.endpoint_id, observation.signal_id, observation.device_recorded_at_ms,\n       observation.acquisition_basis, observation.acquisition_at_ms,\n       observation.value_kind, observation.value_boolean, observation.value_integer,\n       observation.value_decimal, observation.value_text, observation.source_unit, observation.quality\nFROM metadata.signal_binding_revisions AS binding\nJOIN history.asset_property_changes AS change\n  ON change.tenant_id = binding.tenant_id AND change.binding_id = binding.binding_id\n AND change.binding_revision = binding.revision\nJOIN ingestion.decoded_observations AS observation\n  ON observation.tenant_id = change.tenant_id AND observation.message_id = change.message_id\n AND observation.protocol_package_id = change.protocol_package_id\n AND observation.protocol_package_version = change.protocol_package_version\n AND observation.output_index = change.output_index\nJOIN ingestion.accepted_messages AS message\n  ON message.tenant_id = observation.tenant_id AND message.message_id = observation.message_id\n AND message.protocol_package_id = observation.protocol_package_id\n AND message.protocol_package_version = observation.protocol_package_version\nWHERE change.tenant_id=$1 AND binding.target_asset_id=$2\n AND binding.target_property_id=$3 AND binding.target_property_version=$4\n AND change.message_id=$5 AND change.protocol_package_id=$6\n AND change.protocol_package_version=$7 AND change.output_index=$8\n AND change.binding_id=$9 AND change.binding_revision=$10 AND change.event_time_basis=$11\n",
   "describe": {
     "columns": [
       {
@@ -203,6 +203,28 @@
       },
       {
         "ordinal": 18,
+        "name": "acquisition_basis",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ingestion.decoded_observations",
+            "name": "acquisition_basis"
+          }
+        }
+      },
+      {
+        "ordinal": 19,
+        "name": "acquisition_at_ms",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.decoded_observations",
+            "name": "acquisition_at_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 20,
         "name": "value_kind",
         "type_info": "Text",
         "origin": {
@@ -213,7 +235,7 @@
         }
       },
       {
-        "ordinal": 19,
+        "ordinal": 21,
         "name": "value_boolean",
         "type_info": "Bool",
         "origin": {
@@ -224,7 +246,7 @@
         }
       },
       {
-        "ordinal": 20,
+        "ordinal": 22,
         "name": "value_integer",
         "type_info": "Int8",
         "origin": {
@@ -235,7 +257,7 @@
         }
       },
       {
-        "ordinal": 21,
+        "ordinal": 23,
         "name": "value_decimal",
         "type_info": "Numeric",
         "origin": {
@@ -246,7 +268,7 @@
         }
       },
       {
-        "ordinal": 22,
+        "ordinal": 24,
         "name": "value_text",
         "type_info": "Text",
         "origin": {
@@ -257,7 +279,7 @@
         }
       },
       {
-        "ordinal": 23,
+        "ordinal": 25,
         "name": "source_unit",
         "type_info": "Text",
         "origin": {
@@ -268,7 +290,7 @@
         }
       },
       {
-        "ordinal": 24,
+        "ordinal": 26,
         "name": "quality",
         "type_info": "Text",
         "origin": {
@@ -313,6 +335,8 @@
       false,
       false,
       true,
+      true,
+      true,
       false,
       true,
       true,
@@ -322,5 +346,5 @@
       false
     ]
   },
-  "hash": "31a810725107e729d992698c4936b2c0af09ce42078b55cd6d5ab49eee37c654"
+  "hash": "975df13a2c7b04c3a678241ff1604b9f749d7d318f58221f6b59f1f0ab589699"
 }

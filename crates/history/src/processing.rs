@@ -58,6 +58,14 @@ where
     ) -> Result<SemanticHistoryOutcome, SemanticHistoryError<B::Error, D::Error, L::Error>> {
         let effective_at = match basis.select(&observation) {
             Ok(event_at) => event_at,
+            Err(source @ AssetPropertyChangeError::MissingResolution) => {
+                return Err(SemanticHistoryError::ChangeConstruction {
+                    source,
+                    observation: Box::new(observation),
+                    known_at,
+                    basis,
+                });
+            }
             Err(AssetPropertyChangeError::MissingDeviceRecordedTime) => {
                 return Err(SemanticHistoryError::MissingDeviceRecordedTime {
                     observation: Box::new(observation),
@@ -208,7 +216,7 @@ pub enum SemanticHistoryError<B, D, L> {
         /// Originally selected timestamp basis.
         basis: EventTimeBasis,
     },
-    /// Event-time construction failed after a binding resolved.
+    /// The source cannot supply the selected event time.
     ChangeConstruction {
         /// Exact value-construction cause.
         source: AssetPropertyChangeError,

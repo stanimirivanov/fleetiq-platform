@@ -42,6 +42,14 @@ impl StoredPropertyChange {
             .event_time_basis()
             .select(&observation)
             .map_err(|_| InvalidStoredPropertyChange::EventTime)?;
+        if observation.resolved_acquisition().is_some()
+            && (matches!(
+                id.event_time_basis(),
+                fleetiq_semantics::EventTimeBasis::ReceivedAt
+            ) || first_resolution.effective_at() != event_at)
+        {
+            return Err(InvalidStoredPropertyChange::EventTime);
+        }
         if event_at != expected_time {
             return Err(InvalidStoredPropertyChange::EventTime);
         }

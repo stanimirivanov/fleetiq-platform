@@ -83,7 +83,7 @@ impl ChangeBody {
             property_version: change.target().property().version().get(),
             binding_id: id.binding_id().as_str().to_owned(),
             binding_revision: id.binding_revision().get().to_string(),
-            event_time_basis: cursor::basis_name(id.event_time_basis()),
+            event_time_basis: id.event_time_basis().name(),
             event_at_ms: change.event_at().get().to_string(),
             first_resolution_effective_at_ms: change
                 .first_resolution()

@@ -36,6 +36,13 @@ impl PostgresDecodedObservationLog {
     ) -> Result<DecodedObservationAppendOutcome, PostgresDecodedObservationLogError> {
         let message = batch.message();
         let package = message.protocol_package();
+        let requires_existing_resolution = batch
+            .observations()
+            .iter()
+            .any(|o| o.resolved_acquisition().is_some());
+        if requires_existing_resolution {
+            return Self::resolve_existing(batch, transaction).await;
+        }
         let observation_count = i64::try_from(batch.len())
             .map_err(|error| corrupt("decoded_message_results.observation_count", error))?;
 
@@ -63,7 +70,8 @@ impl PostgresDecodedObservationLog {
             ON CONFLICT (tenant_id,
                 message_id,
                 protocol_package_id,
-                protocol_package_version)
+                protocol_package_version,
+                decoded_revision)
                 DO NOTHING
             RETURNING TRUE AS "inserted!"
             "#,

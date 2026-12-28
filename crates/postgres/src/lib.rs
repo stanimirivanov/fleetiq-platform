@@ -11,6 +11,7 @@ mod history;
 mod identity;
 mod ingestion;
 mod metadata;
+mod observation_times;
 mod projection;
 pub use projection::PostgresCurrentStateRepository;
 

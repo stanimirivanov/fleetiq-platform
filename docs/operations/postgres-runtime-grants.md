@@ -94,6 +94,14 @@ expression-index function `analytics.semantic_evidence_id`. Keep those rights
 with the writer even when the receiving worker is stopped. Trigger failure
 rolls back the parent write. Never grant an umbrella role to bypass it.
 
+Before pairing 0074 and 0075 with a deployment SQL revision, qualify the
+[history writer](semantic-worker.md#database-privileges),
+[projector](current-property-state.md#privileges) and
+[decoded writers](protocol-route-commissioning.md#inspect-canrover-observations)
+against the new ledger. These roles need the scoped marker reads, row
+locks and function grants in their runbooks. The 0059 fixture remains
+historical.
+
 ## Verify the historical fixture
 
 Prepare an owned disposable PostgreSQL 18 database named

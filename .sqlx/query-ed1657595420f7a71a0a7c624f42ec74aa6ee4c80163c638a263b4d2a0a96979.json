@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            WITH recent AS MATERIALIZED (\n                SELECT tenant_id,\n                    message_id,\n                    protocol_package_id,\n                    protocol_package_version,\n                    received_at_ms\n                FROM ingestion.accepted_messages\n                WHERE tenant_id = $1\n                    AND device_asset_id = $2\n                ORDER BY received_at_ms DESC,\n                    message_id DESC\n                LIMIT $3\n            )\n            SELECT m.message_id,\n                m.protocol_package_id,\n                m.protocol_package_version,\n                m.received_at_ms,\n                o.message_id AS mqtt_message_id,\n                d.observation_count,\n                w.status,\n                w.lease_until_ms\n            FROM recent m\n                LEFT JOIN ingestion.decoded_message_results d USING (tenant_id, message_id, protocol_package_id, protocol_package_version)\n                LEFT JOIN ingestion.replay_work w USING (tenant_id, message_id)\n                LEFT JOIN ingestion.mqtt_origins o USING (tenant_id, message_id)\n            ORDER BY m.received_at_ms DESC,\n                m.message_id DESC\n            ",
+  "query": "\n            WITH recent AS MATERIALIZED (\n                SELECT tenant_id,\n                    message_id,\n                    protocol_package_id,\n                    protocol_package_version,\n                    received_at_ms\n                FROM ingestion.accepted_messages\n                WHERE tenant_id = $1\n                    AND device_asset_id = $2\n                ORDER BY received_at_ms DESC,\n                    message_id DESC\n                LIMIT $3\n            )\n            SELECT m.message_id,\n                m.protocol_package_id,\n                m.protocol_package_version,\n                m.received_at_ms,\n                o.message_id AS mqtt_message_id,\n                d.observation_count,\n                w.status,\n                w.lease_until_ms\n            FROM recent m\n                LEFT JOIN ingestion.replay_work w USING (tenant_id, message_id)\n                LEFT JOIN ingestion.mqtt_origins o USING (tenant_id, message_id)\n                LEFT JOIN ingestion.decoded_message_results d ON d.tenant_id = m.tenant_id\n                    AND d.message_id = m.message_id\n                    AND d.protocol_package_id = m.protocol_package_id\n                    AND d.protocol_package_version = m.protocol_package_version\n                    AND d.decoded_revision = 1\n                ORDER BY m.received_at_ms DESC,\n                    m.message_id DESC\n            ",
   "describe": {
     "columns": [
       {
@@ -110,5 +110,5 @@
       true
     ]
   },
-  "hash": "8c8814e9489bf8a33838a3c54a01714dc4e7fce2f0b71299316f386126272a2a"
+  "hash": "ed1657595420f7a71a0a7c624f42ec74aa6ee4c80163c638a263b4d2a0a96979"
 }

@@ -87,15 +87,19 @@ impl IngestionDiagnosticsRepository for PostgresIngestionDiagnostics {
                 w.status,
                 w.lease_until_ms
             FROM recent m
-                LEFT JOIN ingestion.decoded_message_results d USING (tenant_id, message_id, protocol_package_id, protocol_package_version)
                 LEFT JOIN ingestion.replay_work w USING (tenant_id, message_id)
                 LEFT JOIN ingestion.mqtt_origins o USING (tenant_id, message_id)
-            ORDER BY m.received_at_ms DESC,
-                m.message_id DESC
+                LEFT JOIN ingestion.decoded_message_results d ON d.tenant_id = m.tenant_id
+                    AND d.message_id = m.message_id
+                    AND d.protocol_package_id = m.protocol_package_id
+                    AND d.protocol_package_version = m.protocol_package_version
+                    AND d.decoded_revision = 1
+                ORDER BY m.received_at_ms DESC,
+                    m.message_id DESC
             ",
             tenant.as_str(),
             device.as_str(),
-            i64::try_from(DIAGNOSTIC_FRAME_LIMIT+1).unwrap_or(65)
+            i64::try_from(DIAGNOSTIC_FRAME_LIMIT + 1).unwrap_or(65)
         )
         .fetch_all(&mut *tx)
         .await
@@ -124,23 +128,25 @@ impl IngestionDiagnosticsRepository for PostgresIngestionDiagnostics {
             )
             SELECT DISTINCT m.protocol_package_id,
                 m.protocol_package_version,
-                o.endpoint_id,
-                o.signal_id
+                bounded_positions.endpoint_id,
+                bounded_positions.signal_id
             FROM recent m
                 CROSS JOIN LATERAL (
                     SELECT endpoint_id,
-                        signal_id
+                        signal_id,
+                        decoded_revision
                     FROM ingestion.decoded_observations o
                     WHERE o.tenant_id = m.tenant_id
                         AND o.message_id = m.message_id
                         AND o.protocol_package_id = m.protocol_package_id
                         AND o.protocol_package_version = m.protocol_package_version
                     ORDER BY output_index
-                    LIMIT $4) o
+                    LIMIT $4) bounded_positions
+            WHERE bounded_positions.decoded_revision = 1
             ORDER BY m.protocol_package_id,
                 m.protocol_package_version,
-                o.endpoint_id,
-                o.signal_id
+                bounded_positions.endpoint_id,
+                bounded_positions.signal_id
             LIMIT $5
             ",
             tenant.as_str(),

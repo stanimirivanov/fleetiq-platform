@@ -326,6 +326,9 @@ impl WinnerFixture {
                 received_at - candidate.message.device_lag,
             ),
             EventTimeBasis::ReceivedAt => ("received_at", received_at),
+            EventTimeBasis::Estimated | EventTimeBasis::Anchored => {
+                return Err("ordinary projection fixture has no boot clock resolution".into());
+            }
         };
 
         // This fixture isolates projection ordering. The resolver would mark

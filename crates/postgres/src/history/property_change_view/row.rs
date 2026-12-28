@@ -31,6 +31,8 @@ pub(crate) struct HistoryRow {
     pub(crate) endpoint_id: String,
     pub(crate) signal_id: String,
     pub(crate) device_recorded_at_ms: Option<i64>,
+    pub(crate) acquisition_basis: Option<String>,
+    pub(crate) acquisition_at_ms: Option<i64>,
     pub(crate) value_kind: String,
     pub(crate) value_boolean: Option<bool>,
     pub(crate) value_integer: Option<i64>,
@@ -56,16 +58,12 @@ impl HistoryRow {
             u32::try_from(self.output_index)
                 .map_err(|e| corrupt("history.property_page.output_index", e))?,
         );
-        let basis = match self.event_time_basis.as_str() {
-            "device_recorded" => EventTimeBasis::DeviceRecorded,
-            "received_at" => EventTimeBasis::ReceivedAt,
-            _ => {
-                return Err(corrupt(
-                    "history.property_page.event_time_basis",
-                    "unknown time basis",
-                ));
-            }
-        };
+        let basis = EventTimeBasis::from_name(&self.event_time_basis).ok_or_else(|| {
+            corrupt(
+                "asset_property_changes.event_time_basis",
+                "unknown event-time basis",
+            )
+        })?;
         let revision = self
             .binding_revision
             .to_string()
@@ -85,6 +83,8 @@ impl HistoryRow {
             endpoint_id: self.endpoint_id,
             signal_id: self.signal_id,
             device_recorded_at_ms: self.device_recorded_at_ms,
+            acquisition_basis: self.acquisition_basis,
+            acquisition_at_ms: self.acquisition_at_ms,
             value_kind: self.value_kind,
             value_boolean: self.value_boolean,
             value_integer: self.value_integer,

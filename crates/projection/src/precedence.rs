@@ -1,6 +1,5 @@
 //! Policy v1: event time followed by a complete immutable identity tie-break.
 use fleetiq_history::StoredPropertyChange;
-use fleetiq_semantics::EventTimeBasis;
 use std::cmp::Ordering;
 #[derive(Eq, PartialEq, Ord, PartialOrd)]
 struct Key<'a> {
@@ -11,7 +10,7 @@ struct Key<'a> {
     output: u32,
     binding: &'a str,
     binding_revision: u64,
-    basis: u8,
+    basis: &'static str,
 }
 impl<'a> From<&'a StoredPropertyChange> for Key<'a> {
     fn from(change: &'a StoredPropertyChange) -> Self {
@@ -25,17 +24,14 @@ impl<'a> From<&'a StoredPropertyChange> for Key<'a> {
             output: source.output_index(),
             binding: id.binding_id().as_str(),
             binding_revision: id.binding_revision().get(),
-            basis: match id.event_time_basis() {
-                EventTimeBasis::DeviceRecorded => 0,
-                EventTimeBasis::ReceivedAt => 1,
-            },
+            basis: id.event_time_basis().name(),
         }
     }
 }
 /// Compares eligible interpretations of the same tenant/exact target.
 ///
 /// Greater wins. Event time precedes message, package ID/version, output index,
-/// binding ID/revision and time basis (`device_recorded` before `received_at`).
+/// binding ID/revision and canonical time basis name.
 /// Strings compare as UTF-8 bytes, mirrored by PostgreSQL C collation. This is
 /// deterministic arbitration, not a claim that lexical package IDs or arbitrary
 /// source clocks are semantically better. Arrival time and quality never break

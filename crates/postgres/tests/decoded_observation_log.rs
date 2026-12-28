@@ -370,3 +370,32 @@ fn package() -> ProtocolPackageRef {
         ProtocolPackageVersion::new("1").expect("valid package version"),
     )
 }
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn a_package_cannot_publish_or_substitute_a_clock_resolution(
+    pool: PgPool,
+) -> Result<(), Box<dyn Error>> {
+    use fleetiq_telemetry::ResolvedAcquisition;
+    let message = seed_accepted_message(&pool).await?;
+    let log = PostgresDecodedObservationLog::new(pool);
+    let ordinary = single_text_batch(message.clone(), "ready", ObservationQuality::Good)?;
+    let source = &ordinary.observations()[0];
+    let forged = DecodedObservation::new(
+        source.id().clone(),
+        source.tenant_id().clone(),
+        source.source().clone(),
+        DecodedMeasurement::new(source.value().clone(), None, source.quality())?,
+        ObservationTimes::from_resolution(
+            ResolvedAcquisition::Estimated(UnixTimeMillis::new(1_798_106_399_000)),
+            source.received_at(),
+        ),
+    );
+    let batch = DecodedObservationBatch::new(message, vec![forged])?;
+    assert!(log.append(&batch).await.is_err());
+    assert!(log.append(&ordinary).await?.was_appended());
+    assert!(matches!(
+        log.append(&batch).await,
+        Err(PostgresDecodedObservationLogError::IdentityCollision { .. })
+    ));
+    Ok(())
+}

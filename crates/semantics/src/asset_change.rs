@@ -4,7 +4,7 @@ use fleetiq_domain::{
     RecordRevision, SignalBindingId, SignalTarget, TenantId, UnitId, UnixTimeMillis,
 };
 use fleetiq_telemetry::{
-    DecodedObservation, DecodedObservationId, DecodedValue, ObservationQuality,
+    DecodedObservation, DecodedObservationId, DecodedValue, ObservationQuality, ResolvedAcquisition,
 };
 
 use crate::BoundObservation;
@@ -74,15 +74,42 @@ pub enum EventTimeBasis {
     DeviceRecorded,
     /// Use the time at which the host received the complete framed message.
     ReceivedAt,
+    /// Use the bounded estimate for a boot-relative acquisition.
+    Estimated,
+    /// Use the conversion from the device's boot clock anchor.
+    Anchored,
 }
 
 impl EventTimeBasis {
+    /// Canonical name in semantic history, ordered by UTF-8 bytes for ties.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::DeviceRecorded => "device_recorded",
+            Self::ReceivedAt => "received_at",
+            Self::Estimated => "estimated",
+            Self::Anchored => "anchored",
+        }
+    }
+
+    /// Parses an exact semantic history basis without fallback.
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "device_recorded" => Some(Self::DeviceRecorded),
+            "received_at" => Some(Self::ReceivedAt),
+            "estimated" => Some(Self::Estimated),
+            "anchored" => Some(Self::Anchored),
+            _ => None,
+        }
+    }
+
     /// Selects the event time from the observation's preserved timestamps.
     ///
     /// # Errors
     ///
     /// Returns [`AssetPropertyChangeError::MissingDeviceRecordedTime`] when
     /// [`Self::DeviceRecorded`] was selected and the device supplied no time.
+    /// A missing or different boot clock conversion returns
+    /// [`AssetPropertyChangeError::MissingResolution`].
     pub fn select(
         self,
         observation: &DecodedObservation,
@@ -92,6 +119,11 @@ impl EventTimeBasis {
                 .device_recorded_at()
                 .ok_or(AssetPropertyChangeError::MissingDeviceRecordedTime),
             Self::ReceivedAt => Ok(observation.received_at()),
+            Self::Estimated | Self::Anchored => match (self, observation.resolved_acquisition()) {
+                (Self::Estimated, Some(ResolvedAcquisition::Estimated(at)))
+                | (Self::Anchored, Some(ResolvedAcquisition::Anchored(at))) => Ok(at),
+                _ => Err(AssetPropertyChangeError::MissingResolution),
+            },
         }
     }
 }
@@ -182,7 +214,8 @@ impl AssetPropertyChange {
     ///
     /// Returns [`AssetPropertyChangeError::MissingDeviceRecordedTime`] when
     /// [`EventTimeBasis::DeviceRecorded`] is requested for an observation that
-    /// does not contain a device timestamp.
+    /// does not contain a device timestamp. A missing or different boot clock
+    /// conversion returns [`AssetPropertyChangeError::MissingResolution`].
     pub fn new(
         bound_observation: BoundObservation,
         event_time_basis: EventTimeBasis,
@@ -254,11 +287,16 @@ impl AssetPropertyChange {
 pub enum AssetPropertyChangeError {
     /// Device time was selected but the decoded observation did not contain it.
     MissingDeviceRecordedTime,
+    /// The requested boot clock conversion is unavailable.
+    MissingResolution,
 }
 
 impl fmt::Display for AssetPropertyChangeError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::MissingResolution => {
+                formatter.write_str("matching acquisition resolution is unavailable")
+            }
             Self::MissingDeviceRecordedTime => {
                 formatter.write_str("device-recorded event time is unavailable")
             }
