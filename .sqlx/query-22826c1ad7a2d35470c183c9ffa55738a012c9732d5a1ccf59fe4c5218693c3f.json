@@ -1,0 +1,102 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT ring,\n                boot,\n                ring_sequence,\n                outcome,\n                received_at_ms,\n                recovery,\n                latency_ms\n            FROM ingestion.canrover_receipt_timings\n            WHERE tenant_id = $1\n                AND device_asset_id = $2\n            ORDER BY observation_id DESC\n            LIMIT $3\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "ring",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_receipt_timings",
+            "name": "ring"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "boot",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_receipt_timings",
+            "name": "boot"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "ring_sequence",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_receipt_timings",
+            "name": "ring_sequence"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "outcome",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_receipt_timings",
+            "name": "outcome"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "received_at_ms",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_receipt_timings",
+            "name": "received_at_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "recovery",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_receipt_timings",
+            "name": "recovery"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "latency_ms",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_receipt_timings",
+            "name": "latency_ms"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "22826c1ad7a2d35470c183c9ffa55738a012c9732d5a1ccf59fe4c5218693c3f"
+}

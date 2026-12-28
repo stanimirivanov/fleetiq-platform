@@ -87,6 +87,116 @@ Follow the [adapter rollout](mqtt-ingestion.md#install-and-authorize) for writer
 permissions. For recovery, fence writers and restore a matched application
 and schema ledger. Retain the generation counter across restarts.
 
+## Inspect CANRover recovery
+
+Append `/canrover` to the device diagnostic URL for the
+[synthetic FMS v1 pilot](../../contracts/mqtt/canrover/v1/README.md).
+Use current tenant `protocol.manage`. The two existing resources keep
+their own response formats. This read grants no command, telemetry,
+or general operations access.
+
+1. Check `adapter` as described above, using this response's
+   `observed_at_ms`. A fresh disconnect or repeated connection attempts
+   warrant checking the subscriber, broker, and subscription grants.
+   Missing, expired, or future observations leave readiness unknown.
+2. Check `status.queue_stuck_since_ms` separately. It is the host arrival
+   that raised an outstanding `queue.stuck` alert. A Will or expiry
+   preserves it until a report clears it. Null status means no applicable
+   status was recorded. A null alert means none was outstanding at that
+   report. `within_heartbeat_window` measures only the last status arrival
+   against two heartbeat periods, excluding future arrivals and the expiry
+   instant. `advanced` distinguishes progress from the initial snapshot.
+   A retained first report, a Will, or a status superseded by newer boot
+   metadata cannot establish current device state. Use the private
+   [state reconciliation rules](protocol-route-commissioning.md#retained-device-state)
+   for that decision. Telemetry freshness remains `not_observed`.
+3. Match `record` by ring, creating boot, and sequence within this
+   commissioned assignment. Never correlate across reassignments.
+   `records.items` holds verified first acceptances among the eight newest
+   raw log entries. `records.missing_events` counts entries in that window
+   without matching event evidence. These consume sample slots and have
+   no reported terminal outcome. Preserve the journal and reconcile the
+   missing evidence before retrying. `records.truncated` reflects an older
+   raw entry even if fewer than eight items appear. A first QoS 0 live copy can win
+   acceptance but cannot earn a receipt or advance the device queue.
+   Look for a later QoS 1 attempt under `receipts`. A true `recovery`
+   marks a recovery envelope. For normal recovery, retain original identity
+   and bytes. Stored recovery can only earn quarantine.
+4. Inspect `quarantines` by arrival. Each has a durable operator alert.
+   `unverified` damage has no terminal outcome or verified record.
+   `first` and `stored` reserve a quarantine winner. A `repeat` preserves
+   that outcome. A `conflict` quarantines the copy and leaves the original
+   winner intact. Never count quarantine as successful ingestion.
+5. For a sampled receipt, `latency_ms` runs from subscriber input through
+   successful broker PUBACK of the application receipt. This monotonic
+   interval includes any local queue wait. It excludes device delivery.
+   The host attempts to log it only after successful subscriber settlement.
+   Busy connections, denied authority, interruption, or a blocked write
+   can leave timings absent. Match by position and outcome. Even equal
+   arrival milliseconds cannot identify one of several conflicting copies.
+   Never release device storage on this evidence.
+6. Compare `checks` per ring. `epoch_boot` gives the reset floor, with zero
+   for no reset. `oldest` and `next` describe the device window.
+   `checked_until` is the exclusive reconciliation frontier. Missing checks
+   or a lagging frontier need more eligible status progress. `open_drop`
+   is the inclusive device range reported then. A final `records.items[].drop`
+   supplies the actual count and its previously stuck subset. Never sum
+   reissues or infer counts from range width. `lost` lists inclusive
+   unexpected gaps confirmed by that decision. A stuck position alone
+   proves neither drop nor loss. See [sequence reconciliation](protocol-route-commissioning.md#sequence-reconciliation).
+7. Check `application` for queued, leased, expired, or completed work.
+   Null means the batch has no application lease. Restart the authorized
+   [consumer](protocol-route-commissioning.md#application-catch-up) and allow
+   expired work to be reclaimed. Check `outbox_head` independently. It
+   identifies the oldest unfinished turn, correction, or loss by record or
+   loss ring and source arrival. Compare `acknowledged` against `total`.
+   `age_ms` runs from database enqueue, including time before commit.
+   Legacy or future timestamps give null. A null head means no pending
+   cursor in this snapshot. Verify the [normaliser grants and receiver](protocol-route-commissioning.md#normaliser-delivery)
+   before resuming the original cursor.
+
+Each array has at most eight entries and its own `truncated` flag. Empty
+samples cannot establish inactivity. The database reads at most nine
+positions per stream, including the sentinel, before exact-key joins.
+It orders acceptances and rejections by descending host arrival with
+stable key or delivery tie-breakers. Receipt observations follow descending
+allocation order. Decisions follow descending applied status order, E
+before T. Each decision carries at most 64 disjoint ranges. The status,
+subscriber, and pending cursor have independent single-row lookups.
+The two-second statement timeout applies throughout the read-only snapshot.
+Missing evidence can reflect a different window, an earlier schema, or
+an unobserved exchange. Compare successive reads only within the same
+assignment. Do not treat them as a contiguous history.
+
+### Prepare and recover the pilot
+
+Drain checked runtimes before [migration 0076](../../migrations/0076_canrover_diagnostics.sql).
+Schedule the writer-blocking index builds and publication table lock.
+Keep the existing scope and subscriber evidence read grants. The HTTP
+reader needs SELECT on the following `ingestion` columns only for this read.
+
+| Table | Columns |
+|:--|:--|
+| `accepted_messages` | `tenant_id, device_asset_id, message_id, protocol_package_id, protocol_package_version, received_at_ms` |
+| `canrover_events` | `tenant_id, device_asset_id, message_id, ring, boot, ring_sequence, qos, topic, requires_work, report_ring, drop_from, drop_to, drop_records, drop_stuck` |
+| `canrover_application_progress` | `tenant_id, message_id, generation, available_at` |
+| `canrover_quarantine` | `tenant_id, device_asset_id, delivery_id, message_id, first_message_id, ring, boot, ring_sequence, received_at_ms, qos, topic, reason` |
+| `canrover_outcomes` | `tenant_id, message_id, outcome` |
+| `canrover_receipt_timings` | `tenant_id, device_asset_id, observation_id, ring, boot, ring_sequence, received_at_ms, outcome, recovery, latency_ms` |
+| `canrover_snapshots` | `tenant_id, device_asset_id, evidence_id, received_at_ms, advanced, heartbeat_seconds, stuck_since_ms` |
+| `canrover_sequence_checks` | `tenant_id, device_asset_id, evidence_id, ring, boot, epoch_boot, oldest, next_sequence, checked_until, drop_from, drop_to, lost` |
+| `canrover_publications` | `tenant_id, device_asset_id, publication_id, message_id, evidence_id, ring, ordinal, message_count, correction_rev, enqueued_at` |
+
+Grant the trusted subscriber INSERT on `canrover_receipt_timings` with
+its existing assignment and generation checks. Its timing statements
+use a 100 ms timeout. Do not extend application worker privileges.
+For rollback, fence both broker directions and stop incompatible binaries.
+Keep receipt timings, journals, pending work, quarantine, alerts, and
+all historical results. Reconcile uncertain commits under the original
+assignment and restore a matched application and schema ledger. Resume
+only with compatible readers and fresh authority. Never delete or rewrite
+a position to clear an alert.
+
 ## Coverage and database cost
 
 The read-only repeatable transaction binds device existence, database clock,

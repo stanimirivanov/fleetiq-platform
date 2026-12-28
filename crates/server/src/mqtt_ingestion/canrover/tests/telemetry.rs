@@ -323,3 +323,57 @@ mod inspect;
 mod isolated;
 mod projection;
 mod publication;
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn canrover_diagnostics_do_not_credit_a_live_copy_for_a_later_receipt(pool: PgPool) {
+    let (mapping, policy) = provision(&pool).await;
+    let app = diagnostics::operator(&pool).await;
+    let mut host = Commissioning::new("lab".into(), vec![]).unwrap();
+    let mut live = with_worker(
+        &pool,
+        &mut host,
+        &mapping,
+        &policy,
+        reject_snapshot,
+        &ModeFour,
+    );
+    live.records = telemetry();
+    live.subscribed(false).await.unwrap();
+    let permit = live
+        .host
+        .adapter_permit(live.session.as_ref().unwrap())
+        .unwrap();
+    live.adapter = Some(
+        PostgresIngestionDiagnostics::new(pool.clone())
+            .begin_canrover_connection(permit)
+            .await
+            .unwrap(),
+    );
+    live.refresh().await;
+    let (_, ack) = live.commit(input(&batch(1, 4), LIVE, 0, 50)).await.unwrap();
+    assert!(ack.is_none());
+    let before = diagnostics::read(&app, "tenant-a").await;
+    let acceptance = &before["records"]["items"][0];
+    assert_eq!(acceptance["qos"], 0);
+    assert_eq!(acceptance["received_at_ms"], BASE + 50);
+    assert_eq!(
+        acceptance.get("application"),
+        Some(&serde_json::Value::Null)
+    );
+    assert_eq!(before["receipts"]["items"], serde_json::json!([]));
+    let (proof, ack) = live.commit(input(&backlog(), HIST, 1, 90)).await.unwrap();
+    assert_eq!(ack.unwrap(), receipt());
+    live.authorize(&proof, Effect::Receipt(ACK)).await.unwrap();
+    live.authorize(&proof, Effect::Settle(HIST)).await.unwrap();
+    live.receipt_observed(&proof, Duration::from_millis(37))
+        .await;
+    let after = diagnostics::read(&app, "tenant-a").await;
+    assert_eq!(after["records"], before["records"]);
+    assert_eq!(
+        after["receipts"]["items"],
+        serde_json::json!([{
+            "record":{"ring":"t","boot":1,"sequence":1},
+            "outcome":"accepted","recovery":false,"received_at_ms":BASE + 90,"latency_ms":37
+        }])
+    );
+}

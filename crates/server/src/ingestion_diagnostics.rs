@@ -22,31 +22,44 @@ struct Context<A> {
     authorization: TenantAuthorizationService<PostgresTenantAccessPolicy>,
     diagnostics: IngestionDiagnosticsService<PostgresIngestionDiagnostics>,
 }
+
+#[derive(Clone, Copy)]
+enum View {
+    Ingestion,
+    Mqtt,
+    Canrover,
+}
+
 pub(crate) fn router<A: RequestAuthenticator + 'static>(pool: PgPool, authentication: A) -> Router {
+    let context = Arc::new(Context {
+        authentication,
+        authorization: TenantAuthorizationService::new(PostgresTenantAccessPolicy::new(
+            pool.clone(),
+        )),
+        diagnostics: IngestionDiagnosticsService::new(PostgresIngestionDiagnostics::new(pool)),
+    });
+    let endpoint = |view| {
+        get(find::<A>)
+            .fallback(protected_request::resource_method_not_allowed)
+            .with_state((Arc::clone(&context), view))
+    };
     Router::new()
         .route(
             "/api/v1/tenants/{tenant_id}/assets/{asset_id}/ingestion-diagnostics",
-            get(find::<A, dto::SnapshotBody>)
-                .fallback(protected_request::resource_method_not_allowed),
+            endpoint(View::Ingestion),
         )
         .route(
             "/api/v1/tenants/{tenant_id}/assets/{asset_id}/ingestion-diagnostics/mqtt",
-            get(find::<A, dto::MqttSnapshotBody>)
-                .fallback(protected_request::resource_method_not_allowed),
+            endpoint(View::Mqtt),
         )
-        .with_state(Arc::new(Context {
-            authentication,
-            authorization: TenantAuthorizationService::new(PostgresTenantAccessPolicy::new(
-                pool.clone(),
-            )),
-            diagnostics: IngestionDiagnosticsService::new(PostgresIngestionDiagnostics::new(pool)),
-        }))
+        .route(
+            "/api/v1/tenants/{tenant_id}/assets/{asset_id}/ingestion-diagnostics/canrover",
+            endpoint(View::Canrover),
+        )
 }
-async fn find<
-    A: RequestAuthenticator,
-    B: From<fleetiq_ingestion::IngestionDiagnostics> + serde::Serialize,
->(
-    State(context): State<Arc<Context<A>>>,
+
+async fn find<A: RequestAuthenticator>(
+    State((context, view)): State<(Arc<Context<A>>, View)>,
     headers: HeaderMap,
     path: Result<Path<(String, String)>, axum::extract::rejection::PathRejection>,
 ) -> Result<Response, ProtectedRequestError> {
@@ -72,15 +85,31 @@ async fn find<
             "Invalid request",
         ));
     };
-    match context
-        .diagnostics
-        .find(authorization, &device)
-        .await
-        .map_err(|_| ProtectedRequestError::Internal)?
-    {
-        Some(snapshot) => Ok(protected_request::no_store(
-            Json(B::from(snapshot)).into_response(),
-        )),
+    let response = match view {
+        View::Canrover => context
+            .diagnostics
+            .canrover(authorization, &device)
+            .await
+            .map(|snapshot| snapshot.map(|row| Json(dto::CanroverBody::from(row)).into_response())),
+        View::Ingestion | View::Mqtt => {
+            context
+                .diagnostics
+                .find(authorization, &device)
+                .await
+                .map(|snapshot| {
+                    snapshot.map(|row| {
+                        if matches!(view, View::Mqtt) {
+                            Json(dto::MqttSnapshotBody::from(row)).into_response()
+                        } else {
+                            Json(dto::SnapshotBody::from(row)).into_response()
+                        }
+                    })
+                })
+        }
+    }
+    .map_err(|_| ProtectedRequestError::Internal)?;
+    match response {
+        Some(body) => Ok(protected_request::no_store(body)),
         None => Ok(protected_request::problem(
             StatusCode::NOT_FOUND,
             protected_request::NOT_FOUND,

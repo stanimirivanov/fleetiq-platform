@@ -454,3 +454,57 @@ pub(super) fn without_slots() -> Vec<u8> {
 }
 
 mod durability;
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn canrover_diagnostics_keep_stuck_evidence_when_both_observers_expire(pool: PgPool) {
+    let (mapping, policy) = provision(&pool).await;
+    let app = diagnostics::operator(&pool).await;
+    let mut host = Commissioning::new("lab".into(), vec![]).unwrap();
+    let mut live = application_connection(&pool, &mut host, &mapping, &policy).await;
+    let permit = live
+        .host
+        .adapter_permit(live.session.as_ref().unwrap())
+        .unwrap();
+    live.adapter = Some(
+        PostgresIngestionDiagnostics::new(pool.clone())
+            .begin_canrover_connection(permit)
+            .await
+            .unwrap(),
+    );
+    live.refresh().await;
+    for (name, at) in [("birth", 10), ("change", 20), ("will", 30)] {
+        live.commit(retained(STATUS, &example(name), at))
+            .await
+            .unwrap();
+    }
+    let body = diagnostics::read(&app, "tenant-a").await;
+    assert_eq!(body["adapter"]["fresh"], true);
+    assert_eq!(body["status"]["queue_stuck_since_ms"], 20);
+    assert_eq!(body["status"]["received_at_ms"], 30);
+    assert_eq!(body["status"]["within_heartbeat_window"], false);
+    assert_eq!(body["telemetry_freshness"], "not_observed");
+    sqlx::query!(
+        r"
+        UPDATE
+            ingestion.mqtt_subscriber_evidence
+        SET observed_at = statement_timestamp() - INTERVAL '2 minutes'
+        WHERE tenant_id = 'tenant-a'
+            AND device_asset_id = 'device-a'
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let expired = diagnostics::read(&app, "tenant-a").await;
+    assert_eq!(expired["adapter"]["fresh"], false);
+    assert_eq!(expired["adapter"]["state"], "subscribed");
+    assert_eq!(expired["status"], body["status"]);
+    live.commit(retained(STATUS, &counters("birth", 1, 2), 10_029))
+        .await
+        .unwrap();
+    let cleared = diagnostics::read(&app, "tenant-a").await;
+    assert_eq!(
+        cleared["status"]["queue_stuck_since_ms"],
+        serde_json::Value::Null
+    );
+}

@@ -18,6 +18,7 @@ const INPUTS: [&str; 8] = [
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Case {
     Accepted,
+    Timing,
     Resumed,
     Single,
     SingleResume,
@@ -98,6 +99,18 @@ impl Handler for Host<'_> {
             _ => 55,
         };
         Ok(((), Some(vec![9; size])))
+    }
+
+    async fn receipt_observed(&self, (): &(), latency: Duration) {
+        assert!(!matches!(
+            self.1,
+            Case::Denied | Case::Interrupted | Case::Revoked
+        ));
+        if self.1 == Case::Timing {
+            assert!(latency < Duration::from_secs(5));
+            self.0.notify_one();
+            std::future::pending::<()>().await;
+        }
     }
 
     fn authorize(
@@ -329,6 +342,16 @@ async fn exchange(
         return;
     }
     assert_eq!(packet(wire).await, (0x40, vec![0, 5]));
+    if case == Case::Timing {
+        commit.notified().await;
+        wire.write_all(&publication(0x32, &event, 23))
+            .await
+            .unwrap();
+        commit.notify_one();
+        let [a, b] = read_receipt(wire, 55).await;
+        wire.write_all(&[0x40, 2, a, b]).await.unwrap();
+        assert_eq!(packet(wire).await, (0x40, vec![0, 5]));
+    }
     wire.write_all(&[0xe0, 0]).await.unwrap();
     assert!(closed(wire).await);
 }
@@ -364,7 +387,7 @@ async fn exercise(case: Case) {
             Err(match case {
                 Case::PartialGrant => Failure::Configuration,
                 Case::Takeover => Failure::Session,
-                Case::Accepted | Case::Interrupted => Failure::Unavailable,
+                Case::Accepted | Case::Timing | Case::Interrupted => Failure::Unavailable,
                 _ => Failure::Rejected,
             })
         );
@@ -613,4 +636,9 @@ async fn queued_inputs_and_receipts_progress_while_a_subscriber_is_missing() {
     .await
     .unwrap();
     fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn blocked_receipt_observation_cannot_delay_settlement_or_the_next_input() {
+    exercise(Case::Timing).await;
 }

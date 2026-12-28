@@ -1,0 +1,87 @@
+type: object
+additionalProperties: false
+required: [observed_at_ms, adapter, status, telemetry_freshness, records, quarantines, receipts, checks, outbox_head]
+properties:
+  observed_at_ms:
+    type: integer
+    format: int64
+    description: Database clock for the snapshot, in Unix milliseconds.
+  adapter:
+    description: Subscriber hop only. Evaluate fresh against this response's observed_at_ms.
+    oneOf:
+    - $ref: ./MqttAdapterObservation.yaml
+    - type: 'null'
+  status:
+    description: Last applied status, absent before the first report.
+    oneOf:
+    - $ref: ./CanroverStatus.yaml
+    - type: 'null'
+  telemetry_freshness:
+    type: string
+    const: not_observed
+  records:
+    type: object
+    additionalProperties: false
+    description: First acceptances verified among the eight newest raw arrivals in descending host arrival and stable key order.
+    required: [items, missing_events, truncated]
+    properties:
+      items:
+        type: array
+        maxItems: 8
+        items:
+          $ref: ./CanroverAcceptance.yaml
+      missing_events:
+        type: integer
+        minimum: 0
+        maximum: 8
+        description: Raw rows in this window without event evidence. Excluded from items and never counted as terminal.
+      truncated:
+        type: boolean
+        description: At least one earlier raw arrival fell outside the eight-row window.
+  quarantines:
+    type: object
+    additionalProperties: false
+    description: Individual rejected copies in descending arrival and delivery order.
+    required: [items, truncated]
+    properties:
+      items:
+        type: array
+        maxItems: 8
+        items:
+          $ref: ./CanroverQuarantine.yaml
+      truncated:
+        type: boolean
+        description: At least one earlier entry fell outside the sample.
+  receipts:
+    type: object
+    additionalProperties: false
+    description: Best-effort timings in descending observation order, independent of the other samples.
+    required: [items, truncated]
+    properties:
+      items:
+        type: array
+        maxItems: 8
+        items:
+          $ref: ./CanroverReceipt.yaml
+      truncated:
+        type: boolean
+        description: At least one earlier entry fell outside the sample.
+  checks:
+    type: object
+    additionalProperties: false
+    description: Eligible status decisions in descending status order, E before T.
+    required: [items, truncated]
+    properties:
+      items:
+        type: array
+        maxItems: 8
+        items:
+          $ref: ./CanroverSequenceCheck.yaml
+      truncated:
+        type: boolean
+        description: At least one earlier entry fell outside the sample.
+  outbox_head:
+    description: Oldest unfinished cursor across all history, null if none is pending.
+    oneOf:
+    - $ref: ./CanroverOutboxHead.yaml
+    - type: 'null'

@@ -1,0 +1,23 @@
+type: object
+additionalProperties: false
+required: [record, received_at_ms, qos, recovery, disposition, outcome, winner]
+properties:
+  record:
+    oneOf:
+    - $ref: ./CanroverRecord.yaml
+    - type: 'null'
+  received_at_ms: {type: integer, format: int64, minimum: 0}
+  qos: {type: integer, enum: [0, 1]}
+  recovery: {type: boolean}
+  disposition:
+    type: string
+    enum: [first, stored, repeat, conflict, unverified]
+    description: A stored first rejection can only be quarantined. Unverified copies have no terminal key.
+  outcome:
+    type: [string, 'null']
+    enum: [quarantined, null]
+    description: Committed disposition of this copy, independent of receipt eligibility.
+  winner:
+    type: [string, 'null']
+    enum: [accepted, quarantined, null]
+    description: Original terminal outcome. A conflicting copy cannot replace it.

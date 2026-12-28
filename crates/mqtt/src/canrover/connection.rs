@@ -252,11 +252,13 @@ pub(super) async fn run(sub: &mut Subscriber, mut handler: impl Handler) -> Resu
             }).await.map_err(|_| Unavailable)??;
             let ack = format!("{}ack", sub.prefix);
             let mut work = sub.normaliser.as_deref();
+            let mut timing = None;
             let mut next = Instant::now() + Duration::from_millis(125);
             loop {
                 if link.outstanding || link.remaining_publish_ids == Some(0) {
                     return Err(Unavailable);
                 }
+                let pending = timing.take();
                 tokio::select! {
                     biased;
                     () = async {
@@ -274,12 +276,17 @@ pub(super) async fn run(sub: &mut Subscriber, mut handler: impl Handler) -> Resu
                     input = deliveries.recv() => {
                         let packet = input.ok_or(Unavailable)?;
                         let exchange = link.exchange(&mut handler, &packet, &ack, &mut sub.receipts);
-                        timeout_at(packet.deadline, exchange).await.map_err(|_| Unavailable)??;
+                        timing = timeout_at(packet.deadline, exchange).await.map_err(|_| Unavailable)??;
                         work = sub.normaliser.as_deref();
                     }
                     () = async { ping.notified().await; handler.refresh().await } => {
                         work = sub.normaliser.as_deref();
                     }
+                    () = async {
+                        if let Some((proof, elapsed)) = &pending {
+                            handler.receipt_observed(proof, *elapsed).await;
+                        }
+                    }, if pending.is_some() => {}
                 }
             }
         } => result,
@@ -357,18 +364,18 @@ impl Link {
         }
     }
 
-    async fn exchange(
+    async fn exchange<H: Handler>(
         &mut self,
-        handler: &mut impl Handler,
+        handler: &mut H,
         packet: &Packet,
         ack: &str,
         receipts: &mut Window,
-    ) -> Result<(), Failure> {
+    ) -> Result<Option<(H::Confirmation, Duration)>, Failure> {
         packet.live()?;
         let (proof, receipt) = handler.commit(packet.delivery()?).await?;
         packet.live()?;
         let publish = &packet.publish;
-        if let Some(payload) = receipt {
+        let latency = if let Some(payload) = receipt {
             if publish.qos != QOS || publish.retain || !(1..=512).contains(&payload.len()) {
                 return Err(Rejected);
             }
@@ -378,7 +385,10 @@ impl Link {
             if !self.publish(ack, payload).await? {
                 return Err(Unavailable);
             }
-        }
+            Some((packet.deadline - DEADLINE).elapsed())
+        } else {
+            None
+        };
         if publish.qos == QOS {
             packet.live()?;
             let _permit = handler
@@ -393,6 +403,6 @@ impl Link {
                 return Err(Unavailable);
             }
         }
-        Ok(())
+        Ok(latency.map(|elapsed| (proof, elapsed)))
     }
 }

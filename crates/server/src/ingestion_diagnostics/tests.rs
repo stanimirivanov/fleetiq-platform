@@ -723,3 +723,50 @@ async fn mqtt_diagnostics_list_only_durable_origins_in_frame_order(pool: PgPool)
         ])
     );
 }
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn canrover_diagnostics_recheck_device_authority_and_separate_absence(pool: PgPool) {
+    let router = setup(&pool).await;
+    let path = format!("{ROOT}/canrover");
+    for (url, token, status) in [
+        (path.clone(), false, StatusCode::UNAUTHORIZED),
+        (
+            path.replace("tenant-a", "tenant-b"),
+            true,
+            StatusCode::FORBIDDEN,
+        ),
+        (
+            path.replace("device-a", "missing"),
+            true,
+            StatusCode::NOT_FOUND,
+        ),
+        (path.clone(), true, StatusCode::OK),
+    ] {
+        let response = router.clone().oneshot(request(&url, token)).await.unwrap();
+        assert_eq!(response.status(), status);
+        assert_eq!(response.headers()["cache-control"], "no-store");
+        let bytes = to_bytes(response.into_body(), 65536).await.unwrap();
+        let body: Value = serde_json::from_slice(&bytes).unwrap();
+        if status == StatusCode::OK {
+            assert!(body["observed_at_ms"].is_i64());
+            assert_eq!(body["telemetry_freshness"], "not_observed");
+            assert_eq!(body.get("adapter"), Some(&Value::Null));
+            let contract: Value =
+                serde_json::from_str(include_str!("../../../../contracts/http/dist/openapi.json"))
+                    .unwrap();
+            let example = &contract["components"]["responses"]["CanroverDiagnosticsSucceeded"]["content"]
+                ["application/json"]["example"];
+            let mut projected = body;
+            projected["observed_at_ms"] = example["observed_at_ms"].clone();
+            assert_eq!(&projected, example);
+        }
+    }
+    sqlx::query!("DELETE FROM identity.tenant_action_grants WHERE action = 'protocol.manage'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        router.oneshot(request(&path, true)).await.unwrap().status(),
+        StatusCode::FORBIDDEN
+    );
+}

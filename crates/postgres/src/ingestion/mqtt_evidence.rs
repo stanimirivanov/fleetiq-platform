@@ -240,3 +240,94 @@ impl std::fmt::Debug for CanroverConnection {
         f.debug_struct("CanroverConnection").finish_non_exhaustive()
     }
 }
+
+impl CanroverConnection {
+    async fn check_owner(
+        &self,
+        tx: &mut PgConnection,
+        permit: &AdapterPermit<'_>,
+    ) -> Result<(), MqttAuthorizationError> {
+        if permit.mapping() != self.mapping.as_ref() {
+            return Err(Denied);
+        }
+        PostgresCanroverCommit::lock_assignment(tx, permit.mapping(), permit.registration())
+            .await?;
+        let generation = sqlx::query_scalar!(
+            r"
+            SELECT generation
+            FROM ingestion.mqtt_subscriber_evidence
+            WHERE tenant_id = $1
+                AND device_asset_id = $2
+                AND state = 'subscribed' FOR SHARE
+            ",
+            self.writer.tenant.as_str(),
+            self.writer.device.as_str()
+        )
+        .fetch_optional(tx)
+        .await
+        .map_err(|_| Unavailable)?;
+        if generation != Some(self.writer.generation) {
+            return Err(Denied);
+        }
+        Ok(())
+    }
+
+    /// Observe one confirmed `QoS` 1 receipt after settlement. Never retry
+    /// on cancellation or failure. This does not refresh adapter evidence.
+    /// # Errors
+    /// Refuses stale ownership, inconsistent evidence or a failed write.
+    pub async fn record_receipt(
+        &self,
+        permit: AdapterPermit<'_>,
+        id: &fleetiq_telemetry::AcceptedMessageId,
+        outcome: super::BootOutcome,
+        received: fleetiq_domain::UnixTimeMillis,
+        recovery: bool,
+        latency: std::time::Duration,
+    ) -> Result<(), MqttAuthorizationError> {
+        let mut tx = self.writer.pool.begin().await.map_err(|_| Unavailable)?;
+        // Cancelling a client future can leave a statement running under
+        // the assignment locks. Bound the server before acquiring them.
+        sqlx::query!("SET LOCAL statement_timeout = '100ms'")
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| Unavailable)?;
+        self.check_owner(&mut tx, &permit).await?;
+        let disposition = match outcome {
+            super::BootOutcome::Accepted => "accepted",
+            super::BootOutcome::Quarantined => "quarantined",
+        };
+        let latency_ms = i32::try_from(latency.as_millis()).map_err(|_| Denied)?;
+        sqlx::query!(
+            r"
+            INSERT INTO ingestion.canrover_receipt_timings (
+                tenant_id,
+                device_asset_id,
+                message_id,
+                outcome,
+                received_at_ms,
+                recovery,
+                latency_ms)
+            VALUES (
+                $1,
+                $2,
+                $3,
+                $4,
+                $5,
+                $6,
+                $7)
+            ",
+            self.writer.tenant.as_str(),
+            self.writer.device.as_str(),
+            id.as_str(),
+            disposition,
+            received.get(),
+            recovery,
+            latency_ms
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| Unavailable)?;
+        tx.commit().await.map_err(|_| Unavailable)
+    }
+}

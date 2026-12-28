@@ -1,0 +1,104 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            WITH recent AS MATERIALIZED (\n                SELECT tenant_id,\n                    delivery_id,\n                    message_id,\n                    ring,\n                    boot,\n                    ring_sequence,\n                    received_at_ms,\n                    qos,\n                    topic LIKE '%/recover' AS recovery,\n                    CASE WHEN message_id IS NULL THEN\n                        'unverified'\n                    WHEN first_message_id IS NOT NULL\n                        AND reason <> 'stored' THEN\n                        'first'\n                    ELSE\n                        reason\n                    END AS disposition\n                FROM ingestion.canrover_quarantine\n                WHERE tenant_id = $1\n                    AND device_asset_id = $2\n                ORDER BY received_at_ms DESC,\n                    delivery_id DESC\n                LIMIT $3\n            )\n            SELECT q.ring,\n                q.boot,\n                q.ring_sequence,\n                q.received_at_ms AS \"received_at_ms!\",\n                q.qos AS \"qos!\",\n                q.recovery AS \"recovery!\",\n                q.disposition AS \"disposition!\",\n                o.outcome AS \"winner?\"\n            FROM recent q\n                LEFT JOIN ingestion.canrover_outcomes o USING (tenant_id, message_id)\n            ORDER BY q.received_at_ms DESC,\n                q.delivery_id DESC\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "ring",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_quarantine",
+            "name": "ring"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "boot",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_quarantine",
+            "name": "boot"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "ring_sequence",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_quarantine",
+            "name": "ring_sequence"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "received_at_ms!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_quarantine",
+            "name": "received_at_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "qos!",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_quarantine",
+            "name": "qos"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "recovery!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "disposition!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "winner?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_outcomes",
+            "name": "outcome"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      true,
+      false,
+      false,
+      null,
+      null,
+      true
+    ]
+  },
+  "hash": "ac480feb6c2118033ed58b6d2a07c775d6cc2e5d97a3adf2cfd6d650c5ee1e27"
+}

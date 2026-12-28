@@ -1,0 +1,18 @@
+type: object
+additionalProperties: false
+required: [record, received_at_ms, outcome, recovery, latency_ms]
+properties:
+  record:
+    $ref: ./CanroverRecord.yaml
+  received_at_ms:
+    type: integer
+    format: int64
+    minimum: 0
+    description: Arrival of this QoS 1 attempt, independent of first acceptance.
+  outcome: {type: string, enum: [accepted, quarantined]}
+  recovery: {type: boolean}
+  latency_ms:
+    type: integer
+    minimum: 0
+    maximum: 2147483647
+    description: Monotonic elapsed milliseconds from subscriber input to successful receipt PUBACK.

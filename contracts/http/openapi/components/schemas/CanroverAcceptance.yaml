@@ -1,0 +1,22 @@
+type: object
+additionalProperties: false
+required: [record, received_at_ms, qos, recovery, outcome, application, drop]
+properties:
+  record:
+    $ref: ./CanroverRecord.yaml
+  received_at_ms: {type: integer, format: int64, minimum: 0}
+  qos:
+    type: integer
+    enum: [0, 1]
+    description: First copy only. A QoS 0 copy cannot earn a receipt.
+  recovery: {type: boolean}
+  outcome: {type: string, const: accepted}
+  application:
+    type: [string, 'null']
+    enum: [queued, leased, expired, completed, null]
+    description: State of the application handoff. Null for telemetry batches.
+  drop:
+    description: Final device drop report only. Reissues can overlap.
+    oneOf:
+    - $ref: ./CanroverDropReport.yaml
+    - type: 'null'

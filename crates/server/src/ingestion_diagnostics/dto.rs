@@ -101,23 +101,32 @@ struct AdapterObservation {
     fresh: bool,
 }
 
+fn adapter_observation(
+    evidence: fleetiq_ingestion::MqttConnectionEvidence,
+    now: i64,
+) -> AdapterObservation {
+    use fleetiq_ingestion::MqttConnectionState;
+    AdapterObservation {
+        observer: "adapter",
+        scope: "subscriber_to_broker",
+        generation: evidence.generation().to_string(),
+        state: match evidence.state() {
+            MqttConnectionState::Connecting => "connecting",
+            MqttConnectionState::Connected => "connected",
+            MqttConnectionState::Subscribed => "subscribed",
+            MqttConnectionState::Disconnected => "disconnected",
+        },
+        observed_at_ms: evidence.observed_at_ms(),
+        expires_at_ms: evidence.expires_at_ms(),
+        fresh: evidence.is_fresh(now),
+    }
+}
+
 impl From<IngestionDiagnostics> for MqttSnapshotBody {
     fn from(snapshot: IngestionDiagnostics) -> Self {
-        use fleetiq_ingestion::MqttConnectionState;
-        let adapter = snapshot.mqtt.map(|evidence| AdapterObservation {
-            observer: "adapter",
-            scope: "subscriber_to_broker",
-            generation: evidence.generation().to_string(),
-            state: match evidence.state() {
-                MqttConnectionState::Connecting => "connecting",
-                MqttConnectionState::Connected => "connected",
-                MqttConnectionState::Subscribed => "subscribed",
-                MqttConnectionState::Disconnected => "disconnected",
-            },
-            observed_at_ms: evidence.observed_at_ms(),
-            expires_at_ms: evidence.expires_at_ms(),
-            fresh: evidence.is_fresh(snapshot.observed_at_ms),
-        });
+        let adapter = snapshot
+            .mqtt
+            .map(|evidence| adapter_observation(evidence, snapshot.observed_at_ms));
         let mqtt_message_ids = snapshot
             .frames
             .iter()
@@ -131,3 +140,6 @@ impl From<IngestionDiagnostics> for MqttSnapshotBody {
         }
     }
 }
+
+mod canrover;
+pub(super) use canrover::CanroverBody;

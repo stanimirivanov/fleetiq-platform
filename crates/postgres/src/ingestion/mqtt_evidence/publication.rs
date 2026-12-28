@@ -1,7 +1,4 @@
-use super::{
-    AdapterPermit, CanroverConnection, Denied, MqttAuthorizationError, Unavailable,
-    adapter_transaction,
-};
+use super::{AdapterPermit, CanroverConnection, Denied, MqttAuthorizationError, Unavailable};
 use fleetiq_ingestion::mqtt::canrover::Norm;
 use serde_json::Value;
 use sqlx::{Postgres, Transaction};
@@ -29,27 +26,8 @@ impl CanroverConnection {
         &self,
         permit: &AdapterPermit<'_>,
     ) -> Result<Transaction<'static, Postgres>, MqttAuthorizationError> {
-        if permit.mapping() != self.mapping.as_ref() {
-            return Err(Denied);
-        }
-        let mut tx = adapter_transaction(&self.writer.pool, permit).await?;
-        let generation = sqlx::query_scalar!(
-            r"
-            SELECT generation
-            FROM ingestion.mqtt_subscriber_evidence
-            WHERE tenant_id = $1
-                AND device_asset_id = $2
-                AND state = 'subscribed' FOR SHARE
-            ",
-            self.writer.tenant.as_str(),
-            self.writer.device.as_str()
-        )
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(|_| Unavailable)?;
-        if generation != Some(self.writer.generation) {
-            return Err(Denied);
-        }
+        let mut tx = self.writer.pool.begin().await.map_err(|_| Unavailable)?;
+        self.check_owner(&mut tx, permit).await?;
         Ok(tx)
     }
 

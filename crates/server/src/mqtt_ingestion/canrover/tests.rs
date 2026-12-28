@@ -1041,4 +1041,5 @@ mod sequences;
 
 mod timing;
 
+mod diagnostics;
 mod telemetry;

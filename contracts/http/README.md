@@ -347,6 +347,13 @@ It nests the original closed snapshot unchanged and adds subscriber evidence
 and sampled MQTT receipt identities. Existing clients can keep the baseline.39
 pin. See [MQTT adapter evidence](../../docs/operations/ingestion-diagnostics.md#mqtt-adapter-evidence).
 
+Baseline.42 adds `getDeviceCanroverDiagnostics` at the opt-in `/canrover`
+child path under current `protocol.manage`. The base and `/mqtt` responses
+remain unchanged. Existing clients can keep their pins. Before consuming
+the new resource, pin the merged bundle, regenerate transport types, and
+check absent stages, truncation, and expiry against the
+[operator procedure](../../docs/operations/ingestion-diagnostics.md#inspect-canrover-recovery).
+
 ## Property history baseline
 
 Baseline.16 adds protected asset/property-version history windows and exact

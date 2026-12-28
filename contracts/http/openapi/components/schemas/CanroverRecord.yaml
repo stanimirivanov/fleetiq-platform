@@ -1,0 +1,8 @@
+type: object
+description: Original position within the selected device assignment. Retries preserve all three fields.
+additionalProperties: false
+required: [ring, boot, sequence]
+properties:
+  ring: {type: string, enum: [e, t]}
+  boot: {type: integer, minimum: 1, maximum: 4294967295}
+  sequence: {type: integer, minimum: 0, maximum: 4294967295}

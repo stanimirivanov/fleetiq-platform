@@ -62,6 +62,7 @@ pub use live_session::{
     LiveRoutingRepository, LiveSession, LiveSessionError, LiveStep,
 };
 
+pub mod canrover_diagnostics;
 mod diagnostics;
 pub use diagnostics::{
     DIAGNOSTIC_FRAME_LIMIT, DIAGNOSTIC_OUTPUT_LIMIT, DIAGNOSTIC_SOURCE_LIMIT, DiagnosticFrame,

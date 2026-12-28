@@ -1,0 +1,110 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            WITH head AS MATERIALIZED (\n                SELECT tenant_id,\n                    device_asset_id,\n                    message_id,\n                    evidence_id,\n                    ring,\n                    correction_rev,\n                    ordinal,\n                    message_count,\n                    enqueued_at\n                FROM ingestion.canrover_publications\n                WHERE tenant_id = $1\n                    AND device_asset_id = $2\n                    AND ordinal < message_count\n                ORDER BY publication_id\n                LIMIT 1\n            )\n            SELECT p.ordinal AS \"acknowledged!\",\n                p.message_count AS \"total!\",\n                p.ring AS loss_ring,\n                e.ring AS \"ring?\",\n                e.boot AS \"boot?\",\n                e.ring_sequence AS \"sequence?\",\n                CASE WHEN e.requires_work IS NULL THEN\n                    coalesce(p.correction_rev, 1)\n                END AS revision,\n                coalesce(m.received_at_ms, s.received_at_ms) AS \"received!\",\n                CASE WHEN p.enqueued_at BETWEEN 'epoch' AND transaction_timestamp() THEN\n                    floor(extract(epoch FROM transaction_timestamp() - p.enqueued_at) * 1000)::bigint\n                END AS age_ms\n            FROM head p\n                LEFT JOIN ingestion.canrover_events e USING (tenant_id, device_asset_id, message_id)\n                LEFT JOIN ingestion.accepted_messages m USING (tenant_id, device_asset_id, message_id)\n                LEFT JOIN ingestion.canrover_snapshots s USING (tenant_id, device_asset_id, evidence_id)\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "acknowledged!",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_publications",
+            "name": "ordinal"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "total!",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_publications",
+            "name": "message_count"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "loss_ring",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_publications",
+            "name": "ring"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "ring?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_events",
+            "name": "ring"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "boot?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_events",
+            "name": "boot"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "sequence?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_events",
+            "name": "ring_sequence"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "revision",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "received!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "age_ms",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "dd3d23a349a88c318827bdc57e2cca053ddfa4d05795eeb02d8c09b357deaacf"
+}

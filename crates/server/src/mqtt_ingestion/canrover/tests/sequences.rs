@@ -797,3 +797,57 @@ async fn delayed_reset_pages_prior_decisions_before_expanding_their_intervals(po
         assert_eq!(losses(&pool).await, expected);
     }
 }
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn canrover_diagnostics_distinguish_open_and_confirmed_drops_from_loss(pool: PgPool) {
+    use serde_json::json;
+    let (mapping, policy) = provision(&pool).await;
+    let app = diagnostics::operator(&pool).await;
+    let mut host = Commissioning::new("lab".into(), vec![]).unwrap();
+    let mut live = application_connection(&pool, &mut host, &mapping, &policy).await;
+    let open = b"\x84\x0c\x0d\x03\x05";
+    let grown = b"\x84\x0c\x0d\x03\x07";
+    for (up, t) in [(1, EMPTY), (2, &b"\x82\x02\x0d"[..]), (3, open)] {
+        live.commit(status(&report(412, up, EMPTY, t)))
+            .await
+            .unwrap();
+    }
+    live.commit(delivery(DROP, 100)).await.unwrap();
+    let before = diagnostics::read(&app, "tenant-a").await;
+    assert_eq!(
+        before["records"]["items"][0]["drop"],
+        json!({
+            "ring":"t","first":7,"last":9,"records":2,"stuck":1
+        })
+    );
+    assert_eq!(before["checks"]["items"][1]["open_drop"], json!([3, 5]));
+    assert_eq!(before["checks"]["items"][1]["lost"], json!([]));
+    assert_eq!(before.get("outbox_head"), Some(&serde_json::Value::Null));
+    live.commit(status(&report(412, 4, EMPTY, grown)))
+        .await
+        .unwrap();
+    let after = diagnostics::read(&app, "tenant-a").await;
+    let check = &after["checks"]["items"][1];
+    assert_eq!(check["ring"], "t");
+    assert_eq!(check["boot"], 412);
+    assert_eq!(check["oldest"], 12);
+    assert_eq!(check["checked_until"], 12);
+    assert_eq!(check["lost"], json!([[2, 2], [10, 11]]));
+    assert_eq!(check["open_drop"], json!([3, 7]));
+    let head = &after["outbox_head"];
+    assert_eq!(head["loss_ring"], "t");
+    assert_eq!(head["received_at_ms"], 200);
+    assert!(head["age_ms"].is_u64());
+    assert_eq!(head["acknowledged"], 0);
+    assert_eq!(head["total"], 1);
+    assert_eq!(after["status"]["within_heartbeat_window"], false);
+    for up in 5..=10 {
+        live.commit(status(&report(412, up, EMPTY, grown)))
+            .await
+            .unwrap();
+    }
+    let limited = diagnostics::read(&app, "tenant-a").await;
+    assert_eq!(limited["checks"]["truncated"], true);
+    assert_eq!(limited["checks"]["items"].as_array().unwrap().len(), 8);
+    assert_eq!(limited["outbox_head"]["loss_ring"], "t");
+}

@@ -1,0 +1,21 @@
+type: object
+additionalProperties: false
+required: [received_at_ms, advanced, queue_stuck_since_ms, expires_at_ms, within_heartbeat_window]
+properties:
+  received_at_ms: {type: integer, format: int64, minimum: 0}
+  advanced:
+    type: boolean
+    description: Progress after the first snapshot on the connection.
+  queue_stuck_since_ms:
+    type: [integer, 'null']
+    format: int64
+    minimum: 0
+    description: Host arrival that raised the outstanding queue.stuck alert. Persists through Wills and expiry.
+  expires_at_ms:
+    type: [integer, 'null']
+    format: int64
+    minimum: 0
+    description: Exclusive host arrival age limit, null on overflow.
+  within_heartbeat_window:
+    type: boolean
+    description: Host arrival within two heartbeat periods. No current device state or liveness inference.
