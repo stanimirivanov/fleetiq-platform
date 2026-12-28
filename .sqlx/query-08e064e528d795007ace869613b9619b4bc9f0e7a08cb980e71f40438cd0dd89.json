@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO ingestion.canrover_receipt_timings (\n                tenant_id,\n                device_asset_id,\n                message_id,\n                outcome,\n                received_at_ms,\n                recovery,\n                latency_ms)\n            VALUES (\n                $1,\n                $2,\n                $3,\n                $4,\n                $5,\n                $6,\n                $7)\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Int8",
+        "Bool",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "08e064e528d795007ace869613b9619b4bc9f0e7a08cb980e71f40438cd0dd89"
+}

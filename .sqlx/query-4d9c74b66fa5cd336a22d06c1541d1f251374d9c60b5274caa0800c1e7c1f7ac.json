@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "LOCK TABLE ingestion.canrover_receipt_timings IN ACCESS EXCLUSIVE MODE",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "4d9c74b66fa5cd336a22d06c1541d1f251374d9c60b5274caa0800c1e7c1f7ac"
+}

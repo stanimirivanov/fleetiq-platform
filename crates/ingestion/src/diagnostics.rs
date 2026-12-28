@@ -167,7 +167,7 @@ pub trait IngestionDiagnosticsRepository: Send + Sync {
 }
 /// Authorized operator use case; authorization evidence supplies the tenant.
 pub struct IngestionDiagnosticsService<R> {
-    repository: R,
+    pub(crate) repository: R,
 }
 
 impl<R> fmt::Debug for IngestionDiagnosticsService<R> {

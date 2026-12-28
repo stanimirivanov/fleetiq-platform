@@ -1,4 +1,5 @@
 //! Read-only, repeatable bounded diagnostic projections; never selects opaque bytes.
+mod canrover;
 use crate::error::{PostgresRepositoryError, classify_database_error};
 use fleetiq_domain::{AssetId, TenantId};
 use fleetiq_ingestion::{
@@ -17,21 +18,13 @@ impl PostgresIngestionDiagnostics {
     pub fn new(pool: PgPool) -> Self {
         Self { pool }
     }
-}
-impl IngestionDiagnosticsRepository for PostgresIngestionDiagnostics {
-    type Error = PostgresRepositoryError;
-    #[expect(
-        clippy::too_many_lines,
-        reason = "Keep the statements and Rust steps of the database operation together."
-    )]
-    async fn snapshot(
+
+    async fn device_snapshot(
         &self,
         tenant: &TenantId,
         device: &AssetId,
-    ) -> Result<Option<IngestionDiagnostics>, Self::Error> {
-        // One snapshot keeps receipt selection, completion and source coverage
-        // consistent while ingestion commits concurrently. Fixed-size queries
-        // avoid N+1 lookups and never read payload, state or measurement values.
+    ) -> Result<Option<(sqlx::Transaction<'static, sqlx::Postgres>, i64)>, PostgresRepositoryError>
+    {
         let mut tx = self.pool.begin().await.map_err(classify_database_error)?;
         sqlx::query!("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
             .execute(&mut *tx)
@@ -60,6 +53,23 @@ impl IngestionDiagnosticsRepository for PostgresIngestionDiagnostics {
             tx.commit().await.map_err(classify_database_error)?;
             return Ok(None);
         }
+        Ok(Some((tx, scope.now)))
+    }
+}
+impl IngestionDiagnosticsRepository for PostgresIngestionDiagnostics {
+    type Error = PostgresRepositoryError;
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Keep the statements and Rust steps of the database operation together."
+    )]
+    async fn snapshot(
+        &self,
+        tenant: &TenantId,
+        device: &AssetId,
+    ) -> Result<Option<IngestionDiagnostics>, Self::Error> {
+        let Some((mut tx, now)) = self.device_snapshot(tenant, device).await? else {
+            return Ok(None);
+        };
         let mqtt = super::mqtt_evidence::read(&mut tx, tenant, device).await?;
         // LIMIT precedes exact-key joins. The extra receipt is only a coverage
         // sentinel and is never used for source discovery or returned to callers.
@@ -163,7 +173,7 @@ impl IngestionDiagnosticsRepository for PostgresIngestionDiagnostics {
         tx.commit().await.map_err(classify_database_error)?;
         Ok(Some(IngestionDiagnostics {
             mqtt,
-            observed_at_ms: scope.now,
+            observed_at_ms: now,
             frames_truncated,
             observations_truncated,
             sources_truncated,
@@ -175,7 +185,7 @@ impl IngestionDiagnosticsRepository for PostgresIngestionDiagnostics {
                         r.observation_count.is_some(),
                         r.status.as_deref(),
                         r.lease_until_ms,
-                        scope.now,
+                        now,
                     ),
                     message_id: r.message_id,
                     package_id: r.protocol_package_id,

@@ -1,0 +1,5 @@
+type: array
+description: Inclusive first and last sequence, in order.
+minItems: 2
+maxItems: 2
+items: {type: integer, minimum: 0, maximum: 4294967295}

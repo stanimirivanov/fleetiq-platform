@@ -1,0 +1,145 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            WITH recent AS MATERIALIZED (\n                SELECT tenant_id,\n                    device_asset_id,\n                    evidence_id,\n                    ring,\n                    boot,\n                    epoch_boot,\n                    oldest,\n                    next_sequence,\n                    checked_until,\n                    drop_from,\n                    drop_to,\n                    lost\n                FROM ingestion.canrover_sequence_checks\n                WHERE tenant_id = $1\n                    AND device_asset_id = $2\n                ORDER BY evidence_id DESC,\n                    ring\n                LIMIT $3\n            )\n            SELECT s.received_at_ms,\n                c.ring AS \"ring!\",\n                c.boot AS \"boot!\",\n                c.epoch_boot AS \"epoch_boot!\",\n                c.oldest AS \"oldest!\",\n                c.next_sequence AS \"next_sequence!\",\n                c.checked_until AS \"checked_until!\",\n                c.drop_from,\n                c.drop_to,\n                p.event_ms AS \"loss_event_ms?\",\n                to_jsonb (ARRAY (\n                        SELECT ARRAY[lower(span), upper(span) - 1] FROM unnest(c.lost) AS span LIMIT 65)) AS \"lost!: sqlx::types::Json<Vec<[u32; 2]>>\"\n            FROM recent c\n                JOIN ingestion.canrover_snapshots s USING (tenant_id, device_asset_id, evidence_id)\n                LEFT JOIN ingestion.canrover_publications p USING (tenant_id, device_asset_id, evidence_id, ring)\n            ORDER BY c.evidence_id DESC,\n                c.ring\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "received_at_ms",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_snapshots",
+            "name": "received_at_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "ring!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_sequence_checks",
+            "name": "ring"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "boot!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_sequence_checks",
+            "name": "boot"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "epoch_boot!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_sequence_checks",
+            "name": "epoch_boot"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "oldest!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_sequence_checks",
+            "name": "oldest"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "next_sequence!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_sequence_checks",
+            "name": "next_sequence"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "checked_until!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_sequence_checks",
+            "name": "checked_until"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "drop_from",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_sequence_checks",
+            "name": "drop_from"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "drop_to",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_sequence_checks",
+            "name": "drop_to"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "loss_event_ms?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_publications",
+            "name": "event_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "lost!: sqlx::types::Json<Vec<[u32; 2]>>",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      null
+    ]
+  },
+  "hash": "f041f02ce406dddbbf2418ff88c4405fcd0b21c445f90aca2de6f238f52cacd2"
+}

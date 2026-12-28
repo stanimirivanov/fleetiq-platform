@@ -1,0 +1,27 @@
+get:
+  operationId: getDeviceCanroverDiagnostics
+  summary: Inspect bounded CANRover receipt, quarantine and recovery progress
+  description: >-
+    Requires current tenant protocol.manage and an exact registered communication device.
+    One database snapshot returns independent samples of at most eight entries each.
+    A receipt observation means the broker acknowledged the application receipt.
+    No device delivery, liveness or telemetry freshness follows. All responses are no-store.
+  security:
+  - bearerAuth: []
+  - cookieAuth: []
+  parameters:
+  - $ref: ../../components/parameters/protocol-tenant-id.yaml
+  - $ref: ../../components/parameters/exact-asset-id.yaml
+  responses:
+    '200':
+      $ref: ../../components/responses/CanroverDiagnosticsSucceeded.yaml
+    '400':
+      $ref: ../../components/responses/InvalidRequest.yaml
+    '401':
+      $ref: ../../components/responses/Unauthenticated.yaml
+    '403':
+      $ref: ../../components/responses/ProtocolPackageForbidden.yaml
+    '404':
+      $ref: ../../components/responses/NotFound.yaml
+    '500':
+      $ref: ../../components/responses/InternalError.yaml

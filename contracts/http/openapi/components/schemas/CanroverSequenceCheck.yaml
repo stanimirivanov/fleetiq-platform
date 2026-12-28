@@ -1,0 +1,31 @@
+type: object
+additionalProperties: false
+required: [received_at_ms, ring, boot, epoch_boot, oldest, next, checked_until, open_drop, lost, loss_event_ms]
+properties:
+  received_at_ms: {type: integer, format: int64, minimum: 0}
+  ring: {type: string, enum: [e, t]}
+  boot: {type: integer, minimum: 1, maximum: 4294967295}
+  epoch_boot: {type: integer, minimum: 0, maximum: 4294967295}
+  oldest: {type: integer, minimum: 0, maximum: 4294967295}
+  next: {type: integer, minimum: 0, maximum: 4294967295}
+  checked_until:
+    type: integer
+    minimum: 0
+    maximum: 4294967295
+    description: Exclusive settled frontier for this decision.
+  open_drop:
+    oneOf:
+    - $ref: ./CanroverRange.yaml
+    - type: 'null'
+  lost:
+    type: array
+    description: Disjoint unexpected gaps confirmed by this decision only.
+    maxItems: 64
+    items:
+      $ref: ./CanroverRange.yaml
+  loss_event_ms:
+    type: [integer, 'null']
+    format: int64
+    minimum: 1577836800000
+    maximum: 4102444800000
+    description: Stable data.lost event clock in Unix milliseconds, unique for this device and ring. Null without confirmed loss.

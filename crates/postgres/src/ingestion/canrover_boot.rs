@@ -4,6 +4,7 @@ use super::{
     CanroverContext, CanroverPlan, CanroverTurn, DamagedEvent, PermanentFailure,
     PostgresCanroverCommit, canrover_quarantine::Reason,
 };
+use crate::error::{PostgresRepositoryError, corrupt};
 use fleetiq_domain::UnixTimeMillis;
 use fleetiq_ingestion::mqtt::{
     MqttAuthorizationError::{self, Denied, Unavailable},
@@ -71,6 +72,26 @@ pub enum BootOutcome {
     Quarantined,
 }
 
+impl BootOutcome {
+    pub(super) const fn persisted_name(self) -> &'static str {
+        match self {
+            Self::Accepted => "accepted",
+            Self::Quarantined => "quarantined",
+        }
+    }
+
+    pub(super) fn from_persisted(
+        name: &str,
+        field: &'static str,
+    ) -> Result<Self, PostgresRepositoryError> {
+        match name {
+            "accepted" => Ok(Self::Accepted),
+            "quarantined" => Ok(Self::Quarantined),
+            _ => Err(corrupt(field, "invalid terminal outcome")),
+        }
+    }
+}
+
 /// Complete first result to verify against immutable evidence.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RecordDisposition {
@@ -124,7 +145,7 @@ impl RecordDisposition {
             | Self::Accepted
             | Self::AcceptedAlarm
             | Self::Reset(_)
-            | Self::Dropped { .. } => "accepted",
+            | Self::Dropped { .. } => BootOutcome::Accepted.persisted_name(),
         }
     }
 
@@ -408,10 +429,7 @@ impl BootPublication<'_> {
         tenant: &str,
         outcome: BootOutcome,
     ) -> Result<bool, MqttAuthorizationError> {
-        let outcome = match outcome {
-            BootOutcome::Accepted => "accepted",
-            BootOutcome::Quarantined => "quarantined",
-        };
+        let outcome = outcome.persisted_name();
         Ok(sqlx::query!(
             r"
             INSERT INTO ingestion.canrover_outcomes (
@@ -647,5 +665,42 @@ fn check_topic(topic: &str, ring: Ring) -> Result<(), MqttAuthorizationError> {
             Ok(())
         }
         _ => Err(Denied),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::BootOutcome;
+    use crate::error::PostgresRepositoryError;
+
+    #[test]
+    fn canrover_outcome_names_are_exact_and_round_trip() {
+        for (outcome, name) in [
+            (BootOutcome::Accepted, "accepted"),
+            (BootOutcome::Quarantined, "quarantined"),
+        ] {
+            assert_eq!(outcome.persisted_name(), name);
+            assert_eq!(
+                BootOutcome::from_persisted(name, "ingestion.canrover_outcomes.outcome").unwrap(),
+                outcome,
+            );
+        }
+    }
+
+    #[test]
+    fn invalid_canrover_outcome_preserves_the_field_without_echoing_data() {
+        for field in [
+            "ingestion.canrover_outcomes.outcome",
+            "ingestion.canrover_receipt_timings.outcome",
+        ] {
+            for invalid in ["ACCEPTED", "quarantined ", "future"] {
+                let error = BootOutcome::from_persisted(invalid, field).unwrap_err();
+                assert!(matches!(
+                    error,
+                    PostgresRepositoryError::CorruptData { field: actual, ref message }
+                        if actual == field && !message.contains(invalid)
+                ));
+            }
+        }
     }
 }

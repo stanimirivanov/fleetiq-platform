@@ -1,0 +1,65 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT received_at_ms,\n                advanced,\n                stuck_since_ms,\n                heartbeat_seconds AS \"heartbeat!\"\n            FROM ingestion.canrover_snapshots\n            WHERE tenant_id = $1\n                AND device_asset_id = $2\n                AND heartbeat_seconds IS NOT NULL\n            ORDER BY evidence_id DESC\n            LIMIT 1\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "received_at_ms",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_snapshots",
+            "name": "received_at_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "advanced",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_snapshots",
+            "name": "advanced"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "stuck_since_ms",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_snapshots",
+            "name": "stuck_since_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "heartbeat!",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_snapshots",
+            "name": "heartbeat_seconds"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "1bab26d7003b6c3d33fbc53bf0db677dc551ce68b29317a1f94d29e819b59df1"
+}

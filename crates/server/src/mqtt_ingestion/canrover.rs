@@ -24,8 +24,8 @@ use fleetiq_mqtt::{
     canrover::{Config, Delivery, Effect, Handler, Publisher, Subscriber},
 };
 use fleetiq_postgres::{
-    CanroverConnection, PostgresCanroverCommit, PostgresIngestionDiagnostics,
-    PostgresProtocolRoutingRepository,
+    CanroverConnection, CanroverReceiptAttempt as ReceiptAttempt, PostgresCanroverCommit,
+    PostgresIngestionDiagnostics, PostgresProtocolRoutingRepository,
 };
 use fleetiq_protocol_sdk::live_wire::{ClassifiedRequest, LiveDisposition, LiveRequest};
 use sqlx::{
@@ -270,24 +270,22 @@ impl<'a> CanroverSubscriber<'a> {
             .await;
         self.host.disconnect();
         self.adapter = Some(attempt.map_err(authorization)?);
-        let result = self
-            .transport
-            .serve(Connection {
-                host: &mut self.host,
-                pool: self.pool.clone(),
-                routing,
-                mapping: self.mapping,
-                subscriber: self.subscriber,
-                policy,
-                max_payload: self.max_payload,
-                execution: &self.execution,
-                session: None,
-                adapter: self.adapter.clone(),
-                records,
-                stage_snapshot,
-                seen: state::Seen::default(),
-            })
-            .await;
+        let result = Box::pin(self.transport.serve(Connection {
+            host: &mut self.host,
+            pool: self.pool.clone(),
+            routing,
+            mapping: self.mapping,
+            subscriber: self.subscriber,
+            policy,
+            max_payload: self.max_payload,
+            execution: &self.execution,
+            session: None,
+            adapter: self.adapter.clone(),
+            records,
+            stage_snapshot,
+            seen: state::Seen::default(),
+        }))
+        .await;
         self.disconnected().await;
         result
     }
@@ -377,11 +375,31 @@ impl<E, S> Drop for Connection<'_, E, S> {
     }
 }
 
+struct Confirmation {
+    proof: Committed,
+    timing: Option<ReceiptAttempt>,
+}
+
+impl Confirmation {
+    fn unmeasured(proof: Committed) -> Self {
+        Self {
+            proof,
+            timing: None,
+        }
+    }
+}
+
+impl fmt::Debug for Confirmation {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Confirmation").finish_non_exhaustive()
+    }
+}
+
 impl<E: BootTurn, S> Handler for Connection<'_, E, S>
 where
     S: AsyncFnMut(&mut PgConnection, Delivery<'_>) -> Result<(), Failure>,
 {
-    type Confirmation = Committed;
+    type Confirmation = Confirmation;
 
     async fn subscribed(&mut self, _resumed: bool) -> Result<(), Failure> {
         self.session = Some(
@@ -427,7 +445,7 @@ where
     async fn commit(
         &mut self,
         input: Delivery<'_>,
-    ) -> Result<(Committed, Option<Vec<u8>>), Failure> {
+    ) -> Result<(Confirmation, Option<Vec<u8>>), Failure> {
         let queued = input.topic.ends_with("/evt")
             || input.topic.ends_with("/recover")
             || (!matches!(self.records, Records::Boot)
@@ -458,7 +476,8 @@ where
         // and status topics. They never enter the event journal.
         if input.retained {
             let Some(stage) = &mut self.stage_snapshot else {
-                return self.commit_snapshot(candidate, input).await;
+                let (proof, receipt) = self.commit_snapshot(candidate, input).await?;
+                return Ok((Confirmation::unmeasured(proof), receipt));
             };
             let mut tx = self.pool.begin().await.map_err(|_| Unavailable)?;
             stage(&mut tx, input).await?;
@@ -467,14 +486,23 @@ where
                 .commit(candidate, None, PostgresCanroverCommit::new(tx))
                 .await
                 .map_err(authorization)?;
-            return Ok((proof, None));
+            return Ok((Confirmation::unmeasured(proof), None));
         }
         self.commit_event(candidate, input).await
     }
 
+    async fn receipt_observed(&self, confirmation: &Confirmation, latency: Duration) {
+        if let (Some(adapter), Some(session), Some(attempt)) =
+            (&self.adapter, &self.session, &confirmation.timing)
+            && let Ok(permit) = self.host.adapter_permit(session)
+        {
+            observe(adapter.record_receipt(permit, attempt, latency)).await;
+        }
+    }
+
     async fn authorize(
         &mut self,
-        proof: &Committed,
+        confirmation: &Confirmation,
         effect: Effect<'_>,
     ) -> Result<impl Sized + '_, Failure> {
         let (action, topic) = match effect {
@@ -483,7 +511,7 @@ where
         };
         let permit = self
             .host
-            .authorize(&self.routing, proof, action)
+            .authorize(&self.routing, &confirmation.proof, action)
             .await
             .map_err(authorization)?;
         if permit.topic() != topic {

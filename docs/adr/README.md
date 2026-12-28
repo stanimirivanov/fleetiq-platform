@@ -199,3 +199,4 @@ introducing a new record.
 | [0183](0183-deliver-canrover-normaliser-messages.md) | Deliver CANRover normaliser messages | Proposed |
 | [0184](0184-correct-canrover-decoded-revisions.md) | Correct CANRover decoded revisions | Proposed |
 | [0185](0185-attribute-canrover-observations.md) | Attribute CANRover observations | Proposed |
+| [0186](0186-inspect-canrover-recovery.md) | Inspect CANRover recovery | Proposed |

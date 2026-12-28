@@ -1,7 +1,7 @@
 //! Only the live delivery owns its admission, commit and receipt decision.
 use super::{
-    BootTurn, Committed, Connection, Delivery, Failure, Records, Rejected, authorization,
-    normaliser::Accepted,
+    BootTurn, Confirmation, Connection, Delivery, Failure, ReceiptAttempt, Records, Rejected,
+    authorization, normaliser::Accepted,
 };
 use fleetiq_canrover::{
     ApplicationRecord, BootEvidence, BootProfile, BootRecord, Damage as WireDamage, EventContent,
@@ -135,7 +135,7 @@ impl<E: BootTurn, S> Connection<'_, E, S> {
         &mut self,
         candidate: Candidate,
         input: Delivery<'_>,
-    ) -> Result<(Committed, Option<Vec<u8>>), Failure> {
+    ) -> Result<(Confirmation, Option<Vec<u8>>), Failure> {
         let received = super::received(&input)?;
         let profile = super::profile(self.mapping, self.max_payload);
         let evidence = self
@@ -203,7 +203,7 @@ impl<E: BootTurn, S> Connection<'_, E, S> {
                     .commit(candidate.without_receipt(), None, tx)
                     .await
                     .map_err(authorization)?;
-                return Ok((proof, None));
+                return Ok((Confirmation::unmeasured(proof), None));
             }
             BootEvidence::Identified(record) => record,
         };
@@ -252,7 +252,7 @@ impl<E: BootTurn, S> Connection<'_, E, S> {
         profile: &BootProfile<'_>,
         event: &BootRecord<'_>,
         accepted: Option<(Accepted<'_>, Option<serde_json::Value>)>,
-    ) -> Result<(Committed, Option<Vec<u8>>), Failure> {
+    ) -> Result<(Confirmation, Option<Vec<u8>>), Failure> {
         let route = &self.mapping.route.route;
         let key = event.identity();
         let ring = original_ring(key.queue_ring());
@@ -329,19 +329,25 @@ impl<E: BootTurn, S> Connection<'_, E, S> {
             )
             .await
             .map_err(authorization)?;
-        let committed = self
+        let proof = self
             .host
             .commit(candidate, Some(key.device_id()), tx)
             .await
             .map_err(authorization)?;
         if input.qos == 0 {
-            return Ok((committed, None));
+            return Ok((Confirmation::unmeasured(proof), None));
         }
         let receipt = match outcome {
             BootOutcome::Accepted => accepted.ok_or(Rejected)?.0.receipt(),
             BootOutcome::Quarantined => event.quarantined_receipt(),
         };
-        Ok((committed, Some(receipt)))
+        let timing = Some(ReceiptAttempt {
+            id,
+            outcome,
+            received,
+            recovery: input.topic.ends_with("/recover"),
+        });
+        Ok((Confirmation { proof, timing }, Some(receipt)))
     }
 }
 

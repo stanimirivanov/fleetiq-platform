@@ -106,6 +106,14 @@ const OPERATIONS: &[PublishedOperation] = &[
         snapshot: false,
     },
     PublishedOperation {
+        path: "/api/v1/tenants/{tenant_id}/assets/{asset_id}/ingestion-diagnostics/canrover",
+        id: "getDeviceCanroverDiagnostics",
+        post_id: None,
+        protected: true,
+        can_be_missing: true,
+        snapshot: false,
+    },
+    PublishedOperation {
         path: "/api/v1/me/tenants",
         id: "listOperatorTenants",
         post_id: None,
@@ -650,6 +658,23 @@ fn published_operations_have_stable_security_and_request_contracts() -> Result<(
         contract["components"]["securitySchemes"]["bearerAuth"]["scheme"],
         "bearer"
     );
+    Ok(())
+}
+
+#[test]
+fn canrover_loss_example_links_the_pending_head_to_a_check() -> Result<(), Box<dyn Error>> {
+    let contract = contract()?;
+    let sample = &contract["components"]["schemas"]["CanroverDiagnostics"]["examples"][0];
+    assert!(validate_component_example(
+        &contract,
+        "CanroverDiagnostics",
+        sample
+    )?);
+    let check = &sample["checks"]["items"][1];
+    let head = &sample["outbox_head"];
+    assert!(head["loss_event_ms"].is_i64());
+    assert_eq!(head["loss_ring"], check["ring"]);
+    assert_eq!(head["loss_event_ms"], check["loss_event_ms"]);
     Ok(())
 }
 

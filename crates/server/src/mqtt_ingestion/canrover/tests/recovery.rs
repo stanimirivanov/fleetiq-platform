@@ -673,3 +673,34 @@ async fn upgrade_preserves_a_quarantined_event_as_the_recovery_winner(pool: PgPo
     );
     assert_eq!(counts(&pool).await, (0, 0, 0, 0));
 }
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn canrover_diagnostics_keep_stored_recovery_separate_from_acceptance(pool: PgPool) {
+    let (mapping, policy) = provision(&pool).await;
+    let app = diagnostics::operator(&pool).await;
+    let (wire, _, expected) = stored_vector();
+    let mut host = Commissioning::new("lab".into(), vec![]).unwrap();
+    let mut live = with_worker(
+        &pool,
+        &mut host,
+        &mapping,
+        &policy,
+        reject_snapshot,
+        &GuestRejection(1),
+    );
+    live.subscribed(false).await.unwrap();
+    for at in [20, 200] {
+        let (_, receipt) = live.commit(recovery(&wire, at)).await.unwrap();
+        assert_eq!(receipt.unwrap(), expected);
+    }
+    let observed = diagnostics::read(&app, "tenant-a").await;
+    let rejected = &observed["quarantines"]["items"];
+    assert_eq!(rejected[1]["disposition"], "stored");
+    assert_eq!(rejected[0]["disposition"], "repeat");
+    assert_eq!(rejected[0]["recovery"], true);
+    assert_eq!(rejected[1]["recovery"], true);
+    assert_eq!(rejected[0]["winner"], "quarantined");
+    assert_eq!(rejected[0]["record"], rejected[1]["record"]);
+    assert_eq!(observed["records"]["items"], serde_json::json!([]));
+    assert_eq!(observed["receipts"]["items"], serde_json::json!([]));
+}

@@ -1,0 +1,74 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT ring,\n            boot,\n            ring_sequence,\n            latency_ms,\n            outcome\n        FROM ingestion.canrover_receipt_timings\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "ring",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_receipt_timings",
+            "name": "ring"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "boot",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_receipt_timings",
+            "name": "boot"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "ring_sequence",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_receipt_timings",
+            "name": "ring_sequence"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "latency_ms",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_receipt_timings",
+            "name": "latency_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "outcome",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ingestion.canrover_receipt_timings",
+            "name": "outcome"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "88d184f53d7f1a9471163aa6564d3ff846d721aa52d4ee7f0e901d2835c9d12a"
+}

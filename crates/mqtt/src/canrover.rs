@@ -90,6 +90,10 @@ pub trait Handler {
     /// and cancelled immediately by a delivery or disconnect.
     async fn refresh(&self) {}
 
+    /// Elapsed subscriber time through a successful application receipt PUBACK.
+    /// Best effort after manual settlement. Cancelled by the next exchange.
+    async fn receipt_observed(&self, _proof: &Self::Confirmation, _latency: std::time::Duration) {}
+
     /// Attempt one committed output under fresh authority. Return `true`
     /// only after a matching successful PUBACK and durable progress.
     /// Return `false` when idle or if the broker replies with

@@ -243,8 +243,13 @@ async fn abandoned_lease_is_reclaimed_and_fences_the_old_worker(pool: PgPool) {
     .execute(&pool)
     .await
     .unwrap();
+    let app = diagnostics::operator(&pool).await;
     let first = claim(&pool).await;
+    let expired = diagnostics::read(&app, "tenant-a").await;
+    assert_eq!(expired["records"]["items"][0]["application"], "expired");
     let next = claim(&pool).await;
+    let reclaimed = diagnostics::read(&app, "tenant-a").await;
+    assert_eq!(reclaimed["records"]["items"][0]["application"], "leased");
     assert!(!consumer(&pool, "tenant-a").consume_one().await.unwrap());
     assert_eq!(complete(&first).await.unwrap_err(), Rejected);
     assert_eq!(result_count(&pool).await, 0);

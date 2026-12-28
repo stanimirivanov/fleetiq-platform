@@ -56,6 +56,17 @@ async fn restart_resends_only_the_unconfirmed_head_under_the_new_generation(pool
             .adapter_permit(live.session.as_ref().unwrap())
             .unwrap()
     };
+    let app = super::super::diagnostics::operator(&pool).await;
+    let read = async || super::super::diagnostics::read(&app, "tenant-a").await;
+    let before = read().await;
+    assert_eq!(before["outbox_head"]["record"]["sequence"], 2);
+    assert_eq!(
+        before["outbox_head"].get("loss_event_ms"),
+        Some(&serde_json::Value::Null)
+    );
+    assert_eq!(before["outbox_head"]["revision"], 1);
+    assert_eq!(before["outbox_head"]["acknowledged"], 0);
+    assert_eq!(before["outbox_head"]["total"], 3);
     let interrupted = first.pending(permit()).await.unwrap().unwrap();
     assert_eq!(interrupted.topic(), "fms/v1/demo/norm/CR1-000017/tlm");
     assert_eq!(interrupted.body()["sq"], 2);
@@ -81,7 +92,14 @@ async fn restart_resends_only_the_unconfirmed_head_under_the_new_generation(pool
         );
         assert_eq!(pending.body()[key], value);
         pending.acknowledge().await.unwrap();
+        if suffix == "tlm" {
+            assert_eq!(read().await["outbox_head"]["acknowledged"], 1);
+        }
     }
+    assert_eq!(
+        read().await.get("outbox_head"),
+        Some(&serde_json::Value::Null)
+    );
     assert!(duplicate.acknowledge().await.is_err());
     assert!(next.pending(permit()).await.unwrap().is_none());
     assert_eq!(counts(&pool).await, (2, 2, 0, 0));

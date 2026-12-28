@@ -96,7 +96,8 @@ pub use ingestion::{
 pub use ingestion::{MqttAcceptance, PostgresReplayError, PostgresReplayRepository};
 
 pub use ingestion::{
-    CanroverConnection, CanroverPublication, MqttConnection, PostgresIngestionDiagnostics,
+    CanroverConnection, CanroverPublication, CanroverReceiptAttempt, MqttConnection,
+    PostgresIngestionDiagnostics,
 };
 
 pub use history::{PostgresSemanticWorkError, PostgresSemanticWorkRepository};

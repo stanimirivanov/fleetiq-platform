@@ -622,6 +622,11 @@ peers or activate network listeners. See the [commissioning guide](../operations
 
 ## Bounded ingestion diagnostics
 
+The opt-in [CANRover resource](../operations/ingestion-diagnostics.md#inspect-canrover-recovery)
+separates subscriber and status observations, terminal outcomes, advisory
+receipt latencies, quarantine, drop and loss ranges, application leases,
+and the oldest pending outbox cursor. No liveness or hardware claim follows.
+
 The ingestion service and PostgreSQL adapter expose an authorized, read-only 64-frame diagnostic snapshot and bounded observed-source discovery. Durable processing states do not imply process/socket health; both liveness fields are explicitly unknown. The [real TCP/PostgreSQL measured fixture](../operations/ingestion-diagnostics.md) records transport/storage throughput, ACK latency and process memory separately from excluded Wasm/vendor costs. D06 and full-profile infrastructure qualification remain deferred.
 
 ## Bounded property history and provenance
