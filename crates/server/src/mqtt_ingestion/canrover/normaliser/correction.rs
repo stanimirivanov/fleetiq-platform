@@ -150,7 +150,9 @@ pub(in super::super) async fn correct(
         .map_err(|_| Rejected)?;
     let (clock, _, age) = record.battery_time().ok_or(Rejected)?;
     source
-        .correct(|rev, mut context, mut body, candidate| {
+        .correct(|rev, mut projection, candidate| {
+            let body = &mut projection.body;
+            let context = &mut projection.context;
             let current_catalogue = body.get("cat").and_then(Value::as_str).ok_or(Denied)?;
             let changed_catalogue = current_catalogue != catalogue.hash();
             let stale_clock_replay = correction == CanroverCorrection::Clock && changed_catalogue;
@@ -173,8 +175,8 @@ pub(in super::super) async fn correct(
             *body.get_mut("tq").ok_or(Denied)? = messages::time_quality(&resolution, clock, age);
             *saved = json!(resolution);
             *context.get_mut("worker").ok_or(Denied)? = proposal;
-            wire::check_revision(&body).map_err(|_| Denied)?;
-            Ok(Some((context, body)))
+            wire::check_revision_size(body).map_err(|_| Denied)?;
+            Ok(Some(projection))
         })
         .await
         .map_err(authorization)

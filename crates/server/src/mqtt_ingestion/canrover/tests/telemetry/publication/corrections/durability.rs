@@ -168,3 +168,62 @@ async fn immutable_revisions_require_the_original_authorized_device(pool: PgPool
     assert_eq!(correct(&pool, &permit).await.unwrap_err(), Rejected);
     assert_eq!(revisions(&pool).await, (1, 2, 2));
 }
+
+fn monotonic_anchor() -> Vec<u8> {
+    hex(concat!(
+        "aa616219019c6164a3616219019c616d194c9061741b000001a2a7736630",
+        "616b6c636c6f636b2e616e63686f72616d194c90626d7463657674627076820100",
+        "62737119046a627471a163737263646e6f6e6563736576006373726363646576"
+    ))
+}
+
+async fn unsupported_witness(pool: PgPool, correction: CanroverCorrection) {
+    let (mapping, policy) = provision_sender(&pool).await;
+    let mut host = Commissioning::new("lab".into(), vec![]).unwrap();
+    let mut live = with_worker(
+        &pool,
+        &mut host,
+        &mapping,
+        &policy,
+        reject_snapshot,
+        &Unsynced,
+    );
+    live.records = telemetry();
+    live.subscribed(false).await.unwrap();
+    let event = monotonic_anchor();
+    let raw = estimated();
+    let batch = input(&raw, LIVE, 0, 100);
+    let anchor = delivery(&event, BASE + 50);
+    let (first, next) = if correction == CanroverCorrection::Clock {
+        (batch, anchor)
+    } else {
+        (anchor, batch)
+    };
+    live.commit(first).await.unwrap();
+    live.commit(next).await.unwrap();
+    let original = outbox(&pool).await;
+    if correction == CanroverCorrection::Clock {
+        assert_eq!(original[0]["tq"]["src"], "est");
+    } else {
+        assert_eq!(original[0]["tq"], json!({"anchor_sequence":1130}));
+    }
+    let permit = live
+        .host
+        .adapter_permit(live.session.as_ref().unwrap())
+        .unwrap();
+    let result = normaliser::correct(&pool, &permit, BOOT, 2, correction, 16_384, &Unsynced).await;
+    assert_eq!(result, Err(Rejected));
+    assert_eq!(outbox(&pool).await, original);
+    assert_eq!(counts(&pool).await, (2, 2, 1, 0));
+    assert_eq!(revisions(&pool).await, (0, 1, 1));
+}
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn unsupported_witness_cannot_correct_an_estimate(pool: PgPool) {
+    unsupported_witness(pool, CanroverCorrection::Clock).await;
+}
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn unsupported_witness_cannot_be_republished_on_a_catalogue_change(pool: PgPool) {
+    unsupported_witness(pool, CanroverCorrection::ExampleBatteryV2).await;
+}

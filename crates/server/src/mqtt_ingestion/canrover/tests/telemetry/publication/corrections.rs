@@ -1,3 +1,4 @@
+mod constraints;
 mod durability;
 use super::*;
 use fleetiq_canrover::battery::Catalogue;

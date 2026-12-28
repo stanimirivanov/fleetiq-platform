@@ -4,6 +4,7 @@ use fleetiq_ingestion::mqtt::{
     canrover::{AdapterPermit, Norm, Ring},
 };
 use fleetiq_protocol_sdk::replay_wire::replay_fingerprint;
+use fleetiq_telemetry::AcceptedMessageId;
 use serde_json::Value;
 use sqlx::{PgConnection, PgPool};
 use std::{fmt, num::NonZeroU32};
@@ -13,11 +14,26 @@ use std::{fmt, num::NonZeroU32};
 pub struct CanroverBatch<'a> {
     pool: &'a PgPool,
     permit: &'a AdapterPermit<'a>,
-    id: String,
+    id: AcceptedMessageId,
     topic: String,
     publication: Vec<u8>,
     stable: Vec<u8>,
     catalogue: String,
+}
+
+/// One historical telemetry projection without equipment or custody effects.
+pub struct CanroverInterpretation {
+    /// Recorded worker result, artifact and acquisition evidence.
+    pub context: Value,
+    /// Logical telemetry message at this revision.
+    pub body: Value,
+}
+
+impl fmt::Debug for CanroverInterpretation {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CanroverInterpretation")
+            .finish_non_exhaustive()
+    }
 }
 
 impl fmt::Debug for CanroverBatch<'_> {
@@ -50,6 +66,11 @@ impl<'a> CanroverBatch<'a> {
                 AND e.device_asset_id = $2
                 AND e.org = $3
                 AND e.did = $4
+                AND e.channel_id = $5
+                AND e.route_revision = $6
+                AND e.authority = $7
+                AND e.execution_sha256 = $8
+                AND d.context -> 'artifact' = $9::jsonb
                 AND d.context #>> '{resolution,basis,source}' = 'estimated'
             ORDER BY e.boot,
                 e.ring_sequence
@@ -58,7 +79,12 @@ impl<'a> CanroverBatch<'a> {
             route.tenant_id.as_str(),
             route.device_asset_id.as_str(),
             &mapping.org,
-            &mapping.device.client_id
+            &mapping.device.client_id,
+            route.channel_id.as_str(),
+            i64::from(route.revision.get()),
+            mapping.authority.as_str(),
+            &replay_fingerprint()[..],
+            serde_json::json!(mapping.route.release.artifact_digest().as_bytes())
         )
         .fetch_all(&mut *tx)
         .await
@@ -139,7 +165,7 @@ impl<'a> CanroverBatch<'a> {
         Ok(Self {
             pool,
             permit,
-            id: id.as_str().into(),
+            id,
             topic: row.topic,
             publication: row.publication,
             stable: row.stable_bytes,
@@ -178,10 +204,9 @@ impl<'a> CanroverBatch<'a> {
         &self,
         project: impl FnOnce(
             u32,
-            Value,
-            Value,
+            CanroverInterpretation,
             Option<BatchTime>,
-        ) -> Result<Option<(Value, Value)>, MqttAuthorizationError>,
+        ) -> Result<Option<CanroverInterpretation>, MqttAuthorizationError>,
     ) -> Result<u32, MqttAuthorizationError> {
         let mapping = self.permit.mapping();
         let tenant = mapping.route.route.tenant_id.as_str();
@@ -208,7 +233,7 @@ impl<'a> CanroverBatch<'a> {
                 AND d.message_id = $2
             "#,
             tenant,
-            &self.id
+            self.id.as_str()
         )
         .fetch_one(&mut *tx)
         .await
@@ -227,9 +252,13 @@ impl<'a> CanroverBatch<'a> {
             })
             .transpose()?;
         let current = u32::try_from(row.rev).map_err(|_| Denied)?;
-        let result = if let Some((context, body)) = project(current, row.context, row.body, time)? {
+        let prior = CanroverInterpretation {
+            context: row.context,
+            body: row.body,
+        };
+        let result = if let Some(projection) = project(current, prior, time)? {
             let next = row.rev.checked_add(1).ok_or(Denied)?;
-            append(&mut tx, tenant, &self.id, next, context, body).await?;
+            append(&mut tx, tenant, &self.id, next, projection).await?;
             u32::try_from(next).map_err(|_| Denied)?
         } else {
             current
@@ -242,10 +271,9 @@ impl<'a> CanroverBatch<'a> {
 async fn append(
     db: &mut PgConnection,
     tenant: &str,
-    id: &str,
+    id: &AcceptedMessageId,
     rev: i32,
-    context: Value,
-    body: Value,
+    projection: CanroverInterpretation,
 ) -> Result<(), MqttAuthorizationError> {
     let written = sqlx::query_scalar!(
         r"
@@ -268,14 +296,19 @@ async fn append(
             AND body = $5
         ",
         tenant,
-        id,
+        id.as_str(),
         rev,
-        context,
-        body
+        projection.context,
+        projection.body
     )
     .fetch_optional(db)
     .await
-    .map_err(|_| Unavailable)?;
+    .map_err(
+        |error| match error.as_database_error().and_then(|db| db.constraint()) {
+            Some("ck_canrover_correction_anchor") => Denied,
+            _ => Unavailable,
+        },
+    )?;
     if written.flatten() != Some(true) {
         return Err(Denied);
     }

@@ -125,7 +125,7 @@ fn with_largest_anchor_quality(body: &Value) -> Result<Value, Failure> {
     Ok(anchored)
 }
 
-pub(super) fn check_revision(body: &Value) -> Result<(), Failure> {
+pub(super) fn check_revision_size(body: &Value) -> Result<(), Failure> {
     let anchored;
     let revision = if body.pointer("/tq/anchor_sequence").is_some() {
         anchored = with_largest_anchor_quality(body)?;

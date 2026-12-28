@@ -5,7 +5,7 @@ mod canrover_application;
 pub use canrover_application::{CanroverClaim, CanroverEffect, CanroverInput, CanroverResult};
 mod canrover_boot;
 mod canrover_correction;
-pub use canrover_correction::CanroverBatch;
+pub use canrover_correction::{CanroverBatch, CanroverInterpretation};
 mod canrover_quarantine;
 mod canrover_state;
 mod canrover_telemetry;

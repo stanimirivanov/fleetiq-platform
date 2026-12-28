@@ -206,7 +206,7 @@ impl Accepted<'_> {
                     .apply(batch, time.clock(), schedule.as_ref())
                     .map_err(|_| Denied)?;
                 let revision = messages::revision(batch, time, &changes)?;
-                wire::check_revision(&revision).map_err(|_| Denied)?;
+                wire::check_revision_size(&revision).map_err(|_| Denied)?;
                 (Some(revision), changes)
             }
             Self::Application(event) => (

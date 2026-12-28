@@ -667,12 +667,14 @@ on the isolated synthetic assignment only.
    trusted normaliser SELECT on `ingestion.canrover_latest_decoded`,
    `ingestion.canrover_publication_messages` and their underlying tables.
    Give only the correction writer INSERT on `ingestion.canrover_corrections`.
+   Both writer and sender need EXECUTE on `ingestion.canrover_anchor_quality`.
    Keep the private clock and cursor grants. Give applications no new access.
 3. Between connections, use the same subscriber and fresh audited grants
    including `Norm::Telemetry`. Call `CanroverSubscriber::refresh_telemetry_times`
    after new clock evidence. Repeat after interruption. Each pass considers
-   up to 4,096 estimated batches, with one isolated turn and transaction
-   per batch. For one retained boot and T sequence, call
+   up to 4,096 estimated batches matching the original channel, route
+   revision, authority, execution and artifact. Each batch uses one
+   isolated turn and transaction. For one retained boot and T sequence, call
    `CanroverSubscriber::correct_telemetry` with `CanroverCorrection::Clock`
    or explicitly select `CanroverCorrection::ExampleBatteryV2`.
 4. Check the returned revision against `ingestion.canrover_latest_decoded`
@@ -682,6 +684,9 @@ on the isolated synthetic assignment only.
    Check the [wire examples](../../contracts/mqtt/canrover/v1/VERIFY.md#decoded-corrections).
 5. Retry an uncertain commit or a concurrent catalogue change with fresh
    authority and bounded backoff. Stop for review on conflicting evidence,
-   exhausted bounds or an incompatible pin. To roll back, stop corrections
+   exhausted bounds or an incompatible pin. An anchored revision requires
+   the original witness's GNSS or NTP quality and age. If missing, stop on
+   `Rejected` and preserve the original event. Never infer clock quality
+   from the anchor correspondence. To roll back, stop corrections
    and preserve all revisions, cursors and original evidence. Resume only
    with compatible readers. Never replace an admitted artifact in place.

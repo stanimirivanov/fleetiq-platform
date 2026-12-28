@@ -43,6 +43,13 @@ catalogue changed during execution. For an explicit v2 selection keep
 the most recent clock. Preserve the first history flag, position, loss
 samples, matched template and all previous interpretations.
 
+Before appending an anchored revision, including a catalogue change,
+resolve the exact commissioned witness with the sender's lookup. An
+accepted `clock.anchor` can carry a valid correspondence while the event
+itself has only monotonic time. Require one matching GNSS or NTP event
+with a valid age in seconds. Reject an unsupported witness without
+changing the original acceptance, revision or publication queue.
+
 [Migration 0073](../../migrations/0073_canrover_corrections.sql) binds
 each new revision to one immutable telemetry message and one
 [publication cursor](0183-deliver-canrover-normaliser-messages.md) in

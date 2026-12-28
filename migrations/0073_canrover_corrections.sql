@@ -50,6 +50,27 @@ FROM ingestion.canrover_normalisations n
 WHERE n.revision IS NOT NULL;
 COMMENT ON VIEW ingestion.canrover_latest_decoded IS 'Highest committed interpretation per tenant and accepted batch. Join the event for original device and boot identity.';
 
+-- A clock.anchor correspondence alone supplies no wire quality. Resolve
+-- the same commissioned witness for admission and delivery. A legacy alarm
+-- without a boot still needs an unambiguous E sequence across boots.
+CREATE FUNCTION ingestion.canrover_anchor_quality(p_event ingestion.canrover_events, p_body jsonb)
+RETURNS jsonb LANGUAGE sql STABLE STRICT AS $$
+    SELECT jsonb_build_object('src', min(a.clock_source), 'age', min(a.clock_age_seconds))
+    FROM ingestion.canrover_events a
+    WHERE a.tenant_id = p_event.tenant_id
+        AND a.device_asset_id = p_event.device_asset_id
+        AND a.org = p_event.org AND a.did = p_event.did
+        AND a.channel_id = p_event.channel_id AND a.route_revision = p_event.route_revision
+        AND a.authority = p_event.authority
+        AND a.anchor_m IS NOT NULL
+        AND a.ring_sequence = (p_body#>>'{tq,anchor_sequence}')::bigint
+        AND a.boot = CASE WHEN p_body->>'mt' = 'tlm' THEN p_event.boot
+            ELSE coalesce((p_body#>>'{tq,anchor_boot}')::bigint, a.boot) END
+    HAVING count(*) = 1 AND min(a.clock_source) IN ('gnss', 'ntp')
+        AND min(a.clock_age_seconds) BETWEEN 0 AND 4294967295
+$$;
+COMMENT ON FUNCTION ingestion.canrover_anchor_quality(ingestion.canrover_events, jsonb) IS 'Original clock source and u32 age in seconds for the unique publishable witness. NULL otherwise.';
+
 -- The host verifies every reading against retained bytes. At the durable
 -- boundary allow one forward step on one axis. A time update cannot change
 -- samples. A catalogue change cannot reverse an earlier clock decision.
@@ -64,6 +85,14 @@ BEGIN
     WHERE tenant_id = NEW.tenant_id AND message_id = NEW.message_id;
     previous := prior.context#>'{resolution,basis}';
     basis := NEW.context#>'{resolution,basis}';
+    IF basis->>'source' = 'anchored' AND NOT EXISTS (
+        SELECT 1 FROM ingestion.canrover_events e
+        WHERE e.tenant_id = NEW.tenant_id AND e.message_id = NEW.message_id
+            AND ingestion.canrover_anchor_quality(e, NEW.body) IS NOT NULL
+    ) THEN
+        RAISE EXCEPTION 'Unpublishable CANRover anchor'
+            USING ERRCODE = '23514', CONSTRAINT = 'ck_canrover_correction_anchor';
+    END IF;
     IF (NEW.rev = prior.rev + 1
         AND NEW.context->'artifact' = prior.context->'artifact'
         AND NEW.context->'template' = prior.context->'template'
@@ -100,10 +129,12 @@ BEGIN
                             WHERE a.tenant_id = NEW.tenant_id AND a.message_id = NEW.message_id
                                 AND a.time_basis = 'anchored' AND a.anchor_sequence = (basis->>'witness')::bigint
                                 AND a.acquisition_ms = (NEW.body->>'t0')::bigint))
-                    OR (basis->>'source' = 'estimated' AND basis <> previous
+                    OR (basis->>'source' = 'estimated'
                         AND NEW.body->'tq' = jsonb_build_object('src', 'est', 'lo', basis->'lo', 'hi', basis->'hi')
                         AND (basis->>'lo')::bigint >= (previous->>'lo')::bigint
                         AND (basis->>'hi')::bigint <= (previous->>'hi')::bigint
+                        AND ((basis->>'lo')::bigint > (previous->>'lo')::bigint
+                            OR (basis->>'hi')::bigint < (previous->>'hi')::bigint)
                         AND (NEW.body->>'t0')::bigint BETWEEN (basis->>'lo')::bigint
                             AND (basis->>'hi')::bigint - ingestion.canrover_frame_span(NEW.body->'frames'))))
         )) IS NOT TRUE THEN
