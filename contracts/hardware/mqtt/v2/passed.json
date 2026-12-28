@@ -1,0 +1,186 @@
+{
+  "contract": "mqtt-hardware-v2",
+  "plan_sha256": "01498c85d712d5bc5014bdea8866eeb02d2a40477b64d2999c5b74a61efe7299",
+  "scope": "synthetic-fixture",
+  "verdict": "passed",
+  "evidence": {
+    "captured": {
+      "started_at": 220,
+      "ended_at": 86000,
+      "sha256": "6420068308737e96b68c013d6ad1658cad89fddedde728f0be182a56df12795a"
+    }
+  },
+  "connect": {
+    "passed": {
+      "mqtt_matches": "yes",
+      "tls_verified": "yes",
+      "credential_rules": "yes",
+      "topic_restrictions": "yes",
+      "framing_matches": "yes",
+      "batching_matches": "yes",
+      "qos_matches": "yes",
+      "event_identity": "yes",
+      "subscription_gate": "yes",
+      "clean_session": "yes",
+      "retention_rules": "yes"
+    }
+  },
+  "disconnect": {
+    "passed": {
+      "puback": "yes",
+      "buffered": "yes",
+      "retried": "yes",
+      "same_key": "yes",
+      "same_stable_bytes": "yes",
+      "probe_receipt": "no",
+      "fleet_receipt": "no",
+      "release": "retained"
+    }
+  },
+  "broker_restart": {
+    "passed": {
+      "puback": "yes",
+      "buffered": "yes",
+      "retried": "yes",
+      "same_key": "yes",
+      "same_stable_bytes": "yes",
+      "probe_receipt": "no",
+      "fleet_receipt": "no",
+      "release": "retained"
+    }
+  },
+  "device_reboot": {
+    "passed": {
+      "puback": "yes",
+      "buffered": "yes",
+      "retried": "yes",
+      "same_key": "yes",
+      "same_stable_bytes": "yes",
+      "probe_receipt": "no",
+      "fleet_receipt": "no",
+      "release": "retained"
+    }
+  },
+  "changing_fields": {
+    "passed": {
+      "tp_h_changed": "yes",
+      "same_key": "yes",
+      "same_stable_bytes": "yes",
+      "qos0_live_copy_outside_window": "yes",
+      "qos0_retained_original": "yes",
+      "qos1_retry": "yes"
+    }
+  },
+  "probe_acceptance": {
+    "passed": {
+      "puback": "yes",
+      "probe_accepted": "yes",
+      "probe_quarantined": "no",
+      "fleet_accepted": "no",
+      "fleet_quarantined": "no",
+      "durable_acceptance": "no",
+      "durable_quarantine": "no",
+      "downstream_visibility": "no",
+      "release": "probe-accepted"
+    }
+  },
+  "probe_quarantine": {
+    "passed": {
+      "puback": "yes",
+      "probe_accepted": "no",
+      "probe_quarantined": "yes",
+      "fleet_accepted": "no",
+      "fleet_quarantined": "no",
+      "durable_acceptance": "no",
+      "durable_quarantine": "no",
+      "downstream_visibility": "no",
+      "release": "probe-quarantined"
+    }
+  },
+  "normal_recovery": {
+    "passed": {
+      "five_progress_connections": "yes",
+      "envelope_matches": "yes",
+      "original_stable_bytes": "yes",
+      "wrong_receipt_ignored": "yes",
+      "transfer": {
+        "puback": "yes",
+        "probe_accepted": "yes",
+        "probe_quarantined": "no",
+        "fleet_accepted": "no",
+        "fleet_quarantined": "no",
+        "durable_acceptance": "no",
+        "durable_quarantine": "no",
+        "downstream_visibility": "no",
+        "release": "probe-accepted"
+      }
+    }
+  },
+  "stored_recovery": {
+    "passed": {
+      "permanent_encoding_failure": "yes",
+      "envelope_matches": "yes",
+      "stored_bytes_match": "yes",
+      "accepted_receipt_ignored": "yes",
+      "transfer": {
+        "puback": "yes",
+        "probe_accepted": "no",
+        "probe_quarantined": "yes",
+        "fleet_accepted": "no",
+        "fleet_quarantined": "no",
+        "durable_acceptance": "no",
+        "durable_quarantine": "no",
+        "downstream_visibility": "no",
+        "release": "probe-quarantined"
+      }
+    }
+  },
+  "stuck_queue": {
+    "passed": {
+      "status_alert": "yes",
+      "hourly_retry": "yes",
+      "other_traffic_progress": "yes",
+      "window_anchored": "yes",
+      "recovery_budget": "yes",
+      "puback": "yes",
+      "probe_receipt": "no",
+      "fleet_receipt": "no",
+      "release": "retained"
+    }
+  },
+  "skip": {
+    "passed": {
+      "drop_count_once": "yes",
+      "failed_write_gap_counted": "yes",
+      "open_range_reported": "yes",
+      "late_receipt_ignored": "yes",
+      "accepted_drop_report_closes": "yes",
+      "quarantined_drop_report_retried": "yes",
+      "puback": "yes",
+      "probe_receipt": "no",
+      "fleet_receipt": "no",
+      "actual_skip": "yes",
+      "actual_overwrite": "no",
+      "release": "local-skip"
+    }
+  },
+  "overflow": {
+    "passed": {
+      "drop_count_once": "yes",
+      "failed_write_gap_counted": "yes",
+      "open_range_reported": "yes",
+      "late_receipt_ignored": "yes",
+      "accepted_drop_report_closes": "yes",
+      "quarantined_drop_report_retried": "yes",
+      "puback": "yes",
+      "probe_receipt": "no",
+      "fleet_receipt": "no",
+      "actual_skip": "no",
+      "actual_overwrite": "yes",
+      "release": "overflow"
+    }
+  },
+  "installed_acceptance": "not-run",
+  "installed_quarantine": "not-run",
+  "cleanup": "passed"
+}
