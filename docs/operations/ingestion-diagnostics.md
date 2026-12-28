@@ -148,8 +148,14 @@ or general operations access.
    Null means the batch has no application lease. Restart the authorized
    [consumer](protocol-route-commissioning.md#application-catch-up) and allow
    expired work to be reclaimed. Check `outbox_head` independently. It
-   identifies the oldest unfinished turn, correction, or loss by record or
-   loss ring and source arrival. Compare `acknowledged` against `total`.
+   identifies the oldest unfinished turn or correction by record and
+   revision. For a loss, match `loss_ring` and `loss_event_ms` to a
+   check's `ring` and `loss_event_ms` within this device. Two checks can
+   share a host arrival. The stable event clock may be advanced to
+   distinguish them. It identifies a publication and cannot date the
+   underlying loss. A check without losses and a head for a turn carry
+   null clocks. The head can outlive the check sample. Compare
+   `acknowledged` against `total`.
    `age_ms` runs from database enqueue, including time before commit.
    Legacy or future timestamps give null. A null head means no pending
    cursor in this snapshot. Verify the [normaliser grants and receiver](protocol-route-commissioning.md#normaliser-delivery)
@@ -185,7 +191,7 @@ reader needs SELECT on the following `ingestion` columns only for this read.
 | `canrover_receipt_timings` | `tenant_id, device_asset_id, observation_id, ring, boot, ring_sequence, received_at_ms, outcome, recovery, latency_ms` |
 | `canrover_snapshots` | `tenant_id, device_asset_id, evidence_id, received_at_ms, advanced, heartbeat_seconds, stuck_since_ms` |
 | `canrover_sequence_checks` | `tenant_id, device_asset_id, evidence_id, ring, boot, epoch_boot, oldest, next_sequence, checked_until, drop_from, drop_to, lost` |
-| `canrover_publications` | `tenant_id, device_asset_id, publication_id, message_id, evidence_id, ring, ordinal, message_count, correction_rev, enqueued_at` |
+| `canrover_publications` | `tenant_id, device_asset_id, publication_id, message_id, evidence_id, ring, event_ms, ordinal, message_count, correction_rev, enqueued_at` |
 
 Grant the trusted subscriber INSERT on `canrover_receipt_timings` with
 its existing assignment and generation checks. Its timing statements

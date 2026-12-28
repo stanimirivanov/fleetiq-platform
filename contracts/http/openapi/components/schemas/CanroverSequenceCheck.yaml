@@ -1,6 +1,6 @@
 type: object
 additionalProperties: false
-required: [received_at_ms, ring, boot, epoch_boot, oldest, next, checked_until, open_drop, lost]
+required: [received_at_ms, ring, boot, epoch_boot, oldest, next, checked_until, open_drop, lost, loss_event_ms]
 properties:
   received_at_ms: {type: integer, format: int64, minimum: 0}
   ring: {type: string, enum: [e, t]}
@@ -23,3 +23,9 @@ properties:
     maxItems: 64
     items:
       $ref: ./CanroverRange.yaml
+  loss_event_ms:
+    type: [integer, 'null']
+    format: int64
+    minimum: 1577836800000
+    maximum: 4102444800000
+    description: Stable data.lost event clock in Unix milliseconds, unique for this device and ring. Null without confirmed loss.

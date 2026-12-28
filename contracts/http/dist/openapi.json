@@ -7876,7 +7876,78 @@
               }
             ]
           }
-        }
+        },
+        "examples": [
+          {
+            "observed_at_ms": 1798106430000,
+            "adapter": null,
+            "status": {
+              "received_at_ms": 1798106400000,
+              "advanced": true,
+              "queue_stuck_since_ms": null,
+              "expires_at_ms": 1798106520000,
+              "within_heartbeat_window": true
+            },
+            "telemetry_freshness": "not_observed",
+            "records": {
+              "items": [],
+              "missing_events": 0,
+              "truncated": false
+            },
+            "quarantines": {
+              "items": [],
+              "truncated": false
+            },
+            "receipts": {
+              "items": [],
+              "truncated": false
+            },
+            "checks": {
+              "items": [
+                {
+                  "received_at_ms": 1798106400000,
+                  "ring": "e",
+                  "boot": 412,
+                  "epoch_boot": 0,
+                  "oldest": 0,
+                  "next": 0,
+                  "checked_until": 0,
+                  "open_drop": null,
+                  "lost": [],
+                  "loss_event_ms": null
+                },
+                {
+                  "received_at_ms": 1798106400000,
+                  "ring": "t",
+                  "boot": 412,
+                  "epoch_boot": 0,
+                  "oldest": 3,
+                  "next": 3,
+                  "checked_until": 3,
+                  "open_drop": null,
+                  "lost": [
+                    [
+                      0,
+                      2
+                    ]
+                  ],
+                  "loss_event_ms": 1798106400000
+                }
+              ],
+              "truncated": false
+            },
+            "outbox_head": {
+              "record": null,
+              "revision": null,
+              "loss_ring": "t",
+              "loss_event_ms": 1798106400000,
+              "received_at_ms": 1798106400000,
+              "age_ms": 29000,
+              "acknowledged": 0,
+              "total": 1
+            }
+          }
+        ]
       },
       "CanroverDropReport": {
         "type": "object",
@@ -7926,6 +7997,7 @@
           "record",
           "revision",
           "loss_ring",
+          "loss_event_ms",
           "received_at_ms",
           "age_ms",
           "acknowledged",
@@ -7962,6 +8034,16 @@
               "t",
               null
             ]
+          },
+          "loss_event_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 1577836800000,
+            "maximum": 4102444800000,
+            "description": "Stable data.lost event clock in Unix milliseconds. Match with loss_ring within this device. Null for a turn."
           },
           "received_at_ms": {
             "type": "integer",
@@ -8153,7 +8235,8 @@
           "next",
           "checked_until",
           "open_drop",
-          "lost"
+          "lost",
+          "loss_event_ms"
         ],
         "properties": {
           "received_at_ms": {
@@ -8211,6 +8294,16 @@
             "items": {
               "$ref": "#/components/schemas/CanroverRange"
             }
+          },
+          "loss_event_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 1577836800000,
+            "maximum": 4102444800000,
+            "description": "Stable data.lost event clock in Unix milliseconds, unique for this device and ring. Null without confirmed loss."
           }
         }
       },

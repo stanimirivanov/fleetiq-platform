@@ -275,3 +275,120 @@ async fn canrover_diagnostics_count_missing_events_only_inside_the_raw_window(po
     assert_eq!(sample["items"].as_array().unwrap().len(), 8);
     assert_eq!(sample["items"][7]["received_at_ms"], 109);
 }
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn canrover_diagnostics_timings_require_exact_evidence_and_remain_immutable(pool: PgPool) {
+    let (mapping, policy) = provision(&pool).await;
+    let mut host = Commissioning::new("lab".into(), vec![]).unwrap();
+    let mut live = application_connection(&pool, &mut host, &mapping, &policy).await;
+    let frame = boot("publish_cbor_hex");
+    let (proof, _) = live.commit(delivery(&frame, 100)).await.unwrap();
+    let id = proof.timing.unwrap().id;
+    let key = id.as_str();
+    let insert = async |tenant: &str,
+                        device: &str,
+                        message: &str,
+                        outcome: &str,
+                        received: i64,
+                        recovery: bool,
+                        latency: i32| {
+        sqlx::query!(
+            r"
+            INSERT INTO ingestion.canrover_receipt_timings (
+                tenant_id,
+                device_asset_id,
+                message_id,
+                outcome,
+                received_at_ms,
+                recovery,
+                latency_ms)
+            VALUES (
+                $1,
+                $2,
+                $3,
+                $4,
+                $5,
+                $6,
+                $7)
+            ",
+            tenant,
+            device,
+            message,
+            outcome,
+            received,
+            recovery,
+            latency
+        )
+        .execute(&pool)
+        .await
+    };
+    live.commit(delivery(&quarantine::invalid_boot(frame), 200))
+        .await
+        .unwrap();
+    for (tenant, device, message, outcome, arrival, recovery) in [
+        ("tenant-b", "device-a", key, "accepted", 100, false),
+        ("tenant-a", "device-b", key, "accepted", 100, false),
+        ("tenant-a", "device-a", "absent", "accepted", 100, false),
+        ("tenant-b", "device-a", key, "quarantined", 200, false),
+        ("tenant-a", "device-b", key, "quarantined", 200, false),
+        ("tenant-a", "device-a", key, "quarantined", 100, false),
+        ("tenant-a", "device-a", key, "quarantined", 200, true),
+    ] {
+        let failure = insert(tenant, device, message, outcome, arrival, recovery, 0)
+            .await
+            .unwrap_err();
+        assert_eq!(
+            failure.as_database_error().unwrap().code().as_deref(),
+            Some("P0002")
+        );
+    }
+    for (outcome, arrival, latency) in [
+        ("accepted", -1, 0),
+        ("accepted", 100, -1),
+        ("unknown", 200, 0),
+    ] {
+        let failure = insert(
+            "tenant-a", "device-a", key, outcome, arrival, false, latency,
+        )
+        .await
+        .unwrap_err();
+        let db = failure.as_database_error().unwrap();
+        assert_eq!(db.code().as_deref(), Some("23514"));
+        assert_eq!(db.constraint(), Some("ck_canrover_receipt_timing"));
+    }
+    insert("tenant-a", "device-a", key, "quarantined", 200, false, 5)
+        .await
+        .unwrap();
+    assert_only_immutable_quarantine(&pool).await;
+}
+
+async fn assert_only_immutable_quarantine(pool: &PgPool) {
+    for statement in [
+        "UPDATE ingestion.canrover_receipt_timings SET latency_ms = 9",
+        "DELETE FROM ingestion.canrover_receipt_timings",
+    ] {
+        let failure = sqlx::query(statement).execute(pool).await.unwrap_err();
+        let db = failure.as_database_error().unwrap();
+        assert_eq!(db.code().as_deref(), Some("23514"));
+        assert!(db.message().contains("immutable"));
+    }
+    let rows = sqlx::query!(
+        r"
+        SELECT ring,
+            boot,
+            ring_sequence,
+            latency_ms,
+            outcome
+        FROM ingestion.canrover_receipt_timings
+        "
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].ring, "e");
+    assert_eq!(rows[0].boot, 412);
+    assert_eq!(rows[0].ring_sequence, 1129);
+    assert_eq!(rows[0].latency_ms, 5);
+    assert_eq!(rows[0].outcome, "quarantined");
+}

@@ -112,20 +112,23 @@ pub enum Disposition {
     /// Damage without verified identity. No terminal key.
     Unverified,
     /// First permanent quarantine of this position.
-    First,
+    First(Record),
     /// First permanent quarantine of opaque stored recovery.
-    Stored,
+    Stored(Record),
     /// Another copy of a quarantined winner.
-    Repeat,
+    Repeat(Record),
     /// Different content under the same key.
-    Conflict,
+    Conflict {
+        /// Position shared with the winner.
+        record: Record,
+        /// Whether the original copy was accepted.
+        accepted_winner: bool,
+    },
 }
 
 /// One preserved arrival with its own immutable alert.
 #[derive(Debug)]
 pub struct Quarantine {
-    /// Verified original position, absent on ambiguous damage.
-    pub record: Option<Record>,
     /// Arrival of this copy.
     pub received_at_ms: i64,
     /// A live copy has no receipt rights.
@@ -134,8 +137,6 @@ pub struct Quarantine {
     pub recovery: bool,
     /// Relationship of this copy to the first disposition.
     pub disposition: Disposition,
-    /// Original acceptance remains intact after a conflict.
-    pub accepted_winner: bool,
 }
 
 /// A `QoS` 1 attempt with a successful broker acknowledgement of the receipt.
@@ -189,6 +190,8 @@ pub struct SequenceCheck {
     pub open_drop: Option<[u32; 2]>,
     /// Confirmed losses in this decision, at most 64 inclusive ranges.
     pub lost: Vec<[u32; 2]>,
+    /// Stable publication clock unique within this device and ring when loss was confirmed.
+    pub loss_event_ms: Option<i64>,
 }
 
 /// Most recent applied status, independent of adapter activity.
@@ -209,8 +212,8 @@ pub struct Status {
 pub enum Source {
     /// Original turn or corrected revision.
     Turn(Record, Option<i32>),
-    /// Confirmed loss on this ring.
-    Loss(Ring),
+    /// Confirmed loss identified by ring and stable event clock within this device.
+    Loss(Ring, i64),
 }
 
 /// Oldest unfinished cursor, independent of recent sample coverage.

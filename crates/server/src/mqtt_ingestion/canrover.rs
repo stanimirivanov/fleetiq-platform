@@ -24,8 +24,8 @@ use fleetiq_mqtt::{
     canrover::{Config, Delivery, Effect, Handler, Publisher, Subscriber},
 };
 use fleetiq_postgres::{
-    CanroverConnection, PostgresCanroverCommit, PostgresIngestionDiagnostics,
-    PostgresProtocolRoutingRepository,
+    CanroverConnection, CanroverReceiptAttempt as ReceiptAttempt, PostgresCanroverCommit,
+    PostgresIngestionDiagnostics, PostgresProtocolRoutingRepository,
 };
 use fleetiq_protocol_sdk::live_wire::{ClassifiedRequest, LiveDisposition, LiveRequest};
 use sqlx::{
@@ -395,13 +395,6 @@ impl fmt::Debug for Confirmation {
     }
 }
 
-struct ReceiptAttempt {
-    id: fleetiq_telemetry::AcceptedMessageId,
-    outcome: fleetiq_postgres::BootOutcome,
-    received: fleetiq_domain::UnixTimeMillis,
-    recovery: bool,
-}
-
 impl<E: BootTurn, S> Handler for Connection<'_, E, S>
 where
     S: AsyncFnMut(&mut PgConnection, Delivery<'_>) -> Result<(), Failure>,
@@ -503,15 +496,7 @@ where
             (&self.adapter, &self.session, &confirmation.timing)
             && let Ok(permit) = self.host.adapter_permit(session)
         {
-            observe(adapter.record_receipt(
-                permit,
-                &attempt.id,
-                attempt.outcome,
-                attempt.received,
-                attempt.recovery,
-                latency,
-            ))
-            .await;
+            observe(adapter.record_receipt(permit, attempt, latency)).await;
         }
     }
 

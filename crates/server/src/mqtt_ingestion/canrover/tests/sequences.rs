@@ -361,6 +361,55 @@ async fn same_second_t_progress_and_fragmented_loss_resume_after_the_last_report
             .unwrap();
         assert_eq!(losses(&pool).await, expected);
     }
+    let app = diagnostics::operator(&pool).await;
+    let before = diagnostics::read(&app, "tenant-a").await;
+    let checks = before["checks"]["items"].as_array().unwrap();
+    let clocks: Vec<_> = expected
+        .iter()
+        .map(|(ring, lost)| {
+            let check = checks.iter().find(|c| c["lost"] == *lost).unwrap();
+            assert_eq!(check["ring"], ring.as_str());
+            assert_eq!(check["received_at_ms"], 200);
+            check["loss_event_ms"].as_i64().unwrap()
+        })
+        .collect();
+    assert!(clocks[0] < clocks[1]);
+    assert_eq!(before["outbox_head"]["loss_event_ms"], clocks[0]);
+    assert_eq!(before["outbox_head"]["received_at_ms"], 200);
+    let first = sqlx::query!(
+        r"
+        UPDATE ingestion.canrover_publications
+        SET ordinal = 1
+        WHERE tenant_id = 'tenant-a'
+            AND device_asset_id = 'device-a'
+            AND ring = 't'
+            AND event_ms = $1
+        ",
+        clocks[0]
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(first.rows_affected(), 1);
+    let advanced = diagnostics::read(&app, "tenant-a").await;
+    assert_eq!(advanced["outbox_head"]["loss_event_ms"], clocks[1]);
+    assert_eq!(advanced["outbox_head"]["received_at_ms"], 200);
+    assert_eq!(advanced["checks"], before["checks"]);
+    for up in 6..=10 {
+        live.commit(status(&report(412, up, EMPTY, moved)))
+            .await
+            .unwrap();
+    }
+    let limited = diagnostics::read(&app, "tenant-a").await;
+    assert_eq!(limited["outbox_head"]["loss_event_ms"], clocks[1]);
+    assert_eq!(limited["checks"]["truncated"], true);
+    assert!(
+        limited["checks"]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|check| check.get("loss_event_ms") == Some(&serde_json::Value::Null))
+    );
 }
 
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
@@ -822,6 +871,10 @@ async fn canrover_diagnostics_distinguish_open_and_confirmed_drops_from_loss(poo
     );
     assert_eq!(before["checks"]["items"][1]["open_drop"], json!([3, 5]));
     assert_eq!(before["checks"]["items"][1]["lost"], json!([]));
+    assert_eq!(
+        before["checks"]["items"][1].get("loss_event_ms"),
+        Some(&serde_json::Value::Null)
+    );
     assert_eq!(before.get("outbox_head"), Some(&serde_json::Value::Null));
     live.commit(status(&report(412, 4, EMPTY, grown)))
         .await
@@ -836,6 +889,8 @@ async fn canrover_diagnostics_distinguish_open_and_confirmed_drops_from_loss(poo
     assert_eq!(check["open_drop"], json!([3, 7]));
     let head = &after["outbox_head"];
     assert_eq!(head["loss_ring"], "t");
+    assert!(head["loss_event_ms"].is_i64());
+    assert_eq!(head["loss_event_ms"], check["loss_event_ms"]);
     assert_eq!(head["received_at_ms"], 200);
     assert!(head["age_ms"].is_u64());
     assert_eq!(head["acknowledged"], 0);

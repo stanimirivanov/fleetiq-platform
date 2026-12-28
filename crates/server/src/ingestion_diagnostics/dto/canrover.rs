@@ -148,26 +148,32 @@ struct Quarantine {
 impl From<evidence::Quarantine> for Quarantine {
     fn from(row: evidence::Quarantine) -> Self {
         use evidence::Disposition;
-        Self {
-            record: row.record.map(Record::from),
-            received_at_ms: row.received_at_ms,
-            qos: u8::from(!row.live_copy),
-            recovery: row.recovery,
-            disposition: match row.disposition {
-                Disposition::First => "first",
-                Disposition::Stored => "stored",
-                Disposition::Repeat => "repeat",
-                Disposition::Conflict => "conflict",
-                Disposition::Unverified => "unverified",
-            },
-            outcome: row.record.map(|_| "quarantined"),
-            winner: row.record.map(|_| {
-                if row.accepted_winner {
+        let (disposition, record, winner) = match row.disposition {
+            Disposition::Unverified => ("unverified", None, None),
+            Disposition::First(record) => ("first", Some(record), Some("quarantined")),
+            Disposition::Stored(record) => ("stored", Some(record), Some("quarantined")),
+            Disposition::Repeat(record) => ("repeat", Some(record), Some("quarantined")),
+            Disposition::Conflict {
+                record,
+                accepted_winner,
+            } => (
+                "conflict",
+                Some(record),
+                Some(if accepted_winner {
                     "accepted"
                 } else {
                     "quarantined"
-                }
-            }),
+                }),
+            ),
+        };
+        Self {
+            record: record.map(Record::from),
+            received_at_ms: row.received_at_ms,
+            qos: u8::from(!row.live_copy),
+            recovery: row.recovery,
+            disposition,
+            outcome: record.map(|_| "quarantined"),
+            winner,
         }
     }
 }
@@ -226,6 +232,7 @@ struct SequenceCheck {
     checked_until: u32,
     open_drop: Option<[u32; 2]>,
     lost: Vec<[u32; 2]>,
+    loss_event_ms: Option<i64>,
 }
 
 impl From<evidence::SequenceCheck> for SequenceCheck {
@@ -240,6 +247,7 @@ impl From<evidence::SequenceCheck> for SequenceCheck {
             checked_until: row.checked_until,
             open_drop: row.open_drop,
             lost: row.lost,
+            loss_event_ms: row.loss_event_ms,
         }
     }
 }
@@ -249,6 +257,7 @@ struct OutboxHead {
     record: Option<Record>,
     revision: Option<i32>,
     loss_ring: Option<&'static str>,
+    loss_event_ms: Option<i64>,
     received_at_ms: i64,
     age_ms: Option<i64>,
     acknowledged: i32,
@@ -257,14 +266,15 @@ struct OutboxHead {
 
 impl From<evidence::OutboxHead> for OutboxHead {
     fn from(row: evidence::OutboxHead) -> Self {
-        let (record, revision, loss_ring) = match row.source {
-            evidence::Source::Turn(record, rev) => (Some(record.into()), rev, None),
-            evidence::Source::Loss(ring) => (None, None, Some(ring.tag())),
+        let (record, revision, loss_ring, loss_event_ms) = match row.source {
+            evidence::Source::Turn(record, rev) => (Some(record.into()), rev, None, None),
+            evidence::Source::Loss(ring, clock) => (None, None, Some(ring.tag()), Some(clock)),
         };
         Self {
             record,
             revision,
             loss_ring,
+            loss_event_ms,
             received_at_ms: row.received_at_ms,
             age_ms: row.age_ms,
             acknowledged: row.acknowledged,

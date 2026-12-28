@@ -1,4 +1,5 @@
 use super::{PostgresIngestionDiagnostics, PostgresRepositoryError, classify_database_error};
+use crate::{error::corrupt, ingestion::BootOutcome};
 use fleetiq_domain::{AssetId, TenantId};
 use fleetiq_ingestion::{
     canrover_diagnostics::{
@@ -230,30 +231,44 @@ impl Scope<'_> {
         .await
         .map_err(classify_database_error)?;
         sample(rows, |row| {
-            let disposition = match row.disposition.as_str() {
-                "first" => Disposition::First,
-                "stored" => Disposition::Stored,
-                "repeat" => Disposition::Repeat,
-                "conflict" => Disposition::Conflict,
-                "unverified" => Disposition::Unverified,
-                _ => return Err(invalid()),
+            const FIELD: &str = "ingestion.canrover_outcomes.outcome";
+            let winner = row
+                .winner
+                .as_deref()
+                .map(|name| BootOutcome::from_persisted(name, FIELD))
+                .transpose()?;
+            let record = || {
+                position(
+                    row.ring.as_deref().ok_or_else(|| {
+                        corrupt("ingestion.canrover_quarantine.ring", "missing ring")
+                    })?,
+                    row.boot.ok_or_else(|| {
+                        corrupt("ingestion.canrover_quarantine.boot", "missing boot")
+                    })?,
+                    row.ring_sequence.ok_or_else(|| {
+                        corrupt(
+                            "ingestion.canrover_quarantine.ring_sequence",
+                            "missing sequence",
+                        )
+                    })?,
+                )
             };
-            let record = if row.winner.is_some() {
-                Some(position(
-                    row.ring.as_deref().ok_or_else(invalid)?,
-                    row.boot.ok_or_else(invalid)?,
-                    row.ring_sequence.ok_or_else(invalid)?,
-                )?)
-            } else {
-                None
+            let disposition = match (row.disposition.as_str(), winner) {
+                ("unverified", None) => Disposition::Unverified,
+                ("first", Some(BootOutcome::Quarantined)) => Disposition::First(record()?),
+                ("stored", Some(BootOutcome::Quarantined)) => Disposition::Stored(record()?),
+                ("repeat", Some(BootOutcome::Quarantined)) => Disposition::Repeat(record()?),
+                ("conflict", Some(original)) => Disposition::Conflict {
+                    record: record()?,
+                    accepted_winner: original == BootOutcome::Accepted,
+                },
+                _ => return Err(corrupt(FIELD, "inconsistent quarantine winner")),
             };
             Ok(Quarantine {
-                record,
                 received_at_ms: row.received_at_ms,
                 live_copy: row.qos == 0,
                 recovery: row.recovery,
                 disposition,
-                accepted_winner: row.winner.as_deref() == Some("accepted"),
             })
         })
     }
@@ -287,9 +302,17 @@ impl Scope<'_> {
             Ok(Receipt {
                 record: position(&row.ring, row.boot, row.ring_sequence)?,
                 received_at_ms: row.received_at_ms,
-                accepted: row.outcome == "accepted",
+                accepted: BootOutcome::from_persisted(
+                    &row.outcome,
+                    "ingestion.canrover_receipt_timings.outcome",
+                )? == BootOutcome::Accepted,
                 recovery: row.recovery,
-                latency_ms: u32::try_from(row.latency_ms).map_err(|_| invalid())?,
+                latency_ms: u32::try_from(row.latency_ms).map_err(|_| {
+                    corrupt(
+                        "ingestion.canrover_receipt_timings.latency_ms",
+                        "invalid receipt latency",
+                    )
+                })?,
             })
         })
     }
@@ -361,10 +384,12 @@ impl Scope<'_> {
                 c.checked_until AS "checked_until!",
                 c.drop_from,
                 c.drop_to,
+                p.event_ms AS "loss_event_ms?",
                 to_jsonb (ARRAY (
                         SELECT ARRAY[lower(span), upper(span) - 1] FROM unnest(c.lost) AS span LIMIT 65)) AS "lost!: sqlx::types::Json<Vec<[u32; 2]>>"
             FROM recent c
                 JOIN ingestion.canrover_snapshots s USING (tenant_id, device_asset_id, evidence_id)
+                LEFT JOIN ingestion.canrover_publications p USING (tenant_id, device_asset_id, evidence_id, ring)
             ORDER BY c.evidence_id DESC,
                 c.ring
             "#,
@@ -377,7 +402,16 @@ impl Scope<'_> {
         .map_err(classify_database_error)?;
         sample(rows, |row| {
             if row.lost.len() > 64 {
-                return Err(invalid());
+                return Err(corrupt(
+                    "ingestion.canrover_sequence_checks.lost",
+                    "excess loss ranges",
+                ));
+            }
+            if row.lost.is_empty() != row.loss_event_ms.is_none() {
+                return Err(corrupt(
+                    "ingestion.canrover_publications.event_ms",
+                    "inconsistent loss clock",
+                ));
             }
             Ok(SequenceCheck {
                 received_at_ms: row.received_at_ms,
@@ -393,6 +427,7 @@ impl Scope<'_> {
                     _ => return Err(invalid()),
                 },
                 lost: row.lost.0,
+                loss_event_ms: row.loss_event_ms,
             })
         })
     }
@@ -409,6 +444,7 @@ impl Scope<'_> {
                     message_id,
                     evidence_id,
                     ring,
+                    event_ms,
                     correction_rev,
                     ordinal,
                     message_count,
@@ -423,6 +459,7 @@ impl Scope<'_> {
             SELECT p.ordinal AS "acknowledged!",
                 p.message_count AS "total!",
                 p.ring AS loss_ring,
+                p.event_ms AS loss_event_ms,
                 e.ring AS "ring?",
                 e.boot AS "boot?",
                 e.ring_sequence AS "sequence?",
@@ -445,9 +482,9 @@ impl Scope<'_> {
         .await
         .map_err(classify_database_error)?;
         row.map(|row| {
-            let source = match row.loss_ring {
-                Some(queue) => Source::Loss(ring(&queue)?),
-                None => Source::Turn(
+            let source = match (row.loss_ring, row.loss_event_ms) {
+                (Some(queue), Some(clock)) => Source::Loss(ring(&queue)?, clock),
+                (None, None) => Source::Turn(
                     position(
                         row.ring.as_deref().ok_or_else(invalid)?,
                         row.boot.ok_or_else(invalid)?,
@@ -455,6 +492,12 @@ impl Scope<'_> {
                     )?,
                     row.revision,
                 ),
+                _ => {
+                    return Err(corrupt(
+                        "ingestion.canrover_publications.event_ms",
+                        "inconsistent loss clock",
+                    ));
+                }
             };
             Ok(OutboxHead {
                 source,

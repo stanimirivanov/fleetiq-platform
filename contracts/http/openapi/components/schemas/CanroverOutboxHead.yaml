@@ -1,6 +1,6 @@
 type: object
 additionalProperties: false
-required: [record, revision, loss_ring, received_at_ms, age_ms, acknowledged, total]
+required: [record, revision, loss_ring, loss_event_ms, received_at_ms, age_ms, acknowledged, total]
 properties:
   record:
     description: Originating queue position, null for a loss.
@@ -13,6 +13,12 @@ properties:
     maximum: 2147483647
     description: Decoded revision for a telemetry turn, otherwise null.
   loss_ring: {type: [string, 'null'], enum: [e, t, null]}
+  loss_event_ms:
+    type: [integer, 'null']
+    format: int64
+    minimum: 1577836800000
+    maximum: 4102444800000
+    description: Stable data.lost event clock in Unix milliseconds. Match with loss_ring within this device. Null for a turn.
   received_at_ms: {type: integer, format: int64, minimum: 0}
   age_ms:
     type: [integer, 'null']

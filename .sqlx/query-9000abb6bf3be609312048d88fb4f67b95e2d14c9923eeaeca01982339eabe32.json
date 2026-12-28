@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE ingestion.canrover_publications\n        SET ordinal = 1\n        WHERE tenant_id = 'tenant-a'\n            AND device_asset_id = 'device-a'\n            AND ring = 't'\n            AND event_ms = $1\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9000abb6bf3be609312048d88fb4f67b95e2d14c9923eeaeca01982339eabe32"
+}

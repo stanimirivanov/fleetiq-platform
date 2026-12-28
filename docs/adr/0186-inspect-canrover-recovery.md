@@ -28,7 +28,9 @@ assignment. Keep private route identifiers, digests, raw data, and failure
 details out of the response. Bound each evidence stream before joining
 progress. Count missing events within the raw sample without inferring
 custody or hiding truncation. Read the oldest unfinished [publication](0183-deliver-canrover-normaliser-messages.md)
-independently so a backlog cannot hide behind newer receipts.
+independently so a backlog cannot hide behind newer receipts. Correlate a
+loss with its check by the device's ring and reserved event clock. Equal
+arrival timestamps can accompany distinct loss decisions.
 
 Measure elapsed time from subscriber input to the broker's successful
 acknowledgement of an eligible receipt. Attempt the advisory write only

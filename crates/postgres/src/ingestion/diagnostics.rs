@@ -25,9 +25,6 @@ impl PostgresIngestionDiagnostics {
         device: &AssetId,
     ) -> Result<Option<(sqlx::Transaction<'static, sqlx::Postgres>, i64)>, PostgresRepositoryError>
     {
-        // One snapshot keeps receipt selection, completion and source coverage
-        // consistent while ingestion commits concurrently. Fixed-size queries
-        // avoid N+1 lookups and never read payload, state or measurement values.
         let mut tx = self.pool.begin().await.map_err(classify_database_error)?;
         sqlx::query!("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
             .execute(&mut *tx)

@@ -11,6 +11,25 @@ use fleetiq_ingestion::{MqttBinding, MqttConnectionEvidence, MqttConnectionState
 pub use publication::CanroverPublication;
 use sqlx::{Executor, PgConnection, PgPool, Postgres, Transaction};
 
+/// One verified receipt attempt, including the arrival of this particular copy.
+pub struct CanroverReceiptAttempt {
+    /// Original durable identity under the assignment.
+    pub id: fleetiq_telemetry::AcceptedMessageId,
+    /// Disposition of this copy, which may conflict with the winner.
+    pub outcome: super::BootOutcome,
+    /// Arrival at the subscriber.
+    pub received: fleetiq_domain::UnixTimeMillis,
+    /// Delivery on the recovery channel.
+    pub recovery: bool,
+}
+
+impl std::fmt::Debug for CanroverReceiptAttempt {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CanroverReceiptAttempt")
+            .finish_non_exhaustive()
+    }
+}
+
 /// Fenced writer for one subscriber attempt. Never supplied to a replay worker.
 #[derive(Clone, Debug)]
 pub struct MqttConnection {
@@ -279,10 +298,7 @@ impl CanroverConnection {
     pub async fn record_receipt(
         &self,
         permit: AdapterPermit<'_>,
-        id: &fleetiq_telemetry::AcceptedMessageId,
-        outcome: super::BootOutcome,
-        received: fleetiq_domain::UnixTimeMillis,
-        recovery: bool,
+        attempt: &CanroverReceiptAttempt,
         latency: std::time::Duration,
     ) -> Result<(), MqttAuthorizationError> {
         let mut tx = self.writer.pool.begin().await.map_err(|_| Unavailable)?;
@@ -293,10 +309,6 @@ impl CanroverConnection {
             .await
             .map_err(|_| Unavailable)?;
         self.check_owner(&mut tx, &permit).await?;
-        let disposition = match outcome {
-            super::BootOutcome::Accepted => "accepted",
-            super::BootOutcome::Quarantined => "quarantined",
-        };
         let latency_ms = i32::try_from(latency.as_millis()).map_err(|_| Denied)?;
         sqlx::query!(
             r"
@@ -319,10 +331,10 @@ impl CanroverConnection {
             ",
             self.writer.tenant.as_str(),
             self.writer.device.as_str(),
-            id.as_str(),
-            disposition,
-            received.get(),
-            recovery,
+            attempt.id.as_str(),
+            attempt.outcome.persisted_name(),
+            attempt.received.get(),
+            attempt.recovery,
             latency_ms
         )
         .execute(&mut *tx)

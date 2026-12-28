@@ -662,6 +662,23 @@ fn published_operations_have_stable_security_and_request_contracts() -> Result<(
 }
 
 #[test]
+fn canrover_loss_example_links_the_pending_head_to_a_check() -> Result<(), Box<dyn Error>> {
+    let contract = contract()?;
+    let sample = &contract["components"]["schemas"]["CanroverDiagnostics"]["examples"][0];
+    assert!(validate_component_example(
+        &contract,
+        "CanroverDiagnostics",
+        sample
+    )?);
+    let check = &sample["checks"]["items"][1];
+    let head = &sample["outbox_head"];
+    assert!(head["loss_event_ms"].is_i64());
+    assert_eq!(head["loss_ring"], check["ring"]);
+    assert_eq!(head["loss_event_ms"], check["loss_event_ms"]);
+    Ok(())
+}
+
+#[test]
 fn published_examples_satisfy_their_response_schemas() -> Result<(), Box<dyn Error>> {
     let contract = contract()?;
     for expected in OPERATIONS {

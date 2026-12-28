@@ -60,6 +60,10 @@ async fn restart_resends_only_the_unconfirmed_head_under_the_new_generation(pool
     let read = async || super::super::diagnostics::read(&app, "tenant-a").await;
     let before = read().await;
     assert_eq!(before["outbox_head"]["record"]["sequence"], 2);
+    assert_eq!(
+        before["outbox_head"].get("loss_event_ms"),
+        Some(&serde_json::Value::Null)
+    );
     assert_eq!(before["outbox_head"]["revision"], 1);
     assert_eq!(before["outbox_head"]["acknowledged"], 0);
     assert_eq!(before["outbox_head"]["total"], 3);
