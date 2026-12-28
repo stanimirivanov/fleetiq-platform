@@ -635,6 +635,8 @@ Capacity, installed behavior, firmware and physical support remain unqualified.
 
 ## Measure the CANRover recovery budget
 
+See the [measured limits, failures and rollback](recovery-budget.md).
+
 Use the same clean checkout, staged binaries, synthetic TLS fixtures and
 loopback database as the [software qualification](#qualify-the-canrover-v10-software-path).
 Run both MQTT publisher versions in alternating pairs. Each command creates
