@@ -642,3 +642,117 @@ async fn queued_inputs_and_receipts_progress_while_a_subscriber_is_missing() {
 async fn blocked_receipt_observation_cannot_delay_settlement_or_the_next_input() {
     exercise(Case::Timing).await;
 }
+
+#[derive(Debug, PartialEq, Eq)]
+enum Step {
+    Empty,
+    Timing(usize),
+}
+
+struct QuietOutbox<'a> {
+    probe: &'a Notify,
+    trace: &'a std::cell::RefCell<Vec<Step>>,
+}
+
+impl Handler for QuietOutbox<'_> {
+    type Confirmation = usize;
+
+    fn subscribed(&mut self, resumed: bool) -> impl Future<Output = Result<(), Failure>> {
+        assert!(!resumed);
+        std::future::ready(Ok(()))
+    }
+
+    fn publish_next(
+        &mut self,
+        _: fleetiq_mqtt::canrover::Publisher<'_>,
+    ) -> impl Future<Output = Result<bool, Failure>> {
+        self.trace.borrow_mut().push(Step::Empty);
+        self.probe.notify_one();
+        std::future::ready(Ok(false))
+    }
+
+    fn commit(
+        &mut self,
+        input: Delivery<'_>,
+    ) -> impl Future<Output = Result<(usize, Option<Vec<u8>>), Failure>> {
+        assert_eq!(input.qos, 1);
+        std::future::ready(Ok((input.payload.len(), Some(vec![9; 55]))))
+    }
+
+    fn authorize(
+        &mut self,
+        _: &usize,
+        _: Effect<'_>,
+    ) -> impl Future<Output = Result<impl Sized + '_, Failure>> {
+        std::future::ready(Ok(()))
+    }
+
+    async fn receipt_observed(&self, size: &usize, _: Duration) {
+        self.trace.borrow_mut().push(Step::Timing(*size));
+        std::future::pending::<()>().await;
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn empty_due_probes_preserve_sparse_receipt_timings_without_retrying_started_writes() {
+    let (listener, tls, config) = fixture().await;
+    let dir = config.session_dir.clone();
+    let mut subscriber = outbox(config);
+    let probe = Notify::new();
+    let trace = std::cell::RefCell::new(Vec::new());
+    let handler = QuietOutbox {
+        probe: &probe,
+        trace: &trace,
+    };
+    let (done, wait) = std::sync::mpsc::channel();
+    let guard = tokio::task::spawn_blocking(move || wait.recv_timeout(Duration::from_secs(8)));
+    let peer = async {
+        let mut wire = tls
+            .accept(listener.accept().await.unwrap().0)
+            .await
+            .unwrap();
+        let rights = grant(&mut wire, Case::Single).await;
+        wire.write_all(&rights).await.unwrap();
+        for size in 21..=23 {
+            if size > 21 {
+                tokio::time::advance(Duration::from_secs(1)).await;
+            }
+            if size == 23 {
+                assert_eq!(packet(&mut wire).await, (0xc0, vec![]));
+            }
+            wire.write_all(&publication(0x32, &format!("{PREFIX}evt"), size))
+                .await
+                .unwrap();
+            let [a, b] = read_receipt(&mut wire, 55).await;
+            wire.write_all(&[0x40, 2, a, b]).await.unwrap();
+            assert_eq!(packet(&mut wire).await, (0x40, vec![0, 5]));
+            if size == 21 {
+                tokio::time::advance(Duration::from_millis(125)).await;
+            }
+            probe.notified().await;
+        }
+        wire.write_all(&[0xd0, 0]).await.unwrap();
+        wire.write_all(&[0xe0, 0]).await.unwrap();
+        assert!(closed(&mut wire).await);
+    };
+    let (result, ()) = tokio::time::timeout(Duration::from_secs(8), async {
+        tokio::join!(subscriber.serve(handler), peer)
+    })
+    .await
+    .unwrap();
+    done.send(()).unwrap();
+    guard.await.unwrap().unwrap();
+    fs::remove_dir_all(dir).unwrap();
+    assert_eq!(result, Err(Failure::Unavailable));
+    assert_eq!(
+        trace.into_inner(),
+        [
+            Step::Timing(21),
+            Step::Empty,
+            Step::Empty,
+            Step::Timing(22),
+            Step::Empty,
+            Step::Timing(23),
+        ]
+    );
+}

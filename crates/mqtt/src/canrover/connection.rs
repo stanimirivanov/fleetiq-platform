@@ -258,7 +258,6 @@ pub(super) async fn run(sub: &mut Subscriber, mut handler: impl Handler) -> Resu
                 if link.outstanding || link.remaining_publish_ids == Some(0) {
                     return Err(Unavailable);
                 }
-                let pending = timing.take();
                 tokio::select! {
                     biased;
                     () = async {
@@ -283,10 +282,10 @@ pub(super) async fn run(sub: &mut Subscriber, mut handler: impl Handler) -> Resu
                         work = sub.normaliser.as_deref();
                     }
                     () = async {
-                        if let Some((proof, elapsed)) = &pending {
-                            handler.receipt_observed(proof, *elapsed).await;
+                        if let Some((proof, elapsed)) = timing.take() {
+                            handler.receipt_observed(&proof, elapsed).await;
                         }
-                    }, if pending.is_some() => {}
+                    }, if timing.is_some() => {}
                 }
             }
         } => result,
