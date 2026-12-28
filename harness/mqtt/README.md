@@ -527,3 +527,108 @@ authorities and 1,200-sample revisions. Keep all existing drills.
 After interruption follow [project cleanup](#run-the-trial) for the owned
 project and database. Inspect only this run's `fms-*` and `fms-worker-*`
 temporary directories and keep private files out of reports.
+
+## Qualify the CANRover v1.0 software path
+
+Use the [boot prerequisites](#prove-the-first-canrover-receipt) and the
+[reviewed profile](../../contracts/mqtt/canrover/v1/README.md) at CANRover
+`cd8a61068cdb5c573c13933947fbb4cfdf6633b9`. Keep the approved live QoS 0
+exception. Use a disposable loopback PostgreSQL 18.6 cluster with rights to
+create roles and databases and terminate the connecting role's own backends.
+Reserve an idle Linux host. Run from a clean platform checkout containing
+this runner and [the reviewed runtime](https://github.com/stanimirivanov/fleetiq-platform/commit/1a2882230682e9e51df73977543eb3d64c336c54).
+Set `FLEETIQ_DEPLOY`, `FLEETIQ_SIMULATOR` and the private `DATABASE_URL`
+as in the boot drill. Use only the approved synthetic fixture.
+
+Build and stage the compatible server, examples and release workers
+together. Use Bash. Keep the stage private and remove it after the checks.
+
+```bash
+set -euo pipefail
+umask 077
+cargo build --locked --release --target wasm32-unknown-unknown -p fleetiq-canrover \
+  --features application-records,battery-catalogue --target-dir target/telemetry-guest
+cargo build --locked --release -p fleetiq-protocol-wasm --bins --example componentize
+cargo build --locked -p fleetiq-server --bins --example boot_subscriber --example application_consumer
+build=${CARGO_TARGET_DIR:-target}
+stage=$(mktemp -d /var/tmp/fms-stage-XXXXXXXX)
+mkdir "$stage/examples"
+cp "$build"/release/fleetiq-protocol-{live,admission,decode} "$build/debug/fleetiq-server" "$stage/"
+cp "$build"/debug/examples/{boot_subscriber,application_consumer} "$build/release/examples/componentize" "$stage/examples/"
+python3 -B harness/mqtt/canrover.py
+python3 -IB -m unittest discover -s harness/mqtt -v
+python3 -IBu harness/mqtt/qualify.py "$stage"
+```
+
+[The runner](qualify.py) requires its own clean checkout as the working
+directory. Before the lab and again after cleanup it checks HEAD, the
+whole checkout for reviewable changes, runtime inputs against the reviewed
+commit, the profile tree and hashes of every staged executable and the
+guest module. The manifest distinguishes the runner commit from the
+runtime and peer pins. Hashes identify supplied builds. They cannot
+attest how the binaries were built. Require ten passing JSON cases,
+confirmed cleanup, the final completion line and exit zero. The live
+exercise has a 180-second ceiling per case. Setup and cleanup have their
+own command deadlines. The sender reports incomplete transport with exit
+3 and cancellation with exit 130. Both mark the case incomplete. Unexpected
+quarantine, malformed results, mismatched exits and incorrect receipt
+counts fail the case. Either status invalidates the run.
+Continue independent cases only after cleanup. Stop on uncertain setup,
+cleanup or interruption. Follow the [cleanup procedure](#run-the-trial)
+for this run's project, database, matching disposable role and private
+directories. Never share credentials, payloads, journals or captures.
+
+Each case starts with additive migrations, an admitted combined guest,
+a fresh private broker without published ports, exact grants and an
+opt-in MQTT 5 subscriber. Only then start the test sender. Run both
+publisher versions. The four [simulator timelines](https://github.com/stanimirivanov/fleetiq-simulator/blob/54ba891688e06854f1173b5b67725a9a2dd21897/docs/canrover-qualification.md)
+use end-to-end mutual TLS through a loopback TCP relay. The boot case uses
+the [separate fault gate](#prove-the-first-canrover-receipt).
+
+| Case | Required software evidence per publisher |
+| --- | --- |
+| `boot-faults` | Interrupt the blocked PostgreSQL insert after publisher PUBACK. Verify rollback and pending sender state. Restart the broker and subscriber. Require redelivery, a lost receipt, a wrong digest and release only on a match. Verify normal recovery, stored quarantine and a conflicting copy. Revoke the live route. Prove a new E1 reaches route lookup, require silence and denied restart, then drain the preserved boot. Recheck immutable history and quarantine after denial and drain. |
+| `live-first`, `history-first` | Five originals and five simulator receipts each. T17102 retains the first QoS and history flag. Replay an extra QoS 0 copy with an independent publisher. Require silence until an E1 receipt and no extra observations. Compare all three decoded batches, including the null and sparse changes. |
+| `offline-application` | Six receipts with the restricted consumer stopped. Rehearse fenced rollback with five pending inputs. Hold E1131 under a row lock. Require four completions including the clear. Release the activation last, verify one historical pair, no active alarm and one diagnostic. Restart with no further effects. |
+| `journal-replay` | Three boots. Eight receipts for seven originals, one explicit drop at T16951, one T reset, two decoded batches. |
+
+Check the sender checkpoint, metadata, shutdown edges and protected
+CANRover diagnostics. Deny the other tenant on every HTTP read. For both
+battery orders, compare the pinned T17102 source with the admitted output
+and run the semantic worker and current projector. Match 51.12 V, good,
+at offsets 0 and 5,000 ms on the original asset and its replacement.
+Check [current and history](../../docs/operations/protocol-route-commissioning.md#inspect-canrover-observations)
+against the same message, output indices 1 and 12, decode revision 1,
+and binding revision 1. This covers protected HTTP, independent of the
+older UI baseline.39. The GNSS witness carries its own age. The
+[#768 restriction](../../docs/operations/protocol-route-commissioning.md#decoded-corrections)
+on publishing a clock correspondence without usable quality remains.
+
+The live revocation case waits for the database receipt timing after
+broker redelivery and again after conflict. Each proves receipt PUBACK
+and subscriber settlement. It then blocks the new E1 route lookup until
+the subscriber is observed waiting on the retired route.
+
+For rollback in the separate offline case, finish the test sender and
+stop the subscriber. Fence both directions by stopping the dedicated
+broker and verifying that same container exited. Confirm the five pending
+inputs, retire only the CANRover assignment, require denied restart, then
+drain the preserved work and read protected diagnostics. Keep the ledger,
+journals, pending alerts and outbox until reconciliation.
+
+Retain the independent [boot](#prove-the-first-canrover-receipt),
+[controlled transport](#run-the-isolated-canrover-transport-drill),
+[gateway](#run-the-real-simulator-interoperability-drill) and simulator
+peer tests. Rerun the gateway and released TCP checks before handoff.
+
+```bash
+cargo build --locked -p fleetiq-mqtt-gateway --target wasm32-unknown-unknown --release --target-dir target/mqtt-guest
+python3 -IBu harness/mqtt/interop.py "$stage"
+FLEETIQ_COMPAT_WORKERS="$stage" cargo test --locked -p fleetiq-server --lib \
+  released_guest_replies_over_tcp_at_the_declared_boundaries -- --ignored
+```
+
+Give [#772](https://github.com/stanimirivanov/fleetiq-platform/issues/772)
+only the sanitized manifest, case records, cleanup and separate check
+outcomes. Report missing, failed and unsupported cases explicitly.
+Capacity, installed behavior, firmware and physical support remain unqualified.
