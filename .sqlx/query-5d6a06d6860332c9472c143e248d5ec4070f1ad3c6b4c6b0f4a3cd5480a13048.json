@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        WITH fixture AS (\n            SELECT tenant_id,\n                message_id,\n                device_asset_id,\n                'fms-lab' AS channel_id,\n                $1::bigint AS route_revision,\n                'lab' AS authority,\n                'demo' AS org,\n                'CR1-000017' AS did,\n                'e' AS ring,\n                412 AS boot,\n                $2::bigint AS ring_sequence,\n                'fms/v1/demo/dev/CR1-000017/evt' AS topic,\n                1 AS qos,\n                FALSE AS history,\n                $3::bytea AS stable_bytes,\n                1 AS execution_policy,\n                $4::bytea AS execution_sha256,\n                'accepted' AS outcome,\n                FALSE AS device_alarm,\n                TRUE AS requires_work,\n                'none' AS clock_source,\n                850 AS source_ms,\n                1798105687800 AS published_at_ms\n            FROM ingestion.accepted_messages\n            WHERE tenant_id = 'tenant-a')\n        INSERT INTO ingestion.canrover_events\n        SELECT (jsonb_populate_record(NULL::ingestion.canrover_events, to_jsonb (f))).*\n        FROM fixture f\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Bytea",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5d6a06d6860332c9472c143e248d5ec4070f1ad3c6b4c6b0f4a3cd5480a13048"
+}

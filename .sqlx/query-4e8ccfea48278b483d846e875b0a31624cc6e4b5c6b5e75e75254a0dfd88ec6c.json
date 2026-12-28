@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            WITH proposed AS (\n                SELECT body,\n                    (n - 1)::integer AS ordinal\n                FROM jsonb_array_elements($3::text::jsonb)\n                    WITH ORDINALITY AS input (body, n)\n            ), written AS (\n            INSERT INTO ingestion.canrover_outbox (\n            tenant_id, message_id, ordinal, kind, body)\n            SELECT $1,\n                $2,\n                ordinal,\n                body ->> 'mt',\n                body\n            FROM proposed\n            ORDER BY ordinal\n            RETURNING *\n            )\n            SELECT count(*) AS \"matches!\"\n            FROM written w\n                JOIN proposed p USING (ordinal,\n                    body)\n            WHERE w.tenant_id = $1\n                AND w.message_id = $2\n                AND w.kind = p.body ->> 'mt'\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "matches!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "4e8ccfea48278b483d846e875b0a31624cc6e4b5c6b5e75e75254a0dfd88ec6c"
+}

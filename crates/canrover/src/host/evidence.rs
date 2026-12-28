@@ -47,7 +47,7 @@ pub enum EventContent {
     Application,
     /// Device alarm, including a verified original inside a recovery.
     DeviceAlarm,
-    /// Permanent failure in an event, device alarm or diagnostic outside the boot subset.
+    /// Permanent failure in an event, device alarm, diagnostic or telemetry envelope.
     InvalidApplication,
     /// Permanent failure independent of replaceable publication fields.
     InvalidBoot,
@@ -55,6 +55,8 @@ pub enum EventContent {
     Stored,
     /// Unreadable stable bytes inside an independently verified envelope.
     Unreadable,
+    /// Telemetry inside the commissioned synthetic battery subset.
+    Battery,
     /// Compare against an existing winner only. Never reserve a key.
     Other,
 }
@@ -120,9 +122,37 @@ impl BootProfile<'_> {
     /// Rejects uncommissioned topics and excessive input. Interpret the event
     /// kind only after establishing a complete, compatible v1 identity.
     pub fn evidence(&self, topic: &str, payload: &[u8]) -> Result<BootEvidence<'_>, Rejection> {
+        if matches!(self.suffix(topic), Some("tlm/live" | "tlm/hist")) {
+            return Err(Mismatch);
+        }
+        self.classify(topic, payload)
+    }
+
+    /// Opt in to the battery catalogue for ordinary and recovered telemetry.
+    /// No classification alone grants acceptance.
+    /// # Errors
+    /// Denies uncommissioned topics and excessive input.
+    pub fn normaliser_evidence(
+        &self,
+        topic: &str,
+        payload: &[u8],
+    ) -> Result<BootEvidence<'_>, Rejection> {
+        let mut evidence = self.classify(topic, payload)?;
+        if let BootEvidence::Identified(record) = &mut evidence
+            && record.content == EventContent::Other
+            && let Some(map) = Map::parse(record.stable.as_bytes())
+            && map.text("mt") == Some("tlm")
+        {
+            record.content = event_content(&map);
+        }
+        Ok(evidence)
+    }
+
+    fn classify(&self, topic: &str, payload: &[u8]) -> Result<BootEvidence<'_>, Rejection> {
         let (kind, ring) = match self.suffix(topic) {
             Some("alm") => ("alm", Some(QueueRing::Event)),
             Some("evt") => ("evt", Some(QueueRing::Event)),
+            Some("tlm/live" | "tlm/hist") => ("tlm", Some(QueueRing::Telemetry)),
             Some("diag") => ("diag", Some(QueueRing::Telemetry)),
             Some("recover") => ("recover", None),
             _ => return Err(Mismatch),
@@ -174,6 +204,14 @@ impl BootProfile<'_> {
         {
             return damaged(Damage::Identity);
         }
+        if kind == "tlm"
+            && !matches!(
+                (self.suffix(topic), map.get("h")),
+                (Some("tlm/live"), None) | (Some("tlm/hist"), Some([0xf5]))
+            )
+        {
+            return damaged(Damage::Publication);
+        }
         if !matches!(map.get("h"), None | Some([0xf4 | 0xf5]))
             || (map.get("tp").is_some() && boot::utc(&map, "tp").is_none())
         {
@@ -204,7 +242,16 @@ fn event_source(map: &Map<'_>) -> bool {
 }
 
 fn event_content(map: &Map<'_>) -> EventContent {
-    if map.text("mt") == Some("evt") && map.text("k").is_none_or(|key| key == "device.boot") {
+    if map.text("mt") == Some("tlm") {
+        if crate::battery::decode(map).is_some() {
+            EventContent::Battery
+        } else if crate::battery::permanent_failure(map) {
+            EventContent::InvalidApplication
+        } else {
+            EventContent::Other
+        }
+    } else if map.text("mt") == Some("evt") && map.text("k").is_none_or(|key| key == "device.boot")
+    {
         if boot::validate(map).is_some() {
             EventContent::Boot
         } else {

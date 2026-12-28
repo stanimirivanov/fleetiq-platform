@@ -57,6 +57,14 @@ impl Candidate {
         self
     }
 
+    /// Original delivery quality, even after relinquishing receipt rights.
+    pub fn qos(&self) -> u8 {
+        match self.response {
+            Response::None => 0,
+            Response::BrokerOnly | Response::ReceiptEligible => 1,
+        }
+    }
+
     /// Exact authorized delivery topic, independent of payload claims.
     pub fn topic(&self) -> &str {
         &self.topic

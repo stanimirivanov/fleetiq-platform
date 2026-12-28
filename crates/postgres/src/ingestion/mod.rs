@@ -6,11 +6,13 @@ pub use canrover_application::{CanroverClaim, CanroverEffect, CanroverInput, Can
 mod canrover_boot;
 mod canrover_quarantine;
 mod canrover_state;
+mod canrover_telemetry;
 pub use canrover_boot::{BootOutcome, BootPublication, CanroverTime, RecordDisposition};
 pub use canrover_quarantine::{Damage, DamagedEvent, PermanentFailure};
 pub use canrover_state::{
     CanroverAlarmReport, CanroverSnapshots, CanroverWindow, RetainedReport, StateUpdate,
 };
+pub use canrover_telemetry::{BatchTime, CanroverContext, CanroverPlan, CanroverTurn, PriorTurn};
 mod decoded_observation_log;
 mod protocol_package_catalog;
 

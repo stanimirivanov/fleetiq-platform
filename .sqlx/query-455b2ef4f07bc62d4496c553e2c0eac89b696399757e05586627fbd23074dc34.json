@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO ingestion.canrover_normalisations (\n                tenant_id,\n                message_id,\n                catalogue,\n                context,\n                equipment,\n                revision,\n                message_count)\n            VALUES (\n                $1,\n                $2,\n                '778f39368af46d84',\n                $3 ::text::jsonb,\n                $4 ::text::jsonb,\n                $5 ::text::jsonb,\n                $6)\n            RETURNING tenant_id = $1\n                AND message_id = $2\n                AND context = $3 ::text::jsonb\n                AND equipment = $4 ::text::jsonb\n                AND revision IS NOT DISTINCT FROM $5 ::text::jsonb\n                AND message_count = $6\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "?column?",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "455b2ef4f07bc62d4496c553e2c0eac89b696399757e05586627fbd23074dc34"
+}

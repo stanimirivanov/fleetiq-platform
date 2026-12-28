@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT (\n                SELECT count(*)\n                FROM ingestion.canrover_outcomes) + (\n                SELECT count(*)\n                FROM ingestion.canrover_normalisations) + (\n                SELECT count(*)\n                FROM ingestion.canrover_outbox) AS \"n!\"\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "n!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "38dfc1f76fb99adb6ef3923ad66cc392d1ec522e5f7ea59c5cf14adb9ad76501"
+}

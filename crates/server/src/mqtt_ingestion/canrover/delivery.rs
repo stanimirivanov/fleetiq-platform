@@ -1,8 +1,11 @@
 //! Only the live delivery owns its admission, commit and receipt decision.
-use super::{BootTurn, Committed, Connection, Delivery, Failure, Records, Rejected, authorization};
+use super::{
+    BootTurn, Committed, Connection, Delivery, Failure, Records, Rejected, authorization,
+    normaliser::Accepted,
+};
 use fleetiq_canrover::{
-    ApplicationRecord, BootEvent, BootEvidence, BootProfile, BootRecord, Damage as WireDamage,
-    EventContent, QueueReport, QueueRing, StableBytes,
+    ApplicationRecord, BootEvidence, BootProfile, BootRecord, Damage as WireDamage, EventContent,
+    QueueReport, QueueRing, StableBytes,
 };
 use fleetiq_domain::UnixTimeMillis;
 use fleetiq_ingestion::mqtt::canrover::{Candidate, Ring};
@@ -22,6 +25,15 @@ fn original_ring(ring: QueueRing) -> Ring {
 // Only project stable inputs eligible for acceptance. A normal recovery
 // uses its inner evidence and never acquires the retry's publication clock.
 fn timing<'a>(record: &'a BootRecord<'_>) -> Option<CanroverTime<'a>> {
+    if let Some((clock, source_ms, age)) = record.battery_time() {
+        return Some(CanroverTime {
+            clock,
+            source_ms,
+            age,
+            anchor: None,
+            published_ms: record.published_ms(),
+        });
+    }
     let key = record.identity();
     let source = ApplicationRecord::read(
         record.stable().as_bytes(),
@@ -41,15 +53,53 @@ fn timing<'a>(record: &'a BootRecord<'_>) -> Option<CanroverTime<'a>> {
     })
 }
 
-fn disposition(scope: Records, record: &BootRecord<'_>) -> Option<RecordDisposition> {
+impl Records<'_> {
+    // A combined guest dispatches by payload. On a mismatched channel,
+    // verify every returned sample but never apply it or issue a receipt.
+    pub(super) fn verify_discard(
+        self,
+        profile: &BootProfile<'_>,
+        topic: &str,
+        request: &LiveRequest,
+        response: LiveResponse,
+    ) -> Result<(), Failure> {
+        if matches!(self, Records::Telemetry { .. })
+            && response
+                .turn
+                .as_ref()
+                .is_some_and(|t| !t.outputs.is_empty())
+        {
+            profile.discard_damaged_turn(topic, request, response)
+        } else {
+            profile.verify_turn(topic, request, response)
+        }
+        .map_err(|_| Rejected)
+    }
+
+    fn evidence<'a>(
+        self,
+        profile: &'a BootProfile<'_>,
+        topic: &str,
+        payload: &[u8],
+    ) -> Result<BootEvidence<'a>, Failure> {
+        match self {
+            Self::Telemetry { .. } => profile.normaliser_evidence(topic, payload),
+            Self::Boot | Self::Application => profile.evidence(topic, payload),
+        }
+        .map_err(|_| Rejected)
+    }
+}
+
+fn disposition(scope: Records<'_>, record: &BootRecord<'_>) -> Option<RecordDisposition> {
     let failure = match record.content() {
         EventContent::Application
         | EventContent::DeviceAlarm
         | EventContent::InvalidApplication
-            if scope == Records::Boot =>
+            if matches!(scope, Records::Boot) =>
         {
             return None;
         }
+        EventContent::Battery => return Some(RecordDisposition::Batch),
         EventContent::Boot => return Some(RecordDisposition::Accepted),
         EventContent::Application => {
             return Some(match record.queue_report() {
@@ -88,9 +138,9 @@ impl<E: BootTurn, S> Connection<'_, E, S> {
     ) -> Result<(Committed, Option<Vec<u8>>), Failure> {
         let received = super::received(&input)?;
         let profile = super::profile(self.mapping, self.max_payload);
-        let evidence = profile
-            .evidence(input.topic, input.payload)
-            .map_err(|_| Rejected)?;
+        let evidence = self
+            .records
+            .evidence(&profile, input.topic, input.payload)?;
         // Run the admitted boot component on the exact normal preimage.
         // Never feed stored bytes to a decoder. Keep the opaque byte string
         // inside its wrapper for the classified whole-frame rejection.
@@ -111,18 +161,20 @@ impl<E: BootTurn, S> Connection<'_, E, S> {
             {
                 let (request, response) = result.ok_or(Rejected)?;
                 original = request;
-                let event = if input.topic.ends_with("/recover") {
-                    profile.validate_recovered(input.topic, input.payload, &original, response)
+                let saved = if matches!(self.records, Records::Telemetry { .. })
+                    && record.identity().queue_ring() == QueueRing::Telemetry
+                {
+                    Some(serde_json::to_value(&response).map_err(|_| Rejected)?)
                 } else {
-                    profile.validate_live(input.topic, &original, response)
+                    None
                 };
-                Some(event.map_err(|_| Rejected)?)
+                let verified = validate(&profile, &input, record.content(), &original, response)?;
+                Some((verified, saved))
             }
             (_, result) => {
                 if let Some((request, response)) = result {
-                    profile
-                        .verify_turn(input.topic, &request, response)
-                        .map_err(|_| Rejected)?;
+                    self.records
+                        .verify_discard(&profile, input.topic, &request, response)?;
                 }
                 None
             }
@@ -155,15 +207,9 @@ impl<E: BootTurn, S> Connection<'_, E, S> {
             }
             BootEvidence::Identified(record) => record,
         };
-        self.commit_record(
-            candidate,
-            input,
-            received,
-            &profile,
-            &event,
-            accepted.as_ref(),
-        )
-        .await
+        // Keep the transaction state out of the transport's inline future.
+        // This delivery still owns and cancels all staging and commit work.
+        Box::pin(self.commit_record(candidate, input, received, &profile, &event, accepted)).await
     }
 
     pub(super) async fn checked_turn(
@@ -205,7 +251,7 @@ impl<E: BootTurn, S> Connection<'_, E, S> {
         received: UnixTimeMillis,
         profile: &BootProfile<'_>,
         event: &BootRecord<'_>,
-        accepted: Option<&BootEvent<'_>>,
+        accepted: Option<(Accepted<'_>, Option<serde_json::Value>)>,
     ) -> Result<(Committed, Option<Vec<u8>>), Failure> {
         let route = &self.mapping.route.route;
         let key = event.identity();
@@ -228,20 +274,45 @@ impl<E: BootTurn, S> Connection<'_, E, S> {
             payload: input.payload,
             history: event.history(),
             stable: event.stable().as_bytes(),
-            time: accepted.and_then(|_| timing(event)),
+            time: accepted.as_ref().and_then(|_| timing(event)),
         };
         let proposed = disposition(self.records, event);
         if proposed.is_some_and(RecordDisposition::accepted) && accepted.is_none() {
             return Err(Rejected);
         }
+        let offsets = match &accepted {
+            Some((Accepted::Batch(batch), _)) => batch
+                .frames()
+                .iter()
+                .map(|f| i64::from(f.offset_ms))
+                .collect(),
+            _ => Vec::new(),
+        };
+        let plan = match (&accepted, self.records) {
+            (
+                Some((verified, Some(worker))),
+                Records::Telemetry {
+                    provisioned,
+                    template,
+                },
+            ) => Some(fleetiq_postgres::CanroverPlan {
+                provisioned,
+                offsets: &offsets,
+                evaluate: move |context| {
+                    verified.evaluate(profile, &context, worker, received, template)
+                },
+            }),
+            _ => None,
+        };
         let (tx, outcome) = record
-            .stage_record(
+            .stage_with_normaliser(
                 &self.pool,
                 &candidate,
                 ring,
                 proposed,
                 |topic, bytes, history, stable, time| {
-                    let BootEvidence::Identified(first) = profile.evidence(topic, bytes).ok()?
+                    let BootEvidence::Identified(first) =
+                        self.records.evidence(profile, topic, bytes).ok()?
                     else {
                         return None;
                     };
@@ -254,6 +325,7 @@ impl<E: BootTurn, S> Connection<'_, E, S> {
                     }
                     disposition(self.records, &first)
                 },
+                plan,
             )
             .await
             .map_err(authorization)?;
@@ -262,8 +334,11 @@ impl<E: BootTurn, S> Connection<'_, E, S> {
             .commit(candidate, Some(key.device_id()), tx)
             .await
             .map_err(authorization)?;
+        if input.qos == 0 {
+            return Ok((committed, None));
+        }
         let receipt = match outcome {
-            BootOutcome::Accepted => accepted.ok_or(Rejected)?.accepted_receipt(),
+            BootOutcome::Accepted => accepted.ok_or(Rejected)?.0.receipt(),
             BootOutcome::Quarantined => event.quarantined_receipt(),
         };
         Ok((committed, Some(receipt)))
@@ -276,5 +351,30 @@ pub(super) fn damage(reason: WireDamage) -> Damage {
         WireDamage::Identity => Damage::Identity,
         WireDamage::Version => Damage::Version,
         WireDamage::Publication => Damage::Publication,
+    }
+}
+
+fn validate<'a>(
+    profile: &'a BootProfile<'_>,
+    input: &Delivery<'a>,
+    content: EventContent,
+    request: &'a LiveRequest,
+    response: LiveResponse,
+) -> Result<Accepted<'a>, Failure> {
+    let recovery = input.topic.ends_with("/recover");
+    if content == EventContent::Battery {
+        let batch = if recovery {
+            profile.validate_recovered_battery(input.topic, input.payload, request, response)
+        } else {
+            profile.validate_battery(input.topic, input.qos, input.retained, request, response)
+        };
+        batch.map(Accepted::Batch).map_err(|_| Rejected)
+    } else {
+        let event = if recovery {
+            profile.validate_recovered(input.topic, input.payload, request, response)
+        } else {
+            profile.validate_live(input.topic, request, response)
+        };
+        event.map(Accepted::Application).map_err(|_| Rejected)
     }
 }

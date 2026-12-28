@@ -3,6 +3,7 @@
 mod consumer;
 pub use consumer::CanroverConsumer;
 mod delivery;
+mod normaliser;
 mod state;
 pub use state::{CanroverDeviceState, CanroverMetadata, CanroverStateReader, DeviceEvidence};
 #[cfg(test)]
@@ -132,6 +133,29 @@ impl<'a> CanroverSubscriber<'a> {
         .await
     }
 
+    /// Serve one audited synthetic battery assignment with the combined
+    /// application-records and battery-catalogue artifact. Supply the original
+    /// provisioning instant and, if available, independently selected effective
+    /// entry periods for the commissioned template. Keep these across restarts.
+    /// # Errors
+    /// Same retry, cancellation and authorization rules as [`Self::serve`].
+    pub async fn serve_telemetry(
+        &mut self,
+        policy: &BrokerPolicy,
+        provisioned: fleetiq_domain::UnixTimeMillis,
+        template: Option<fleetiq_canrover::battery::equipment::Template<'_>>,
+    ) -> Result<(), Failure> {
+        self.run(
+            policy,
+            Records::Telemetry {
+                provisioned,
+                template,
+            },
+            None::<fn(&mut PgConnection, Delivery<'_>) -> std::future::Ready<Result<(), Failure>>>,
+        )
+        .await
+    }
+
     /// Run the same boot service with a trusted disposition for retained
     /// metadata and status in the isolated lab. Stage only this snapshot on
     /// the supplied transaction. Never commit it, interpret it as liveness,
@@ -183,7 +207,7 @@ impl<'a> CanroverSubscriber<'a> {
     async fn run(
         &mut self,
         policy: &BrokerPolicy,
-        records: Records,
+        records: Records<'_>,
         stage_snapshot: Option<
             impl AsyncFnMut(&mut PgConnection, Delivery<'_>) -> Result<(), Failure>,
         >,
@@ -271,14 +295,18 @@ async fn reject_snapshot(_: &mut PgConnection, _: Delivery<'_>) -> Result<(), Fa
     Err(Rejected)
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Records {
+#[derive(Clone, Copy)]
+enum Records<'a> {
     Boot,
     Application,
+    Telemetry {
+        provisioned: fleetiq_domain::UnixTimeMillis,
+        template: Option<fleetiq_canrover::battery::equipment::Template<'a>>,
+    },
 }
 
 struct Connection<'a, E, S> {
-    records: Records,
+    records: Records<'a>,
     stage_snapshot: Option<S>,
     seen: state::Seen,
     adapter: Option<CanroverConnection>,
@@ -335,8 +363,10 @@ where
     ) -> Result<(Committed, Option<Vec<u8>>), Failure> {
         let queued = input.topic.ends_with("/evt")
             || input.topic.ends_with("/recover")
-            || (self.records == Records::Application
-                && (input.topic.ends_with("/diag") || input.topic.ends_with("/alm")));
+            || (!matches!(self.records, Records::Boot)
+                && (input.topic.ends_with("/diag") || input.topic.ends_with("/alm")))
+            || (matches!(self.records, Records::Telemetry { .. })
+                && (input.topic.ends_with("/tlm/live") || input.topic.ends_with("/tlm/hist")));
         if (!input.retained && !queued)
             || (input.retained && input.payload.is_empty() && self.stage_snapshot.is_some())
             || input.payload.len() > self.max_payload

@@ -544,7 +544,10 @@ unassessed. Never substitute current connectivity.
 
 A trusted normaliser evaluating synthetic batches also needs SELECT on
 `ingestion.canrover_boot_clocks` and EXECUTE on
-`ingestion.canrover_batch_time`. Supply the same host-selected scope,
+`ingestion.canrover_batch_time`. From 0071, grant that trusted normaliser
+SELECT on `ingestion.canrover_normalisations` for prior frame spans.
+The function keeps its caller's privileges. Keep the independent application
+role on its existing restricted views. Supply the same host-selected scope,
 creating boot, original source, base milliseconds, age, first receipt,
 provisioning time and complete frame offsets in order. Never use device
 claims to select ownership. No row means stop and reconcile. Retain the
@@ -555,3 +558,39 @@ Run `cargo nextest run --locked --profile ci -p fleetiq-server --lib canrover::t
 and the [isolated worker checks](../../contracts/mqtt/canrover/v1/VERIFY.md#isolated-boot-event).
 The synthetic boot at 850 ms resolves to 1798105668850 ms with the pinned
 anchor. The earlier unanchored T1 batch remains estimated.
+
+## Telemetry custody
+
+Follow [ADR 0182](../adr/0182-commit-canrover-telemetry.md) in the private
+synthetic lab. Drain writers before applying migration 0071 and allow
+exclusive validation scans and index builds. Rebuild every host for the
+exact migration ledger. Keep previous guests on their original assignments.
+
+1. Use a fresh tenant and device assignment with the [combined guest](../../contracts/mqtt/canrover/v1/VERIFY.md#telemetry-custody).
+   Admit its exact bytes as identity-v1 and activate the immutable
+   `canrover.fms` version 1 release. Retain the artifact, admission, decoder
+   and worker versions. Keep one subscriber owner and the existing broker
+   fence. Enable `CanroverSubscriber::serve_telemetry` with the original
+   UTC provisioning instant. Supply an independently verified template for
+   this device or omit it to suppress silence inference. Do not mix in
+   earlier subscribers on this assignment.
+2. Keep the previous subscriber and clock permissions. Grant this private
+   writer SELECT and INSERT on `ingestion.canrover_normalisations` and
+   `ingestion.canrover_outbox`, EXECUTE on `ingestion.canrover_frame_span`
+   for the generated offset column and usage on the turn identity sequence.
+   Keep the application role restricted to its existing handoff. The
+   outbox contains internal source evidence, including raw frame data.
+   Never forward its JSON directly to an application or broker.
+3. Check one complete turn per accepted batch. Compare original tenant,
+   device, org, DID and message ID. Expect the ordinal-zero revision and
+   exactly `message_count` entries. Diagnostics retain application work
+   and can add a turn with no publication. A rising outbox is expected
+   until the separate sender is available. Count quarantines separately.
+   Preserve immutable rows and alert handoffs even when a retry succeeds.
+4. Stop and fence on disagreement, missing evidence, incompatible context
+   or exhausted [equipment limits](../../contracts/mqtt/canrover/v1/VERIFY.md#equipment-alarm-timelines).
+   Resolve an uncertain commit through a fresh authorized delivery.
+   Never reuse a previous live permit. On rollback stop the subscriber,
+   preserve device journals, broker state, all outcomes and the pending
+   outbox. Resume with compatible readers and fresh authority. Do not
+   downgrade the schema or move the assignment to another decoder.

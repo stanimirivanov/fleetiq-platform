@@ -213,7 +213,7 @@ type Winners = BTreeMap<Position, Vec<u8>>;
 
 /// Synthetic equipment history for one tenant-owned commissioned device.
 pub struct Equipment<'a> {
-    profile: &'a BootProfile<'a>,
+    pub(crate) profile: &'a BootProfile<'a>,
     winners: Winners,
     reported: BTreeSet<CanId>,
     estimates: BTreeMap<NonZeroU32, u64>,
@@ -239,6 +239,12 @@ impl<'a> Equipment<'a> {
             timeline: timeline::Timeline::default(),
             sources: silence::Sources::default(),
         }
+    }
+
+    /// Open activations in rule order, including ones whose visibility
+    /// is unknown. A stale report cannot clear an activation.
+    pub fn activations(&self) -> impl Iterator<Item = &Alarm> {
+        self.timeline.open.values().map(|(_, alarm)| alarm)
     }
 
     /// Read a condition with the commissioned state reader's battery status.
