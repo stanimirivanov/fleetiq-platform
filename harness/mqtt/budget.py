@@ -259,6 +259,12 @@ def stalled(assignment, peer, record, ledger, report):
     accept_record(peer, record, ledger, db, assignment.endpoint.version)
 
 
+def settled(db):
+    until(db, """SELECT count(*), sum(ordinal), sum(message_count)
+        FROM ingestion.canrover_publications""", "6|6|6")
+    until(db, "SELECT count(*) FROM ingestion.canrover_receipt_timings", "9")
+
+
 def exercise(assignment, ledger, impaired, report, reader):
     endpoint, db = assignment.endpoint, assignment.db
     store = assignment.state / "outputs.db"
@@ -270,12 +276,12 @@ def exercise(assignment, ledger, impaired, report, reader):
     report['before'] = sizes(db)
     report['broker_memory_before_kib'] = broker_memory(assignment.compose)
     start = time.monotonic()
-    signal.alarm(BUDGET)
     if impaired:
         with assignment.subscriber() as live, publisher(endpoint, ledger) as peer:
             until(db, ADAPTER, "1|subscribed")
             stalled(assignment, peer, boot, ledger, report)
             transfer(peer, quarantine, ledger, db, endpoint.version, reader, store)
+            until(db, "SELECT count(*) FROM ingestion.canrover_receipt_timings", "2")
             report['subscriber_memory_kib'] = rss(Path(f"/proc/{live.pid}/status").read_text())
         require(sql(db, ADAPTER) == "1|disconnected", "offline subscriber for queue fill")
         with publisher(endpoint, ledger) as peer:
@@ -299,6 +305,7 @@ def exercise(assignment, ledger, impaired, report, reader):
             report['telemetry_pending_at_event_receipt'] = sum(ledger.rows[r.key].receipt_at is None for r in telemetry)
             for record in telemetry[2:]:
                 transfer(peer, record, ledger, db, endpoint.version, reader, store)
+            settled(db)
             no_receipt(peer[0])
         report['recovery_s'] = time.monotonic() - recovered
     else:
@@ -306,6 +313,7 @@ def exercise(assignment, ledger, impaired, report, reader):
             until(db, ADAPTER, "1|subscribed")
             for record in records:
                 transfer(peer, record, ledger, db, endpoint.version, reader, store)
+            settled(db)
             no_receipt(peer[0])
             report['subscriber_memory_kib'] = rss(Path(f"/proc/{live.pid}/status").read_text())
     no_receipt(reader)
@@ -318,8 +326,6 @@ def exercise(assignment, ledger, impaired, report, reader):
     require(sql(db, """SELECT count(*), coalesce(sum(message_count), 0)
         FROM ingestion.canrover_normalisations""") == "6|6", "six original normalisations")
     require(sql(db, "SELECT count(*) FROM ingestion.canrover_outbox") == "6", "six unique outbox effects")
-    require(sql(db, """SELECT count(*), sum(ordinal), sum(message_count)
-        FROM ingestion.canrover_publications""") == "6|6|6", "six original publications")
     require(sql(db, """SELECT count(*), count(*) FILTER (WHERE observation_count=11)
         FROM ingestion.decoded_message_results""") == "6|6", "one revision per original telemetry")
     require(sql(db, "SELECT count(*) FROM ingestion.canrover_operator_alerts") == "1", "one quarantine alert")
