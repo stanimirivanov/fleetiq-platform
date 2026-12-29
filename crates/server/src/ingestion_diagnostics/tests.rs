@@ -851,7 +851,10 @@ async fn exact_frame_is_authorized_and_finds_the_omitted_receipt(pool: PgPool) {
     }
 }
 
+mod attempts;
+
 struct RevokeOnRelease {
+    action: &'static str,
     pool: PgPool,
     read_started: std::sync::atomic::AtomicBool,
 }
@@ -866,7 +869,8 @@ impl RequestAuthenticator for RevokeOnRelease {
             .swap(true, std::sync::atomic::Ordering::SeqCst)
         {
             sqlx::query!(
-                "DELETE FROM identity.tenant_action_grants WHERE action = 'protocol.manage'"
+                "DELETE FROM identity.tenant_action_grants WHERE action = $1",
+                self.action
             )
             .execute(&self.pool)
             .await
@@ -888,6 +892,7 @@ async fn exact_frame_withdraws_buffered_evidence_after_grant_removal(pool: PgPoo
     let response = router(
         pool.clone(),
         RevokeOnRelease {
+            action: "protocol.manage",
             pool,
             read_started: std::sync::atomic::AtomicBool::new(false),
         },

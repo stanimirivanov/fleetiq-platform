@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT closed_at_ms FROM ingestion.replay_attempts",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "closed_at_ms",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.replay_attempts",
+            "name": "closed_at_ms"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "34494f35490198146e6c34b7dc858e912a18405b4d5dc6305b04943c5df90636"
+}

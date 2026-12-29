@@ -71,3 +71,42 @@ Use [audited recovery](work-recovery.md) for independent operations.manage comma
 Paused eligible positions are blocked; max_attempts is per cycle, not the fence.
 PR19 owns the operational UI. These samples do not
 replace installed worker/router qualification or production monitoring.
+
+## Protocol replay attempts
+
+Use `GET /api/v1/tenants/{tenant_id}/work-diagnostics/replay-attempts?message_id=frame%2F01`
+with a single encoded accepted message ID. The server requires current
+`operations.read` in that tenant before lookup and rechecks the same actor
+before releasing the result. A missing replay input returns 404. A retained input
+with no recorded claims returns an empty list. This includes legacy work.
+
+The newest generation comes first. The server reads at most 17 attempts and
+returns up to 16. The extra row sets `truncated`. Each recorded generation is an
+actual claim. Audited recovery can skip generation numbers. The summary retry
+budget can reset independently of this history.
+
+- `postgresql_unix_ms` records the database wall clock at claim and fenced
+  settlement in Unix milliseconds. The interval includes scheduling and database
+  work up to settlement. It excludes the final commit. A reversed or overflowing
+  difference leaves `database_elapsed_ms` unknown.
+- `monotonic_us` covers the executor call in one replay worker process, truncated
+  to microseconds. A direct live settlement or pre-execution rejection has no
+  executor measurement. Never subtract values across the two clocks.
+- Only a committed completion or explicit quarantine closes a claim. A crash,
+  deferred execution, expiry, automatic quarantine after exhaustion or ownership
+  loss leaves the outcome and durations null. A worker that already passed
+  [locked validation](../adr/0115-persist-fenced-stateful-protocol-replay.md)
+  still owns the turn through commit even if the deadline passes while writing
+  the checkpoint. A null outcome says nothing about
+  liveness. Neither interval measures transport or gateway residence.
+
+Apply migration 0077 before upgrading the writer, then enable clients of the
+additive read. Grant the writer SELECT, INSERT and UPDATE on
+`ingestion.replay_attempts` and the read role SELECT. A claim adds one insert
+to its lease statement. A settlement adds one indexed update in its transaction.
+Existing retained work is left untouched. Retain all attempts with their immutable
+replay input, including unclosed rows across manual recovery cycles. The response
+limit does not cap storage. Budget for repeated recovery and monitor table and
+index growth. To roll back, withdraw reads first and keep the migrated table
+and recorded evidence. Use a migration-compatible binary. Writers without this
+instrumentation leave gaps that cannot be reconstructed.

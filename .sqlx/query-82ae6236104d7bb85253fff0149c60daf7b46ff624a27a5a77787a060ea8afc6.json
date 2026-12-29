@@ -1,0 +1,50 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT outcome, closed_at_ms, worker_elapsed_us FROM ingestion.replay_attempts",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "outcome",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ingestion.replay_attempts",
+            "name": "outcome"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "closed_at_ms",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.replay_attempts",
+            "name": "closed_at_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "worker_elapsed_us",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.replay_attempts",
+            "name": "worker_elapsed_us"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "82ae6236104d7bb85253fff0149c60daf7b46ff624a27a5a77787a060ea8afc6"
+}

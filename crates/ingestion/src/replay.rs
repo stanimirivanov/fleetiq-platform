@@ -271,6 +271,29 @@ pub trait ReplayRepository: Send + Sync {
     /// Returns storage failure; false means the lease no longer owns the turn.
     fn poison(&self, lease: &ReplayLease)
     -> impl Future<Output = Result<bool, Self::Error>> + Send;
+    /// Completes with the measured executor interval when available.
+    /// Adapters without timing storage keep the same completion semantics.
+    /// # Errors
+    /// Reports the same storage and collision errors as [`Self::complete`].
+    fn complete_measured(
+        &self,
+        lease: &ReplayLease,
+        batch: &DecodedObservationBatch,
+        state: &[u8],
+        _elapsed: Option<std::time::Duration>,
+    ) -> impl Future<Output = Result<bool, Self::Error>> + Send {
+        self.complete(lease, batch, state)
+    }
+    /// Quarantines with the measured executor interval when available.
+    /// # Errors
+    /// Reports the same storage errors as [`Self::poison`].
+    fn poison_measured(
+        &self,
+        lease: &ReplayLease,
+        _elapsed: Option<std::time::Duration>,
+    ) -> impl Future<Output = Result<bool, Self::Error>> + Send {
+        self.poison(lease)
+    }
 }
 
 #[cfg(test)]

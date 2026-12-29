@@ -1,0 +1,62 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT generation,\n                outcome,\n                closed_at_ms,\n                worker_elapsed_us\n            FROM ingestion.replay_attempts\n            ORDER BY generation\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "generation",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.replay_attempts",
+            "name": "generation"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "outcome",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ingestion.replay_attempts",
+            "name": "outcome"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "closed_at_ms",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.replay_attempts",
+            "name": "closed_at_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "worker_elapsed_us",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.replay_attempts",
+            "name": "worker_elapsed_us"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "f91f62f3a7fe13836e996bbcd1fbc224fc7341946ecdf05bd21b95e676620dc5"
+}

@@ -1,0 +1,31 @@
+get:
+  operationId: getReplayAttempts
+  summary: Read the newest recorded protocol replay attempts for one message
+  description: >-
+    Requires current tenant operations.read before discovery and again before
+    release. Supply one exact message_id and no other query keys. Returns 404
+    for missing tenant-local replay work. An empty attempts array means there
+    are no observed claims, including for legacy work. Generation gaps can be
+    recovery fences. An absent settlement does not prove a worker is running.
+    No payload, state, gateway timing or inferred result is included.
+  security:
+  - bearerAuth: []
+  - cookieAuth: []
+  parameters:
+  - $ref: ../../components/parameters/admin-tenant-id.yaml
+  - $ref: ../../components/parameters/accepted-message-id.yaml
+  responses:
+    '200':
+      $ref: ../../components/responses/ReplayAttemptsSucceeded.yaml
+    '400':
+      $ref: ../../components/responses/InvalidRequest.yaml
+    '401':
+      $ref: ../../components/responses/Unauthenticated.yaml
+    '403':
+      $ref: ../../components/responses/Forbidden.yaml
+    '404':
+      $ref: ../../components/responses/NotFound.yaml
+    '405':
+      $ref: ../../components/responses/CalculatorEvidenceMethodNotAllowed.yaml
+    '500':
+      $ref: ../../components/responses/InternalError.yaml

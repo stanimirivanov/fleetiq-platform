@@ -1,0 +1,64 @@
+type: object
+additionalProperties: false
+required: [message_id, database_clock, worker_clock, attempts, truncated]
+properties:
+  message_id:
+    type: string
+    minLength: 1
+    maxLength: 128
+  database_clock:
+    const: postgresql_unix_ms
+    description: PostgreSQL wall time truncated to Unix milliseconds at claim and settlement.
+  worker_clock:
+    const: monotonic_us
+    description: Same-process monotonic executor interval truncated to microseconds.
+  truncated:
+    type: boolean
+    description: More recorded attempts exist beyond the newest sixteen.
+  attempts:
+    type: array
+    maxItems: 16
+    items:
+      type: object
+      additionalProperties: false
+      required: [generation, claimed_at_ms, closed_at_ms, database_elapsed_ms, worker_elapsed_us, outcome]
+      properties:
+        generation:
+          type: string
+          pattern: '^[1-9][0-9]{0,18}$'
+        claimed_at_ms:
+          $ref: ./HistoryMillis.yaml
+        closed_at_ms:
+          oneOf:
+          - $ref: ./HistoryMillis.yaml
+          - type: 'null'
+        database_elapsed_ms:
+          type: [string, 'null']
+          pattern: '^(0|[1-9][0-9]{0,18})$'
+          description: Null without settlement or if the wall interval reversed or overflowed.
+        worker_elapsed_us:
+          type: [string, 'null']
+          pattern: '^(0|[1-9][0-9]{0,18})$'
+          description: Null without a compatible monotonic measurement. Excludes persistence.
+        outcome:
+          enum: [completed, poisoned, null]
+      allOf:
+      - if:
+          additionalProperties: true
+          properties:
+            outcome:
+              type: 'null'
+        then:
+          additionalProperties: true
+          properties:
+            closed_at_ms:
+              type: 'null'
+            database_elapsed_ms:
+              type: 'null'
+            worker_elapsed_us:
+              type: 'null'
+        else:
+          additionalProperties: true
+          properties:
+            closed_at_ms:
+              $ref: ./HistoryMillis.yaml

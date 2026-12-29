@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE ingestion.replay_attempts SET closed_at_ms = 300",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "c85665a1a84347423ebb98f632cc584180eec675d23e023e085cd83f6c02afe4"
+}

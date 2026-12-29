@@ -325,3 +325,52 @@ fn observe(
     }
     Ok(())
 }
+
+impl PostgresWorkDiagnostics {
+    /// Distinguishes missing tenant-local work from work without timing evidence.
+    /// # Errors
+    /// Fails on storage errors or an unknown outcome.
+    pub async fn replay_attempts(
+        &self,
+        auth: AuthorizedTenant<ReadOperations>,
+        message: &fleetiq_telemetry::AcceptedMessageId,
+    ) -> Result<Option<fleetiq_analytics::ReplayAttempts>, PostgresRepositoryError> {
+        let rows = sqlx::query_file!(
+            "src/work_diagnostics/replay-attempts.sql",
+            auth.tenant_id().as_str(),
+            message.as_str()
+        )
+        .fetch_all(&self.0)
+        .await
+        .map_err(classify_database_error)?;
+        if rows.is_empty() {
+            return Ok(None);
+        }
+        let truncated = rows.len() > 16;
+        let mut attempts = Vec::new();
+        for row in rows.into_iter().take(16) {
+            let Some(generation) = row.generation else {
+                // Outer join for a retained input with no recorded claim.
+                continue;
+            };
+            attempts.push(fleetiq_analytics::ReplayAttempt {
+                generation,
+                claimed_at_ms: row
+                    .claimed_at_ms
+                    .ok_or_else(|| corrupt("replay claim", "missing"))?,
+                closed_at_ms: row.closed_at_ms,
+                outcome: match row.outcome.as_deref() {
+                    Some("completed") => Some("completed"),
+                    Some("poisoned") => Some("poisoned"),
+                    None => None,
+                    _ => return Err(corrupt("replay outcome", "invalid")),
+                },
+                worker_elapsed_us: row.worker_elapsed_us,
+            });
+        }
+        Ok(Some(fleetiq_analytics::ReplayAttempts {
+            attempts,
+            truncated,
+        }))
+    }
+}

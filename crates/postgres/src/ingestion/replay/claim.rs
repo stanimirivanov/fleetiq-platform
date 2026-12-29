@@ -92,13 +92,27 @@ impl PostgresReplayRepository {
         };
         sqlx::query!(
             r"
-            UPDATE
-                ingestion.replay_work
-            SET generation = generation + 1,
-                attempts = attempts + 1,
-                lease_until_ms = floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint + 30000
-            WHERE tenant_id = $1
-                AND message_id = $2
+            WITH claimed AS (
+                UPDATE
+                    ingestion.replay_work
+                SET generation = generation + 1,
+                    attempts = attempts + 1,
+                    lease_until_ms = floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint + 30000
+                WHERE tenant_id = $1
+                    AND message_id = $2
+                RETURNING tenant_id,
+                    message_id,
+                    generation)
+            INSERT INTO ingestion.replay_attempts (
+                tenant_id,
+                message_id,
+                generation,
+                claimed_at_ms)
+            SELECT tenant_id,
+                message_id,
+                generation,
+                floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint
+            FROM claimed
             ",
             &c.tenant_id,
             &c.message_id
