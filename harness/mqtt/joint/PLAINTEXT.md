@@ -1,0 +1,143 @@
+# CANRover plaintext engineering bench
+
+## TL;DR
+
+Use only for an agreed J1–J4 experiment with disposable synthetic traffic.
+A receipt can delete the board's only copy. An anonymous listener cannot
+authenticate the device, the receipt writer or a forwarded publication.
+The operator must isolate network access to the participants and exclude
+all other writers, including the emulator. Never bridge this experiment
+into a commissioned assignment or use real equipment data or positions.
+
+The feature builds a separate example. The [private server](README.md)
+still requires mutual TLS. This bench exercises the same MQTT 5 subscriber,
+manual acknowledgement ordering, persistent checkpoint and rate limits
+with a dedicated raw frame journal. It does not run the synthetic battery
+guest or application normaliser, emit trusted readings, authenticate senders
+or qualify an installation. No result counts as [hardware evidence v2](../../../contracts/hardware/mqtt/v2/README.md).
+
+## Build and rehearse offline
+
+Follow the [private lab prerequisites](README.md#rehearse-locally) for
+Rust, Python, PostgreSQL tools and preloaded local Docker images. The drill
+takes no broker profile. It uses an internal Docker network and a disposable
+loopback database. On Linux run from the platform root.
+
+```sh
+umask 077
+cargo build --locked -p fleetiq-server --features plaintext-bench --example plaintext_bench
+export BENCH_BIN="${CARGO_TARGET_DIR:-$PWD/target}/debug/examples/plaintext_bench"
+cargo test --locked -p fleetiq-canrover --features plaintext-bench --test bench
+python3 -IB -m unittest discover -s harness/mqtt
+python3 -IB harness/mqtt/bench_drill.py
+```
+
+Expect four J lines, a controls line and exit zero. The test peer checks
+the exact receipt topic, QoS 1, non-retention, original identity, outcome
+and digest. Tests include a locked transaction, missing and reversed
+history, two sources, a restarted subscriber, an old-boot repeat, QoS 0
+followed by QoS 1, changed stable bytes, both recovery forms, damaged input,
+exclusive local ownership and configuration changes.
+
+## Prepare a new run without connecting to MQTT
+
+Use a new owner-only directory outside Git for each assignment. Set
+`PROFILE` to its absolute `bench.json` path. Make the file mode 0600.
+The example uses a documentation address. Never copy a previous session.
+The MQTT 5 broker must support persistent sessions of at least 24 hours,
+retention, independent exact QoS 1 grants, and on-disk queuing with room
+for the outage and backlog. The device may use MQTT 3.1.1.
+
+```json
+{
+  "host": "192.0.2.1",
+  "port": 1883,
+  "transport": "plaintext",
+  "org": "demo",
+  "did": "CR1-000017",
+  "catalogue": "es3000-enersys-v1",
+  "max_payload": 1400
+}
+```
+
+```sh
+python3 -IB harness/mqtt/bench.py standby "$PROFILE"
+```
+
+Before preparation, privately export a provisioning `DATABASE_URL` for a
+dedicated PostgreSQL 18.6 cluster on 127.0.0.1 with an explicit port and
+a fresh database name of `mqtt_joint_` plus 32 random lowercase hex digits.
+Use a login allowed to create roles and databases. Keep fsync and
+synchronous commit enabled. Keep the executable fixed throughout the run.
+
+```sh
+python3 -IB harness/mqtt/bench.py prepare "$PROFILE"
+unset DATABASE_URL
+python3 -IB harness/mqtt/bench.py report "$PROFILE"
+```
+
+Preparation creates a database, the isolated `bench` schema, a restricted
+login and a binding to the profile, database and executable. No active
+permission is saved. After a partial failure inspect the local resources
+before preparing a fresh run. The report queries only local PostgreSQL.
+
+## Confirm the start window separately
+
+Agree on safe stop thresholds, initial T/E counts, clocks and console
+capture. Ensure the board has no valuable backlog. Verify exclusive
+network access, no other publishers of receipts and the emulator off.
+Only after the explicit start signal, acknowledge these conditions afresh
+for every start. The flags express operator confirmation. They cannot
+verify remote controls.
+
+```sh
+python3 -IB harness/mqtt/bench.py serve "$PROFILE" \
+  --start --restricted --emulator-off --sole-writer --disposable
+```
+
+Wait for a new `subscribed` line. Only the eight exact uplinks are read.
+Only `ack` may be published. Require a matching retained `meta` before
+queued records. On restart a previously validated snapshot remains in
+this same database. A changed or invalid snapshot stops the run.
+
+| Slot | Bus | Changed v1 list and CRC | Standard IDs and byte lengths |
+| --- | --- | --- | --- |
+| a1 | 0 | es3000-loco, `8b96bd0c` | 1A7–1A9, 226, 26E, 2A7–2A9, 36E, 46E, all 8 |
+| a2 | 1 | enersys-battery, `dea2a3f8` | 1AA and 2AA use 8, 3AA uses 7, 72A uses 1 |
+
+A telemetry batch must contain both nonempty sources. Preserve all bytes
+in wire order. Signal interpretation awaits the effective definitions.
+The first committed key fixes the stable bytes and frame set. A matching
+repeat has no second effect. A conflicting supported record or verified
+stored recovery receives a quarantine receipt only after durable capture.
+Unsupported queued data is retained for investigation without an application
+receipt. Status, metadata and QoS 0 never earn receipts. The server paces
+receipt attempts below eight per rolling second. Excess traffic still
+trips the transport limits.
+
+## Run and reconcile
+
+1. **J1** — Run normally for 30 minutes. Compare committed T/E ranges and
+   receipt outcomes with the board. Require draining queues and no stuck alert.
+2. **J2** — Disconnect the modem for 10 minutes, then reconnect. Verify
+   ordered catch-up, source counts and complete board ranges.
+3. **J3** — Stop only the foreground server with SIGTERM or Ctrl-C. Wait
+   for exit zero. Leave the database, broker and board running for 10 minutes.
+   Show publisher PUBACK while the board keeps its records. Start the same
+   server with the same profile and fresh confirmations. Check session
+   resumption, delivery, retries and recovery against the board log.
+4. **J4** — Reset the board once during sending. Reconcile T and E across
+   creating boots. Require one durable winner per original.
+
+Stop on any nonzero exit, expired permission, changed isolation or unsafe
+queue growth. Each process ends within two hours. Only transient failures
+retry with bounded backoff. Preserve uncertain checkpoints and reconcile
+before restarting. Never discard an active queue to force a clean start.
+
+Run `report` again after stopping. Check ranges by ring and creating boot,
+internal gaps, first-arrival reversals, repeats, exceptions, per-bus counts
+and missing receipt PUBACKs. Counts include QoS 0 winners. Broker confirmation
+cannot prove device release. Compare with the board's unconfirmed journal,
+independent timing and capture. Keep the database, executable, run files and
+raw data private. Retire the isolated broker session and database only after
+reconciling both rings and securing the evidence.

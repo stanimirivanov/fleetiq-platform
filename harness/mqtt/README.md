@@ -8,6 +8,8 @@ for the observed trace and limits.
 
 For accelerated CANRover J1 through J4 with only this repository, use the
 [standalone qualification server](joint/README.md).
+For a disposable two-bus experiment under separately confirmed network
+isolation, see the [plaintext engineering bench](joint/PLAINTEXT.md).
 
 ## Run the trial
 
