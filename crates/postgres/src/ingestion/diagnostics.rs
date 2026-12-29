@@ -6,6 +6,7 @@ use fleetiq_ingestion::{
     DIAGNOSTIC_FRAME_LIMIT, DIAGNOSTIC_OUTPUT_LIMIT, DIAGNOSTIC_SOURCE_LIMIT, DiagnosticFrame,
     IngestionDiagnostics, IngestionDiagnosticsRepository, ObservedSource, ProcessingEvidence,
 };
+use fleetiq_telemetry::AcceptedMessageId;
 use sqlx::PgPool;
 
 /// Operational evidence adapter; independent of current device/socket liveness.
@@ -56,8 +57,82 @@ impl PostgresIngestionDiagnostics {
         Ok(Some((tx, scope.now)))
     }
 }
+struct FrameRow {
+    message_id: String,
+    protocol_package_id: String,
+    protocol_package_version: String,
+    received_at_ms: i64,
+    mqtt_message_id: Option<String>,
+    observation_count: Option<i64>,
+    status: Option<String>,
+    lease_until_ms: Option<i64>,
+}
+
+impl FrameRow {
+    fn into_frame(self, now: i64) -> DiagnosticFrame {
+        DiagnosticFrame {
+            mqtt_origin: self.mqtt_message_id.is_some(),
+            processing: ProcessingEvidence::classify(
+                self.observation_count.is_some(),
+                self.status.as_deref(),
+                self.lease_until_ms,
+                now,
+            ),
+            message_id: self.message_id,
+            package_id: self.protocol_package_id,
+            package_version: self.protocol_package_version,
+            received_at_ms: self.received_at_ms,
+            observation_count: self.observation_count,
+        }
+    }
+}
+
 impl IngestionDiagnosticsRepository for PostgresIngestionDiagnostics {
     type Error = PostgresRepositoryError;
+
+    async fn frame(
+        &self,
+        tenant: &TenantId,
+        device: &AssetId,
+        message: &AcceptedMessageId,
+    ) -> Result<Option<DiagnosticFrame>, Self::Error> {
+        let Some((mut tx, now)) = self.device_snapshot(tenant, device).await? else {
+            return Ok(None);
+        };
+        let row = sqlx::query_as!(
+            FrameRow,
+            r"
+            SELECT m.message_id,
+                m.protocol_package_id,
+                m.protocol_package_version,
+                m.received_at_ms,
+                o.message_id AS mqtt_message_id,
+                d.observation_count,
+                w.status,
+                w.lease_until_ms
+            FROM ingestion.accepted_messages m
+                LEFT JOIN ingestion.replay_work w USING (tenant_id, message_id)
+                LEFT JOIN ingestion.mqtt_origins o USING (tenant_id, message_id)
+                LEFT JOIN ingestion.decoded_message_results d ON d.tenant_id = m.tenant_id
+                    AND d.message_id = m.message_id
+                    AND d.protocol_package_id = m.protocol_package_id
+                    AND d.protocol_package_version = m.protocol_package_version
+                    AND d.decoded_revision = 1
+            WHERE m.tenant_id = $1
+                AND m.message_id = $2
+                AND m.device_asset_id = $3
+            ",
+            tenant.as_str(),
+            message.as_str(),
+            device.as_str()
+        )
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(classify_database_error)?;
+        tx.commit().await.map_err(classify_database_error)?;
+        Ok(row.map(|row| row.into_frame(now)))
+    }
+
     #[expect(
         clippy::too_many_lines,
         reason = "Keep the statements and Rust steps of the database operation together."
@@ -73,7 +148,8 @@ impl IngestionDiagnosticsRepository for PostgresIngestionDiagnostics {
         let mqtt = super::mqtt_evidence::read(&mut tx, tenant, device).await?;
         // LIMIT precedes exact-key joins. The extra receipt is only a coverage
         // sentinel and is never used for source discovery or returned to callers.
-        let mut rows = sqlx::query!(
+        let mut rows = sqlx::query_as!(
+            FrameRow,
             r"
             WITH recent AS MATERIALIZED (
                 SELECT tenant_id,
@@ -177,23 +253,7 @@ impl IngestionDiagnosticsRepository for PostgresIngestionDiagnostics {
             frames_truncated,
             observations_truncated,
             sources_truncated,
-            frames: rows
-                .into_iter()
-                .map(|r| DiagnosticFrame {
-                    mqtt_origin: r.mqtt_message_id.is_some(),
-                    processing: ProcessingEvidence::classify(
-                        r.observation_count.is_some(),
-                        r.status.as_deref(),
-                        r.lease_until_ms,
-                        now,
-                    ),
-                    message_id: r.message_id,
-                    package_id: r.protocol_package_id,
-                    package_version: r.protocol_package_version,
-                    received_at_ms: r.received_at_ms,
-                    observation_count: r.observation_count,
-                })
-                .collect(),
+            frames: rows.into_iter().map(|row| row.into_frame(now)).collect(),
             sources: sources
                 .into_iter()
                 .map(|r| ObservedSource {

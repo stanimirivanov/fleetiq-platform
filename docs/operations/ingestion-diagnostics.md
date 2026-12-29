@@ -46,6 +46,29 @@ Neither worker heartbeat nor socket tracking is collected by this API;
 No traffic cannot distinguish idle, disconnected and never-connected devices.
 No endpoint exposes raw payload, opaque state or telemetry values.
 
+## Look up one accepted frame
+
+When a reading falls outside the latest 64 receipts, use its original
+device and accepted message ID. For example, the ID `frame/01` in the
+synthetic tenant is encoded as a single query value.
+
+```http
+GET /api/v1/tenants/tenant-a/assets/device-a/ingestion-diagnostics/frame?message_id=frame%2F01
+```
+
+The server checks current `protocol.manage` before lookup and again
+before returning the result. A tenant and message select at most one
+accepted row. The registered device must also match. An unknown device,
+unavailable frame or different device yields the same 404. There is no
+per-frame deletion marker, so absence alone cannot establish retention
+or delivery history.
+
+Compare the returned package ID, version and host receipt time with the
+reading before linking it. The original decoder may differ from today's
+configuration. A null count means completion evidence is unavailable.
+Zero means the decoder completed with no observations. The processing
+state uses the same database clock and rules as recent diagnostics.
+
 ## MQTT adapter evidence
 
 For the single-gateway pilot, append `/mqtt` to the diagnostic URL. Use the same

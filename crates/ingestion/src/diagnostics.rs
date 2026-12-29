@@ -1,6 +1,7 @@
 //! Bounded operational evidence, independent of transport, SQL and health inference.
 use fleetiq_access::{AuthorizedTenant, ManageProtocols};
 use fleetiq_domain::{AssetId, TenantId};
+use fleetiq_telemetry::AcceptedMessageId;
 use std::{fmt, future::Future};
 
 /// Maximum accepted-message rows returned for one device.
@@ -158,6 +159,14 @@ pub struct IngestionDiagnostics {
 pub trait IngestionDiagnosticsRepository: Send + Sync {
     /// Adapter failure; callers must redact underlying database diagnostics.
     type Error: std::error::Error + Send + Sync + 'static;
+    /// Finds one retained message belonging to this device, independent of sample order.
+    fn frame<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        device: &'a AssetId,
+        message: &'a AcceptedMessageId,
+    ) -> impl Future<Output = Result<Option<DiagnosticFrame>, Self::Error>> + Send + 'a;
+
     /// Returns None for an absent communication device, Some(empty) for no activity.
     fn snapshot<'a>(
         &'a self,
@@ -182,6 +191,20 @@ impl<R: IngestionDiagnosticsRepository> IngestionDiagnosticsService<R> {
     pub const fn new(repository: R) -> Self {
         Self { repository }
     }
+    /// Reads a single accepted frame, including one outside the recent window.
+    /// # Errors
+    /// Returns persistence failures. Missing and out-of-scope messages produce no frame.
+    pub async fn frame(
+        &self,
+        authorization: AuthorizedTenant<ManageProtocols>,
+        device: &AssetId,
+        message: &AcceptedMessageId,
+    ) -> Result<Option<DiagnosticFrame>, R::Error> {
+        self.repository
+            .frame(authorization.tenant_id(), device, message)
+            .await
+    }
+
     /// Reads safe evidence under current protocol-management authority.
     /// # Errors
     /// Returns persistence failures; absence is a separate outcome.

@@ -1,5 +1,5 @@
 //! Closed response vocabulary. Safe DTOs cannot carry raw payload/state/value bytes.
-use fleetiq_ingestion::{IngestionDiagnostics, ProcessingEvidence};
+use fleetiq_ingestion::{DiagnosticFrame, IngestionDiagnostics, ProcessingEvidence};
 use serde::Serialize;
 #[derive(Serialize)]
 pub(super) struct SnapshotBody {
@@ -20,13 +20,32 @@ struct Coverage {
     sources_truncated: bool,
 }
 #[derive(Serialize)]
-struct Frame {
+pub(super) struct Frame {
     message_id: String,
     package_id: String,
     package_version: String,
     received_at_ms: i64,
     processing: &'static str,
     observation_count: Option<i64>,
+}
+impl From<DiagnosticFrame> for Frame {
+    fn from(r: DiagnosticFrame) -> Self {
+        Self {
+            message_id: r.message_id,
+            package_id: r.package_id,
+            package_version: r.package_version,
+            received_at_ms: r.received_at_ms,
+            observation_count: r.observation_count,
+            processing: match r.processing {
+                ProcessingEvidence::Decoded => "decoded",
+                ProcessingEvidence::Accepted => "accepted",
+                ProcessingEvidence::Queued => "queued",
+                ProcessingEvidence::Leased => "leased",
+                ProcessingEvidence::Expired => "expired",
+                ProcessingEvidence::Poisoned => "poisoned",
+            },
+        }
+    }
 }
 #[derive(Serialize)]
 struct Source {
@@ -49,25 +68,7 @@ impl From<IngestionDiagnostics> for SnapshotBody {
                 observations_truncated: s.observations_truncated,
                 sources_truncated: s.sources_truncated,
             },
-            frames: s
-                .frames
-                .into_iter()
-                .map(|r| Frame {
-                    message_id: r.message_id,
-                    package_id: r.package_id,
-                    package_version: r.package_version,
-                    received_at_ms: r.received_at_ms,
-                    observation_count: r.observation_count,
-                    processing: match r.processing {
-                        ProcessingEvidence::Decoded => "decoded",
-                        ProcessingEvidence::Accepted => "accepted",
-                        ProcessingEvidence::Queued => "queued",
-                        ProcessingEvidence::Leased => "leased",
-                        ProcessingEvidence::Expired => "expired",
-                        ProcessingEvidence::Poisoned => "poisoned",
-                    },
-                })
-                .collect(),
+            frames: s.frames.into_iter().map(Frame::from).collect(),
             sources: s
                 .sources
                 .into_iter()
