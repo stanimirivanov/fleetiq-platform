@@ -160,12 +160,25 @@ def retry(root, host, server, env, db):
             until(db, ADAPTER, "4|subscribed")
             confirm(Counter(), peer, boot)
             require(sql(db, COUNT) == "10", "exactly one additional winner after retry")
+
+
+def changed_inventory(root, server, env, db):
     inventory = root / "inventory.json"
     frozen = inventory.read_bytes()
-    inventory.write_text("[]")
+    # Block the first connection marker after preflight. Invalidate the
+    # inventory before the unavailable broker can trigger an in-process retry.
+    with process(PSQL, db) as gate:
+        gate.stdin.write(b"BEGIN; LOCK ingestion.mqtt_subscriber_evidence IN SHARE MODE; SELECT 1;\n")
+        expect_line(gate.stdout, b"1")
+        with process(server, env, cwd=root) as live:
+            until(db, WAITERS.format("ingestion.mqtt_subscriber_evidence"), "1")
+            inventory.write_text("[]")
+            release(gate)
+            require(live.wait(timeout=10) == 1 and sql(db, ADAPTER) == "5|disconnected",
+                    "changed inventory fences the running owner")
     failed = subprocess.run(server, env=env, capture_output=True, timeout=10)
     require(failed.returncode != 0 and b"configuration changed" in failed.stderr
-            and sql(db, ADAPTER) == "4|disconnected", "inventory mutation before reconnect")
+            and sql(db, ADAPTER) == "5|disconnected", "inventory mutation before reconnect")
     inventory.write_bytes(frozen)
 
 
@@ -254,10 +267,11 @@ def run():
                 with consumer(root, host) as reader:
                     server, env = exercise(root, host, url, reader)
                 compose("stop", "broker")
+                changed_inventory(root, server, env, database(url))
                 # The keeper still owns this private address. The broker is
                 # unavailable for the initial attempt and all five retries.
                 failed = subprocess.run(server, env=env, timeout=90)
-                require(failed.returncode == 3 and sql(database(url), ADAPTER) == "10|disconnected",
+                require(failed.returncode == 3 and sql(database(url), ADAPTER) == "11|disconnected",
                         "bounded connection attempts and clean shutdown")
     print("QoS 0, conflict, reader, retry and report controls passed. Synthetic rehearsal only.")
 
