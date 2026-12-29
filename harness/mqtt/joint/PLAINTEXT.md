@@ -40,13 +40,16 @@ followed by QoS 1, changed stable bytes, both recovery forms, damaged input,
 exclusive local ownership and configuration changes. A loopback MQTT 5
 peer holds a receipt PUBACK during shutdown and then tests the unresolved
 checkpoint guard. Separate controls exercise stored recovery in both arrival
-orders and reversed history after live copies.
+orders and reversed history after live copies. Each broker drill starts on
+a fresh network and publishes its own metadata. The regression cases cover
+cross-boot reversals, late ring resets, incomplete journal transactions and
+a non-directory session path.
 
 ## Prepare a new run without connecting to MQTT
 
 Use a new owner-only directory and a fresh disposable database outside Git
-for each assignment. Keep previous evidence intact. This version adds a
-first-winner table and host receipt times to the bench schema. Do not reuse
+for each assignment. Keep previous evidence intact. This version adds
+evidence constraints and ring reset markers to the bench schema. Do not reuse
 an earlier build's database or checkpoint with this build. Set
 `PROFILE` to its absolute `bench.json` path. Make the file mode 0600.
 The profile, login and binding must be regular files of at most 4,096 bytes.
@@ -85,7 +88,10 @@ python3 -IB harness/mqtt/bench.py report "$PROFILE"
 
 Preparation creates a database, the isolated `bench` schema, a restricted
 login and a binding to the profile, database and executable. No active
-permission is saved. After a partial failure inspect the local resources
+permission is saved. Keep `bench-session` as a private directory. Both the
+launcher and server reject a non-directory before MQTT startup. Existing
+checkpoint and temporary checkpoint files must be regular files.
+After a partial failure inspect the local resources
 before preparing a fresh run. The report queries only local PostgreSQL.
 
 ## Confirm the start window separately
@@ -116,7 +122,9 @@ A telemetry batch must contain both nonempty sources. Preserve all bytes
 in wire order. Signal interpretation awaits the effective definitions.
 The first committed key in `bench.winners` fixes the form, stable bytes
 and outcome. Stored recovery reserves the key as quarantined and never
-adds an accepted record. A matching repeat gets the original outcome
+adds an accepted record. At commit PostgreSQL requires a matching first
+delivery for every winner and a record for each accepted winner. A repeat
+cannot substitute for that delivery. A matching repeat gets the original outcome
 without a second effect. A conflicting supported record or verified
 stored recovery receives a quarantine receipt only after durable capture.
 Unsupported queued data is retained for investigation without an application
@@ -132,6 +140,10 @@ trips the transport limits.
    ordered catch-up, source counts and complete board ranges. Check
    `qos1_order_reversals` and `history_order_reversals` independently of
    first arrivals. Each counts only the first matching send per key.
+   Compare sequences across creating boots. Only an accepted `queue.reset`
+   starts a new sequence for the affected ring, from the event's creating
+   boot even if the event arrived late. Check gaps between the reported
+   boot ranges against those resets and the device journal.
    Investigate every entry in `awaiting_qos1` and `awaiting_history`.
    The latter lists live QoS 0 winners still missing matching `tlm/hist`.
    Recovery alone cannot prove history delivery.

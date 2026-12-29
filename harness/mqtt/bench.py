@@ -74,7 +74,9 @@ def main(args):
                 Path(os.environ["BENCH_BIN"]).resolve(strict=True))
         print("Prepared local engineering database. Broker disconnected.")
         return
-    private(root / "bench-session")
+    session = root / "bench-session"
+    private(session)
+    require(session.is_dir(), "expected a private session directory")
     url = read_settings(root / "bench-login").decode("ascii")
     db = database(url)
     binding = json.loads(read_settings(root / "bench-binding"))

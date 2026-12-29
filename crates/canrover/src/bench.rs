@@ -61,9 +61,9 @@ impl Record<'_> {
         self.original.content() == EventContent::Stored
     }
 
-    /// Encode only after committing the original or its matching repeat and checking authority.
-    pub fn receipt(&self, conflict: bool) -> Vec<u8> {
-        if conflict || self.quarantine_only() {
+    /// Encode the original outcome only after committing the winner or its matching repeat.
+    pub fn winner_receipt(&self) -> Vec<u8> {
+        if self.quarantine_only() {
             self.original.quarantined_receipt()
         } else {
             self.original.bench_receipt()

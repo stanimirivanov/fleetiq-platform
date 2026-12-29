@@ -27,7 +27,12 @@ CREATE TABLE bench.winners (
     sq bigint NOT NULL,
     stable bytea NOT NULL,
     stored boolean NOT NULL,
-    PRIMARY KEY (ring, boot, sq)
+    accepted_sq bigint GENERATED ALWAYS AS (CASE WHEN NOT stored THEN sq END) STORED,
+    first_disposition text GENERATED ALWAYS AS (
+        CASE WHEN stored THEN 'stored' ELSE 'accepted' END
+    ) STORED,
+    PRIMARY KEY (ring, boot, sq),
+    UNIQUE (ring, boot, accepted_sq)
 );
 CREATE TABLE bench.records (
     ordinal bigint GENERATED ALWAYS AS IDENTITY UNIQUE,
@@ -37,8 +42,9 @@ CREATE TABLE bench.records (
     frames jsonb NOT NULL,
     history boolean NOT NULL,
     qos smallint NOT NULL,
+    reset_ring text CHECK (reset_ring IS NULL OR (ring = 'e' AND reset_ring IN ('t', 'e'))),
     PRIMARY KEY (ring, boot, sq),
-    FOREIGN KEY (ring, boot, sq) REFERENCES bench.winners
+    FOREIGN KEY (ring, boot, sq) REFERENCES bench.winners (ring, boot, accepted_sq)
 );
 CREATE TABLE bench.deliveries (
     ordinal bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -49,8 +55,23 @@ CREATE TABLE bench.deliveries (
     qos smallint NOT NULL,
     payload bytea NOT NULL,
     disposition text NOT NULL CHECK (disposition IN
-        ('accepted', 'repeat', 'conflict', 'stored', 'unsupported'))
+        ('accepted', 'repeat', 'conflict', 'stored', 'unsupported')),
+    first_disposition text GENERATED ALWAYS AS (
+        CASE WHEN disposition IN ('accepted', 'stored') THEN disposition END
+    ) STORED,
+    UNIQUE (ring, boot, sq, first_disposition),
+    FOREIGN KEY (ring, boot, sq) REFERENCES bench.winners
 );
+-- Claim before writing evidence, but never commit a claim alone. A stored
+-- recovery has no accepted_sq and must still have its original stored delivery.
+ALTER TABLE bench.winners
+    ADD CONSTRAINT winner_requires_record
+        FOREIGN KEY (ring, boot, accepted_sq) REFERENCES bench.records
+        DEFERRABLE INITIALLY DEFERRED,
+    ADD CONSTRAINT winner_requires_delivery
+        FOREIGN KEY (ring, boot, sq, first_disposition)
+        REFERENCES bench.deliveries (ring, boot, sq, first_disposition)
+        DEFERRABLE INITIALLY DEFERRED;
 CREATE TABLE bench.receipts (
     delivery bigint PRIMARY KEY REFERENCES bench.deliveries,
     confirmed timestamptz NOT NULL DEFAULT clock_timestamp()

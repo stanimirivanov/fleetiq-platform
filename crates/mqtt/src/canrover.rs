@@ -234,7 +234,7 @@ impl Subscriber {
                 org: org.into(),
                 did: did.into(),
                 max_payload: 1400,
-                session_dir: "bench-session".into(),
+                session_dir: Store::bench_directory().map_err(|_| Failure::Session)?,
                 transport: Transport::tcp(),
             },
             false,

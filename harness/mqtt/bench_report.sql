@@ -13,21 +13,39 @@ WITH ordered AS (
     FROM spans
 ), reversals AS (
     SELECT ring, boot, previous, sq FROM ordered WHERE previous > sq
+), resets AS (
+    -- An accepted reset is an E event. Its target may be either queue.
+    SELECT DISTINCT reset_ring AS ring, boot
+    FROM bench.records
+    WHERE reset_ring IS NOT NULL
+), boots AS (
+    SELECT ring, boot FROM bench.records
+    UNION
+    SELECT ring, boot FROM resets
+), epochs AS (
+    -- A late report still applies from its creating boot, including when
+    -- the affected queue had no deliveries until a later boot.
+    SELECT b.ring, b.boot,
+        count(r.boot) OVER (PARTITION BY b.ring ORDER BY b.boot) AS epoch
+    FROM boots b
+    LEFT JOIN resets r USING (ring, boot)
 ), first_sends AS (
     -- A live QoS 0 winner fixes custody but cannot prove backlog delivery.
     -- Count only the first matching send. Replays must not reorder a ring.
-    SELECT r.ring, r.boot, r.sq, r.qos,
+    SELECT r.ring, r.boot, r.sq, r.qos, e.epoch,
         min(d.ordinal) AS qos1_at,
         min(d.ordinal) FILTER (WHERE d.suffix = 'tlm/hist') AS history_at
-    FROM bench.records r LEFT JOIN bench.deliveries d
+    FROM bench.records r
+    JOIN epochs e USING (ring, boot)
+    LEFT JOIN bench.deliveries d
         ON (d.ring, d.boot, d.sq) = (r.ring, r.boot, r.sq)
         AND d.qos = 1 AND d.disposition IN ('accepted', 'repeat')
-    GROUP BY r.ring, r.boot, r.sq, r.qos
+    GROUP BY r.ring, r.boot, r.sq, r.qos, e.epoch
 ), qos1_order AS (
-    SELECT ring, boot, lag(sq) OVER (PARTITION BY ring, boot ORDER BY qos1_at) AS previous, sq
+    SELECT ring, boot, lag(sq) OVER (PARTITION BY ring, epoch ORDER BY qos1_at) AS previous, sq
     FROM first_sends WHERE qos1_at IS NOT NULL
 ), history_order AS (
-    SELECT ring, boot, lag(sq) OVER (PARTITION BY ring, boot ORDER BY history_at) AS previous, sq
+    SELECT ring, boot, lag(sq) OVER (PARTITION BY ring, epoch ORDER BY history_at) AS previous, sq
     FROM first_sends WHERE history_at IS NOT NULL
 ), awaiting_qos1 AS (
     SELECT ring, boot, sq FROM first_sends WHERE qos1_at IS NULL

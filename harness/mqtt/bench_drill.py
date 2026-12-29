@@ -2,6 +2,7 @@
 from collections import Counter
 from copy import deepcopy
 from contextlib import contextmanager
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -103,6 +104,7 @@ def check_history(root, host, url):
     observed = Counter()
     with process(server, env) as live, device(host) as peer:
         expect_line(live.stdout, b"subscribed")
+        publish(peer, "meta", cbor(META), retained=True)
         until(db, "SELECT count(*) FROM bench.snapshots WHERE kind='meta'", "1")
         for boot, order in ((1, (2, 3)), (2, (3, 2))):
             for sq in (2, 3, 4):
@@ -152,6 +154,38 @@ def check_history(root, host, url):
         expect_line(live.stdout, b"subscribed")
         require(live.wait(timeout=8) == 1 and b"Configuration" in live.stderr.read(256)
                 and report()["connections"] == 2, "permanent write refusal must not retry MQTT")
+
+
+def check_epochs(root, host, url):
+    db, env, server, report = prepare(root, host, url)
+    observed = Counter()
+    with process(server, env) as live, device(host) as peer:
+        expect_line(live.stdout, b"subscribed")
+        publish(peer, "meta", cbor(META), retained=True)
+        until(db, "SELECT count(*) FROM bench.snapshots WHERE kind='meta'", "1")
+        for boot, sq in ((2, 43), (1, 42), (3, 0)):
+            packet = dict(RECORD, b=boot, sq=sq, h=True)
+            publish(peer, "tlm/hist", encode(packet))
+            confirm(observed, peer, packet)
+        crossed = dict(ring="t", boot=1, previous=43, sq=42)
+        unproven = dict(ring="t", boot=3, previous=42, sq=0)
+        before = report()
+        require(before["qos1_order_reversals"] == before["history_order_reversals"]
+                == [crossed, unproven], "a reboot or zero alone cannot reset the sequence")
+
+        # A late reset belongs to its creating boot. Only its named ring restarts.
+        first = dict(BOOT_EVENT, b=2, sq=20)
+        reset = dict(pv=[1, 0], mt="evt", b=3, sq=19, k="queue.reset", src="dev",
+                     sev=2, tq=dict(src="none"), m=1, d=dict(ring="t", why="lost"))
+        for event in (first, reset, reset, dict(reset, b=4, sq=0, d=dict(ring="e", why="lost"))):
+            publish(peer, "evt", encode(event))
+            confirm(observed, peer, event)
+        after = report()
+        require(after["history_order_reversals"] == [crossed]
+                and after["qos1_order_reversals"] == [
+                    dict(ring="e", boot=3, previous=20, sq=19), crossed],
+                "each accepted reset starts one epoch only for its affected ring")
+        stop(live)
 
 
 def exercise(root, host, url):
@@ -287,6 +321,57 @@ def grant(client, resumed):
     send(client, 0x90, frame[3:5] + b"\0" + b"\1" * len(INPUTS))
 
 
+def check_partial_journal(db):
+    claim = """INSERT INTO bench.winners (ring, boot, sq, stable, stored)
+               VALUES ('t', 2, 44, 'sample', %s);"""
+    record = """INSERT INTO bench.records (ring, boot, sq, frames, history, qos)
+                VALUES ('t', 2, 44, '[]', FALSE, 1);"""
+    delivery = """INSERT INTO bench.deliveries
+                  (received_us, ring, boot, sq, suffix, qos, payload, disposition)
+                  VALUES (0, 't', 2, 44, 'tlm/live', 1, 'sample', '%s');"""
+    for stored, evidence, constraint in (
+            ("FALSE", delivery % "accepted", "winner_requires_record"),
+            ("FALSE", record, "winner_requires_delivery"),
+            ("TRUE", "", "winner_requires_delivery"),
+            ("TRUE", delivery % "repeat", "winner_requires_delivery"),
+            ("TRUE", delivery % "accepted", "winner_requires_delivery")):
+        script = "BEGIN;" + claim % stored + evidence + "COMMIT;"
+        check = subprocess.run(PSQL, env=db, input=script, text=True, capture_output=True, timeout=10)
+        require(check.returncode == 3 and constraint in check.stderr,
+                "incomplete winner must fail its evidence constraint at commit")
+    require(sql(db, "SELECT count(*) FROM bench.winners") == "0" and sql(db, COUNT) == "0"
+            and sql(db, "SELECT count(*) FROM bench.deliveries") == "0",
+            "partial journal must roll back completely")
+
+
+def check_session_path(root, server, env):
+    session = root / "bench-session"
+    saved = root / "unused-session"
+    session.rename(saved)
+    os.mkfifo(session, 0o600)
+    try:
+        check = subprocess.run(server, env=env, capture_output=True, timeout=3)
+        require(check.returncode == 1 and b"session directory" in check.stderr,
+                "reject a non-directory before starting the bench")
+        direct = dict(DATABASE_URL=(root / "bench-login").read_text(),
+                      BENCH_SHA256=sha256((root / "bench.json").read_bytes()).hexdigest())
+        check = subprocess.run([env["BENCH_BIN"], *START], cwd=root, env=direct,
+                               capture_output=True, timeout=3)
+        require(check.returncode == 1 and b"Session" in check.stderr,
+                "even a direct launch must never block opening a FIFO as a directory")
+    finally:
+        session.unlink()
+        saved.rename(session)
+    for path in (session / "checkpoint", session / "checkpoint.tmp"):
+        os.mkfifo(path, 0o600)
+        try:
+            check = subprocess.run(server, env=env, capture_output=True, timeout=3)
+            require(check.returncode == 1 and b"Session" in check.stderr,
+                    "reject non-regular checkpoint files before subscribing")
+        finally:
+            path.unlink()
+
+
 def check_stop():
     # Bind a unique loopback address before launching the server. Only this
     # peer can hold back the receipt PUBACK at a deterministic boundary.
@@ -296,6 +381,8 @@ def check_stop():
         listener.listen(1)
         listener.settimeout(8)
         db, env, server, report = prepare(Path(directory), host, url)
+        check_session_path(Path(directory), server, env)
+        check_partial_journal(db)
         with process(PSQL, db) as gate:
             gate.stdin.write(b"BEGIN; LOCK bench.binding IN ACCESS EXCLUSIVE MODE; SELECT 1;\n")
             expect_line(gate.stdout, b"1")
@@ -334,6 +421,12 @@ def run():
     os.umask(0o077)
     require(len(sys.argv) == 1, "no external settings")
     check_stop()
+    for check in (check_history, check_epochs, exercise):
+        isolated_drill(check)
+    print("In-flight shutdown, first outcomes, QoS 1 order and rollback controls passed.", flush=True)
+
+
+def isolated_drill(check):
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         compose_text = (HERE / "joint/compose.yaml").read_text()
@@ -345,10 +438,7 @@ def run():
         with prepared_laboratory(root, DEVICE) as (host, compose):
             compose("up", "-d", "--wait", "broker")
             with postgres() as url:
-                exercise(root, host, url)
-            with tempfile.TemporaryDirectory() as directory, postgres() as url:
-                check_history(Path(directory), host, url)
-    print("In-flight shutdown, first outcomes, QoS 1 order and rollback controls passed.", flush=True)
+                check(root, host, url)
 
 
 if __name__ == "__main__":

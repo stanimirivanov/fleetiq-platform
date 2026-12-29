@@ -1,6 +1,6 @@
 //! Single-assignment journal. Receipt bytes leave this module only after successful COMMIT.
 use fleetiq_canrover::{
-    AlarmSnapshot, BootProfile, Snapshot,
+    AlarmSnapshot, BootProfile, QueueReport, QueueRing, Snapshot,
     bench::{Publication, Record},
 };
 use fleetiq_mqtt::{Failure, canrover::Delivery};
@@ -85,8 +85,8 @@ impl Disposition {
 
     fn receipt(self, record: &Record<'_>) -> Option<Vec<u8>> {
         match self {
-            Self::Accepted | Self::Repeat => Some(record.receipt(false)),
-            Self::Conflict | Self::Stored => Some(record.receipt(true)),
+            Self::Accepted | Self::Stored | Self::Repeat => Some(record.winner_receipt()),
+            Self::Conflict => Some(record.original().quarantined_receipt()),
             Self::Unsupported => None,
         }
     }
@@ -139,10 +139,7 @@ async fn disposition(
             $3,
             $4,
             $5)
-        ON CONFLICT (
-            ring,
-            boot,
-            sq)
+        ON CONFLICT
             DO NOTHING
         " })
     .bind(ring)
@@ -188,6 +185,11 @@ async fn disposition(
 async fn accept(db: &mut PgConnection, record: &Record<'_>, qos: u8) -> Result<(), Failure> {
     let original = record.original();
     let id = original.identity();
+    let reset_ring = match original.queue_report() {
+        Some(QueueReport::Reset(QueueRing::Telemetry)) => Some("t"),
+        Some(QueueReport::Reset(QueueRing::Event)) => Some("e"),
+        Some(QueueReport::Dropped { .. }) | None => None,
+    };
     let frames: Vec<_> = record
         .frames()
         .iter()
@@ -206,14 +208,16 @@ async fn accept(db: &mut PgConnection, record: &Record<'_>, qos: u8) -> Result<(
             sq,
             frames,
             history,
-            qos)
+            qos,
+            reset_ring)
         VALUES (
             $1,
             $2,
             $3,
             $4 ::jsonb,
             $5,
-            $6)
+            $6,
+            $7)
         " })
     .bind(id.ring())
     .bind(i64::from(id.boot().get()))
@@ -221,6 +225,7 @@ async fn accept(db: &mut PgConnection, record: &Record<'_>, qos: u8) -> Result<(
     .bind(json!(frames).to_string())
     .bind(original.history())
     .bind(i16::from(qos))
+    .bind(reset_ring)
     .execute(&mut *db)
     .await
     .map_err(database_failure)?;
