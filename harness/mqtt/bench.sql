@@ -62,6 +62,9 @@ CREATE TABLE bench.deliveries (
     UNIQUE (ring, boot, sq, first_disposition),
     FOREIGN KEY (ring, boot, sq) REFERENCES bench.winners
 );
+-- The reference below checks the outcome. A key cannot have both outcomes.
+CREATE UNIQUE INDEX one_first_delivery ON bench.deliveries (ring, boot, sq)
+    WHERE first_disposition IS NOT NULL;
 -- Claim before writing evidence, but never commit a claim alone. A stored
 -- recovery has no accepted_sq and must still have its original stored delivery.
 ALTER TABLE bench.winners

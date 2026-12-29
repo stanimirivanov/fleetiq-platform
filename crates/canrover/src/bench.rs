@@ -8,6 +8,8 @@ use crate::{
 
 /// A structurally checked sample with the exact source bytes, in original wire order.
 pub struct Sample {
+    /// Validated device source slot.
+    pub slot: &'static str,
     /// Bus 0 is locomotive slot a1. Bus 1 is battery slot a2.
     pub bus: u32,
     /// Standard CAN identifier.
@@ -108,22 +110,45 @@ impl BootProfile<'_> {
     }
 }
 
+struct Source {
+    slot: &'static str,
+    kind: &'static str,
+    list: &'static str,
+    crc: u32,
+}
+
+// Indexed by CAN bus for both metadata and telemetry validation.
+const SOURCES: [Source; 2] = [
+    Source {
+        slot: "a1",
+        kind: "locomotive",
+        list: "es3000-loco",
+        crc: 0x8b96_bd0c,
+    },
+    Source {
+        slot: "a2",
+        kind: "battery",
+        list: "enersys-battery",
+        crc: 0xdea2_a3f8,
+    },
+];
+
 fn metadata(map: &Map<'_>, lists: &[crate::IdList], max: usize) -> Option<()> {
     let limits = Map::parse(map.get("lim")?)?;
-    if usize::try_from(limits.number("maxp")?).ok()? != max || lists.len() != 2 {
+    if usize::try_from(limits.number("maxp")?).ok()? != max || lists.len() != SOURCES.len() {
         return None;
     }
-    for (item, list) in bounded_array(map.get("src")?, 2)?.iter().zip(lists) {
-        let (kind, name, crc) = match (list.slot.as_str(), list.bus?) {
-            ("a1", 0) => ("locomotive", "es3000-loco", 0x8b96_bd0c),
-            ("a2", 1) => ("battery", "enersys-battery", 0xdea2_a3f8),
-            _ => return None,
-        };
-        if Map::parse(item)?.text("kind")? != kind
-            || list.name()? != name
+    for (item, list) in bounded_array(map.get("src")?, SOURCES.len())?
+        .iter()
+        .zip(lists)
+    {
+        let source = SOURCES.get(usize::try_from(list.bus?).ok()?)?;
+        if list.slot != source.slot
+            || Map::parse(item)?.text("kind")? != source.kind
+            || list.name()? != source.list
             || list.version()? != 1
             || list.origin() != Origin::Changed
-            || list.crc != crc
+            || list.crc != source.crc
         {
             return None;
         }
@@ -135,18 +160,20 @@ fn samples(bytes: &[u8]) -> Option<Vec<Sample>> {
     let map = Map::parse(bytes)?;
     battery::validate(&map)?;
     let mut samples = Vec::new();
-    let mut buses = [false; 2];
-    for item in bounded_array(map.get("p")?, 2)? {
+    let mut buses = [false; SOURCES.len()];
+    for item in bounded_array(map.get("p")?, SOURCES.len())? {
         let part = Map::parse(item)?;
         let bus = part.number("bus")?;
-        if !matches!((bus, part.text("src")?), (0, "a1") | (1, "a2"))
+        let index = usize::try_from(bus).ok()?;
+        let source = SOURCES.get(index)?;
+        if part.text("src")? != source.slot
             || ["cat", "i", "r", "qx", "s"]
                 .iter()
                 .any(|k| part.get(k).is_some())
         {
             return None;
         }
-        let seen = buses.get_mut(usize::try_from(bus).ok()?)?;
+        let seen = buses.get_mut(index)?;
         let frames = bounded_array(part.get("f")?, 256)?;
         if *seen || frames.is_empty() {
             return None;
@@ -166,6 +193,7 @@ fn samples(bytes: &[u8]) -> Option<Vec<Sample>> {
                 return None;
             }
             samples.push(Sample {
+                slot: source.slot,
                 bus,
                 id: frame.id,
                 offset_ms: frame.offset_ms,

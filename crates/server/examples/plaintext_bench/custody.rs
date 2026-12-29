@@ -195,7 +195,7 @@ async fn accept(db: &mut PgConnection, record: &Record<'_>, qos: u8) -> Result<(
         .iter()
         .map(|sample| {
             json!({
-                "slot": if sample.bus == 0 { "a1" } else { "a2" },
+                "slot": sample.slot,
                 "bus": sample.bus, "id": sample.id, "offset_ms": sample.offset_ms,
                 "count": sample.count, "bytes": sample.data,
             })

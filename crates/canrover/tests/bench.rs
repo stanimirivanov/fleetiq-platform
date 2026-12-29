@@ -42,6 +42,7 @@ fn keep_both_buses_in_wire_order_and_preserve_every_byte() {
         (1, 0x3aa, 10, 3)
     );
     assert_eq!(battery.data, b"abcdefg");
+    assert_eq!((battery.slot, loco.slot), ("a2", "a1"));
     assert_eq!((loco.bus, loco.id), (0, 0x1a7));
     assert_eq!(loco.data, b"12345678");
     assert!(

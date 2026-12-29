@@ -111,7 +111,8 @@ python3 -IB harness/mqtt/bench.py serve "$PROFILE" \
 Wait for a new `subscribed` line. Only the eight exact uplinks are read.
 Only `ack` may be published. Require a matching retained `meta` before
 queued records. On restart a previously validated snapshot remains in
-this same database. A changed or invalid snapshot stops the run.
+this same database. Invalid retained snapshots or metadata outside the
+two-source profile stop the run. Compatible metadata changes can pass.
 
 | Slot | Bus | Changed v1 list and CRC | Standard IDs and byte lengths |
 | --- | --- | --- | --- |
@@ -123,7 +124,8 @@ in wire order. Signal interpretation awaits the effective definitions.
 The first committed key in `bench.winners` fixes the form, stable bytes
 and outcome. Stored recovery reserves the key as quarantined and never
 adds an accepted record. At commit PostgreSQL requires a matching first
-delivery for every winner and a record for each accepted winner. A repeat
+delivery for every winner and a record for each accepted winner. A key
+cannot have both an accepted and a stored first delivery. A repeat
 cannot substitute for that delivery. A matching repeat gets the original outcome
 without a second effect. A conflicting supported record or verified
 stored recovery receives a quarantine receipt only after durable capture.

@@ -334,7 +334,9 @@ def check_partial_journal(db):
             ("FALSE", record, "winner_requires_delivery"),
             ("TRUE", "", "winner_requires_delivery"),
             ("TRUE", delivery % "repeat", "winner_requires_delivery"),
-            ("TRUE", delivery % "accepted", "winner_requires_delivery")):
+            ("TRUE", delivery % "accepted", "winner_requires_delivery"),
+            ("TRUE", delivery % "stored" + delivery % "accepted", "one_first_delivery"),
+            ("FALSE", record + delivery % "accepted" + delivery % "stored", "one_first_delivery")):
         script = "BEGIN;" + claim % stored + evidence + "COMMIT;"
         check = subprocess.run(PSQL, env=db, input=script, text=True, capture_output=True, timeout=10)
         require(check.returncode == 3 and constraint in check.stderr,
