@@ -32,6 +32,25 @@ history reads use the pinned scope/property/window; they may also contain later
 facts. Do not substitute fresh history or calculator runs for the retained IDs.
 This slice provides no raw preparation or summarized median/MAD explanation endpoint.
 
+## Follow an input
+
+1. Select the input's `evidence_id` from the exact evaluation manifest.
+   Request `GET /{evaluation_id}/inputs/{evidence_id}` under the same tenant
+   and scope asset. No query parameters are accepted.
+2. Read the original property ID, version, event time and interpretation.
+   A null interpretation means the evaluation retained the input but its
+   original history is unavailable. Leave the value unknown. Another
+   interpretation can share the timestamp.
+3. If an interpretation is present, follow it under the same asset at
+   `GET /properties/{property_id}/versions/{property_version}/interpretations/{interpretation}`.
+   This separate read applies the normal history authorization and budget.
+
+The resolver checks current `telemetry.read` before lookup and again
+before returning a result. An alert grant alone gives no access. Unknown
+evaluations, other scopes and evidence outside the selected manifest
+return the same 404. Loading an alert or evaluation starts no input reads.
+An empty output list alone cannot establish whether a rule was false.
+
 ## Operations
 
 Apply migration 0044 before deploying checked-schema readers. Its ordinary index

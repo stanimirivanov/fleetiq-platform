@@ -387,3 +387,74 @@ async fn invalid_evidence_rolls_back_all_outputs_and_zero_completion_is_explicit
     );
     Ok(())
 }
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn input_history_seeks_by_evaluation_and_tenant_evidence(
+    pool: PgPool,
+) -> Result<(), Box<dyn Error>> {
+    let input = setup(&pool).await?;
+    let store = PostgresCalculatorEvaluationStore::new(pool.clone());
+    store
+        .append(&record(
+            "manifest",
+            "scope",
+            CalculatorExecutionOutcome::Complete,
+            vec![input.clone()],
+            &[],
+        ))
+        .await?;
+    // A one-row table cannot distinguish an exact seek from an asset-wide scan.
+    sqlx::raw_sql(indoc::indoc! { r"
+        WITH GENERATED AS (
+            SELECT 'page-' || n AS id,
+                e.replay_key || jsonb_build_object('configuration', 'page-' || n, 'inputs', '[]'::jsonb) AS key
+            FROM analytics.evaluations e
+                CROSS JOIN generate_series(1, 2048) n
+            WHERE evaluation_id = 'manifest')
+        INSERT INTO analytics.evaluations (
+            tenant_id,
+            evaluation_id,
+            replay_key,
+            key_digest,
+            evaluated_at_ms,
+            outcome,
+            outputs,
+            minimum_samples)
+        SELECT 'tenant-a',
+            id,
+            key,
+            sha256 (convert_to(key::text, 'UTF8')),
+            3500,
+            'insufficient',
+            '[]'::jsonb,
+            1
+        FROM GENERATED;
+
+        ANALYZE analytics.evaluations;
+        " })
+    .execute(&pool)
+    .await?;
+    let plan = sqlx::query_scalar::<_, String>(concat!(
+        "EXPLAIN (ANALYZE, COSTS OFF) ",
+        include_str!("../src/calculator_evidence/input-history.sql")
+    ))
+    .bind("tenant-a")
+    .bind("asset-a")
+    .bind("manifest")
+    .bind(input.id().as_str())
+    .fetch_all(&pool)
+    .await?
+    .join("\n");
+    assert!(plan.contains("ix_history_calculator_evidence"), "{plan}");
+    assert!(
+        plan.lines().any(|line| line.contains("Index Cond:")
+            && line.contains("tenant_id =")
+            && line.contains("evaluation_id =")),
+        "{plan}"
+    );
+    assert!(
+        !plan.contains("Seq Scan on asset_property_changes"),
+        "{plan}"
+    );
+    Ok(())
+}

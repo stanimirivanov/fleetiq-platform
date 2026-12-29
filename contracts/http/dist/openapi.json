@@ -2,7 +2,7 @@
   "openapi": "3.1.1",
   "info": {
     "title": "FleetIQ HTTP UI baseline",
-    "version": "1.0.0-baseline.43",
+    "version": "1.0.0-baseline.44",
     "description": "Backend-owned, versioned subset of the /api/v1 HTTP surface for asset identity, semantic metadata reads, and actor administration. Other implemented routes are intentionally not yet described here. Protected routes use configured workload bearer or provider-neutral OIDC browser sessions. Modes are mutually exclusive; metadata reads check current identity and tenant metadata.read policy. Operator tenant discovery returns advisory current grants without authorizing operations. Actor administration requires exact platform identity.manage and browser mutation protection. Platform-grant administration requires exact platform.access.manage authority. Tenant grant administration requires exact tenant access.manage authority. Semantic definition publication requires exact metadata.manage; bounded catalogues require metadata.read. Asset and communication-device registration require exact metadata.manage and atomically record original actor/time evidence. Relationship and signal-binding revision commands preserve immutable temporal lineage with original actor attribution and exact retry resolution. Protocol artifact registration and isolated policy-versioned admission require separate exact protocol.manage; neither activates a device. Property history and exact interpretation provenance require separately delegated telemetry.read; baseline.16 expands the closed action vocabulary without upgrading grants. Calculator configuration reads require metadata.read and revision/activation writes require separate analytics.manage; baseline.22 expands discovery to six actions without implicit grants."
   },
   "servers": [
@@ -1046,6 +1046,58 @@
         "responses": {
           "200": {
             "$ref": "#/components/responses/CalculatorEvaluationEvidenceSucceeded"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/CalculatorEvidenceMethodNotAllowed"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/assets/{asset_id}/calculator-evaluations/{evaluation_id}/inputs/{evidence_id}": {
+      "get": {
+        "operationId": "getCalculatorInputHistory",
+        "summary": "Resolve one retained calculator input to its original interpretation",
+        "description": "Requires current telemetry.read before lookup and again before release. An unknown evaluation, scope or input yields 404. A retained input with unavailable history has a null interpretation. The caller must request exact history separately. No query parameters are accepted.",
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "cookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/telemetry-tenant-id"
+          },
+          {
+            "$ref": "#/components/parameters/calculator-evidence-asset-id"
+          },
+          {
+            "$ref": "#/components/parameters/calculator-evaluation-id"
+          },
+          {
+            "$ref": "#/components/parameters/calculator-evidence-id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/CalculatorInputHistorySucceeded"
           },
           "400": {
             "$ref": "#/components/responses/InvalidRequest"
@@ -6442,6 +6494,53 @@
         },
         "description": "Exact immutable semantic evidence identity and event time. Does not expand decoded payloads or prepared values; semantic history reads use the pinned scope/property/window."
       },
+      "CalculatorInputHistory": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "evaluation_id",
+          "scope_asset_id",
+          "evidence_id",
+          "event_at_ms",
+          "property_id",
+          "property_version",
+          "interpretation"
+        ],
+        "properties": {
+          "evaluation_id": {
+            "$ref": "#/components/schemas/AdministrationIdentifier"
+          },
+          "scope_asset_id": {
+            "$ref": "#/components/schemas/AdministrationIdentifier"
+          },
+          "evidence_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "event_at_ms": {
+            "$ref": "#/components/schemas/HistoryMillis"
+          },
+          "property_id": {
+            "$ref": "#/components/schemas/AdministrationIdentifier"
+          },
+          "property_version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4294967295
+          },
+          "interpretation": {
+            "description": "Exact interpretation key for the original property. Null means history is unavailable for this known input.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/HistoryToken"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "CalculatorEvaluationEvidence": {
         "type": "object",
         "additionalProperties": false,
@@ -11309,6 +11408,16 @@
           "$ref": "#/components/schemas/AdministrationIdentifier"
         }
       },
+      "calculator-evidence-id": {
+        "name": "evidence_id",
+        "in": "path",
+        "required": true,
+        "description": "Exact input ID recorded in this evaluation's manifest.",
+        "schema": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
       "calculator-evidence-asset-id": {
         "name": "asset_id",
         "in": "path",
@@ -13255,6 +13364,30 @@
                   "event_at_ms": "1000"
                 }
               ]
+            }
+          }
+        }
+      },
+      "CalculatorInputHistorySucceeded": {
+        "description": "One manifest member with its exact history reference when available.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/cache-control"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/CalculatorInputHistory"
+            },
+            "example": {
+              "evaluation_id": "evaluation-a",
+              "scope_asset_id": "asset-a",
+              "evidence_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "event_at_ms": "1000",
+              "property_id": "electrical.voltage",
+              "property_version": 1,
+              "interpretation": null
             }
           }
         }

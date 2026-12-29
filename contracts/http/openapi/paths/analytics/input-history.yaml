@@ -1,0 +1,31 @@
+get:
+  operationId: getCalculatorInputHistory
+  summary: Resolve one retained calculator input to its original interpretation
+  description: >-
+    Requires current telemetry.read before lookup and again before release.
+    An unknown evaluation, scope or input yields 404. A retained input with
+    unavailable history has a null interpretation. The caller must request
+    exact history separately. No query parameters are accepted.
+  security:
+  - bearerAuth: []
+  - cookieAuth: []
+  parameters:
+  - $ref: ../../components/parameters/telemetry-tenant-id.yaml
+  - $ref: ../../components/parameters/calculator-evidence-asset-id.yaml
+  - $ref: ../../components/parameters/calculator-evaluation-id.yaml
+  - $ref: ../../components/parameters/calculator-evidence-id.yaml
+  responses:
+    '200':
+      $ref: ../../components/responses/CalculatorInputHistorySucceeded.yaml
+    '400':
+      $ref: ../../components/responses/InvalidRequest.yaml
+    '401':
+      $ref: ../../components/responses/Unauthenticated.yaml
+    '403':
+      $ref: ../../components/responses/Forbidden.yaml
+    '405':
+      $ref: ../../components/responses/CalculatorEvidenceMethodNotAllowed.yaml
+    '500':
+      $ref: ../../components/responses/InternalError.yaml
+    '404':
+      $ref: ../../components/responses/NotFound.yaml

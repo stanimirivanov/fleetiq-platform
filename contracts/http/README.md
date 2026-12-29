@@ -26,6 +26,13 @@ unchanged. See [alert rules](../../docs/operations/alert-rule-configuration.md).
 Baseline.25 adds the observed-alert queue, exact detail and bounded transition
 history under alerts.read, linking to exact calculator evidence without implying
 telemetry.read. See [alert reads](../../docs/operations/alert-reads.md).
+
+Baseline.44 adds `getCalculatorInputHistory`. A client can follow one
+[evaluation input](../../docs/operations/calculator-evidence.md#follow-an-input)
+to the existing exact interpretation read under current `telemetry.read`.
+Existing clients can keep their pins. Regenerate from the merged bundle
+before adopting the new route.
+
 Baseline.26 adds independent alerts.acknowledge, guarded exact-version commands and
 optional transition acknowledgement annotations. Discovery now admits nine actions;
 regenerate strict clients before rollout/delegation. See

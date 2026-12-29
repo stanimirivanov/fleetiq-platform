@@ -1,0 +1,31 @@
+type: object
+additionalProperties: false
+required:
+- evaluation_id
+- scope_asset_id
+- evidence_id
+- event_at_ms
+- property_id
+- property_version
+- interpretation
+properties:
+  evaluation_id:
+    $ref: ./AdministrationIdentifier.yaml
+  scope_asset_id:
+    $ref: ./AdministrationIdentifier.yaml
+  evidence_id:
+    type: string
+    pattern: ^[0-9a-f]{64}$
+  event_at_ms:
+    $ref: ./HistoryMillis.yaml
+  property_id:
+    $ref: ./AdministrationIdentifier.yaml
+  property_version:
+    type: integer
+    minimum: 1
+    maximum: 4294967295
+  interpretation:
+    description: Exact interpretation key for the original property. Null means history is unavailable for this known input.
+    oneOf:
+    - $ref: ./HistoryToken.yaml
+    - type: 'null'

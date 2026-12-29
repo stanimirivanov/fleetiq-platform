@@ -301,6 +301,10 @@ const ADDITIONAL_PATHS: &[(&str, &[(&str, &str)])] = &[
         &[("get", "getCalculatorEvaluationEvidence")],
     ),
     (
+        "/api/v1/tenants/{tenant_id}/assets/{asset_id}/calculator-evaluations/{evaluation_id}/inputs/{evidence_id}",
+        &[("get", "getCalculatorInputHistory")],
+    ),
+    (
         "/api/v1/tenants/{tenant_id}/assets/{asset_id}/calculator-evaluations/{evaluation_id}/outputs",
         &[("get", "listCalculatorEvaluationOutputs")],
     ),
