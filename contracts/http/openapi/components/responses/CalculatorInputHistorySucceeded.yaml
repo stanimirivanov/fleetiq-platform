@@ -1,0 +1,16 @@
+description: One manifest member with its exact history reference when available.
+headers:
+  Cache-Control:
+    $ref: ../headers/cache-control.yaml
+content:
+  application/json:
+    schema:
+      $ref: ../schemas/CalculatorInputHistory.yaml
+    example:
+      evaluation_id: evaluation-a
+      scope_asset_id: asset-a
+      evidence_id: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+      event_at_ms: '1000'
+      property_id: electrical.voltage
+      property_version: 1
+      interpretation: null

@@ -95,17 +95,20 @@ async fn setup(pool: &PgPool) -> Router {
     .execute(pool)
     .await
     .unwrap();
+    router(pool.clone(), authenticator(pool))
+}
+
+fn authenticator(pool: &PgPool) -> impl RequestAuthenticator + Clone + use<> {
     let config = crate::ServerConfig::from_values("postgres://localhost/test", "127.0.0.1:0")
         .unwrap()
         .with_bearer_identity(TOKEN, "workload", "operator")
         .unwrap();
-    let auth = fleetiq_access::CallerAuthenticationService::new(
+    fleetiq_access::CallerAuthenticationService::new(
         crate::bearer_authentication::ConfiguredBearerAuthenticator::new(
             config.bearer_identity().unwrap().clone(),
         ),
         fleetiq_postgres::PostgresActorIdentityResolver::new(pool.clone()),
-    );
-    router(pool.clone(), auth)
+    )
 }
 async fn insert(pool: &PgPool, id: &str, inputs: Vec<Value>, outputs: Vec<Value>, outcome: &str) {
     let key = json!({"scope":"asset-a","calculator":"mean","version":"1","configuration":id,"start":0,"end":3000,"finalize":3000,"known":3000,"inputs":inputs});
@@ -145,8 +148,15 @@ fn output(value: &str) -> Value {
     json!({"asset":"result","property":"mean.voltage","version":1,"kind":"decimal","value":value,"unit":"volt"})
 }
 async fn get(app: &Router, suffix: &str) -> (StatusCode, Value) {
+    let (status, body) = read_uri(app, &format!("{ROOT}{suffix}")).await;
+    if status == StatusCode::OK {
+        validate(suffix, &body);
+    }
+    (status, body)
+}
+async fn read_uri(app: &Router, uri: &str) -> (StatusCode, Value) {
     let request = Request::builder()
-        .uri(format!("{ROOT}{suffix}"))
+        .uri(uri)
         .header("authorization", format!("Bearer {TOKEN}"))
         .body(Body::empty())
         .unwrap();
@@ -155,25 +165,26 @@ async fn get(app: &Router, suffix: &str) -> (StatusCode, Value) {
     let status = response.status();
     let bytes = to_bytes(response.into_body(), 1_048_576).await.unwrap();
     let body: Value = serde_json::from_slice(&bytes).unwrap();
-    if status == StatusCode::OK {
-        let name = if suffix.contains("/outputs") {
-            "CalculatorOutputPage"
-        } else if suffix.starts_with('?') {
-            "CalculatorEvaluationPage"
-        } else {
-            "CalculatorEvaluationEvidence"
-        };
-        let spec: Value =
-            serde_json::from_str(include_str!("../../../../contracts/http/dist/openapi.json"))
-                .unwrap();
-        let schema =
-            json!({"components":spec["components"],"$ref":format!("#/components/schemas/{name}")});
-        assert!(
-            jsonschema::validator_for(&schema).unwrap().is_valid(&body),
-            "{name} failed schema validation"
-        );
-    }
     (status, body)
+}
+fn validate(suffix: &str, body: &Value) {
+    let name = if suffix.contains("/inputs/") {
+        "CalculatorInputHistory"
+    } else if suffix.contains("/outputs") {
+        "CalculatorOutputPage"
+    } else if suffix.starts_with('?') {
+        "CalculatorEvaluationPage"
+    } else {
+        "CalculatorEvaluationEvidence"
+    };
+    let spec: Value =
+        serde_json::from_str(include_str!("../../../../contracts/http/dist/openapi.json")).unwrap();
+    let schema =
+        json!({"components":spec["components"],"$ref":format!("#/components/schemas/{name}")});
+    assert!(
+        jsonschema::validator_for(&schema).unwrap().is_valid(body),
+        "{name} failed schema validation"
+    );
 }
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
 async fn ties_exact_evidence_and_output_positions_preserve_identity(pool: PgPool) {
@@ -388,18 +399,7 @@ async fn maximum_manifest_and_outputs_remain_separately_bounded(pool: PgPool) {
     .execute(&pool)
     .await
     .unwrap();
-    let inputs: Vec<Value> = sqlx::query_scalar!(
-        r#"
-        SELECT jsonb_build_array(analytics.semantic_evidence_id (tenant_id, message_id, protocol_package_id, protocol_package_version, output_index, binding_id, binding_revision, event_time_basis), event_at_ms) AS "member!"
-        FROM history.asset_property_changes
-        ORDER BY event_at_ms,
-            analytics.semantic_evidence_id (tenant_id, message_id, protocol_package_id, protocol_package_version, output_index, binding_id, binding_revision, event_time_basis)
-            COLLATE "C"
-        "#
-    )
-    .fetch_all(&pool)
-    .await
-    .unwrap();
+    let inputs = members(&pool).await;
     assert_eq!(inputs.len(), 1024);
     let expected = inputs[0][0].clone();
     insert(
@@ -465,5 +465,226 @@ async fn maximum_manifest_and_outputs_remain_separately_bounded(pool: PgPool) {
             .unwrap()
             .len(),
         2
+    );
+}
+
+async fn members(pool: &PgPool) -> Vec<Value> {
+    sqlx::query_scalar!(
+        r#"
+        SELECT jsonb_build_array(analytics.semantic_evidence_id (tenant_id, message_id, protocol_package_id, protocol_package_version, output_index, binding_id, binding_revision, event_time_basis), event_at_ms) AS "member!"
+        FROM history.asset_property_changes
+        ORDER BY event_at_ms,
+            analytics.semantic_evidence_id (tenant_id, message_id, protocol_package_id, protocol_package_version, output_index, binding_id, binding_revision, event_time_basis)
+            COLLATE "C"
+        "#
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn input_history_round_trips_tied_interpretations_by_binding_revision(pool: PgPool) {
+    let app = setup(&pool).await;
+    sqlx::raw_sql(indoc::indoc! { r"
+        UPDATE
+            metadata.signal_bindings
+        SET latest_revision = 2
+        WHERE binding_id = 'binding-1';
+
+        INSERT INTO metadata.signal_binding_revisions (
+            tenant_id,
+            binding_id,
+            revision,
+            recorded_at_ms,
+            source_device_asset_id,
+            source_endpoint_id,
+            source_signal_id,
+            target_asset_id,
+            target_property_id,
+            target_property_version,
+            effective_start_ms,
+            effective_end_ms)
+        SELECT tenant_id,
+            binding_id,
+            2,
+            200,
+            source_device_asset_id,
+            source_endpoint_id,
+            source_signal_id,
+            target_asset_id,
+            target_property_id,
+            target_property_version,
+            effective_start_ms,
+            effective_end_ms
+        FROM metadata.signal_binding_revisions
+        WHERE binding_id = 'binding-1'
+        " })
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query!(
+        r"
+        INSERT INTO history.asset_property_changes
+        SELECT tenant_id,
+            message_id,
+            protocol_package_id,
+            protocol_package_version,
+            output_index,
+            binding_id,
+            2,
+            event_time_basis,
+            event_at_ms,
+            resolution_effective_at_ms,
+            250
+        FROM history.asset_property_changes
+        WHERE binding_id = 'binding-1'
+            AND event_time_basis = 'device_recorded'
+        "
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let inputs = members(&pool).await;
+    assert_eq!(inputs.len(), 3);
+    insert(&pool, "tied", inputs[..2].to_vec(), vec![], "insufficient").await;
+    let history = crate::property_history::router(pool.clone(), authenticator(&pool));
+    let mut revisions = Vec::new();
+    for input in &inputs[..2] {
+        let id = input[0].as_str().unwrap();
+        let (status, reference) = get(&app, &format!("/tied/inputs/{id}")).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(reference["event_at_ms"], "1000");
+        assert_eq!(reference["evidence_id"], id);
+        let token = reference["interpretation"].as_str().unwrap();
+        let uri = format!(
+            "/api/v1/tenants/tenant-a/assets/asset-a/properties/{}/versions/{}/interpretations/{token}",
+            reference["property_id"].as_str().unwrap(),
+            reference["property_version"]
+        );
+        let (status, change) = read_uri(&history, &uri).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(change["interpretation"], token);
+        assert_eq!(change["event_at_ms"], "1000");
+        assert_eq!(change["source"]["message_id"], "message-1");
+        revisions.push(change["binding_revision"].as_str().unwrap().to_owned());
+    }
+    revisions.sort();
+    assert_eq!(revisions, ["1", "2"]);
+}
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn input_history_distinguishes_nonmembers_from_unavailable_history(pool: PgPool) {
+    let app = setup(&pool).await;
+    let inputs = members(&pool).await;
+    insert(
+        &pool,
+        "first",
+        vec![inputs[0].clone()],
+        vec![],
+        "insufficient",
+    )
+    .await;
+    insert(
+        &pool,
+        "other",
+        vec![inputs[1].clone()],
+        vec![],
+        "insufficient",
+    )
+    .await;
+    let id = inputs[0][0].as_str().unwrap();
+    let suffix = format!("/first/inputs/{id}");
+    let path = format!("{ROOT}{suffix}");
+    for uri in [
+        path.replace("tenant-a", "tenant-b"),
+        path.replace("asset-a", "asset-b"),
+        path.replace("first", "other"),
+        path.replace("first", "missing"),
+        path.replace(id, inputs[1][0].as_str().unwrap()),
+    ] {
+        let (status, error) = read_uri(&app, &uri).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert!(error.get("evidence_id").is_none());
+    }
+    for invalid in [
+        "/first/inputs/abc".to_owned(),
+        format!("/first/inputs/{}", "A".repeat(64)),
+        format!("{suffix}?expand=true"),
+    ] {
+        assert_eq!(get(&app, &invalid).await.0, StatusCode::BAD_REQUEST);
+    }
+
+    // Retention currently protects referenced rows. Hide just the original row in
+    // this disposable fixture to model a known input with unavailable history.
+    sqlx::raw_sql(indoc::indoc! { r"
+        ALTER TABLE history.asset_property_changes RENAME TO original_history;
+
+        CREATE VIEW history.asset_property_changes AS
+        SELECT *
+        FROM history.original_history
+        WHERE event_at_ms <> 1000;
+        " })
+    .execute(&pool)
+    .await
+    .unwrap();
+    let (status, reference) = get(&app, &suffix).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(reference["event_at_ms"], "1000");
+    assert_eq!(reference["evidence_id"], id);
+    assert_eq!(reference.get("interpretation"), Some(&Value::Null));
+}
+
+struct RevokeTelemetry {
+    pool: PgPool,
+    started: std::sync::atomic::AtomicBool,
+}
+
+impl RequestAuthenticator for RevokeTelemetry {
+    async fn authenticate(
+        &self,
+        headers: &HeaderMap,
+    ) -> Result<fleetiq_access::AuthenticatedActor, ProtectedRequestError> {
+        if self.started.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            sqlx::query!("DELETE FROM identity.tenant_action_grants WHERE tenant_id = 'tenant-a' AND action = 'telemetry.read'")
+                .execute(&self.pool)
+                .await
+                .map_err(|_| ProtectedRequestError::Internal)?;
+        }
+        protected_request::authenticate(headers, &authenticator(&self.pool)).await
+    }
+}
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn input_history_rechecks_telemetry_even_if_alert_access_remains(pool: PgPool) {
+    let app = setup(&pool).await;
+    let inputs = members(&pool).await;
+    let suffix = format!("/first/inputs/{}", inputs[0][0].as_str().unwrap());
+    insert(&pool, "first", inputs, vec![], "insufficient").await;
+    sqlx::raw_sql(indoc::indoc! { r"
+        INSERT INTO identity.tenant_action_grants
+        VALUES (
+            'tenant-a',
+            'operator-a',
+            'alerts.read');
+        " })
+    .execute(&pool)
+    .await
+    .unwrap();
+    let revoked = router(
+        pool.clone(),
+        RevokeTelemetry {
+            pool,
+            started: std::sync::atomic::AtomicBool::new(false),
+        },
+    );
+    let (status, denied) = get(&revoked, &suffix).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert!(denied.get("interpretation").is_none());
+    assert_eq!(get(&app, &suffix).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(
+        get(&app, "/missing/inputs/invalid").await.0,
+        StatusCode::FORBIDDEN
     );
 }

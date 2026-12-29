@@ -122,7 +122,8 @@ pub use calculator_configuration::{
 
 mod calculator_evidence;
 pub use calculator_evidence::{
-    CalculatorEvidenceError, CalculatorEvidenceRow, CalculatorOutputRow, PostgresCalculatorEvidence,
+    CalculatorEvidenceError, CalculatorEvidenceRow, CalculatorInputHistory, CalculatorOutputRow,
+    PostgresCalculatorEvidence,
 };
 
 mod alert_rules;

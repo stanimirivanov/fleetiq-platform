@@ -1,6 +1,8 @@
 //! Read-only terminal envelopes and ordered outputs, never fresh preparation.
+mod input;
 use fleetiq_access::{AuthorizedTenant, ReadTelemetry};
 use fleetiq_domain::AssetId;
+pub use input::CalculatorInputHistory;
 use serde_json::Value;
 use sqlx::PgPool;
 use std::fmt;

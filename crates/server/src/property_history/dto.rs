@@ -71,12 +71,18 @@ struct SourceBody {
     device_recorded_at_ms: Option<String>,
     received_at_ms: String,
 }
+pub(crate) fn interpretation_token(
+    id: &fleetiq_semantics::AssetPropertyChangeId,
+) -> Result<String, serde_json::Error> {
+    cursor::encode(&Interpretation::from_id(id))
+}
+
 impl ChangeBody {
     pub(crate) fn new(change: &StoredPropertyChange) -> Result<Self, serde_json::Error> {
         let source = change.observation();
         let id = change.id();
         Ok(Self {
-            interpretation: cursor::encode(&Interpretation::from_id(id))?,
+            interpretation: interpretation_token(id)?,
             tenant_id: change.tenant_id().as_str().to_owned(),
             asset_id: change.target().asset_id().as_str().to_owned(),
             property_id: change.target().property().id().as_str().to_owned(),

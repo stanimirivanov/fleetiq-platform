@@ -1,0 +1,7 @@
+name: evidence_id
+in: path
+required: true
+description: Exact input ID recorded in this evaluation's manifest.
+schema:
+  type: string
+  pattern: ^[0-9a-f]{64}$

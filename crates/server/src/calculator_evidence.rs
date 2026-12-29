@@ -19,7 +19,7 @@ use axum::{
 use fleetiq_access::{
     AuthorizedTenant, ReadTelemetry, TenantAuthorizationError, TenantAuthorizationService,
 };
-use fleetiq_analytics::CalculatorEvaluationId;
+use fleetiq_analytics::{CalculatorEvaluationId, CalculatorEvidenceId};
 use fleetiq_domain::{AssetId, TenantId};
 use fleetiq_postgres::{PostgresCalculatorEvidence, PostgresTenantAccessPolicy};
 use serde::{Deserialize, Serialize};
@@ -37,6 +37,7 @@ pub(crate) fn router<A: RequestAuthenticator + 'static>(pool: PgPool, authentica
     .route("/api/v1/tenants/{tenant_id}/assets/{asset_id}/calculator-evaluations",get(list::<A>).fallback(protected_request::protected_method_not_allowed))
     .route("/api/v1/tenants/{tenant_id}/assets/{asset_id}/calculator-evaluations/{evaluation_id}",get(find::<A>).fallback(protected_request::protected_method_not_allowed))
     .route("/api/v1/tenants/{tenant_id}/assets/{asset_id}/calculator-evaluations/{evaluation_id}/outputs",get(outputs::<A>).fallback(protected_request::protected_method_not_allowed))
+    .route("/api/v1/tenants/{tenant_id}/assets/{asset_id}/calculator-evaluations/{evaluation_id}/inputs/{evidence_id}",get(input::<A>).fallback(protected_request::protected_method_not_allowed))
     .with_state(Arc::new(Context{authentication,authorization:TenantAuthorizationService::new(PostgresTenantAccessPolicy::new(pool.clone())),store:PostgresCalculatorEvidence::new(pool)}))
 }
 #[derive(Deserialize)]
@@ -226,6 +227,54 @@ async fn find<A: RequestAuthenticator>(
         .ok_or_else(missing)?;
     body(&dto::exact(&row).map_err(|()| internal())?)
 }
+type InputPath = Result<Path<(String, String, String, String)>, PathRejection>;
+
+async fn input<A: RequestAuthenticator>(
+    ExtractState(c): ExtractState<Arc<Context<A>>>,
+    headers: HeaderMap,
+    path: InputPath,
+    query: Result<Query<Empty>, QueryRejection>,
+) -> Reply {
+    let tenant = path.as_ref().ok().map(|Path((t, ..))| t.as_str());
+    let auth = authorize(&c, &headers, tenant).await?;
+    query.map_err(|_| bad())?;
+    let Path((tenant, asset, evaluation, evidence)) = path.map_err(|_| bad())?;
+    let asset = AssetId::new(asset).map_err(|_| bad())?;
+    let evaluation = CalculatorEvaluationId::new(evaluation).map_err(|_| bad())?;
+    if evidence.len() != 64
+        || !evidence
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    {
+        return Err(bad());
+    }
+    let evidence = CalculatorEvidenceId::new(evidence).map_err(|_| bad())?;
+    let result = c
+        .store
+        .input_history(&auth, &asset, &evaluation, &evidence)
+        .await;
+    let current = authorize(&c, &headers, Some(&tenant)).await?;
+    if current.actor_id() != auth.actor_id() {
+        return Err(ReadError::Protected(ProtectedRequestError::Forbidden));
+    }
+    let row = result.map_err(|_| internal())?.ok_or_else(missing)?;
+    let token = row
+        .interpretation
+        .as_ref()
+        .map(crate::property_history::dto::interpretation_token)
+        .transpose()
+        .map_err(|_| internal())?;
+    body(&json!({
+        "evaluation_id": evaluation.as_str(),
+        "scope_asset_id": asset.as_str(),
+        "evidence_id": evidence.as_str(),
+        "event_at_ms": row.event_at_ms.to_string(),
+        "property_id": row.property_id,
+        "property_version": row.property_version,
+        "interpretation": token,
+    }))
+}
+
 async fn outputs<A: RequestAuthenticator>(
     ExtractState(c): ExtractState<Arc<Context<A>>>,
     h: HeaderMap,

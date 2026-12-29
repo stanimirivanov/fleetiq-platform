@@ -1,0 +1,129 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH evaluation AS MATERIALIZED (\n    SELECT tenant_id,\n        calculator_id,\n        calculator_version,\n        scope_asset_id,\n        replay_key\n    FROM analytics.evaluations\n    WHERE tenant_id = $1\n        AND evaluation_id = $3\n),\nmember AS MATERIALIZED (\n    SELECT d.input_id,\n        d.input_version,\n        (i.item ->> 1)::bigint AS event_at_ms,\n        (e.replay_key ->> 'known')::bigint AS known_at_ms\n    FROM evaluation e\n        JOIN analytics.calculator_definitions d USING (tenant_id, calculator_id, calculator_version)\n        CROSS JOIN LATERAL jsonb_array_elements(e.replay_key -> 'inputs') i(item)\n    WHERE e.scope_asset_id = $2\n        AND i.item ->> 0 = $4\n)\nSELECT m.input_id AS \"property_id!\",\n    m.input_version AS \"property_version!\",\n    m.event_at_ms AS \"event_at_ms!\",\n    found.message_id AS \"message_id?\",\n    found.protocol_package_id AS \"package_id?\",\n    found.protocol_package_version AS \"package_version?\",\n    found.output_index AS \"output_index?\",\n    found.binding_id AS \"binding_id?\",\n    found.binding_revision::text AS \"revision?\",\n    found.event_time_basis AS \"basis?\"\nFROM member m\n    LEFT JOIN LATERAL (\n        SELECT h.message_id,\n            h.protocol_package_id,\n            h.protocol_package_version,\n            h.output_index,\n            h.binding_id,\n            h.binding_revision,\n            h.event_time_basis\n        FROM history.asset_property_changes h\n            JOIN metadata.signal_binding_revisions b ON b.tenant_id = h.tenant_id\n                AND b.binding_id = h.binding_id\n                AND b.revision = h.binding_revision\n        WHERE h.tenant_id = $1\n            AND analytics.semantic_evidence_id (h.tenant_id, h.message_id, h.protocol_package_id, h.protocol_package_version, h.output_index, h.binding_id, h.binding_revision, h.event_time_basis) = $4\n            AND h.event_at_ms = m.event_at_ms\n            AND h.resolution_known_at_ms <= m.known_at_ms\n            AND b.target_asset_id = $2\n            AND b.target_property_id = m.input_id\n            AND b.target_property_version = m.input_version\n        LIMIT 2) found ON TRUE\nLIMIT 2\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "property_id!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "analytics.calculator_definitions",
+            "name": "input_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "property_version!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "analytics.calculator_definitions",
+            "name": "input_version"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "event_at_ms!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "message_id?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "history.asset_property_changes",
+            "name": "message_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "package_id?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "history.asset_property_changes",
+            "name": "protocol_package_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "package_version?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "history.asset_property_changes",
+            "name": "protocol_package_version"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "output_index?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "history.asset_property_changes",
+            "name": "output_index"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "binding_id?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "history.asset_property_changes",
+            "name": "binding_id"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "revision?",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "basis?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "history.asset_property_changes",
+            "name": "event_time_basis"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      false,
+      false,
+      false,
+      false,
+      false,
+      null,
+      false
+    ]
+  },
+  "hash": "bb3f82171f8af9cdb523064fe9b4bdb2480a853644e286ece31ea760361a42a4"
+}
