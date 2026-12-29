@@ -22,7 +22,7 @@ from fms import ACK, DEVICE, admission, publish, publisher
 from ingest import (PSQL, WAITERS, expect_line, no_receipt, prepared_laboratory,
                     process, read, receipt_number, require, send, sql, until)
 from joint import database
-from normaliser import RECORD, audit, configure_output, release
+from normaliser import RECORD, TLM, audit, configure_output, consumer, receive, release
 from run import run_quiet
 from state import ADAPTER, SAMPLES
 
@@ -67,7 +67,7 @@ def confirm(observed, peer, record, outcome="accepted"):
 
 COUNT = "SELECT count(*) FROM ingestion.canrover_events"
 BOOT_EVENT = BOOT["record"]
-QUEUED = dict(RECORD, sq=4)
+QUEUED = dict(RECORD, sq=6)
 
 
 def normal(observed, db, peer):
@@ -93,15 +93,25 @@ def normal(observed, db, peer):
 
 
 def catch_up(observed, db, peer, report):
-    for sq in (3, 2):
+    for sq in (2, 3, 5, 4):
         history = dict(RECORD, h=True, sq=sq)
+        if sq == 2:
+            del history["t0"]
+            history.update(tq={"src": "none"}, m0=18500)
         publish(peer, "tlm/hist", encode(history))
         confirm(observed, peer, history)
         if sq == 3:
+            result = report()
+            require(not result["order_reversals"] and result["accepted"][-1]["last"] == 3
+                    and result["accepted"][-1]["records"] == 3, "ordered history")
+        if sq == 5:
             require(report()["accepted"][-1]["internal_gap_before"] == 1, "detect missing history")
-    first, second = report()["accepted"]
+    result = report()
+    require(result["order_reversals"] == [dict(ring="t", boot=1, previous=5, ring_sequence=4)],
+            "distinguish late gap fill from ordered history")
+    first, second = result["accepted"]
     require(first["ring"] == "e" and second["ring"] == "t" and second["first"] == 1
-            and second["last"] == 3 and second["history_first"] == 2, "contiguous catch-up")
+            and second["last"] == 5 and second["history_first"] == 4, "contiguous catch-up")
     print("J2 verified publisher reconnect and history catch-up", flush=True)
 
 
@@ -110,7 +120,7 @@ def resume(observed, db, peer):
     confirm(observed, peer, QUEUED)
     publish(peer, "recover", recovery(BOOT["identity"], bytes.fromhex(BOOT["digest_input_hex"])))
     confirm(observed, peer, BOOT_EVENT)
-    require(sql(db, COUNT) == "5", "queued delivery and recovery on resume")
+    require(sql(db, COUNT) == "7", "queued delivery and recovery on resume")
     print("J3 verified offline PUBACK, resumed receipt and recovery", flush=True)
 
 
@@ -121,11 +131,11 @@ def reboot(observed, db, peer):
     repeat = dict(QUEUED, h=True)
     publish(peer, "tlm/hist", encode(repeat))
     confirm(observed, peer, repeat)
-    require(sql(db, COUNT) == "6", "one durable winner per original")
+    require(sql(db, COUNT) == "8", "one durable winner per original")
     print("J4 verified new boot and deduplication of old history", flush=True)
-    live_copy = dict(RECORD, sq=5)
+    live_copy = dict(RECORD, sq=7)
     publish(peer, "tlm/live", encode(live_copy), qos=0)
-    until(db, COUNT, "7")
+    until(db, COUNT, "9")
     no_receipt(peer[0])
     publish(peer, "tlm/live", encode(live_copy))
     confirm(observed, peer, live_copy)
@@ -135,7 +145,31 @@ def reboot(observed, db, peer):
     no_receipt(peer[0])
 
 
-def exercise(root, host, url):
+def retry(root, host, server, env, db):
+    with subscriber(server, env, root):
+        until(db, ADAPTER, "3|subscribed")
+        with publisher(root, host, 4) as peer, process(PSQL, db) as gate:
+            gate.stdin.write(b"BEGIN; LOCK ingestion.canrover_application_work IN SHARE MODE; SELECT 1;\n")
+            expect_line(gate.stdout, b"1")
+            boot = dict(BOOT_EVENT, b=414, sq=1131)
+            publish(peer, "evt", encode(boot))
+            until(db, WAITERS.format("ingestion.canrover_application_work"), "1")
+            until(db, ADAPTER, "3|disconnected")
+            no_receipt(peer[0])
+            release(gate)
+            until(db, ADAPTER, "4|subscribed")
+            confirm(Counter(), peer, boot)
+            require(sql(db, COUNT) == "10", "exactly one additional winner after retry")
+    inventory = root / "inventory.json"
+    frozen = inventory.read_bytes()
+    inventory.write_text("[]")
+    failed = subprocess.run(server, env=env, capture_output=True, timeout=10)
+    require(failed.returncode != 0 and b"configuration changed" in failed.stderr
+            and sql(db, ADAPTER) == "4|disconnected", "inventory mutation before reconnect")
+    inventory.write_bytes(frozen)
+
+
+def exercise(root, host, url, reader):
     env = dict(PATH=os.environ["PATH"], JOINT_BIN=os.environ["JOINT_BIN"])
     db = database(url)
     profile = root / "profile.json"
@@ -159,6 +193,7 @@ def exercise(root, host, url):
                 and sql(db, ADAPTER) == "1|subscribed", "exclusive checkpoint owner")
         with publisher(root, host, 4) as peer:
             normal(observed, db, peer)
+            receive(reader, TLM, root / "effects.db")
         with publisher(root, host, 4) as peer:
             catch_up(observed, db, peer, report)
 
@@ -166,17 +201,24 @@ def exercise(root, host, url):
         with publisher(root, host, 4) as peer:
             publish(peer, "tlm/live", encode(QUEUED))
             no_receipt(peer[0])
-            require(sql(db, COUNT) == "4", "no server acceptance on publisher PUBACK")
+            require(sql(db, COUNT) == "6", "no server acceptance on publisher PUBACK")
             running.enter_context(subscriber(server, env, root))
             resume(observed, db, peer)
         with publisher(root, host, 4) as peer:
             reboot(observed, db, peer)
+        until(db, "SELECT count(*) FROM ingestion.canrover_publications WHERE ordinal < message_count", "0")
 
     result = report()
-    expected = Counter({("t", 1, sq, "accepted"): 1 for sq in range(1, 6)})
+    expected = Counter({("t", 1, sq, "accepted"): 1 for sq in range(1, 8)})
     expected.update({("e", 412, 1129, "accepted"): 2, ("e", 413, 1130, "accepted"): 1,
-                     ("t", 1, 4, "accepted"): 1, ("t", 1, 4, "quarantined"): 1})
-    require(observed == expected, "ten exact receipts, two repeats and none for QoS 0")
+                     ("t", 1, 6, "accepted"): 1, ("t", 1, 6, "quarantined"): 1})
+    require(observed == expected, "twelve exact receipts, two repeats and none for QoS 0")
+    require(result["untracked_winners"] == 0 and result["pending_outputs"] == 0
+            and result["accepted_repeats"] == [
+                dict(ring="e", boot=412, ring_sequence=1129, repeats=1),
+                dict(ring="t", boot=1, ring_sequence=6, repeats=1),
+                dict(ring="t", boot=1, ring_sequence=7, repeats=1)],
+            "recovery, retry and QoS 0 winner counted separately from conflicts")
     # Timing writes can be cancelled by live work. Verify the exact rows
     # actually recorded independently from the device's wire witness.
     attempts = sql(db, """SELECT ring, boot, ring_sequence, count(*)
@@ -184,15 +226,17 @@ def exercise(root, host, url):
                           GROUP BY ring, boot, ring_sequence HAVING count(*) > 1 ORDER BY 1, 2, 3""")
     repeated = "\n".join(f"{r['ring']}|{r['boot']}|{r['ring_sequence']}|{r['attempts']}"
                          for r in result["repeated_accepted_receipts"])
-    require(result["advisory_receipts"] == int(sql(db, TIMINGS)) <= 10
+    require(result["advisory_receipts"] == int(sql(db, TIMINGS)) <= 12
             and result["advisory_recovery"] == int(sql(db, TIMINGS + " WHERE recovery")) <= 1
             and repeated == attempts and result["subscriber"]["state"] == "disconnected"
             and len(result["quarantine"]) == 1 and result["quarantine"][0]["reason"] == "conflict"
-            and sum(item["records"] for item in result["accepted"]) == 7
+            and sum(item["records"] for item in result["accepted"]) == 9
             and result["accepted"][-1]["qos_zero_first"] == 1
-            and sql(db, "SELECT count(*) FROM ingestion.canrover_normalisations") == "5",
+            and sql(db, "SELECT count(*) FROM ingestion.canrover_normalisations") == "7",
             "one durable effect per original, separate conflict and exact advisory counts")
-    print("QoS 0, conflict and report controls passed. Synthetic rehearsal only.")
+    retry(root, host, server, env, db)
+    require(report()["accepted_repeats"] == result["accepted_repeats"], "rolled-back claim excluded")
+    return server, env
 
 
 def run():
@@ -207,7 +251,15 @@ def run():
             compose("up", "-d", "--wait", "broker")
             admission(root, host)
             with postgres() as url:
-                exercise(root, host, url)
+                with consumer(root, host) as reader:
+                    server, env = exercise(root, host, url, reader)
+                compose("stop", "broker")
+                # The keeper still owns this private address. The broker is
+                # unavailable for the initial attempt and all five retries.
+                failed = subprocess.run(server, env=env, timeout=90)
+                require(failed.returncode == 3 and sql(database(url), ADAPTER) == "10|disconnected",
+                        "bounded connection attempts and clean shutdown")
+    print("QoS 0, conflict, reader, retry and report controls passed. Synthetic rehearsal only.")
 
 
 if __name__ == "__main__":

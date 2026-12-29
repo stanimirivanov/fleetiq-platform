@@ -45,19 +45,24 @@ The drill takes no endpoint. It creates a private internal broker with
 temporary identities, checks actual broker rights and runs PostgreSQL on
 a random loopback port. Its database and broker are disposable. Expect J1
 through J4, the final controls line and exit zero. An interrupted or failed
-drill is inconclusive. The separate historical `qualify.py` run still
-requires its exact reviewed runtime tree. Use that pinned checkout for it.
+drill is inconclusive. The separate historical `qualify.py` and `budget.py`
+checks compare the entire runtime tree including examples. Run those checks
+from the [compatible runner checkout](https://github.com/stanimirivanov/fleetiq-platform/commit/8b9ab90ec80bef65b9ec63a3d8096f5deca840b8)
+with its own builds. Keep their runtime pins and assertions unchanged.
 
 | Part | Accelerated exercise | Additional evidence for a physical run |
 | --- | --- | --- |
 | J1 | Retained state without receipts, blocked commit, then matching T and E receipts | 30 minutes of traffic, matching receipts, draining rings and no stuck alert |
-| J2 | Reconnect the publisher and close a measured gap with history | 10 minutes of modem outage, ordered backlog and full board ranges |
+| J2 | Verify ordered history including unanchored time, then detect a deliberately reversed gap fill | 10 minutes of modem outage, ordered backlog and full board ranges |
 | J3 | Stop FleetIQ, receive publisher PUBACK alone, resume the same session and exercise recovery | 10 minutes without FleetIQ, flash retention and the real retry or recovery timeline |
 | J4 | Send a new boot and retry old history under the original identity | Witness a board reset during traffic and reconcile both rings across boots |
 
 The test peer checks the exact receipt topic, non-retained QoS 1, outcome,
 identity and binary digest. Extra controls cover a second server, a QoS 0
-winner followed by a QoS 1 repeat and a conflicting copy. No synthetic
+winner followed by a QoS 1 repeat, a conflicting copy, a database lock
+timeout with automatic reconnection and a changed grant inventory. The
+persistent reader verifies the first decoded batch. The remaining outbox
+checks establish broker progress only. No synthetic
 result establishes hardware qualification or replaces the v2 evidence review.
 
 ## Prepare a separate private lab
@@ -67,6 +72,14 @@ assignment. Freeze the independently audited grants for the run, including
 restored sessions, and exclude all other receipt writers. Keep any emulator
 off. Never reuse a previous lab's credentials, queue or device topics for
 another assignment.
+
+The local drill uses a small RAM-backed broker queue and a short outage.
+For a full interval verify on-disk broker queuing, at least 24 hours of
+session expiry and capacity for peak backlog in both messages and bytes.
+Measure and pace catch-up within the existing rolling one-second limits of
+16 inputs, 32 KiB of input, eight receipts and 2 KiB of receipts. Rejection
+ends the run. Establish the writer and reader grants with a separate broker
+operator before sending anything.
 
 1. In a new owner-only directory outside Git, set `PROFILE` to the absolute
    path of a mode 0600 JSON file. For standby, record an IPv4 host, port,
@@ -94,8 +107,10 @@ another assignment.
    to the profile. Inventory is an independent JSON array of 21 effective
    `[principal, "publish" or "receive", literal_topic]` triples. Verify device
    and `probe` IDs bound to the corresponding certificate names, eight
-   uplinks, reverse ack and three normaliser outputs. Audit any read-only
-   consumer separately. Never manufacture inventory from the expected route.
+   uplinks, reverse ack and three normaliser outputs. Independently audit
+   and establish a persistent deduplicating reader limited to those three
+   output topics before starting the server. Never manufacture inventory
+   from the expected route.
 4. Use a disposable loopback PostgreSQL cluster. Privately export a
    provisioning `DATABASE_URL` using `127.0.0.1`, explicit port and a fresh
    database name consisting of `mqtt_joint_` plus 32 random lowercase hex
@@ -112,6 +127,12 @@ admitted artifact and writes a limited login. It never contacts MQTT or
 drops a database. On failure inspect the partial state privately. Start
 a new run with fresh names. Keep the keys, database, login, binding and
 checkpoint under private custody.
+
+Two lab triggers in the new disposable database observe claims and conflicts.
+The subscriber processes one input per transaction. An insert attempt that
+loses to an existing accepted key counts as a repeat only if the transaction
+commits without a conflict. Rollback removes the markers. This adds test
+instrumentation and records no payloads. Never install it on a shared database.
 
 ## Start only on the agreed signal
 
@@ -133,8 +154,12 @@ evidence and reconcile queued work before disposal.
 
 Collect a final report with the owner stopped. Compare inclusive accepted
 ranges by ring and creating boot with console and passive capture. Internal
-gaps alone cannot show leading, trailing or cross-boot loss. Count quarantine
-separately. Receipt timings are best-effort broker observations. They can
+gaps alone cannot show leading, trailing or cross-boot loss. Check
+`order_reversals` for decreases in first-acceptance sequence within each
+ring and boot. Verify zero `untracked_winners` before using order or repeat
+counts. `accepted_repeats` includes matching QoS 0 copies and redeliveries.
+Count quarantine separately. Check outstanding `pending_outputs` with the
+reader. Receipt timings are best-effort broker observations. They can
 miss attempts, including repeats. Compare duplicates and delivery with the
 independent capture and actual board ring state. Do not infer a physical
 pass from this report. Keep raw traffic, settings, credentials and identifiers

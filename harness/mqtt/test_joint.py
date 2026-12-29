@@ -40,8 +40,10 @@ class Standby(unittest.TestCase):
                 joint.validate(dict(PROFILE, **override), active=True)
 
     def test_database_must_be_disposable_and_local(self):
-        for url in ("postgres://a@localhost:5432/mqtt_joint_abc", "postgres://a@127.0.0.1/app",
-                    "postgres://a@127.0.0.1/mqtt_joint_abc?host=remote",
-                    "postgres://a@192.0.2.1/mqtt_joint_abc"):
+        valid = "postgres://a@127.0.0.1:5432/mqtt_joint_" + "a" * 32
+        self.assertEqual(joint.database(valid)["PGHOST"], "127.0.0.1")
+        for url in (valid.replace("127.0.0.1", "localhost"), valid.replace("127.0.0.1", "192.0.2.1"),
+                    valid.replace(":5432", ""), valid + "?host=remote", valid + "#other",
+                    valid.replace("mqtt_joint_", "app_"), valid[:-1]):
             with self.subTest(url=url), self.assertRaises(SystemExit):
                 joint.database(url)
