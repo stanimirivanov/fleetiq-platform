@@ -10,6 +10,7 @@ impl PostgresReplayRepository {
         lease: &ReplayLease,
         batch: &DecodedObservationBatch,
         state: &[u8],
+        elapsed: Option<std::time::Duration>,
     ) -> Result<bool, PostgresReplayError> {
         if batch.message() != lease.work.message()
             || state.len() > REPLAY_STATE_LIMIT
@@ -105,6 +106,8 @@ impl PostgresReplayRepository {
             .execute(&mut *tx)
             .await
             .map_err(classify_database_error)?;
+            // The locked validation owns this turn through commit, including a later expiry.
+            super::close_attempt(&mut tx, lease, "completed", elapsed).await?;
         }
         tx.commit().await.map_err(classify_database_error)?;
         Ok(true)

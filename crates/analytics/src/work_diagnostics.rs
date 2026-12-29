@@ -51,3 +51,37 @@ pub struct WorkDiagnostics {
     /// Exactly four bounded observations, including empty queues.
     pub queues: Vec<WorkQueueEvidence>,
 }
+
+/// Observations retained for one fenced protocol replay claim.
+#[derive(Debug)]
+pub struct ReplayAttempt {
+    /// Database fence, which can skip values on recovery.
+    pub generation: i64,
+    /// Database wall clock at claim, in Unix milliseconds.
+    pub claimed_at_ms: i64,
+    /// Database wall clock at settlement, absent on lost or abandoned leases.
+    pub closed_at_ms: Option<i64>,
+    /// Recorded settlement only: completed, poisoned, or unknown.
+    pub outcome: Option<&'static str>,
+    /// Monotonic executor interval, truncated to microseconds.
+    pub worker_elapsed_us: Option<i64>,
+}
+
+impl ReplayAttempt {
+    /// Database interval only. Clock reversals and arithmetic overflow are unknown.
+    #[must_use]
+    pub fn database_elapsed_ms(&self) -> Option<i64> {
+        self.closed_at_ms?
+            .checked_sub(self.claimed_at_ms)
+            .filter(|ms| *ms >= 0)
+    }
+}
+
+/// At most sixteen recorded attempts for one retained input, newest fence first.
+#[derive(Debug)]
+pub struct ReplayAttempts {
+    /// Empty when no claim has been observed, including legacy work.
+    pub attempts: Vec<ReplayAttempt>,
+    /// More recorded attempts exist beyond this sample.
+    pub truncated: bool,
+}

@@ -138,6 +138,31 @@ async fn race(pool: PgPool, evidence: Evidence, order: Order) {
         assert_eq!(b.run_once().await.unwrap(), ReplayTick::Idle);
         let after = replay_snapshot(&pool, &work).await.unwrap();
         assert_eq!(after, committed_snapshot(&work, 2));
+        let attempts = sqlx::query!(
+            r"
+            SELECT generation,
+                outcome,
+                closed_at_ms,
+                worker_elapsed_us
+            FROM ingestion.replay_attempts
+            ORDER BY generation
+            "
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(attempts.len(), 2);
+        let lost = &attempts[0];
+        let won = &attempts[1];
+        assert_eq!(lost.generation, 1);
+        assert!(
+            lost.outcome.is_none()
+                && lost.closed_at_ms.is_none()
+                && lost.worker_elapsed_us.is_none()
+        );
+        assert_eq!(won.generation, 2);
+        assert_eq!(won.outcome.as_deref(), Some("completed"));
+        assert!(won.closed_at_ms.is_some() && won.worker_elapsed_us.is_some());
         println!(
             "replay-fence {evidence:?} {order:?} generation={} a={a_tick:?} b={b_tick:?} checkpoint={}",
             after.completion_generation, after.checkpoint_sequence

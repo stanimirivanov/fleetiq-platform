@@ -1,0 +1,26 @@
+description: Recorded replay attempt evidence, newest generation first.
+headers:
+  Cache-Control:
+    $ref: ../headers/cache-control.yaml
+content:
+  application/json:
+    schema:
+      $ref: ../schemas/ReplayAttempts.yaml
+    example:
+      message_id: frame/01
+      database_clock: postgresql_unix_ms
+      worker_clock: monotonic_us
+      truncated: false
+      attempts:
+      - generation: '2'
+        claimed_at_ms: '32000'
+        closed_at_ms: '32008'
+        database_elapsed_ms: '8'
+        worker_elapsed_us: '2501'
+        outcome: completed
+      - generation: '1'
+        claimed_at_ms: '1000'
+        closed_at_ms: null
+        database_elapsed_ms: null
+        worker_elapsed_us: null
+        outcome: null

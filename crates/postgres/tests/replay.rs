@@ -396,6 +396,13 @@ async fn abandoned_attempts_are_bounded_and_preserve_poison_evidence(pool: PgPoo
         .await
         .unwrap();
     assert_eq!(status, "poisoned");
+    let lost = sqlx::query_scalar!(
+        "SELECT count(*) AS \"lost!\" FROM ingestion.replay_attempts WHERE closed_at_ms IS NULL"
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(lost, 3);
 }
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
 async fn checkpoint_failure_rolls_back_all_outputs_and_allows_exact_recovery(pool: PgPool) {
@@ -441,6 +448,11 @@ async fn checkpoint_failure_rolls_back_all_outputs_and_allows_exact_recovery(poo
     .batch(&lease.work)
     .unwrap();
     assert!(repo.complete(&lease, &batch, &state).await.is_err());
+    let settlement = sqlx::query_scalar!("SELECT closed_at_ms FROM ingestion.replay_attempts")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert!(settlement.is_none());
     let observations: i64 =
         sqlx::query_scalar!("SELECT count(*) AS \"count!\" FROM ingestion.decoded_observations")
             .fetch_one(&pool)
@@ -687,6 +699,8 @@ async fn replay_work_is_visible_to_retention_protection(pool: PgPool) {
     assert!(!terminal.replay);
 }
 
+#[path = "replay/attempts.rs"]
+mod attempts;
 #[path = "replay/canrover.rs"]
 mod canrover;
 #[path = "replay/lease_fencing.rs"]

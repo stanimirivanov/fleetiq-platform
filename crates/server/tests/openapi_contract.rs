@@ -262,6 +262,10 @@ const ADDITIONAL_PATHS: &[(&str, &[(&str, &str)])] = &[
         &[("get", "getWorkDiagnostics")],
     ),
     (
+        "/api/v1/tenants/{tenant_id}/work-diagnostics/replay-attempts",
+        &[("get", "getReplayAttempts")],
+    ),
+    (
         "/api/v1/tenants/{tenant_id}/alerts/{rule_id}/revisions/{revision}/acknowledgement",
         &[("put", "acknowledgeAlert")],
     ),

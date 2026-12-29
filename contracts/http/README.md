@@ -448,3 +448,9 @@ Requests need current telemetry.read and operations.manage with the listener's
 browser mutation guard. Status needs telemetry.read. Configured archive storage
 and tenant lifecycle policy enable the bounded attempt. See
 [ADR 0152](../../docs/adr/0152-expose-authorized-archive-restore.md).
+
+Baseline.45 adds `getReplayAttempts` under current tenant `operations.read`.
+The newest sixteen actual claims for one exact message carry independent
+database and executor timing. Missing measurements stay null. Existing
+`getWorkDiagnostics` responses are unchanged. Apply migration 0077 before
+upgrading writers and readers. See [attempt semantics and retention](../../docs/operations/work-diagnostics.md#protocol-replay-attempts).

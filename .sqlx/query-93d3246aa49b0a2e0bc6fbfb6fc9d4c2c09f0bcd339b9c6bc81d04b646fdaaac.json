@@ -1,0 +1,77 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT recent.generation AS \"generation?\",\n    recent.claimed_at_ms AS \"claimed_at_ms?\",\n    recent.closed_at_ms,\n    recent.outcome,\n    recent.worker_elapsed_us\nFROM ingestion.replay_work w\n    LEFT JOIN LATERAL (\n        SELECT a.generation,\n            a.claimed_at_ms,\n            a.closed_at_ms,\n            a.outcome,\n            a.worker_elapsed_us\n        FROM ingestion.replay_attempts a\n        WHERE a.tenant_id = w.tenant_id\n            AND a.message_id = w.message_id\n        ORDER BY a.generation DESC\n        LIMIT 17) recent ON TRUE\nWHERE w.tenant_id = $1\n    AND w.message_id = $2\nORDER BY recent.generation DESC\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "generation?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.replay_attempts",
+            "name": "generation"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "claimed_at_ms?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.replay_attempts",
+            "name": "claimed_at_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "closed_at_ms",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.replay_attempts",
+            "name": "closed_at_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "outcome",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ingestion.replay_attempts",
+            "name": "outcome"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "worker_elapsed_us",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.replay_attempts",
+            "name": "worker_elapsed_us"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "93d3246aa49b0a2e0bc6fbfb6fc9d4c2c09f0bcd339b9c6bc81d04b646fdaaac"
+}

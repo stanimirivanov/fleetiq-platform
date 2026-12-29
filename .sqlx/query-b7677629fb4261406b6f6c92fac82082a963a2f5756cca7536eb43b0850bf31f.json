@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE\n            ingestion.replay_attempts\n        SET closed_at_ms = floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint,\n            outcome = $4,\n            worker_elapsed_us = $5\n        WHERE tenant_id = $1\n            AND message_id = $2\n            AND generation = $3\n            AND outcome IS NULL\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int8",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b7677629fb4261406b6f6c92fac82082a963a2f5756cca7536eb43b0850bf31f"
+}

@@ -1,6 +1,10 @@
 //! One bounded scheduling turn; process composition owns polling and cancellation.
 use super::{ReplayEffects, ReplayRepository, ReplayWork};
-use std::{fmt, future::Future};
+use std::{
+    fmt,
+    future::Future,
+    time::{Duration, Instant},
+};
 /// Execution outcomes distinguish poison input from retryable infrastructure failure.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ReplayFailure {
@@ -60,25 +64,36 @@ impl<'a, R: ReplayRepository, E: ReplayExecutor> ReplayWorker<'a, R, E> {
             return Ok(ReplayTick::Idle);
         };
         if !lease.work.has_executable_frame_length() {
-            return self.poison(&lease).await;
+            return self.poison(&lease, None).await;
         }
-        match self.executor.execute(&lease.work).await {
+        let start = Instant::now();
+        let result = self.executor.execute(&lease.work).await;
+        let elapsed = Instant::now().checked_duration_since(start);
+        match result {
             Ok(effects) => match effects.batch(&lease.work) {
-                Ok((batch, state)) => {
-                    Ok(if self.repository.complete(&lease, &batch, &state).await? {
+                Ok((batch, state)) => Ok(
+                    if self
+                        .repository
+                        .complete_measured(&lease, &batch, &state, elapsed)
+                        .await?
+                    {
                         ReplayTick::Completed
                     } else {
                         ReplayTick::LostLease
-                    })
-                }
-                Err(_) => self.poison(&lease).await,
+                    },
+                ),
+                Err(_) => self.poison(&lease, elapsed).await,
             },
-            Err(ReplayFailure::Rejected) => self.poison(&lease).await,
+            Err(ReplayFailure::Rejected) => self.poison(&lease, elapsed).await,
             Err(ReplayFailure::Unavailable) => Ok(ReplayTick::Deferred),
         }
     }
-    async fn poison(&self, lease: &super::ReplayLease) -> Result<ReplayTick, R::Error> {
-        Ok(if self.repository.poison(lease).await? {
+    async fn poison(
+        &self,
+        lease: &super::ReplayLease,
+        elapsed: Option<Duration>,
+    ) -> Result<ReplayTick, R::Error> {
+        Ok(if self.repository.poison_measured(lease, elapsed).await? {
             ReplayTick::Poisoned
         } else {
             ReplayTick::LostLease

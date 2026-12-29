@@ -10,6 +10,7 @@ use fleetiq_ingestion::{
     DecodedObservationBatch, PendingReplayWork, ReplayLease, ReplayRepository, ReplayWork,
 };
 use sqlx::PgPool;
+use std::time::Duration;
 /// PostgreSQL-backed durable protocol replay and atomic checkpoint completion.
 #[derive(Clone, Debug)]
 pub struct PostgresReplayRepository {
@@ -35,9 +36,30 @@ impl ReplayRepository for PostgresReplayRepository {
         batch: &DecodedObservationBatch,
         state: &[u8],
     ) -> Result<bool, Self::Error> {
-        self.finish(lease, batch, state).await
+        self.finish(lease, batch, state, None).await
     }
     async fn poison(&self, lease: &ReplayLease) -> Result<bool, Self::Error> {
+        self.poison_measured(lease, None).await
+    }
+    async fn complete_measured(
+        &self,
+        lease: &ReplayLease,
+        batch: &DecodedObservationBatch,
+        state: &[u8],
+        elapsed: Option<Duration>,
+    ) -> Result<bool, Self::Error> {
+        self.finish(lease, batch, state, elapsed).await
+    }
+    async fn poison_measured(
+        &self,
+        lease: &ReplayLease,
+        elapsed: Option<Duration>,
+    ) -> Result<bool, Self::Error> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(crate::error::classify_database_error)?;
         let result = sqlx::query!(
             r"
             UPDATE
@@ -53,12 +75,53 @@ impl ReplayRepository for PostgresReplayRepository {
             lease.work.message().id().as_str(),
             lease.generation
         )
-        .execute(&self.pool)
+        .execute(&mut *tx)
         .await
         .map_err(crate::error::classify_database_error)?;
-        Ok(result.rows_affected() == 1)
+        if result.rows_affected() != 1 {
+            return Ok(false);
+        }
+        close_attempt(&mut tx, lease, "poisoned", elapsed).await?;
+        tx.commit()
+            .await
+            .map_err(crate::error::classify_database_error)?;
+        Ok(true)
     }
 }
+
+// Called only after winning the replay_work fence in this same transaction.
+// An older writer may have claimed without recording an attempt. Never backfill.
+async fn close_attempt(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    lease: &ReplayLease,
+    outcome: &str,
+    elapsed: Option<Duration>,
+) -> Result<(), PostgresReplayError> {
+    let micros = elapsed.and_then(|d| i64::try_from(d.as_micros()).ok());
+    sqlx::query!(
+        r"
+        UPDATE
+            ingestion.replay_attempts
+        SET closed_at_ms = floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint,
+            outcome = $4,
+            worker_elapsed_us = $5
+        WHERE tenant_id = $1
+            AND message_id = $2
+            AND generation = $3
+            AND outcome IS NULL
+        ",
+        lease.work.message().tenant_id().as_str(),
+        lease.work.message().id().as_str(),
+        lease.generation,
+        outcome,
+        micros
+    )
+    .execute(&mut **tx)
+    .await
+    .map_err(crate::error::classify_database_error)?;
+    Ok(())
+}
+
 /// Typed failures preserve storage causes without exposing replay payloads.
 #[derive(Debug)]
 pub enum PostgresReplayError {

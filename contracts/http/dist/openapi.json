@@ -2,7 +2,7 @@
   "openapi": "3.1.1",
   "info": {
     "title": "FleetIQ HTTP UI baseline",
-    "version": "1.0.0-baseline.44",
+    "version": "1.0.0-baseline.45",
     "description": "Backend-owned, versioned subset of the /api/v1 HTTP surface for asset identity, semantic metadata reads, and actor administration. Other implemented routes are intentionally not yet described here. Protected routes use configured workload bearer or provider-neutral OIDC browser sessions. Modes are mutually exclusive; metadata reads check current identity and tenant metadata.read policy. Operator tenant discovery returns advisory current grants without authorizing operations. Actor administration requires exact platform identity.manage and browser mutation protection. Platform-grant administration requires exact platform.access.manage authority. Tenant grant administration requires exact tenant access.manage authority. Semantic definition publication requires exact metadata.manage; bounded catalogues require metadata.read. Asset and communication-device registration require exact metadata.manage and atomically record original actor/time evidence. Relationship and signal-binding revision commands preserve immutable temporal lineage with original actor attribution and exact retry resolution. Protocol artifact registration and isolated policy-versioned admission require separate exact protocol.manage; neither activates a device. Property history and exact interpretation provenance require separately delegated telemetry.read; baseline.16 expands the closed action vocabulary without upgrading grants. Calculator configuration reads require metadata.read and revision/activation writes require separate analytics.manage; baseline.22 expands discovery to six actions without implicit grants."
   },
   "servers": [
@@ -680,6 +680,52 @@
           },
           "409": {
             "$ref": "#/components/responses/WorkRecoveryConflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/work-diagnostics/replay-attempts": {
+      "get": {
+        "operationId": "getReplayAttempts",
+        "summary": "Read the newest recorded protocol replay attempts for one message",
+        "description": "Requires current tenant operations.read before discovery and again before release. Supply one exact message_id and no other query keys. Returns 404 for missing tenant-local replay work. An empty attempts array means there are no observed claims, including for legacy work. Generation gaps can be recovery fences. An absent settlement does not prove a worker is running. No payload, state, gateway timing or inferred result is included.",
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "cookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/admin-tenant-id"
+          },
+          {
+            "$ref": "#/components/parameters/accepted-message-id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/ReplayAttemptsSucceeded"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/CalculatorEvidenceMethodNotAllowed"
           },
           "500": {
             "$ref": "#/components/responses/InternalError"
@@ -5738,6 +5784,128 @@
           },
           "truncated": {
             "type": "boolean"
+          }
+        }
+      },
+      "ReplayAttempts": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "message_id",
+          "database_clock",
+          "worker_clock",
+          "attempts",
+          "truncated"
+        ],
+        "properties": {
+          "message_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "database_clock": {
+            "const": "postgresql_unix_ms",
+            "description": "PostgreSQL wall time truncated to Unix milliseconds at claim and settlement."
+          },
+          "worker_clock": {
+            "const": "monotonic_us",
+            "description": "Same-process monotonic executor interval truncated to microseconds."
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "More recorded attempts exist beyond the newest sixteen."
+          },
+          "attempts": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "generation",
+                "claimed_at_ms",
+                "closed_at_ms",
+                "database_elapsed_ms",
+                "worker_elapsed_us",
+                "outcome"
+              ],
+              "properties": {
+                "generation": {
+                  "type": "string",
+                  "pattern": "^[1-9][0-9]{0,18}$"
+                },
+                "claimed_at_ms": {
+                  "$ref": "#/components/schemas/HistoryMillis"
+                },
+                "closed_at_ms": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/HistoryMillis"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "database_elapsed_ms": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "pattern": "^(0|[1-9][0-9]{0,18})$",
+                  "description": "Null without settlement or if the wall interval reversed or overflowed."
+                },
+                "worker_elapsed_us": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "pattern": "^(0|[1-9][0-9]{0,18})$",
+                  "description": "Null without a compatible monotonic measurement. Excludes persistence."
+                },
+                "outcome": {
+                  "enum": [
+                    "completed",
+                    "poisoned",
+                    null
+                  ]
+                }
+              },
+              "allOf": [
+                {
+                  "if": {
+                    "additionalProperties": true,
+                    "properties": {
+                      "outcome": {
+                        "type": "null"
+                      }
+                    }
+                  },
+                  "then": {
+                    "additionalProperties": true,
+                    "properties": {
+                      "closed_at_ms": {
+                        "type": "null"
+                      },
+                      "database_elapsed_ms": {
+                        "type": "null"
+                      },
+                      "worker_elapsed_us": {
+                        "type": "null"
+                      }
+                    }
+                  },
+                  "else": {
+                    "additionalProperties": true,
+                    "properties": {
+                      "closed_at_ms": {
+                        "$ref": "#/components/schemas/HistoryMillis"
+                      }
+                    }
+                  }
+                }
+              ]
+            }
           }
         }
       },
@@ -12854,6 +13022,45 @@
           "application/problem+json": {
             "schema": {
               "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "ReplayAttemptsSucceeded": {
+        "description": "Recorded replay attempt evidence, newest generation first.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/cache-control"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ReplayAttempts"
+            },
+            "example": {
+              "message_id": "frame/01",
+              "database_clock": "postgresql_unix_ms",
+              "worker_clock": "monotonic_us",
+              "truncated": false,
+              "attempts": [
+                {
+                  "generation": "2",
+                  "claimed_at_ms": "32000",
+                  "closed_at_ms": "32008",
+                  "database_elapsed_ms": "8",
+                  "worker_elapsed_us": "2501",
+                  "outcome": "completed"
+                },
+                {
+                  "generation": "1",
+                  "claimed_at_ms": "1000",
+                  "closed_at_ms": null,
+                  "database_elapsed_ms": null,
+                  "worker_elapsed_us": null,
+                  "outcome": null
+                }
+              ]
             }
           }
         }

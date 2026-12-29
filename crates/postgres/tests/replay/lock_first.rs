@@ -36,6 +36,15 @@ async fn recovery_skips_an_expired_replay_lease_while_completion_holds_the_lock(
         .unwrap(),
         committed_snapshot(&lease.work, lease.generation),
     );
+    let timing = sqlx::query!(
+        "SELECT outcome, closed_at_ms, worker_elapsed_us FROM ingestion.replay_attempts"
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(timing.outcome.as_deref(), Some("completed"));
+    assert!(timing.closed_at_ms.is_some());
+    assert!(timing.worker_elapsed_us.is_none());
 }
 
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
