@@ -5,6 +5,8 @@ mod application;
 pub use application::QueueReport;
 #[cfg(any(not(target_arch = "wasm32"), feature = "battery-catalogue"))]
 pub mod battery;
+#[cfg(all(feature = "plaintext-bench", not(target_arch = "wasm32")))]
+pub mod bench;
 mod boot;
 mod cbor;
 mod state;

@@ -7,6 +7,13 @@ publish = false
 repository.workspace = true
 rust-version.workspace = true
 
+[features]
+plaintext-bench = ["fleetiq-canrover/plaintext-bench", "fleetiq-mqtt/plaintext-bench"]
+
+[[example]]
+name = "plaintext_bench"
+required-features = ["plaintext-bench"]
+
 [dependencies]
 fleetiq-canrover = { path = "../canrover" }
 fleetiq-protocol-host = { path = "../protocol-host" }

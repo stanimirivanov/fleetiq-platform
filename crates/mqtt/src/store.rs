@@ -14,6 +14,7 @@ use tokio::sync::Mutex;
 
 type Operation<'a, T> = Pin<Box<dyn Future<Output = Result<T, SessionStoreError>> + Send + 'a>>;
 const MAX: usize = 4096;
+const CHECKPOINT: &str = "checkpoint";
 
 // Keep the lock across reconnects and any outstanding fsync after cancellation.
 // Serialize disk activity even if a timeout cancels a store future.
@@ -27,6 +28,26 @@ pub(super) struct Store {
 }
 
 impl Store {
+    #[cfg(feature = "plaintext-bench")]
+    pub(super) fn bench_directory() -> io::Result<PathBuf> {
+        let directory = PathBuf::from("bench-session");
+        if !directory.symlink_metadata()?.is_dir() {
+            return Err(io::ErrorKind::NotADirectory.into());
+        }
+        let checkpoint = directory.join(CHECKPOINT);
+        for path in [checkpoint.with_extension("tmp"), checkpoint] {
+            match path.symlink_metadata() {
+                Ok(meta) if meta.is_file() => {}
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Ok(_) => return Err(io::ErrorKind::InvalidInput.into()),
+                Err(error) => return Err(error),
+            }
+        }
+        // A final /. requires directory resolution even if the entry was
+        // replaced after the check. Opening a FIFO would stall startup.
+        Ok(directory.join("."))
+    }
+
     pub(super) fn open(
         path: &std::path::Path,
         scope: String,
@@ -41,7 +62,7 @@ impl Store {
         directory.try_lock()?;
         Ok(Self {
             directory: Arc::new(Mutex::new(directory)),
-            path: path.join("checkpoint"),
+            path: path.join(CHECKPOINT),
             key: SessionStoreKey::new(scope, client),
             gateway_uplink: gateway_uplink.map(str::to_owned),
             outbox: None,

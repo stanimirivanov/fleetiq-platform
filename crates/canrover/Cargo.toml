@@ -11,6 +11,7 @@ rust-version.workspace = true
 application-records = []
 # Separate opt-in synthetic telemetry artifact.
 battery-catalogue = []
+plaintext-bench = []
 
 [lib]
 crate-type = ["cdylib", "rlib"]
