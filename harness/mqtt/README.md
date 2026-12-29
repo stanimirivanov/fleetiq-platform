@@ -9,6 +9,67 @@ for the observed trace and limits.
 For accelerated CANRover J1 through J4 with only this repository, use the
 [standalone qualification server](joint/README.md).
 
+## Compare CANRover retry bytes offline
+
+Use this check before the broker drills to compare two observations from
+one independently verified device assignment. It needs the platform checkout,
+the pinned Rust toolchain and Python 3.11+. It uses no broker, database,
+simulator, deployment checkout or hardware. Run from the repository root.
+
+```sh
+cargo build --locked -p fleetiq-canrover --example retry_pair
+python3 -IB harness/mqtt/retry_pair.py
+```
+
+The Python checks use the [pinned synthetic vectors](../../contracts/mqtt/canrover/v1/README.md).
+They cover live-to-history retries, normal recovery, changes to stable
+content and identity, and invalid input. Keep real data out of this suite.
+
+### Comparing authorized observations
+
+Follow the [v2 authorization and custody rules](../../contracts/hardware/mqtt/v2/README.md)
+before collection. For a live source use an independently approved read-only
+observer on exact device topics. Use an isolated client ID, a clean session
+and no Will. Publish nothing. Verify which other consumers can send receipts.
+A broker can redeliver the same message to the observer. Confirm distinct
+device sends independently before calling them retries. A subscriber alone
+cannot establish the publisher's QoS, retain flag, PUBACK or queue release.
+
+In a private workspace outside Git and CI, supply exactly three ASCII lines
+on standard input. Use single spaces, decimal numbers and uninterrupted hex.
+The first line gives the approved scope and payload limit in bytes. Use the
+original publications, including their outer fields. Do not re-encode CBOR.
+
+```text
+ORG DEVICE MAX_PAYLOAD
+1 0 FIRST_FULL_TOPIC FIRST_CBOR_HEX
+1 0 SECOND_FULL_TOPIC SECOND_CBOR_HEX
+```
+
+The first two columns are QoS and RETAIN. Only non-retained QoS 1 queue
+records and normal recovery are comparable. The limit must be 512–16,384.
+Keep QoS 0 copies, stored recovery and retained snapshots separate. Feed
+the already built binary through a private pipe, never through arguments.
+The example reads at most 65,857 bytes and reports one fixed result.
+
+```sh
+"${CARGO_TARGET_DIR:-target}/debug/examples/retry_pair" < "$PRIVATE_PAIR"
+```
+
+| Result | Exit | Interpretation |
+|---|---|---|
+| `same-record` | 0 | Same scope, ring, creating boot, sequence and all stable bytes |
+| `different-key` | 1 | The two identities differ within the approved scope |
+| `changed-content` | 1 | Same key with different stable bytes |
+| `incomplete` | 2 | Input unreadable, unsupported, outside scope or insufficient to compare |
+
+Treat any missing output or unexpected exit as incomplete. Equality is a
+byte comparison only. Even two identical damaged application records can
+share a key. This check grants no admission, generates no receipt and makes
+no hardware verdict. Record the source, transformation and chronology
+privately for independent review. Physical interruption, reboot and
+withheld-receipt cases still require a separately authorized bench.
+
 ## Run the trial
 
 Use an ordinary Linux account with Python 3.11+, OpenSSL 3, a trusted local
