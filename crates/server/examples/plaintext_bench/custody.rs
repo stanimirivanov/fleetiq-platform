@@ -1,27 +1,35 @@
 //! Single-assignment journal. Receipt bytes leave this module only after successful COMMIT.
 use fleetiq_canrover::{
-    BootProfile, Snapshot,
+    AlarmSnapshot, BootProfile, Snapshot,
     bench::{Publication, Record},
 };
 use fleetiq_mqtt::{Failure, canrover::Delivery};
 use serde_json::json;
 use sqlx::{Connection, PgConnection};
 
-fn unavailable(_: sqlx::Error) -> Failure {
-    Failure::Unavailable
+pub(super) fn database_failure(error: sqlx::Error) -> Failure {
+    match error {
+        // PostgreSQL rolled back a serialization failure, deadlock or lock refusal.
+        sqlx::Error::Database(db)
+            if matches!(db.code().as_deref(), Some("40001" | "40P01" | "55P03")) =>
+        {
+            Failure::Unavailable
+        }
+        // A broken database session may have lost the single-owner lock.
+        sqlx::Error::Io(_) | sqlx::Error::Protocol(_) => Failure::Session,
+        _ => Failure::Configuration,
+    }
 }
 
 async fn snapshot(
     db: &mut PgConnection,
-    profile: &BootProfile<'_>,
     input: &Delivery<'_>,
+    received_us: i64,
     kind: &str,
     state: &Snapshot,
+    ranges: Option<AlarmSnapshot<'_>>,
 ) -> Result<(), Failure> {
     let stuck = matches!(state, Snapshot::Status(status) if status.stuck());
-    let (_, ranges) = profile
-        .snapshot_with_alarms(input.topic, input.payload)
-        .map_err(|_| Failure::Rejected)?;
     let windows = ranges.map(|r| {
         json!({
             "t": [r.telemetry().oldest, r.telemetry().next],
@@ -35,21 +43,53 @@ async fn snapshot(
             kind,
             payload,
             stuck,
-            windows)
+            windows,
+            received_us)
         VALUES (
             $1,
             $2,
             $3,
-            $4 ::jsonb)
+            $4 ::jsonb,
+            $5)
         " })
     .bind(kind)
     .bind(input.payload)
     .bind(stuck)
     .bind(windows)
+    .bind(received_us)
     .execute(db)
     .await
-    .map_err(unavailable)?;
+    .map_err(database_failure)?;
     Ok(())
+}
+
+#[derive(Clone, Copy)]
+enum Disposition {
+    Accepted,
+    Stored,
+    Repeat,
+    Conflict,
+    Unsupported,
+}
+
+impl Disposition {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Accepted => "accepted",
+            Self::Stored => "stored",
+            Self::Repeat => "repeat",
+            Self::Conflict => "conflict",
+            Self::Unsupported => "unsupported",
+        }
+    }
+
+    fn receipt(self, record: &Record<'_>) -> Option<Vec<u8>> {
+        match self {
+            Self::Accepted | Self::Repeat => Some(record.receipt(false)),
+            Self::Conflict | Self::Stored => Some(record.receipt(true)),
+            Self::Unsupported => None,
+        }
+    }
 }
 
 async fn disposition(
@@ -57,7 +97,8 @@ async fn disposition(
     record: &Record<'_>,
     qos: u8,
     recovery: bool,
-) -> Result<&'static str, Failure> {
+    received_us: i64,
+) -> Result<Disposition, Failure> {
     let original = record.original();
     let id = original.identity();
     let ring = id.ring();
@@ -71,21 +112,82 @@ async fn disposition(
             FROM bench.deliveries
             WHERE suffix = 'recover'
                 AND ring IS NOT NULL
-                AND observed > clock_timestamp() - interval '24 hours'
+                AND received_us > $4
             " })
         .bind(ring)
         .bind(boot)
         .bind(sq)
+        .bind(received_us - 86_400_000_000)
         .fetch_one(&mut *db)
         .await
-        .map_err(unavailable)?;
+        .map_err(database_failure)?;
         if !allowed {
             return Err(Failure::Rejected);
         }
     }
-    if record.quarantine_only() {
-        return Ok("stored");
+    let stored = record.quarantine_only();
+    let claim = sqlx::query(indoc::indoc! { r"
+        INSERT INTO bench.winners (
+            ring,
+            boot,
+            sq,
+            stable,
+            stored)
+        VALUES (
+            $1,
+            $2,
+            $3,
+            $4,
+            $5)
+        ON CONFLICT (
+            ring,
+            boot,
+            sq)
+            DO NOTHING
+        " })
+    .bind(ring)
+    .bind(boot)
+    .bind(sq)
+    .bind(stable)
+    .bind(stored)
+    .execute(&mut *db)
+    .await
+    .map_err(database_failure)?;
+    if claim.rows_affected() == 0 {
+        // Use a fresh snapshot after a competing insert. Equal bytes alone
+        // cannot turn an opaque stored recovery into an ordinary publication.
+        let same: bool = sqlx::query_scalar(indoc::indoc! { r"
+            SELECT STABLE = $4
+                AND STORED = $5
+            FROM bench.winners
+            WHERE ring = $1
+                AND boot = $2
+                AND sq = $3
+            " })
+        .bind(ring)
+        .bind(boot)
+        .bind(sq)
+        .bind(stable)
+        .bind(stored)
+        .fetch_one(db)
+        .await
+        .map_err(database_failure)?;
+        return Ok(if same {
+            Disposition::Repeat
+        } else {
+            Disposition::Conflict
+        });
     }
+    if stored {
+        return Ok(Disposition::Stored);
+    }
+    accept(db, record, qos).await?;
+    Ok(Disposition::Accepted)
+}
+
+async fn accept(db: &mut PgConnection, record: &Record<'_>, qos: u8) -> Result<(), Failure> {
+    let original = record.original();
+    let id = original.identity();
     let frames: Vec<_> = record
         .frames()
         .iter()
@@ -97,12 +199,11 @@ async fn disposition(
             })
         })
         .collect();
-    let result = sqlx::query(indoc::indoc! { r"
+    sqlx::query(indoc::indoc! { r"
         INSERT INTO bench.records (
             ring,
             boot,
             sq,
-            stable,
             frames,
             history,
             qos)
@@ -110,58 +211,41 @@ async fn disposition(
             $1,
             $2,
             $3,
-            $4,
-            $5 ::jsonb,
-            $6,
-            $7)
-        ON CONFLICT (
-            ring,
-            boot,
-            sq)
-            DO NOTHING
+            $4 ::jsonb,
+            $5,
+            $6)
         " })
-    .bind(ring)
-    .bind(boot)
-    .bind(sq)
-    .bind(stable)
+    .bind(id.ring())
+    .bind(i64::from(id.boot().get()))
+    .bind(i64::from(id.sequence()))
     .bind(json!(frames).to_string())
     .bind(original.history())
     .bind(i16::from(qos))
     .execute(&mut *db)
     .await
-    .map_err(unavailable)?;
-    if result.rows_affected() == 1 {
-        return Ok("accepted");
-    }
-    let same: bool = sqlx::query_scalar(indoc::indoc! { r"
-        SELECT STABLE = $4
-        FROM bench.records
-        WHERE ring = $1
-            AND boot = $2
-            AND sq = $3
-        " })
-    .bind(ring)
-    .bind(boot)
-    .bind(sq)
-    .bind(stable)
-    .fetch_one(db)
-    .await
-    .map_err(unavailable)?;
-    Ok(if same { "repeat" } else { "conflict" })
+    .map_err(database_failure)?;
+    Ok(())
 }
 
 pub(super) async fn commit(
     db: &mut PgConnection,
     profile: &BootProfile<'_>,
     input: &Delivery<'_>,
+    digest: &str,
 ) -> Result<Option<(i64, Vec<u8>)>, Failure> {
     let prefix = format!("fms/v1/{}/dev/{}/", profile.org, profile.did);
     let kind = input.topic.strip_prefix(&prefix).ok_or(Failure::Rejected)?;
-    let mut tx = db.begin().await.map_err(unavailable)?;
+    let received = input
+        .received
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|_| Failure::Configuration)?;
+    let received_us = i64::try_from(received.as_micros()).map_err(|_| Failure::Configuration)?;
+    let mut tx = db.begin().await.map_err(database_failure)?;
     let (record, outcome) = match profile.bench_publication(input.topic, input.payload) {
-        Ok(Publication::State(state)) => {
-            snapshot(&mut tx, profile, input, kind, &state).await?;
-            tx.commit().await.map_err(unavailable)?;
+        Ok(Publication::State(state, ranges)) => {
+            snapshot(&mut tx, input, received_us, kind, &state, ranges).await?;
+            super::check_profile(digest).await?;
+            tx.commit().await.map_err(database_failure)?;
             return Ok(None);
         }
         Ok(Publication::Queued(record)) => {
@@ -173,15 +257,16 @@ pub(super) async fn commit(
                 " })
             .fetch_one(&mut *tx)
             .await
-            .map_err(unavailable)?;
+            .map_err(database_failure)?;
             if !ready {
                 return Err(Failure::Rejected);
             }
-            let outcome = disposition(&mut tx, &record, input.qos, kind == "recover").await?;
+            let outcome =
+                disposition(&mut tx, &record, input.qos, kind == "recover", received_us).await?;
             (Some(record), outcome)
         }
         Err(_) if input.retained => return Err(Failure::Rejected),
-        Err(_) => (None, "unsupported"),
+        Err(_) => (None, Disposition::Unsupported),
     };
     let key = record.as_ref().map(|r| r.original().identity());
     let ordinal: i64 = sqlx::query_scalar(indoc::indoc! { r"
@@ -192,7 +277,8 @@ pub(super) async fn commit(
             suffix,
             qos,
             payload,
-            disposition)
+            disposition,
+            received_us)
         VALUES (
             $1,
             $2,
@@ -200,7 +286,8 @@ pub(super) async fn commit(
             $4,
             $5,
             $6,
-            $7)
+            $7,
+            $8)
         RETURNING ordinal
         " })
     .bind(key.map(|id| id.ring()))
@@ -209,12 +296,15 @@ pub(super) async fn commit(
     .bind(kind)
     .bind(i16::from(input.qos))
     .bind(input.payload)
-    .bind(outcome)
+    .bind(outcome.name())
+    .bind(received_us)
     .fetch_one(&mut *tx)
     .await
-    .map_err(unavailable)?;
-    tx.commit().await.map_err(unavailable)?;
+    .map_err(database_failure)?;
+    super::check_profile(digest).await?;
+    tx.commit().await.map_err(database_failure)?;
     Ok(record
         .filter(|_| input.qos == 1)
-        .map(|r| (ordinal, r.receipt(outcome == "conflict"))))
+        .and_then(|r| outcome.receipt(&r))
+        .map(|bytes| (ordinal, bytes)))
 }

@@ -13,6 +13,26 @@ WITH ordered AS (
     FROM spans
 ), reversals AS (
     SELECT ring, boot, previous, sq FROM ordered WHERE previous > sq
+), first_sends AS (
+    -- A live QoS 0 winner fixes custody but cannot prove backlog delivery.
+    -- Count only the first matching send. Replays must not reorder a ring.
+    SELECT r.ring, r.boot, r.sq, r.qos,
+        min(d.ordinal) AS qos1_at,
+        min(d.ordinal) FILTER (WHERE d.suffix = 'tlm/hist') AS history_at
+    FROM bench.records r LEFT JOIN bench.deliveries d
+        ON (d.ring, d.boot, d.sq) = (r.ring, r.boot, r.sq)
+        AND d.qos = 1 AND d.disposition IN ('accepted', 'repeat')
+    GROUP BY r.ring, r.boot, r.sq, r.qos
+), qos1_order AS (
+    SELECT ring, boot, lag(sq) OVER (PARTITION BY ring, boot ORDER BY qos1_at) AS previous, sq
+    FROM first_sends WHERE qos1_at IS NOT NULL
+), history_order AS (
+    SELECT ring, boot, lag(sq) OVER (PARTITION BY ring, boot ORDER BY history_at) AS previous, sq
+    FROM first_sends WHERE history_at IS NOT NULL
+), awaiting_qos1 AS (
+    SELECT ring, boot, sq FROM first_sends WHERE qos1_at IS NULL
+), awaiting_history AS (
+    SELECT ring, boot, sq FROM first_sends WHERE qos = 0 AND history_at IS NULL
 ), exceptions AS (
     SELECT disposition, ring, boot, sq, count(*) AS arrivals FROM bench.deliveries
     WHERE disposition <> 'accepted' GROUP BY disposition, ring, boot, sq
@@ -31,6 +51,12 @@ SELECT json_build_object(
     'resumed', (SELECT count(*) FROM bench.connections WHERE resumed),
     'accepted', coalesce((SELECT json_agg(ranges ORDER BY ring, boot, first) FROM ranges), '[]'),
     'order_reversals', coalesce((SELECT json_agg(reversals ORDER BY ring, boot, sq) FROM reversals), '[]'),
+    'qos1_order_reversals', coalesce((SELECT json_agg(q ORDER BY ring, boot, sq)
+        FROM qos1_order q WHERE previous > sq), '[]'),
+    'history_order_reversals', coalesce((SELECT json_agg(h ORDER BY ring, boot, sq)
+        FROM history_order h WHERE previous > sq), '[]'),
+    'awaiting_qos1', coalesce((SELECT json_agg(a ORDER BY ring, boot, sq) FROM awaiting_qos1 a), '[]'),
+    'awaiting_history', coalesce((SELECT json_agg(a ORDER BY ring, boot, sq) FROM awaiting_history a), '[]'),
     'exceptions', coalesce((SELECT json_agg(exceptions ORDER BY disposition, ring, boot, sq) FROM exceptions), '[]'),
     'sources', coalesce((SELECT json_agg(sources ORDER BY bus) FROM sources), '[]'),
     'queue_stuck_raised', (SELECT count(*) FROM bench.snapshots WHERE stuck),

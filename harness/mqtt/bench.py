@@ -2,6 +2,7 @@
 import json
 import os
 import secrets
+import stat
 from hashlib import sha256
 from pathlib import Path
 import sys
@@ -12,6 +13,18 @@ sys.path.insert(0, str(HERE))
 from joint import database, executable_hash, private, require, sql, validate as profile
 
 START = ["--start", "--restricted", "--emulator-off", "--sole-writer", "--disposable"]
+
+
+def read_settings(path):
+    private(path)
+    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+    with os.fdopen(fd, "rb") as stream:
+        info = os.fstat(fd)
+        require(stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid()
+                and info.st_mode & 0o077 == 0, "private regular file")
+        raw = stream.read(4097)
+        require(len(raw) <= 4096, "oversized bench settings")
+        return raw
 
 
 def validate(plan):
@@ -48,8 +61,7 @@ def main(args):
     require(args[2:] == (START if action == "serve" else []), "explicit bench authorization")
     root = path.parent
     private(root)
-    private(path)
-    raw = path.read_bytes()
+    raw = read_settings(path)
     plan = json.loads(raw)
     validate(plan)
     if action == "standby":
@@ -62,11 +74,10 @@ def main(args):
                 Path(os.environ["BENCH_BIN"]).resolve(strict=True))
         print("Prepared local engineering database. Broker disconnected.")
         return
-    for name in ("bench-login", "bench-binding", "bench-session"):
-        private(root / name)
-    url = (root / "bench-login").read_text()
+    private(root / "bench-session")
+    url = read_settings(root / "bench-login").decode("ascii")
     db = database(url)
-    binding = json.loads((root / "bench-binding").read_bytes())
+    binding = json.loads(read_settings(root / "bench-binding"))
     require(db["PGUSER"] == db["PGDATABASE"]
             and binding[:3] == [digest, db["PGDATABASE"], db["PGPORT"]], "bench configuration changed")
     if action == "report":

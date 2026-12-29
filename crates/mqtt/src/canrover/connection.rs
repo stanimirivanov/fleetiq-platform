@@ -196,7 +196,11 @@ fn publication_ids(events: &mut rumqttc::EventLoop, ack: &rumqttc::ConnAck) -> R
     Ok(())
 }
 
-pub(super) async fn run(sub: &mut Subscriber, mut handler: impl Handler) -> Result<(), Failure> {
+pub(super) async fn run(
+    sub: &mut Subscriber,
+    mut handler: impl Handler,
+    stop: impl Future<Output = ()>,
+) -> Result<(), Failure> {
     let (client, mut events) = AsyncClient::builder(sub.options.clone())
         .capacity(1)
         .build();
@@ -254,12 +258,14 @@ pub(super) async fn run(sub: &mut Subscriber, mut handler: impl Handler) -> Resu
             let mut work = sub.normaliser.as_deref();
             let mut timing = None;
             let mut next = Instant::now() + Duration::from_millis(125);
+            tokio::pin!(stop);
             loop {
                 if link.outstanding || link.remaining_publish_ids == Some(0) {
                     return Err(Unavailable);
                 }
                 tokio::select! {
                     biased;
+                    () = &mut stop => return Ok(()),
                     () = async {
                         if next > Instant::now() { tokio::time::sleep_until(next).await; }
                     }, if work.is_some() => {

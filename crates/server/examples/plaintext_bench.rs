@@ -9,8 +9,14 @@ use fleetiq_mqtt::{
 };
 use sha2::{Digest, Sha256};
 use sqlx::{Connection, PgConnection, postgres::PgConnectOptions};
-use std::{env, error::Error, fs, net::Ipv4Addr, process::ExitCode, time::Duration};
-use tokio::time::{Instant, sleep, sleep_until};
+use std::{
+    env, error::Error, fs, io::Read, net::Ipv4Addr, os::unix::fs::PermissionsExt,
+    process::ExitCode, time::Duration,
+};
+use tokio::{
+    sync::Notify,
+    time::{Instant, sleep, sleep_until, timeout},
+};
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -32,13 +38,46 @@ struct Owner {
 }
 
 impl Owner {
-    fn check(&self) -> Result<(), Failure> {
-        let bytes = fs::read("bench.json").map_err(|_| Failure::Configuration)?;
-        if fingerprint(&bytes)? != self.digest {
-            return Err(Failure::Configuration);
-        }
-        Ok(())
+    async fn check(&self) -> Result<(), Failure> {
+        check_profile(&self.digest).await
     }
+}
+
+fn read_profile() -> std::io::Result<Vec<u8>> {
+    let path = "bench.json";
+    let invalid = |meta: fs::Metadata| !meta.is_file() || meta.permissions().mode() & 0o077 != 0;
+    if invalid(fs::symlink_metadata(path)?) {
+        return Err(std::io::ErrorKind::PermissionDenied.into());
+    }
+    let file = fs::File::open(path)?;
+    if invalid(file.metadata()?) {
+        return Err(std::io::ErrorKind::PermissionDenied.into());
+    }
+    let mut bytes = Vec::new();
+    file.take(4097).read_to_end(&mut bytes)?;
+    if bytes.len() > 4096 {
+        return Err(std::io::ErrorKind::InvalidData.into());
+    }
+    Ok(bytes)
+}
+
+async fn profile_bytes() -> Result<Vec<u8>, Failure> {
+    timeout(
+        Duration::from_secs(1),
+        tokio::task::spawn_blocking(read_profile),
+    )
+    .await
+    .map_err(|_| Failure::Configuration)?
+    .map_err(|_| Failure::Configuration)?
+    .map_err(|_| Failure::Configuration)
+}
+
+async fn check_profile(digest: &str) -> Result<(), Failure> {
+    let bytes = profile_bytes().await?;
+    if fingerprint(&bytes)? != digest {
+        return Err(Failure::Configuration);
+    }
+    Ok(())
 }
 
 struct Proof {
@@ -59,7 +98,7 @@ impl Handler for &mut Owner {
     type Confirmation = Proof;
 
     async fn subscribed(&mut self, resumed: bool) -> Result<(), Failure> {
-        self.check()?;
+        self.check().await?;
         let prior: bool = sqlx::query_scalar(indoc::indoc! { r"
             SELECT EXISTS (
                     SELECT 1
@@ -67,7 +106,7 @@ impl Handler for &mut Owner {
             " })
         .fetch_one(&mut self.db)
         .await
-        .map_err(|_| Failure::Unavailable)?;
+        .map_err(custody::database_failure)?;
         if resumed != prior {
             return Err(Failure::Session);
         }
@@ -80,20 +119,20 @@ impl Handler for &mut Owner {
         .bind(resumed)
         .execute(&mut self.db)
         .await
-        .map_err(|_| Failure::Unavailable)?;
+        .map_err(custody::database_failure)?;
         println!("subscribed");
         Ok(())
     }
 
     async fn commit(&mut self, input: Delivery<'_>) -> Result<(Proof, Option<Vec<u8>>), Failure> {
-        self.check()?;
+        self.check().await?;
         let profile = BootProfile {
             org: &self.plan.org,
             did: &self.plan.did,
             max_payload: self.plan.max_payload,
             artifact_sha256: [0; 32],
         };
-        let result = custody::commit(&mut self.db, &profile, &input).await?;
+        let result = custody::commit(&mut self.db, &profile, &input, &self.digest).await?;
         let mut proof = Proof {
             topic: input.topic.into(),
             receipt: None,
@@ -131,21 +170,21 @@ impl Handler for &mut Owner {
                     .bind(id)
                     .execute(&mut self.db)
                     .await
-                    .map_err(|_| Failure::Unavailable)?;
+                    .map_err(custody::database_failure)?;
                 }
             }
             _ => return Err(Failure::Rejected),
         }
-        self.check()
+        self.check().await
     }
 }
 
-async fn serve(mut mqtt: Subscriber, mut owner: Owner) -> Result<(), Failure> {
+async fn serve(mut mqtt: Subscriber, mut owner: Owner, stop: &Notify) -> Result<(), Failure> {
     let mut delay = 1;
     loop {
-        owner.check()?;
+        owner.check().await?;
         let start = Instant::now();
-        match mqtt.serve(&mut owner).await {
+        match mqtt.serve_until(&mut owner, stop.notified()).await {
             Err(Failure::Unavailable) => {}
             result => return result,
         }
@@ -155,12 +194,16 @@ async fn serve(mut mqtt: Subscriber, mut owner: Owner) -> Result<(), Failure> {
         if delay > 16 {
             return Err(Failure::Unavailable);
         }
-        sleep(Duration::from_secs(delay)).await;
+        tokio::select! {
+            biased;
+            () = stop.notified() => return Err(Failure::Session),
+            () = sleep(Duration::from_secs(delay)) => {}
+        }
         delay *= 2;
     }
 }
 
-async fn run() -> Result<(), Box<dyn Error>> {
+async fn startup() -> Result<(Subscriber, Owner), Box<dyn Error>> {
     if !env::args().skip(1).eq([
         "--start",
         "--restricted",
@@ -170,7 +213,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
     ]) {
         return Err(Failure::Configuration.into());
     }
-    let bytes = fs::read("bench.json")?;
+    let bytes = profile_bytes().await?;
     let plan: Plan = serde_json::from_slice(&bytes)?;
     let digest = fingerprint(&bytes)?;
     let database: PgConnectOptions = env::var("DATABASE_URL")?.parse()?;
@@ -210,20 +253,39 @@ async fn run() -> Result<(), Box<dyn Error>> {
         db,
         next_receipt: Instant::now(),
     };
+    Ok((mqtt, owner))
+}
+
+async fn run() -> Result<(), Box<dyn Error>> {
+    let (mqtt, owner) = timeout(Duration::from_secs(5), startup())
+        .await
+        .map_err(|_| Failure::Unavailable)??;
     let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    let stop = Notify::new();
+    let service = serve(mqtt, owner, &stop);
+    tokio::pin!(service);
     tokio::select! {
         biased;
-        result = serve(mqtt, owner) => result?,
         _signal = term.recv() => (),
         signal = tokio::signal::ctrl_c() => signal?,
-        () = sleep(Duration::from_secs(7200)) => return Err(Failure::Unavailable.into()),
+        result = &mut service => return Ok(result?),
     }
+    stop.notify_one();
+    println!("stopping");
+    // Keep polling the same connection through receipt PUBACK and settlement.
+    // An uncertain or interrupted exchange must never look like a clean J3 stop.
+    timeout(Duration::from_secs(6), service)
+        .await
+        .map_err(|_| Failure::Session)??;
     Ok(())
 }
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
-    match run().await {
+    match timeout(Duration::from_secs(7200), run())
+        .await
+        .unwrap_or_else(|_| Err(Failure::Unavailable.into()))
+    {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!(

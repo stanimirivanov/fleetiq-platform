@@ -15,6 +15,14 @@ PROFILE = dict(host="192.0.2.1", port=1883, transport="plaintext", org="demo",
 
 
 class Bench(unittest.TestCase):
+    def test_refuse_oversized_private_profile_before_start(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "bench.json"
+            path.write_text(json.dumps(PROFILE) + " " * 4096)
+            path.chmod(0o600)
+            with self.assertRaises(SystemExit):
+                bench.main(["standby", str(path)])
+
     def test_only_a_deliberate_start_can_open_mqtt(self):
         with tempfile.TemporaryDirectory() as root, patch("os.execve") as execute, \
                 patch("subprocess.run") as run:

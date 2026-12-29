@@ -312,6 +312,19 @@ impl Subscriber {
     /// Only unavailability permits a bounded retry. Reconcile lost sessions,
     /// unresolved exchanges, rejected publications and configuration failures.
     pub async fn serve(&mut self, handler: impl Handler) -> Result<(), Failure> {
-        connection::run(self, handler).await
+        connection::run(self, handler, std::future::pending()).await
+    }
+
+    /// Honor a planned bench stop between complete exchanges. An in-flight
+    /// receipt still needs its PUBACK and manual settlement within the original deadline.
+    /// # Errors
+    /// Propagates subscription, delivery and checkpoint failures during shutdown.
+    #[cfg(feature = "plaintext-bench")]
+    pub async fn serve_until(
+        &mut self,
+        handler: impl Handler,
+        stop: impl Future<Output = ()>,
+    ) -> Result<(), Failure> {
+        connection::run(self, handler, stop).await
     }
 }

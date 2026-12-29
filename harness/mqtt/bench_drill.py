@@ -14,11 +14,11 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from bench import START
-from boot import terminate
+from boot import BOOT, EVENT, check_receipt, terminate
 from canrover import STORED, cbor, publication, recovery
-from fms import ACK, DEVICE, publish
+from fms import ACK, DEVICE, INPUTS, publish
 from ingest import (PSQL, WAITERS, expect_line, field, no_receipt, prepared_laboratory,
-                    process, read, receipt_number, require, send, sql, stop, until)
+                    process, puback, read, receipt_number, require, send, sql, stop, until)
 from joint import database
 from joint_drill import BOOT_EVENT, confirm, encode, postgres
 from normaliser import release
@@ -51,12 +51,40 @@ def device(host):
         send(client, 0xe0, b"")
 
 
-def exercise(root, host, url):
+def check_custody(peer, report):
+    observed = Counter()
+    _, boot, sq = STORED["identity"]
+    contested = dict(RECORD, b=boot, sq=sq)
+    key, stable = publication(contested, encode(contested))
+    for suffix, payload in (("tlm/live", encode(contested)), ("recover", recovery(key, stable))):
+        publish(peer, suffix, payload)
+        confirm(observed, peer, contested, "quarantined")
+    publish(peer, "recover", bytes.fromhex(STORED["recovery"]["recovery_cbor_hex"]))
+    number = receipt_number(read(peer[0]), "3.1.1", ACK,
+                            bytes.fromhex(STORED["receipt"]["receipt_cbor_hex"]))
+    send(peer[0], 0x40, number)
+
+    # An opaque stored form can have the same bytes as an accepted record.
+    key, stable = publication(RECORD, encode(RECORD))
+    publish(peer, "recover", recovery(key, stable, stored=True))
+    confirm(observed, peer, RECORD, "quarantined")
+    publish(peer, "tlm/live", encode(RECORD))
+    confirm(observed, peer, RECORD)
+    result = report()
+    require(all(row["boot"] != boot for row in result["accepted"]), "quarantine cannot become acceptance")
+    require([row for row in result["exceptions"] if row["boot"] == boot] == [
+        dict(disposition=name, ring="t", boot=boot, sq=sq, arrivals=count)
+        for name, count in (("conflict", 2), ("repeat", 1), ("stored", 1))
+    ], "first stored outcome and both conflicting copies")
+    require(dict(disposition="conflict", ring="t", boot=1, sq=1, arrivals=1) in result["exceptions"],
+            "stored form conflicts even with identical bytes")
+
+
+def prepare(root, host, url):
     env = dict(PATH=os.environ["PATH"], BENCH_BIN=os.environ["BENCH_BIN"])
     db = database(url)
     profile = root / "bench.json"
-    frozen = json.dumps(dict(PROFILE, host=host))
-    profile.write_text(frozen)
+    profile.write_text(json.dumps(dict(PROFILE, host=host)))
 
     def command(action, *args):
         return [sys.executable, "-IB", HERE / "bench.py", action, profile, *args]
@@ -67,6 +95,69 @@ def exercise(root, host, url):
     server = command("serve", *START)
     subprocess.run(command("prepare"), env=dict(env, DATABASE_URL=url), check=True, timeout=30)
     require(report()["connections"] == 0, "preparation stays offline")
+    return db, env, server, report
+
+
+def check_history(root, host, url):
+    db, env, server, report = prepare(root, host, url)
+    observed = Counter()
+    with process(server, env) as live, device(host) as peer:
+        expect_line(live.stdout, b"subscribed")
+        until(db, "SELECT count(*) FROM bench.snapshots WHERE kind='meta'", "1")
+        for boot, order in ((1, (2, 3)), (2, (3, 2))):
+            for sq in (2, 3, 4):
+                publish(peer, "tlm/live", encode(dict(RECORD, b=boot, sq=sq)), qos=0)
+                until(db, COUNT, str(3 * (boot - 1) + sq - 1))
+            for sq in (*order, *reversed(order)):
+                packet = dict(RECORD, b=boot, sq=sq, h=True)
+                publish(peer, "tlm/hist", encode(packet))
+                confirm(observed, peer, packet)
+        changed = dict(RECORD, b=2, sq=4, h=True, m0=841)
+        publish(peer, "tlm/hist", encode(changed))
+        confirm(observed, peer, changed, "quarantined")
+        until(db, "SELECT count(*) FROM bench.receipts", "9")
+        result = report()
+        reversal = [dict(ring="t", boot=2, previous=3, sq=2)]
+        missing = [dict(ring="t", boot=b, sq=4) for b in (1, 2)]
+        require(not result["order_reversals"] and not result["missing_receipt_pubacks"],
+                "live winners remain ordered and all actual receipts were confirmed")
+        require(result.get("qos1_order_reversals") == reversal
+                and result.get("history_order_reversals") == reversal,
+                "measure first matching history order independently of live copies and retries")
+        require(result["awaiting_qos1"] == result["awaiting_history"] == missing,
+                "conflicts cannot satisfy a live winner awaiting history")
+        packet = dict(RECORD, b=1, sq=4)
+        key, raw = publication(packet, encode(packet))
+        publish(peer, "recover", recovery(key, raw))
+        confirm(observed, peer, packet)
+        result = report()
+        require(result["awaiting_qos1"] == missing[1:] and result["awaiting_history"] == missing,
+                "recovery is not proof of history delivery")
+        with process(PSQL, db) as gate:
+            gate.stdin.write(b"BEGIN; LOCK bench.records IN SHARE MODE; SELECT 1;\n")
+            expect_line(gate.stdout, b"1")
+            publish(peer, "tlm/live", encode(dict(RECORD, sq=5)))
+            until(db, WAITERS.format("bench.records"), "1")
+            (root / "bench.json").write_text(json.dumps(dict(PROFILE, host=host, org="other")))
+            release(gate)
+            require(live.wait(timeout=8) == 1 and sql(db, COUNT) == "6"
+                    and sql(db, "SELECT count(*) FROM bench.winners") == "6",
+                    "profile change while waiting must roll back both claim and record")
+            no_receipt(peer[0])
+
+    # Resume the same synthetic assignment with a permanent write refusal.
+    (root / "bench.json").write_text(json.dumps(dict(PROFILE, host=host)))
+    sql(db, "REVOKE INSERT ON bench.records FROM " + db["PGDATABASE"])
+    with process(server, env) as live:
+        expect_line(live.stdout, b"subscribed")
+        require(live.wait(timeout=8) == 1 and b"Configuration" in live.stderr.read(256)
+                and report()["connections"] == 2, "permanent write refusal must not retry MQTT")
+
+
+def exercise(root, host, url):
+    db, env, server, report = prepare(root, host, url)
+    profile = root / "bench.json"
+    frozen = profile.read_text()
     profile.write_text(json.dumps(dict(PROFILE, host=host, did="OTHER")))
     require(subprocess.run(server, env=env, timeout=10, capture_output=True).returncode != 0,
             "assignment mutation")
@@ -88,10 +179,15 @@ def exercise(root, host, url):
                 expect_line(gate.stdout, b"1")
                 publish(peer, "tlm/live", encode(RECORD))
                 until(db, WAITERS.format("bench.records"), "1")
+                barrier = sql(db, "SELECT floor(extract(epoch FROM clock_timestamp()) * 1000000)::bigint")
                 require(sql(db, COUNT) == "0", "no partial commit")
                 no_receipt(peer[0])
                 release(gate)
                 confirm(observed, peer, RECORD)
+                require(sql(db, "SELECT received_us < " + barrier +
+                            " AND extract(epoch FROM observed) * 1000000 > " + barrier +
+                            " FROM bench.deliveries WHERE sq=1") == "t",
+                        "preserve host arrival before lock wait and database insertion afterwards")
             publish(peer, "evt", encode(BOOT_EVENT))
             confirm(observed, peer, BOOT_EVENT)
             require(sql(db, COUNT) == "2", "T and E committed")
@@ -167,6 +263,7 @@ def exercise(root, host, url):
                     require(report()["accepted"][-1]["internal_gap_before"] == 1, "detect gap")
             require(report()["order_reversals"] == [dict(ring="t", boot=1, previous=17, sq=16)],
                     "detect reversed fill despite complete final range")
+            check_custody(peer, report)
             profile.write_text(json.dumps(dict(PROFILE, host=host, org="other")))
             publish(peer, "tlm/live", encode(dict(RECORD, sq=18)))
             require(live.wait(timeout=10) == 1 and sql(db, COUNT) == "19", "running profile mutation")
@@ -174,9 +271,69 @@ def exercise(root, host, url):
             print("QoS 0, conflict, recovery, damaged inputs and mutation controls passed", flush=True)
 
 
+def grant(client, resumed):
+    client.settimeout(8)
+    require(read(client)[0] == 0x10, "bench CONNECT")
+    send(client, 0x20, bytes([resumed, 0, 0]))
+    filters = b"".join(field(topic) + b"\x19" for topic in INPUTS)
+    size = 3 + len(filters)
+    expected = bytes([0x82, 128 | (size % 128), size // 128])
+    frame = bytearray()
+    while len(frame) < len(expected) + size:
+        part = client.recv(len(expected) + size - len(frame))
+        require(part, "complete SUBSCRIBE")
+        frame.extend(part)
+    require(frame[:3] == expected and frame[5:] == b"\0" + filters, "eight exact subscriptions")
+    send(client, 0x90, frame[3:5] + b"\0" + b"\1" * len(INPUTS))
+
+
+def check_stop():
+    # Bind a unique loopback address before launching the server. Only this
+    # peer can hold back the receipt PUBACK at a deterministic boundary.
+    with socket.socket() as listener, tempfile.TemporaryDirectory() as directory, postgres() as url:
+        host = "127." + ".".join(str(octet) for octet in os.urandom(3))
+        listener.bind((host, 1883))
+        listener.listen(1)
+        listener.settimeout(8)
+        db, env, server, report = prepare(Path(directory), host, url)
+        with process(PSQL, db) as gate:
+            gate.stdin.write(b"BEGIN; LOCK bench.binding IN ACCESS EXCLUSIVE MODE; SELECT 1;\n")
+            expect_line(gate.stdout, b"1")
+            with process(server, env) as blocked:
+                until(db, WAITERS.format("bench.binding"), "1")
+                require(blocked.wait(timeout=8) == 1, "bound startup while binding is unavailable")
+            release(gate)
+        require(report()["connections"] == 0, "expired startup cannot subscribe")
+        for resumed in (False, True):
+            with process(server, env) as live, listener.accept()[0] as client:
+                grant(client, resumed)
+                expect_line(live.stdout, b"subscribed")
+                if not resumed:
+                    publish((client, b"\0"), "meta", cbor(META), retained=True)
+                body = field(EVENT) + b"\0\3\0" + bytes.fromhex(BOOT["publish_cbor_hex"])
+                client.sendall(bytes([0x32, 128 | (len(body) % 128), 1]) + body)
+                number = check_receipt(read(client), "5.0")
+                live.send_signal(signal.SIGINT if resumed else signal.SIGTERM)
+                expect_line(live.stdout, b"stopping")
+                if not resumed:
+                    send(client, 0x40, number)
+                    puback(client, 3)
+                    require(live.wait(timeout=8) == 0 and report()["receipt_pubacks"] == 1,
+                            "stop completes the receipt exchange before returning success")
+                else:
+                    client.shutdown(socket.SHUT_RDWR)
+                    require(live.wait(timeout=8) == 1, "an uncertain stop must fail")
+        require(sql(db, COUNT) == "1" and len(report()["missing_receipt_pubacks"]) == 1,
+                "restart preserves the winner and records the unconfirmed exchange")
+        with process(server, env) as retry:
+            require(retry.wait(timeout=8) == 1 and b"Session" in retry.stderr.read(256),
+                    "refuse to replay an unresolved receipt on restart")
+
+
 def run():
     os.umask(0o077)
     require(len(sys.argv) == 1, "no external settings")
+    check_stop()
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         compose_text = (HERE / "joint/compose.yaml").read_text()
@@ -189,6 +346,9 @@ def run():
             compose("up", "-d", "--wait", "broker")
             with postgres() as url:
                 exercise(root, host, url)
+            with tempfile.TemporaryDirectory() as directory, postgres() as url:
+                check_history(Path(directory), host, url)
+    print("In-flight shutdown, first outcomes, QoS 1 order and rollback controls passed.", flush=True)
 
 
 if __name__ == "__main__":

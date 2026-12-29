@@ -1,6 +1,7 @@
 //! Engineering-only raw CAN handoff. No synthetic catalogue readings or production grants.
 use crate::{
-    BootEvidence, BootProfile, BootRecord, EventContent, Origin, Rejection, Snapshot,
+    AlarmSnapshot, BootEvidence, BootProfile, BootRecord, EventContent, Origin, Rejection,
+    Snapshot,
     battery::{self, Frame},
     cbor::{Map, bounded_array},
 };
@@ -22,7 +23,7 @@ pub struct Sample {
 /// A validated snapshot or queued item. The caller separately checks transport and custody.
 pub enum Publication<'a> {
     /// Retained configuration or status.
-    State(Snapshot),
+    State(Snapshot, Option<AlarmSnapshot<'a>>),
     /// Accepted form or verified quarantine-only content.
     Queued(Record<'a>),
 }
@@ -74,21 +75,21 @@ impl BootProfile<'_> {
     /// Validate the two-source engineering profile without conferring live authority.
     /// # Errors
     /// Unsupported or damaged records cannot release device storage.
-    pub fn bench_publication(
-        &self,
+    pub fn bench_publication<'a>(
+        &'a self,
         topic: &str,
-        bytes: &[u8],
-    ) -> Result<Publication<'_>, Rejection> {
+        bytes: &'a [u8],
+    ) -> Result<Publication<'a>, Rejection> {
         if topic.ends_with("/status") || topic.ends_with("/meta") {
-            let state = self
-                .snapshot(topic, bytes)
+            let (state, alarms) = self
+                .snapshot_with_alarms(topic, bytes)
                 .map_err(|_| Rejection::Mismatch)?;
             if let Snapshot::Metadata { lists, .. } = &state {
                 let map = Map::parse(bytes).ok_or(Rejection::Format)?;
                 let valid = metadata(&map, lists, self.max_payload);
                 valid.ok_or(Rejection::Mismatch)?;
             }
-            return Ok(Publication::State(state));
+            return Ok(Publication::State(state, alarms));
         }
         let BootEvidence::Identified(original) = self.normaliser_evidence(topic, bytes)? else {
             return Err(Rejection::Format);

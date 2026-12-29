@@ -37,12 +37,19 @@ the exact receipt topic, QoS 1, non-retention, original identity, outcome
 and digest. Tests include a locked transaction, missing and reversed
 history, two sources, a restarted subscriber, an old-boot repeat, QoS 0
 followed by QoS 1, changed stable bytes, both recovery forms, damaged input,
-exclusive local ownership and configuration changes.
+exclusive local ownership and configuration changes. A loopback MQTT 5
+peer holds a receipt PUBACK during shutdown and then tests the unresolved
+checkpoint guard. Separate controls exercise stored recovery in both arrival
+orders and reversed history after live copies.
 
 ## Prepare a new run without connecting to MQTT
 
-Use a new owner-only directory outside Git for each assignment. Set
+Use a new owner-only directory and a fresh disposable database outside Git
+for each assignment. Keep previous evidence intact. This version adds a
+first-winner table and host receipt times to the bench schema. Do not reuse
+an earlier build's database or checkpoint with this build. Set
 `PROFILE` to its absolute `bench.json` path. Make the file mode 0600.
+The profile, login and binding must be regular files of at most 4,096 bytes.
 The example uses a documentation address. Never copy a previous session.
 The MQTT 5 broker must support persistent sessions of at least 24 hours,
 retention, independent exact QoS 1 grants, and on-disk queuing with room
@@ -107,8 +114,10 @@ this same database. A changed or invalid snapshot stops the run.
 
 A telemetry batch must contain both nonempty sources. Preserve all bytes
 in wire order. Signal interpretation awaits the effective definitions.
-The first committed key fixes the stable bytes and frame set. A matching
-repeat has no second effect. A conflicting supported record or verified
+The first committed key in `bench.winners` fixes the form, stable bytes
+and outcome. Stored recovery reserves the key as quarantined and never
+adds an accepted record. A matching repeat gets the original outcome
+without a second effect. A conflicting supported record or verified
 stored recovery receives a quarantine receipt only after durable capture.
 Unsupported queued data is retained for investigation without an application
 receipt. Status, metadata and QoS 0 never earn receipts. The server paces
@@ -120,9 +129,16 @@ trips the transport limits.
 1. **J1** — Run normally for 30 minutes. Compare committed T/E ranges and
    receipt outcomes with the board. Require draining queues and no stuck alert.
 2. **J2** — Disconnect the modem for 10 minutes, then reconnect. Verify
-   ordered catch-up, source counts and complete board ranges.
+   ordered catch-up, source counts and complete board ranges. Check
+   `qos1_order_reversals` and `history_order_reversals` independently of
+   first arrivals. Each counts only the first matching send per key.
+   Investigate every entry in `awaiting_qos1` and `awaiting_history`.
+   The latter lists live QoS 0 winners still missing matching `tlm/hist`.
+   Recovery alone cannot prove history delivery.
 3. **J3** — Stop only the foreground server with SIGTERM or Ctrl-C. Wait
-   for exit zero. Leave the database, broker and board running for 10 minutes.
+   for `stopping` and exit zero. Allow the current exchange to finish
+   within its original deadline. A nonzero exit means stop and reconcile
+   before restarting. Leave the database, broker and board running for 10 minutes.
    Show publisher PUBACK while the board keeps its records. Start the same
    server with the same profile and fresh confirmations. Check session
    resumption, delivery, retries and recovery against the board log.
@@ -130,13 +146,16 @@ trips the transport limits.
    creating boots. Require one durable winner per original.
 
 Stop on any nonzero exit, expired permission, changed isolation or unsafe
-queue growth. Each process ends within two hours. Only transient failures
+queue growth. The server allows five seconds for startup and two hours
+total, including startup and shutdown. Only transient failures
 retry with bounded backoff. Preserve uncertain checkpoints and reconcile
 before restarting. Never discard an active queue to force a clean start.
 
 Run `report` again after stopping. Check ranges by ring and creating boot,
 internal gaps, first-arrival reversals, repeats, exceptions, per-bus counts
-and missing receipt PUBACKs. Counts include QoS 0 winners. Broker confirmation
+and missing receipt PUBACKs. Counts include QoS 0 winners. For timing,
+`received_us` records host arrival in UTC microseconds since the Unix epoch.
+`observed` records the later database insertion. Broker confirmation
 cannot prove device release. Compare with the board's unconfirmed journal,
 independent timing and capture. Keep the database, executable, run files and
 raw data private. Retire the isolated broker session and database only after
