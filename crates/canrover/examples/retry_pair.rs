@@ -38,7 +38,13 @@ fn observation<'a>(profile: &'a BootProfile<'_>, line: &str) -> Option<BootRecor
     }
 }
 
-fn compare(input: &str) -> Option<&'static str> {
+enum Comparison {
+    DifferentKey,
+    ChangedContent,
+    SameRecord,
+}
+
+fn compare(input: &str) -> Option<Comparison> {
     let mut lines = input.lines();
     let mut scope = lines.next()?.split(' ');
     let profile = BootProfile {
@@ -57,11 +63,11 @@ fn compare(input: &str) -> Option<&'static str> {
         return None;
     }
     Some(if first.identity() != second.identity() {
-        "different-key"
+        Comparison::DifferentKey
     } else if first.stable() != second.stable() {
-        "changed-content"
+        Comparison::ChangedContent
     } else {
-        "same-record"
+        Comparison::SameRecord
     })
 }
 
@@ -73,10 +79,12 @@ fn main() -> ExitCode {
         .ok()
         .filter(|&size| size as u64 <= INPUT_LIMIT)
         .and_then(|_| compare(&input));
-    println!("{}", result.unwrap_or("incomplete"));
-    match result {
-        Some("same-record") => ExitCode::SUCCESS,
-        Some(_) => ExitCode::FAILURE,
-        None => ExitCode::from(2),
-    }
+    let (label, code) = match result {
+        Some(Comparison::SameRecord) => ("same-record", ExitCode::SUCCESS),
+        Some(Comparison::DifferentKey) => ("different-key", ExitCode::FAILURE),
+        Some(Comparison::ChangedContent) => ("changed-content", ExitCode::FAILURE),
+        None => ("incomplete", ExitCode::from(2)),
+    };
+    println!("{label}");
+    code
 }
