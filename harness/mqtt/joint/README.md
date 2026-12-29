@@ -2,6 +2,10 @@
 
 ## TL;DR
 
+This server requires mutual TLS. The separate [plaintext engineering
+bench](PLAINTEXT.md) has its own compile-time feature, journal and
+operator confirmations. It cannot commission a trusted route.
+
 Run the FleetIQ normaliser without an installation or another checkout.
 The example uses a dedicated PostgreSQL database, an admitted isolated guest,
 a persistent MQTT 5 subscriber and the existing post-commit receipt path.

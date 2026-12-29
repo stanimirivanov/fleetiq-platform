@@ -76,7 +76,7 @@ pub struct Frame<'a> {
 }
 
 impl<'a> Frame<'a> {
-    fn parse(bytes: &'a [u8], utc: Option<u64>) -> Option<Self> {
+    pub(crate) fn parse(bytes: &'a [u8], utc: Option<u64>) -> Option<Self> {
         let fields = bounded_array(bytes, 5)?;
         let [id, dt, data, count, tail @ ..] = fields.as_slice() else {
             return None;
@@ -251,7 +251,7 @@ fn position(map: &Map<'_>) -> Option<()> {
     Some(())
 }
 
-fn validate(map: &Map<'_>) -> Option<()> {
+pub(crate) fn validate(map: &Map<'_>) -> Option<()> {
     map.version()?;
     NonZeroU32::new(map.number("b")?)?;
     map.number("sq")?;

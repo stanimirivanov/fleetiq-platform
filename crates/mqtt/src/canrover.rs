@@ -146,6 +146,17 @@ macro_rules! redacted {
 }
 redacted!(Config, Subscriber, Delivery<'_>, Effect<'_>);
 
+struct Endpoint {
+    host: String,
+    port: u16,
+    client_id: String,
+    org: String,
+    did: String,
+    max_payload: usize,
+    session_dir: PathBuf,
+    transport: Transport,
+}
+
 impl Subscriber {
     /// Lock the private session before opening a network connection.
     /// # Errors
@@ -176,6 +187,72 @@ impl Subscriber {
             private_key,
             session_dir,
         } = config;
+        if ca.is_empty() || certificate.is_empty() || private_key.is_empty() {
+            return Err(Failure::Configuration);
+        }
+        Self::session(
+            Endpoint {
+                host,
+                port,
+                client_id,
+                org,
+                did,
+                max_payload,
+                session_dir,
+                transport: Transport::tls(ca, Some((certificate, private_key)), None),
+            },
+            outbox,
+            "fms",
+        )
+    }
+
+    /// Dedicated, unauthenticated engineering bench. Never use for a trusted route.
+    /// Only the separate bench executable selects this checkpoint namespace.
+    /// # Errors
+    /// Rejects invalid run identities, topics or unavailable local checkpoints.
+    #[cfg(feature = "plaintext-bench")]
+    pub fn open_plaintext_bench(
+        host: std::net::Ipv4Addr,
+        run: &str,
+        org: &str,
+        did: &str,
+    ) -> Result<Self, Failure> {
+        if run.len() != 32
+            || !run.bytes().all(|b| b.is_ascii_hexdigit())
+            || host.is_multicast()
+            || host.is_unspecified()
+            || host.is_broadcast()
+            || host.is_link_local()
+        {
+            return Err(Failure::Configuration);
+        }
+        Self::session(
+            Endpoint {
+                host: host.to_string(),
+                port: 1883,
+                client_id: format!("fiq-bench-{run}"),
+                org: org.into(),
+                did: did.into(),
+                max_payload: 1400,
+                session_dir: "bench-session".into(),
+                transport: Transport::tcp(),
+            },
+            false,
+            "engineering-plaintext",
+        )
+    }
+
+    fn session(endpoint: Endpoint, outbox: bool, namespace: &str) -> Result<Self, Failure> {
+        let Endpoint {
+            host,
+            port,
+            client_id,
+            org,
+            did,
+            max_payload,
+            session_dir,
+            transport,
+        } = endpoint;
         if host.trim().is_empty()
             || host.len() > 255
             || host.contains(['/', '\0'])
@@ -184,9 +261,6 @@ impl Subscriber {
             || client_id.len() > 512
             || client_id.contains(['/', '\0'])
             || client_id == did
-            || ca.is_empty()
-            || certificate.is_empty()
-            || private_key.is_empty()
             || !(512..=16_384).contains(&max_payload)
             || !(2..=16).contains(&org.len())
             || !org
@@ -201,7 +275,7 @@ impl Subscriber {
             return Err(Failure::Configuration);
         }
         let prefix = format!("fms/v1/{org}/dev/{did}/");
-        let scope = format!("fms/{host}:{port}/{client_id}/{prefix}{max_payload}");
+        let scope = format!("{namespace}/{host}:{port}/{client_id}/{prefix}{max_payload}");
         let normaliser = outbox.then(|| format!("fms/v1/{org}/norm/{did}/"));
         let mut store = Store::open(&session_dir, scope.clone(), client_id.clone(), None)
             .map_err(|_| Failure::Session)?;
@@ -210,7 +284,7 @@ impl Subscriber {
         }
         let mut options = MqttOptions::new(client_id, (host, port));
         options
-            .set_transport(Transport::tls(ca, Some((certificate, private_key)), None))
+            .set_transport(transport)
             .set_keep_alive(2)
             .set_clean_start(false)
             .set_ack_mode(AckMode::Manual)

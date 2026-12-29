@@ -71,6 +71,12 @@ pub struct BootRecord<'a> {
 }
 
 impl BootRecord<'_> {
+    #[cfg(feature = "plaintext-bench")]
+    pub(crate) fn bench_receipt(&self) -> Vec<u8> {
+        self.identity
+            .receipt(super::ReceiptOutcome::Accepted, &self.stable)
+    }
+
     /// Original record identity within the caller's commissioned device.
     pub fn identity(&self) -> EventIdentity<'_> {
         self.identity
