@@ -6,6 +6,9 @@ Run the locked harness example against a disposable broker. Read the
 [qualification record](../../docs/development/mqtt-client-qualification.md)
 for the observed trace and limits.
 
+For accelerated CANRover J1 through J4 with only this repository, use the
+[standalone qualification server](joint/README.md).
+
 ## Run the trial
 
 Use an ordinary Linux account with Python 3.11+, OpenSSL 3, a trusted local

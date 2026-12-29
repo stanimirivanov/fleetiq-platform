@@ -66,14 +66,22 @@ def broker(lab, queue=None, *, simulator=False):
 @contextmanager
 def laboratory(lab, gateway, *, localhost=False, consumer=False):
     """Start only the keeper. The caller owns the temporary broker profile."""
-    project = "mqtt-" + uuid.uuid4().hex
-    env = dict(PATH=os.environ["PATH"], LAB_UID=str(os.getuid()),
-               LAB_GID=str(os.getgid()), LAB_DIR=str(lab))
     for name in ("compose.yaml", "mosquitto.conf"):
         data = run_quiet("fixture", ["git", "--no-replace-objects", "-C", os.environ["FLEETIQ_DEPLOY"],
                                      "cat-file", "blob", f"{REVISION}:harness/mqtt/{name}"],
-                         env=env, stdout=subprocess.PIPE, timeout=10)
+                         env={"PATH": os.environ["PATH"]}, stdout=subprocess.PIPE, timeout=10)
         (lab / name).write_bytes(data)
+
+    with prepared_laboratory(lab, gateway, localhost=localhost, consumer=consumer) as running:
+        yield running
+
+
+@contextmanager
+def prepared_laboratory(lab, gateway, *, localhost=False, consumer=False):
+    """Run a local broker from the caller's trusted Compose and broker fixtures."""
+    project = "mqtt-" + uuid.uuid4().hex
+    env = dict(PATH=os.environ["PATH"], LAB_UID=str(os.getuid()),
+               LAB_GID=str(os.getgid()), LAB_DIR=str(lab))
 
     def docker(*args):
         return run_quiet("Docker " + args[0], ["docker", "--host", "unix:///var/run/docker.sock", *args],
