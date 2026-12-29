@@ -1,0 +1,8 @@
+name: message_id
+in: query
+required: true
+description: Exact accepted message ID. Encode it as one query value without surrounding whitespace or control characters.
+schema:
+  type: string
+  minLength: 1
+  maxLength: 128

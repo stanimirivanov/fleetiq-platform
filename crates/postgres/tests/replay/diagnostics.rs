@@ -63,6 +63,17 @@ async fn diagnostics_distinguish_pending_leased_expired_poisoned_and_empty_decod
             .collect::<Vec<_>>(),
         expected
     );
+    for frame in &snapshot.frames {
+        let exact = read
+            .frame(
+                base.message.tenant_id(),
+                base.message.device_asset_id(),
+                &AcceptedMessageId::new(&frame.message_id).unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(exact.as_ref(), Some(frame));
+    }
     assert_eq!(snapshot.frames[0].observation_count, Some(0));
     assert!(snapshot.frames.iter().all(|frame| !frame.mqtt_origin));
     assert_eq!(snapshot.frames[1].observation_count, None);
@@ -202,6 +213,29 @@ async fn diagnostics_bound_history_output_prefixes_and_distinct_source_coverage(
         "{plan}"
     );
     assert!(!plan.contains("Sort"), "{plan}");
+    let exact = sqlx::query_scalar::<_, String>(indoc::indoc! { r"
+        EXPLAIN
+        SELECT received_at_ms
+        FROM ingestion.accepted_messages
+        WHERE tenant_id = 'tenant-a'
+            AND message_id = 'sample-1'
+            AND device_asset_id = 'device-a'
+        " })
+    .fetch_all(&pool)
+    .await
+    .unwrap()
+    .join("\n");
+    // Both the primary key and the decoder reference index can serve this seek.
+    assert!(
+        exact.lines().any(|line| line.contains("Index Cond:")
+            && line.contains("tenant_id =")
+            && line.contains("message_id =")),
+        "{exact}"
+    );
+    assert!(
+        !exact.contains("Seq Scan") && !exact.contains("Sort"),
+        "{exact}"
+    );
 }
 
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
@@ -210,6 +244,26 @@ async fn diagnostics_keep_colliding_tenant_message_ids_separate_and_deduplicate_
 ) {
     let work = seed(&pool).await;
     sqlx::raw_sql(indoc::indoc! { r"
+        INSERT INTO metadata.assets (
+            tenant_id,
+            asset_id,
+            type_id,
+            type_version,
+            display_name)
+        VALUES (
+            'tenant-a',
+            'device-b',
+            'equipment',
+            1,
+            'Other device');
+
+        INSERT INTO metadata.communication_devices (
+            tenant_id,
+            device_asset_id)
+        VALUES (
+            'tenant-a',
+            'device-b');
+
         INSERT INTO ingestion.accepted_messages (
             tenant_id,
             message_id,
@@ -328,6 +382,27 @@ async fn diagnostics_keep_colliding_tenant_message_ids_separate_and_deduplicate_
     .await
     .unwrap();
     let read = PostgresIngestionDiagnostics::new(pool);
+    let id = AcceptedMessageId::new("shared-1").unwrap();
+    let device = work.message.device_asset_id();
+    for (tenant, time) in [("tenant-a", 1), ("tenant-b", 9999)] {
+        let frame = read
+            .frame(&TenantId::new(tenant).unwrap(), device, &id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(frame.received_at_ms, time);
+        assert_eq!(frame.observation_count, Some(1));
+    }
+    assert!(
+        read.frame(
+            work.message.tenant_id(),
+            &AssetId::new("device-b").unwrap(),
+            &id
+        )
+        .await
+        .unwrap()
+        .is_none()
+    );
     let snapshot = read
         .snapshot(work.message.tenant_id(), work.message.device_asset_id())
         .await

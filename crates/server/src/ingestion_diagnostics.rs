@@ -6,15 +6,18 @@ mod tests;
 use crate::protected_request::{self, ProtectedRequestError, RequestAuthenticator};
 use axum::{
     Json, Router,
-    extract::{Path, State},
-    http::{HeaderMap, StatusCode},
+    extract::{Path, Query, State, rejection::PathRejection},
+    http::{HeaderMap, StatusCode, Uri},
     response::{IntoResponse, Response},
     routing::get,
 };
-use fleetiq_access::{ManageProtocols, TenantAuthorizationError, TenantAuthorizationService};
+use fleetiq_access::{
+    AuthorizedTenant, ManageProtocols, TenantAuthorizationError, TenantAuthorizationService,
+};
 use fleetiq_domain::{AssetId, TenantId};
 use fleetiq_ingestion::IngestionDiagnosticsService;
 use fleetiq_postgres::{PostgresIngestionDiagnostics, PostgresTenantAccessPolicy};
+use fleetiq_telemetry::AcceptedMessageId;
 use sqlx::PgPool;
 use std::sync::Arc;
 struct Context<A> {
@@ -28,6 +31,15 @@ enum View {
     Ingestion,
     Mqtt,
     Canrover,
+    Frame,
+}
+
+type DevicePath = Result<Path<(String, String)>, PathRejection>;
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FrameQuery {
+    message_id: String,
 }
 
 pub(crate) fn router<A: RequestAuthenticator + 'static>(pool: PgPool, authentication: A) -> Router {
@@ -56,36 +68,75 @@ pub(crate) fn router<A: RequestAuthenticator + 'static>(pool: PgPool, authentica
             "/api/v1/tenants/{tenant_id}/assets/{asset_id}/ingestion-diagnostics/canrover",
             endpoint(View::Canrover),
         )
+        .route(
+            "/api/v1/tenants/{tenant_id}/assets/{asset_id}/ingestion-diagnostics/frame",
+            endpoint(View::Frame),
+        )
 }
 
-async fn find<A: RequestAuthenticator>(
-    State((context, view)): State<(Arc<Context<A>>, View)>,
-    headers: HeaderMap,
-    path: Result<Path<(String, String)>, axum::extract::rejection::PathRejection>,
-) -> Result<Response, ProtectedRequestError> {
-    let actor = protected_request::authenticate(&headers, &context.authentication).await?;
+async fn authorize<A: RequestAuthenticator>(
+    context: &Context<A>,
+    headers: &HeaderMap,
+    path: &DevicePath,
+) -> Result<AuthorizedTenant<ManageProtocols>, ProtectedRequestError> {
+    let actor = protected_request::authenticate(headers, &context.authentication).await?;
     let tenant = path
         .as_ref()
         .ok()
         .and_then(|p| TenantId::new(p.0.0.as_str()).ok())
         .ok_or(ProtectedRequestError::Forbidden)?;
-    let authorization = context
+    context
         .authorization
         .authorize::<ManageProtocols>(actor, tenant)
         .await
         .map_err(|e| match e {
             TenantAuthorizationError::Denied => ProtectedRequestError::Forbidden,
             TenantAuthorizationError::Policy(_) => ProtectedRequestError::Internal,
-        })?;
-    let device = path.ok().and_then(|p| AssetId::new(p.0.1).ok());
-    let Some(device) = device else {
-        return Ok(protected_request::problem(
-            StatusCode::BAD_REQUEST,
-            protected_request::BAD_REQUEST,
-            "Invalid request",
-        ));
+        })
+}
+
+fn invalid_request() -> Response {
+    protected_request::problem(
+        StatusCode::BAD_REQUEST,
+        protected_request::BAD_REQUEST,
+        "Invalid request",
+    )
+}
+
+async fn find<A: RequestAuthenticator>(
+    State((context, view)): State<(Arc<Context<A>>, View)>,
+    headers: HeaderMap,
+    path: DevicePath,
+    uri: Uri,
+) -> Result<Response, ProtectedRequestError> {
+    let authorization = authorize(&context, &headers, &path).await?;
+    let Some(device) = path
+        .as_ref()
+        .ok()
+        .and_then(|p| AssetId::new(p.0.1.as_str()).ok())
+    else {
+        return Ok(invalid_request());
     };
     let response = match view {
+        View::Frame => {
+            let Some(message) = Query::<FrameQuery>::try_from_uri(&uri)
+                .ok()
+                .and_then(|q| AcceptedMessageId::new(q.0.message_id).ok())
+            else {
+                return Ok(invalid_request());
+            };
+            let actor = authorization.actor_id().clone();
+            let frame = context
+                .diagnostics
+                .frame(authorization, &device, &message)
+                .await;
+            // Recheck the same actor even for an absent frame before disclosing the outcome.
+            let current = authorize(&context, &headers, &path).await?;
+            if current.actor_id() != &actor {
+                return Err(ProtectedRequestError::Forbidden);
+            }
+            frame.map(|row| row.map(|r| Json(dto::Frame::from(r)).into_response()))
+        }
         View::Canrover => context
             .diagnostics
             .canrover(authorization, &device)

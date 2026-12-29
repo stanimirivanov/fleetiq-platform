@@ -119,20 +119,23 @@ async fn setup(pool: &PgPool) -> Router {
         })
         .await
         .unwrap();
+    crate::protected_application_router(
+        pool.clone(),
+        authenticator(pool),
+        crate::mutation_guard::MutationGuard::Workload,
+    )
+}
+
+fn authenticator(pool: &PgPool) -> impl RequestAuthenticator + Clone + use<> {
     let config = crate::ServerConfig::from_values("postgres://localhost/test", "127.0.0.1:0")
         .unwrap()
         .with_bearer_identity(TOKEN, "workload", "operator")
         .unwrap();
-    let auth = fleetiq_access::CallerAuthenticationService::new(
+    fleetiq_access::CallerAuthenticationService::new(
         crate::bearer_authentication::ConfiguredBearerAuthenticator::new(
             config.bearer_identity().unwrap().clone(),
         ),
         fleetiq_postgres::PostgresActorIdentityResolver::new(pool.clone()),
-    );
-    crate::protected_application_router(
-        pool.clone(),
-        auth,
-        crate::mutation_guard::MutationGuard::Workload,
     )
 }
 
@@ -769,4 +772,132 @@ async fn canrover_diagnostics_recheck_device_authority_and_separate_absence(pool
         router.oneshot(request(&path, true)).await.unwrap().status(),
         StatusCode::FORBIDDEN
     );
+}
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn exact_frame_is_authorized_and_finds_the_omitted_receipt(pool: PgPool) {
+    let app = setup(&pool).await;
+    sqlx::raw_sql(indoc::indoc! { r"
+        INSERT INTO ingestion.accepted_messages (
+            tenant_id,
+            message_id,
+            device_asset_id,
+            protocol_package_id,
+            protocol_package_version,
+            received_at_ms,
+            payload)
+        SELECT 'tenant-a',
+            'frame/' || lpad(n::text, 2, '0'),
+            'device-a',
+            'custom.binary',
+            '1',
+            100,
+            'private-wire'::bytea
+        FROM generate_series(1, 65) n;
+        " })
+    .execute(&pool)
+    .await
+    .unwrap();
+    let recent = app.clone().oneshot(request(ROOT, true)).await.unwrap();
+    let recent: Value =
+        serde_json::from_slice(&to_bytes(recent.into_body(), 65536).await.unwrap()).unwrap();
+    assert_eq!(recent["coverage"]["frames_truncated"], true);
+    assert_eq!(recent["frames"][63]["message_id"], "frame/02");
+    let path = format!("{ROOT}/frame?message_id=frame%2F01");
+    for (url, token, status) in [
+        (path.clone(), false, StatusCode::UNAUTHORIZED),
+        (
+            path.replace("tenant-a", "tenant-b"),
+            true,
+            StatusCode::FORBIDDEN,
+        ),
+        (format!("{ROOT}/frame"), true, StatusCode::BAD_REQUEST),
+        (
+            format!("{path}&message_id=other"),
+            true,
+            StatusCode::BAD_REQUEST,
+        ),
+        (format!("{path}&extra=true"), true, StatusCode::BAD_REQUEST),
+        (
+            format!("{ROOT}/frame?message_id=%20x"),
+            true,
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            path.replace("device-a", "missing"),
+            true,
+            StatusCode::NOT_FOUND,
+        ),
+        (path.replace("01", "99"), true, StatusCode::NOT_FOUND),
+        (path.clone(), true, StatusCode::OK),
+    ] {
+        let response = app.clone().oneshot(request(&url, token)).await.unwrap();
+        assert_eq!(response.status(), status, "{url}");
+        assert_eq!(response.headers()["cache-control"], "no-store");
+        let body: Value =
+            serde_json::from_slice(&to_bytes(response.into_body(), 2048).await.unwrap()).unwrap();
+        if status == StatusCode::OK {
+            let contract: Value =
+                serde_json::from_str(include_str!("../../../../contracts/http/dist/openapi.json"))
+                    .unwrap();
+            assert_eq!(
+                body,
+                contract["components"]["responses"]["IngestionFrameSucceeded"]["content"]["application/json"]
+                    ["example"]
+            );
+        } else {
+            assert!(body.get("message_id").is_none());
+        }
+    }
+}
+
+struct RevokeOnRelease {
+    pool: PgPool,
+    read_started: std::sync::atomic::AtomicBool,
+}
+
+impl RequestAuthenticator for RevokeOnRelease {
+    async fn authenticate(
+        &self,
+        headers: &HeaderMap,
+    ) -> Result<fleetiq_access::AuthenticatedActor, ProtectedRequestError> {
+        if self
+            .read_started
+            .swap(true, std::sync::atomic::Ordering::SeqCst)
+        {
+            sqlx::query!(
+                "DELETE FROM identity.tenant_action_grants WHERE action = 'protocol.manage'"
+            )
+            .execute(&self.pool)
+            .await
+            .map_err(|_| ProtectedRequestError::Internal)?;
+        }
+        protected_request::authenticate(headers, &authenticator(&self.pool)).await
+    }
+}
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn exact_frame_withdraws_buffered_evidence_after_grant_removal(pool: PgPool) {
+    use fleetiq_ingestion::ReplayRepository;
+    let app = setup(&pool).await;
+    let repo = fleetiq_postgres::PostgresReplayRepository::new(pool.clone());
+    assert!(repo.enqueue(&replay_work()).await.unwrap().is_some());
+    let path = format!("{ROOT}/frame?message_id=m");
+    let response = app.oneshot(request(&path, true)).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let response = router(
+        pool.clone(),
+        RevokeOnRelease {
+            pool,
+            read_started: std::sync::atomic::AtomicBool::new(false),
+        },
+    )
+    .oneshot(request(&path, true))
+    .await
+    .unwrap();
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    assert_eq!(response.headers()["cache-control"], "no-store");
+    let body: Value =
+        serde_json::from_slice(&to_bytes(response.into_body(), 2048).await.unwrap()).unwrap();
+    assert!(body.get("message_id").is_none());
 }

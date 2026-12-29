@@ -2,7 +2,7 @@
   "openapi": "3.1.1",
   "info": {
     "title": "FleetIQ HTTP UI baseline",
-    "version": "1.0.0-baseline.42",
+    "version": "1.0.0-baseline.43",
     "description": "Backend-owned, versioned subset of the /api/v1 HTTP surface for asset identity, semantic metadata reads, and actor administration. Other implemented routes are intentionally not yet described here. Protected routes use configured workload bearer or provider-neutral OIDC browser sessions. Modes are mutually exclusive; metadata reads check current identity and tenant metadata.read policy. Operator tenant discovery returns advisory current grants without authorizing operations. Actor administration requires exact platform identity.manage and browser mutation protection. Platform-grant administration requires exact platform.access.manage authority. Tenant grant administration requires exact tenant access.manage authority. Semantic definition publication requires exact metadata.manage; bounded catalogues require metadata.read. Asset and communication-device registration require exact metadata.manage and atomically record original actor/time evidence. Relationship and signal-binding revision commands preserve immutable temporal lineage with original actor attribution and exact retry resolution. Protocol artifact registration and isolated policy-versioned admission require separate exact protocol.manage; neither activates a device. Property history and exact interpretation provenance require separately delegated telemetry.read; baseline.16 expands the closed action vocabulary without upgrading grants. Calculator configuration reads require metadata.read and revision/activation writes require separate analytics.manage; baseline.22 expands discovery to six actions without implicit grants."
   },
   "servers": [
@@ -1831,6 +1831,52 @@
         "responses": {
           "200": {
             "$ref": "#/components/responses/CanroverDiagnosticsSucceeded"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/ProtocolPackageForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/assets/{asset_id}/ingestion-diagnostics/frame": {
+      "get": {
+        "operationId": "getDeviceIngestionFrame",
+        "summary": "Find an exact accepted frame beyond the recent device sample",
+        "description": "Requires current tenant protocol.manage before lookup and again before release. Pass exactly one message_id and no other query parameters. Missing devices, missing frames and mismatched devices all return 404. Absence does not establish deletion or non-delivery. Responses are no-store.",
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "cookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/protocol-tenant-id"
+          },
+          {
+            "$ref": "#/components/parameters/exact-asset-id"
+          },
+          {
+            "$ref": "#/components/parameters/accepted-message-id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/IngestionFrameSucceeded"
           },
           "400": {
             "$ref": "#/components/responses/InvalidRequest"
@@ -11067,6 +11113,17 @@
       }
     },
     "parameters": {
+      "accepted-message-id": {
+        "name": "message_id",
+        "in": "query",
+        "required": true,
+        "description": "Exact accepted message ID. Encode it as one query value without surrounding whitespace or control characters.",
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
       "restore-manifest-id": {
         "name": "manifest_id",
         "in": "path",
@@ -13898,6 +13955,29 @@
               },
               "frames": [],
               "sources": []
+            }
+          }
+        }
+      },
+      "IngestionFrameSucceeded": {
+        "description": "One accepted frame for this device with its original decoder and current processing evidence.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/cache-control"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/IngestionDiagnosticFrame"
+            },
+            "example": {
+              "message_id": "frame/01",
+              "package_id": "custom.binary",
+              "package_version": "1",
+              "received_at_ms": 100,
+              "processing": "accepted",
+              "observation_count": null
             }
           }
         }

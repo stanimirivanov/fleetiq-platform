@@ -1,0 +1,28 @@
+get:
+  operationId: getDeviceIngestionFrame
+  summary: Find an exact accepted frame beyond the recent device sample
+  description: >-
+    Requires current tenant protocol.manage before lookup and again before release.
+    Pass exactly one message_id and no other query parameters. Missing devices,
+    missing frames and mismatched devices all return 404. Absence does not
+    establish deletion or non-delivery. Responses are no-store.
+  security:
+  - bearerAuth: []
+  - cookieAuth: []
+  parameters:
+  - $ref: ../../components/parameters/protocol-tenant-id.yaml
+  - $ref: ../../components/parameters/exact-asset-id.yaml
+  - $ref: ../../components/parameters/accepted-message-id.yaml
+  responses:
+    '200':
+      $ref: ../../components/responses/IngestionFrameSucceeded.yaml
+    '400':
+      $ref: ../../components/responses/InvalidRequest.yaml
+    '401':
+      $ref: ../../components/responses/Unauthenticated.yaml
+    '403':
+      $ref: ../../components/responses/ProtocolPackageForbidden.yaml
+    '404':
+      $ref: ../../components/responses/NotFound.yaml
+    '500':
+      $ref: ../../components/responses/InternalError.yaml

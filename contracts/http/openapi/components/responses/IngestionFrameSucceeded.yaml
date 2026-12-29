@@ -1,0 +1,15 @@
+description: One accepted frame for this device with its original decoder and current processing evidence.
+headers:
+  Cache-Control:
+    $ref: ../headers/cache-control.yaml
+content:
+  application/json:
+    schema:
+      $ref: ../schemas/IngestionDiagnosticFrame.yaml
+    example:
+      message_id: frame/01
+      package_id: custom.binary
+      package_version: '1'
+      received_at_ms: 100
+      processing: accepted
+      observation_count: null

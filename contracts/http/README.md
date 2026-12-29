@@ -354,6 +354,12 @@ the new resource, pin the merged bundle, regenerate transport types, and
 check absent stages, truncation, and expiry against the
 [operator procedure](../../docs/operations/ingestion-diagnostics.md#inspect-canrover-recovery).
 
+Baseline.43 adds `getDeviceIngestionFrame` under the same exact
+`protocol.manage` grant. The [exact frame lookup](../../docs/operations/ingestion-diagnostics.md#look-up-one-accepted-frame)
+returns one closed frame without changing recent diagnostics. Existing
+clients may keep their pins. Regenerate from the merged bundle before
+consuming the new operation.
+
 ## Property history baseline
 
 Baseline.16 adds protected asset/property-version history windows and exact
