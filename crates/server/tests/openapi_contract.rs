@@ -1110,6 +1110,11 @@ fn dashboard_package_commands_are_closed_by_action() -> Result<(), Box<dyn Error
     let mut cmd =
         json!({"action":"activate","asset_id":"loco","digest":"f".repeat(64),"generation":0});
     assert!(valid(&cmd)?);
+    let mut pinned = json!({"action":"export_pinned","revision":1,"digest":"a".repeat(64)});
+    assert!(valid(&pinned)?);
+    pinned["digest"] = json!("invalid");
+    assert!(!valid(&pinned)?);
+    assert!(!valid(&json!({"action":"export_pinned","revision":1}))?);
     let mut layout = json!({"action":"save_layout","asset_id":"loco","layer":"personal","revision":0,"generation":1,"digest":"f".repeat(64),"edits":[{"panel":1,"field":"width","value":"wide"}]});
     assert!(valid(&layout)?);
     layout["actor_id"] = json!("other");

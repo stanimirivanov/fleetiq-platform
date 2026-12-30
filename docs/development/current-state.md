@@ -2,6 +2,9 @@
 
 ## TL;DR
 
+- [Digest-pinned export](../operations/saved-dashboards.md#digest-pinned-export)
+  checks an exact publication before releasing its portable file.
+
 - [Assigned layouts](../operations/saved-dashboards.md#assigned-layouts) retain customer edits and caller-private widths separately from published equipment packages.
 - [Reviewed packages](../operations/saved-dashboards.md#portable-packages) support offline transfer of typed templates, local approval, compatible installation and independent equipment assignments with retained history.
 

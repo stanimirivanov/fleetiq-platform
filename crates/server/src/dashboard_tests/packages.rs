@@ -56,6 +56,65 @@ async fn packages_require_independent_review_and_publish_exactly_once(pool: PgPo
     );
 }
 
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn pinned_export_requires_the_published_bytes_and_current_distribution_grant(pool: PgPool) {
+    let router = setup(&pool).await;
+    for action in [
+        "dashboards.read",
+        "dashboards.create",
+        "dashboards.publish",
+        "dashboards.distribute",
+    ] {
+        grant(&pool, action).await;
+    }
+    let post = |v| send(&router, "POST", "/packages", v);
+    assert_eq!(
+        send(&router, "PUT", "/revisions/1", template()).await.0,
+        StatusCode::OK
+    );
+    let reviewer = reviewer(&pool).await;
+    let review = json!({"action":"review","revision":1,"publisher":"rail","note":"Reviewed"});
+    let (status, receipt) = send(&reviewer, "POST", "/packages", review).await;
+    assert_eq!(status, StatusCode::OK);
+    let digest = &receipt["digest"];
+    let command = json!({"action":"export_pinned","revision":1,"digest":digest});
+    assert_eq!(post(command.clone()).await.0, StatusCode::CONFLICT);
+    assert_eq!(
+        post(json!({"action":"publish","revision":1,"digest":digest}))
+            .await
+            .0,
+        StatusCode::OK
+    );
+    let expected = post(json!({"action":"export","revision":1})).await;
+    assert_eq!(expected.0, StatusCode::OK);
+    assert_eq!(post(command.clone()).await, expected);
+    let wrong = json!({"action":"export_pinned","revision":1,"digest":"0".repeat(64)});
+    let missing = json!({"action":"export_pinned","revision":2,"digest":digest});
+    let conflict = post(wrong.clone()).await;
+    assert_eq!(conflict.0, StatusCode::CONFLICT);
+    assert_eq!(conflict, post(missing).await);
+    assert!(conflict.1.get("file").is_none());
+    for invalid in [
+        json!({"action":"export_pinned","revision":1}),
+        json!({"action":"export_pinned","revision":0,"digest":digest}),
+        json!({"action":"export_pinned","revision":1,"digest":"F".repeat(64)}),
+        json!({"action":"export_pinned","revision":1,"digest":digest,"asset_id":"fixed"}),
+    ] {
+        assert_eq!(post(invalid).await.0, StatusCode::BAD_REQUEST);
+    }
+    sqlx::query(indoc::indoc! { r"
+        DELETE FROM identity.tenant_action_grants
+        WHERE tenant_id = 'tenant-a'
+            AND actor_id = 'operator-a'
+            AND action = 'dashboards.distribute'
+        " })
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(post(command).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(post(wrong).await.0, StatusCode::FORBIDDEN);
+}
+
 async fn reviewer(pool: &PgPool) -> axum::Router {
     sqlx::raw_sql(include_str!("reviewer.sql"))
         .execute(pool)

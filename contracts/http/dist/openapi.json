@@ -2,7 +2,7 @@
   "openapi": "3.1.1",
   "info": {
     "title": "FleetIQ HTTP UI baseline",
-    "version": "1.0.0-baseline.52",
+    "version": "1.0.0-baseline.53",
     "description": "Backend-owned, versioned subset of the /api/v1 HTTP surface for asset identity, semantic metadata reads, and actor administration. Other implemented routes are intentionally not yet described here. Protected routes use configured workload bearer or provider-neutral OIDC browser sessions. Modes are mutually exclusive; metadata reads check current identity and tenant metadata.read policy. Operator tenant discovery returns advisory current grants without authorizing operations. Actor administration requires exact platform identity.manage and browser mutation protection. Platform-grant administration requires exact platform.access.manage authority. Tenant grant administration requires exact tenant access.manage authority. Semantic definition publication requires exact metadata.manage; bounded catalogues require metadata.read. Asset and communication-device registration require exact metadata.manage and atomically record original actor/time evidence. Relationship and signal-binding revision commands preserve immutable temporal lineage with original actor attribution and exact retry resolution. Protocol artifact registration and isolated policy-versioned admission require separate exact protocol.manage; neither activates a device. Property history and exact interpretation provenance require separately delegated telemetry.read; baseline.16 expands the closed action vocabulary without upgrading grants. Calculator configuration reads require metadata.read and revision/activation writes require separate analytics.manage; baseline.22 expands discovery to six actions without implicit grants."
   },
   "servers": [
@@ -133,7 +133,7 @@
       "post": {
         "operationId": "dashboardPackages",
         "summary": "Manage portable dashboard packages and local selections",
-        "description": "All commands require dashboards.read and the usual browser Origin and X-FleetIQ-CSRF. Bound JSON to 131072 bytes and the exact offline UTF-8 file to 60000 bytes. Status returns revision evidence. Review and approve require dashboards.review and a separate reviewer. Publish requires dashboards.publish and the reviewed digest. Export requires dashboards.distribute. Approve pins a separately authenticated publisher and SHA-256 digest. Equipment commands also require metadata.read. Inspect and install require dashboards.install, with an empty reason indicating compatibility. Library, preview, activate, rollback and retire require dashboards.assign. Changes compare the last generation. Resolve reads an exact generation or latest for zero. A null selection at generation zero means never assigned. A later null means retired. Layout reads an exact revision or latest for zero. An untouched layer returns zero revision and generation, null digest and manifest and empty edits. Save_layout compares the active assignment generation and digest and last layout revision. Submit all overrides, at most once per panel and field. Empty edits reset the layer. Customer writes require dashboards.assign. Personal access requires dashboards.personalize and addresses only the authenticated caller's widths.",
+        "description": "All commands require dashboards.read and the usual browser Origin and X-FleetIQ-CSRF. Bound JSON to 131072 bytes and the exact offline UTF-8 file to 60000 bytes. Status returns revision evidence. Review and approve require dashboards.review and a separate reviewer. Publish requires dashboards.publish and the reviewed digest. Export and export_pinned require dashboards.distribute and a published revision. The latter also requires the exact reviewed digest and returns the same exported file. A mismatched digest, missing revision or unpublished revision returns 409 without a file. Approve pins a separately authenticated publisher and SHA-256 digest. Equipment commands also require metadata.read. Inspect and install require dashboards.install, with an empty reason indicating compatibility. Library, preview, activate, rollback and retire require dashboards.assign. Changes compare the last generation. Resolve reads an exact generation or latest for zero. A null selection at generation zero means never assigned. A later null means retired. Layout reads an exact revision or latest for zero. An untouched layer returns zero revision and generation, null digest and manifest and empty edits. Save_layout compares the active assignment generation and digest and last layout revision. Submit all overrides, at most once per panel and field. Empty edits reset the layer. Customer writes require dashboards.assign. Personal access requires dashboards.personalize and addresses only the authenticated caller's widths.",
         "security": [
           {
             "bearerAuth": []
@@ -5670,7 +5670,8 @@
               "action": {
                 "type": "string",
                 "enum": [
-                  "publish"
+                  "publish",
+                  "export_pinned"
                 ]
               },
               "revision": {
