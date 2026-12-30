@@ -1,0 +1,317 @@
+{
+  "protocol": "FleetIQ TCP",
+  "version": "2.0.0-rc.3",
+  "usage": "Suite files are relative to this index. Run each case independently unless prior, setup or scenario steps connect them. The expectation of a malformed fixture is deliberate. See ../README.md for conventions.",
+  "suites": {
+    "base": {
+      "file": "base.json",
+      "purpose": "Login, stream framing, raw CAN, packet limits and receipt matching",
+      "collections": {
+        "cases": 25
+      },
+      "packet_or_stream_fields": 26
+    },
+    "snapshot": {
+      "file": "snapshot.json",
+      "purpose": "METADATA and STATUS validation, lifecycle and capture ordering",
+      "collections": {
+        "cases": 60
+      },
+      "packet_or_stream_fields": 60
+    },
+    "event": {
+      "file": "event.json",
+      "purpose": "Clock anchors, loss intervals and encoding errors",
+      "collections": {
+        "cases": 35
+      },
+      "packet_or_stream_fields": 69
+    },
+    "alarm": {
+      "file": "alarm.json",
+      "purpose": "Transitions, receipts, partial inventories and out-of-order pairing",
+      "collections": {
+        "packets": 50,
+        "scenarios": 18
+      },
+      "packet_or_stream_fields": 91
+    },
+    "diagnostic": {
+      "file": "diagnostic.json",
+      "purpose": "Raw diagnostic I/O, encoding, continuity and counter deltas",
+      "collections": {
+        "packets": 42,
+        "comparisons": 9
+      },
+      "packet_or_stream_fields": 82
+    },
+    "acquisition": {
+      "file": "acquisition.json",
+      "purpose": "Configuration references, exact retries, historical replay and cutover",
+      "collections": {
+        "scenarios": 5,
+        "cases": 53
+      },
+      "packet_or_stream_fields": 70
+    },
+    "command": {
+      "file": "command.json",
+      "purpose": "Signed command transport, exact reads, replay protection and rejection",
+      "collections": {
+        "scenarios": 9,
+        "cases": 62
+      },
+      "packet_or_stream_fields": 62
+    },
+    "operation": {
+      "file": "operation.json",
+      "purpose": "Operation arguments, results, side effects and recovery",
+      "collections": {
+        "cases": 57,
+        "additional_packets": 7,
+        "size_probes": 3,
+        "scenarios": 7
+      },
+      "packet_or_stream_fields": 121
+    },
+    "portable-can": {
+      "file": "portable-can.json",
+      "purpose": "Portable layouts, selector precedence, change masks, STAGE, APPLY and readback",
+      "collections": {
+        "configurations": 53,
+        "matches": 52,
+        "change_comparisons": 10,
+        "sampling_trace": 3,
+        "mixed_format_trace": 5,
+        "flows": 14,
+        "rejections": 6
+      },
+      "packet_or_stream_fields": 96
+    },
+    "acquisition-limits": {
+      "file": "acquisition-limits.json",
+      "purpose": "Capability inventory, limits, occupancy and preflight",
+      "collections": {
+        "cases": 57,
+        "preflight": 37
+      },
+      "packet_or_stream_fields": 57
+    },
+    "backpressure": {
+      "file": "backpressure.json",
+      "purpose": "Pressure, lost records, context and partial receipts",
+      "collections": {
+        "cases": 87,
+        "scenarios": 10
+      },
+      "packet_or_stream_fields": 106
+    },
+    "offline": {
+      "file": "offline.json",
+      "purpose": "Durable restart, outstanding sets, history, gaps and resumption",
+      "collections": {
+        "scenarios": 12
+      },
+      "packet_or_stream_fields": 0
+    },
+    "compatibility": {
+      "file": "compatibility.json",
+      "purpose": "Major selection, extension handling, migration and reader upgrades",
+      "collections": {
+        "cases": 29,
+        "new": 10
+      },
+      "packet_or_stream_fields": 11
+    },
+    "boundaries": {
+      "file": "boundaries.json",
+      "purpose": "Cross-feature packet and state-machine cases",
+      "collections": {
+        "packets": 8,
+        "scenarios": 9
+      },
+      "packet_or_stream_fields": 8
+    },
+    "reset": {
+      "file": "reset.json",
+      "purpose": "Queue reset handshakes, duplicate requests, stale replies and durable sequence boundaries",
+      "collections": {
+        "packets": 27,
+        "scenarios": 12
+      },
+      "packet_or_stream_fields": 32
+    },
+    "delivery": {
+      "file": "delivery.json",
+      "purpose": "Packet isolation, permanent content errors, qualifying failures, urgent events, stuck retries and timers",
+      "collections": {
+        "packets": 18,
+        "scenarios": 12
+      },
+      "packet_or_stream_fields": 33
+    },
+    "switching": {
+      "file": "switching.json",
+      "purpose": "Normal and forced transitions, power failure during discard, MQTT evidence, count semantics and shared gaps",
+      "collections": {
+        "packets": 5,
+        "scenarios": 12
+      },
+      "packet_or_stream_fields": 9
+    },
+    "continuity": {
+      "file": "continuity.json",
+      "purpose": "Switch timing, shared retries, backoff, upgrade continuity, observable gap baselines and refused-reset service",
+      "collections": {
+        "packets": 9,
+        "conventions": 5,
+        "service_flows": 5,
+        "scenarios": 49
+      },
+      "packet_or_stream_fields": 11
+    }
+  },
+  "wire_fields": [
+    "hex",
+    "packet_hex",
+    "command_hex",
+    "result_hex",
+    "receipt_hex"
+  ],
+  "excluded_roots": [
+    "configurations"
+  ],
+  "envelope_exceptions": [
+    {
+      "suite": "acquisition-limits",
+      "case": "bad_crc",
+      "field": "hex",
+      "expect": "CRC"
+    },
+    {
+      "suite": "acquisition",
+      "case": "fd_overflow",
+      "field": "hex",
+      "expect": "item/count"
+    },
+    {
+      "suite": "acquisition",
+      "case": "body_plus_one",
+      "field": "hex",
+      "expect": "item/count"
+    },
+    {
+      "suite": "alarm",
+      "case": "packets.bad_crc",
+      "field": "hex",
+      "expect": "CRC"
+    },
+    {
+      "suite": "backpressure",
+      "case": "bad_crc",
+      "field": "hex",
+      "expect": "CRC"
+    },
+    {
+      "suite": "command",
+      "case": "oversize_body",
+      "field": "hex",
+      "expect": "item/count"
+    },
+    {
+      "suite": "command",
+      "case": "bad_crc",
+      "field": "hex",
+      "expect": "CRC"
+    },
+    {
+      "suite": "compatibility",
+      "case": "new.zero",
+      "field": "hex",
+      "expect": "version or type"
+    },
+    {
+      "suite": "compatibility",
+      "case": "new.future",
+      "field": "hex",
+      "expect": "version or type"
+    },
+    {
+      "suite": "compatibility",
+      "case": "new.packed",
+      "field": "hex",
+      "expect": "version or type"
+    },
+    {
+      "suite": "compatibility",
+      "case": "new.mixed",
+      "field": "hex",
+      "expect": "version or type"
+    },
+    {
+      "suite": "compatibility",
+      "case": "new.unknown_type",
+      "field": "hex",
+      "expect": "version or type"
+    },
+    {
+      "suite": "diagnostic",
+      "case": "packets.bad_crc",
+      "field": "hex",
+      "expect": "CRC"
+    },
+    {
+      "suite": "event",
+      "case": "bad_crc",
+      "field": "packet_hex",
+      "expect": "CRC"
+    },
+    {
+      "suite": "snapshot",
+      "case": "bad_crc",
+      "field": "hex",
+      "expect": "CRC"
+    },
+    {
+      "suite": "base",
+      "case": "count_mismatch",
+      "field": "hex",
+      "expect": "item/count"
+    },
+    {
+      "suite": "base",
+      "case": "wrong_crc",
+      "field": "hex",
+      "expect": "CRC"
+    },
+    {
+      "suite": "base",
+      "case": "too_long",
+      "field": "hex",
+      "expect": "length or partial"
+    },
+    {
+      "suite": "base",
+      "case": "truncated",
+      "field": "hex",
+      "expect": "length or partial"
+    },
+    {
+      "suite": "compatibility",
+      "case": "new.withdrawn",
+      "field": "hex",
+      "expect": "version or type"
+    }
+  ],
+  "packet_map": "packet-map.json",
+  "inheritance": {
+    "baseline": "2.0.0-rc.2",
+    "zip_sha256": "c94ce2c50e75bc914f976a908ce1485a5c8ad42f675a8b72748c05190377d7e7",
+    "unchanged_fields": 944,
+    "ordered_pointer_digest_sha256": "734cff6914af9e95241deaafb457d37dc83102b7f48c498e5c6c53f546ab2baf",
+    "encoding": "UTF-8 lines in baseline packet-map order. Each line is file + # + pointer + one space + lower-case SHA-256 of decoded bytes + LF.",
+    "continuity_scenarios": 44,
+    "continuity_inputs_and_outcomes_sha256": "e345560be1b39f44886627f8710eeaa0c3648bd398cdde1b5a58f1eaaba66196",
+    "scenario_encoding": "UTF-8 compact JSON array of the first 44 scenarios in order. Keep name, kind, input, expected in that order. Preserve nested field order."
+  }
+}

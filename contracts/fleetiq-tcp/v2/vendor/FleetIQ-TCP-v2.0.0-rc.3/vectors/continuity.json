@@ -1,0 +1,1930 @@
+{
+  "protocol": "FleetIQ TCP",
+  "version": "2.0.0-rc.3",
+  "suite": "continuity",
+  "assumptions": "Independent tests with one device and clean receiver state per scenario. An authorized active socket is available unless the test simulates an interruption. Reauthorize after reconnect. Time is elapsed seconds. Negative mark times denote records already stuck before test start. References are suite.packet with optional .receipt_hex. Use the specified scenario history over a packet’s standalone outcome. See README.md.",
+  "packets": {
+    "service": {
+      "bytes": 29,
+      "hex": "00 00 00 00 00 00 00 11 F1 02 05 01 00 0A 01 00 00 00 00 3D 00 00 00 00 01 00 00 C9 88",
+      "description": "Operator-authorized replacement of the T declaration after out-of-band verification. Boot 61, OTHER, first sequence zero.",
+      "expected": "request",
+      "ack": "service_ack"
+    },
+    "service_ack": {
+      "bytes": 30,
+      "hex": "00 00 00 00 00 00 00 12 F1 02 06 01 00 0B 01 00 00 00 00 3D 00 00 00 00 00 01 00 00 46 4B",
+      "description": "CONFIRMED after durable boundary commit. Echo all ten bytes.",
+      "expected": "confirmed"
+    },
+    "service_conflict": {
+      "bytes": 30,
+      "hex": "00 00 00 00 00 00 00 12 F1 02 06 01 00 0B 01 00 00 00 00 3D 00 00 00 00 02 01 00 00 26 4A",
+      "description": "Separate run. Incompatible history is discovered during commit. The operator must reconcile again.",
+      "expected": "conflict"
+    },
+    "held_status": {
+      "bytes": 51,
+      "hex": "00 00 00 00 00 00 00 27 F1 02 13 01 00 20 00 00 00 3D 00 00 00 01 00 00 00 01 00 00 00 00 00 00 27 10 02 00 FF FF FF FF 85 00 03 FF 18 18 01 00 00 10 8A",
+      "description": "Held T descriptor omitted. Device reports pending and incomplete evidence through the reporting boot.",
+      "expected": "replace_status",
+      "boot": 61,
+      "connection": 1,
+      "revision": 1,
+      "oldest": null,
+      "next": null
+    },
+    "resumed": {
+      "bytes": 69,
+      "hex": "00 00 00 00 00 00 00 39 F1 02 10 01 00 32 01 00 01 01 00 00 00 3D 00 00 00 00 00 00 01 8B D3 88 31 40 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 00 01 00 08 00 01 02 03 04 05 06 3D 01 00 00 18 74",
+      "description": "First fresh telemetry after the new declaration is durably confirmed on both sides. Prior boot 42 sequence zero stays retired.",
+      "expected": "accepted",
+      "boot": 61,
+      "queue": 1,
+      "sequence": 0,
+      "item_outcomes": [
+        "ACCEPTED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 01 00 00 00 3D 00 00 00 00 00 1C E4 2A 55 7E 9D C6 81 6A 14 38 1F 57 42 34 6E 01 00 00 04 CE"
+    },
+    "entry": {
+      "bytes": 58,
+      "hex": "00 00 00 00 00 00 00 2E F1 02 13 01 00 27 00 00 00 34 00 00 00 01 00 00 00 01 00 00 00 00 00 00 27 10 01 00 FF FF FF FF 21 00 0A 01 FF 00 03 0D 41 00 03 0D 43 01 00 00 A8 2C",
+      "description": "Telemetry bounds on the active socket. Fill unknown. No EVENT descriptor.",
+      "expected": "replace_status",
+      "boot": 52,
+      "connection": 1,
+      "revision": 1,
+      "oldest": 200001,
+      "next": 200003
+    },
+    "received": {
+      "bytes": 69,
+      "hex": "00 00 00 00 00 00 00 39 F1 02 10 01 00 32 01 00 01 01 00 00 00 34 00 03 0D 41 00 00 01 8B D3 01 EA 41 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 00 01 00 08 00 01 02 03 04 05 06 34 01 00 00 9D 1D",
+      "description": "First submitted telemetry in the newly observed range. Confirm through the accompanying receipt.",
+      "expected": "accepted",
+      "boot": 52,
+      "queue": 1,
+      "sequence": 200001,
+      "item_outcomes": [
+        "ACCEPTED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 01 00 00 00 34 00 03 0D 41 00 91 EC 40 73 66 3B BE A4 B3 80 E6 68 2F 1D 8D 90 01 00 00 87 BE"
+    },
+    "past_once": {
+      "bytes": 58,
+      "hex": "00 00 00 00 00 00 00 2E F1 02 13 01 00 27 00 00 00 34 00 00 00 01 00 00 00 02 00 00 00 00 00 00 4E 20 01 00 FF FF FF FF 21 00 0A 01 FF 00 03 0D 43 00 03 0D 43 01 00 00 FF 67",
+      "description": "Telemetry bounds on the active socket. Fill unknown. No EVENT descriptor.",
+      "expected": "replace_status",
+      "boot": 52,
+      "connection": 1,
+      "revision": 2,
+      "oldest": 200003,
+      "next": 200003
+    },
+    "past_twice": {
+      "bytes": 58,
+      "hex": "00 00 00 00 00 00 00 2E F1 02 13 01 00 27 00 00 00 34 00 00 00 01 00 00 00 03 00 00 00 00 00 00 75 30 01 00 FF FF FF FF 21 00 0A 01 FF 00 03 0D 43 00 03 0D 43 01 00 00 CB 7C",
+      "description": "Telemetry bounds on the active socket. Fill unknown. No EVENT descriptor.",
+      "expected": "replace_status",
+      "boot": 52,
+      "connection": 1,
+      "revision": 3,
+      "oldest": 200003,
+      "next": 200003
+    }
+  },
+  "conventions": {
+    "cutover": [
+      "fixed_event_and_telemetry_or_null",
+      "urgent_encoding_or_null",
+      "urgent_route_available",
+      "active_transport"
+    ],
+    "rotation": "One output after each step. turn is the record of an attempt started or completed by that step. null means no attempt. The cursor survives a restart. Automatic reconnection is implicit when needed.",
+    "upgrade": "Inspect request bytes only. No known prior TCP declaration conflict is present in this test.",
+    "gaps": "Inject the accepted telemetry immediately after the first observation. Inject the final late terminal after the fourth. Inclusive ranges.",
+    "service": "The input held record is unreportable once retired. Both limits are service inputs. null denotes unavailable evidence. An out-of-range proposed boot is never encoded. An ignored reply leaves an unrelated existing hold unchanged."
+  },
+  "service_flows": {
+    "none": [],
+    "confirm": [
+      "persist",
+      "send",
+      "continuity.service_ack",
+      "commit"
+    ],
+    "restart_then_confirm": [
+      "persist",
+      "send",
+      "lost_reply",
+      "restart",
+      "send",
+      "continuity.service_ack",
+      "commit"
+    ],
+    "late_confirmation": [
+      "persist",
+      "send",
+      "reset.replace_ack"
+    ],
+    "conflict_again": [
+      "persist",
+      "send",
+      "continuity.service_conflict"
+    ]
+  },
+  "scenarios": [
+    {
+      "name": "alarm_while_draining",
+      "kind": "cutover",
+      "purpose": "An older stuck T800 keeps the request open. Verify a new urgent event can use TCP. Fix both positions only after draining both queues.",
+      "input": {
+        "old": "TCP",
+        "new": "MQTT",
+        "next_event": 301,
+        "next_telemetry": 801,
+        "old_work": true,
+        "working": true,
+        "defer_until_drained": true,
+        "actions": [
+          "request",
+          "alarm",
+          "drain_both"
+        ]
+      },
+      "expected": [
+        [
+          null,
+          null,
+          false,
+          "TCP"
+        ],
+        [
+          null,
+          "TCP",
+          true,
+          "TCP"
+        ],
+        [
+          [
+            302,
+            801
+          ],
+          "TCP",
+          true,
+          "MQTT"
+        ]
+      ]
+    },
+    {
+      "name": "unavailable_at_request",
+      "kind": "cutover",
+      "purpose": "Fix the two boundaries immediately on operator request. Restart and route restoration cannot move them. No forced discard.",
+      "input": {
+        "old": "TCP",
+        "new": "MQTT",
+        "next_event": 301,
+        "next_telemetry": 801,
+        "old_work": true,
+        "working": false,
+        "defer_until_drained": true,
+        "actions": [
+          "request",
+          "alarm",
+          "restart",
+          "restore_route",
+          "drain_both"
+        ]
+      },
+      "expected": [
+        [
+          [
+            301,
+            801
+          ],
+          null,
+          false,
+          "TCP"
+        ],
+        [
+          [
+            301,
+            801
+          ],
+          "MQTT",
+          false,
+          "TCP"
+        ],
+        [
+          [
+            301,
+            801
+          ],
+          "MQTT",
+          false,
+          "TCP"
+        ],
+        [
+          [
+            301,
+            801
+          ],
+          "MQTT",
+          false,
+          "TCP"
+        ],
+        [
+          [
+            301,
+            801
+          ],
+          "MQTT",
+          true,
+          "MQTT"
+        ]
+      ]
+    },
+    {
+      "name": "route_fails_while_pending",
+      "kind": "cutover",
+      "purpose": "A route failure during deferral fixes the boundary. An already allocated urgent event keeps its encoding. The pending request does not permit discard. For the CANRover default, lose_route means 900 continuous seconds without an authorized connection since loss of the last accepted connection.",
+      "input": {
+        "old": "TCP",
+        "new": "MQTT",
+        "next_event": 301,
+        "next_telemetry": 801,
+        "old_work": true,
+        "working": true,
+        "defer_until_drained": true,
+        "actions": [
+          "request",
+          "alarm",
+          "lose_route",
+          "restart"
+        ]
+      },
+      "expected": [
+        [
+          null,
+          null,
+          false,
+          "TCP"
+        ],
+        [
+          null,
+          "TCP",
+          true,
+          "TCP"
+        ],
+        [
+          [
+            302,
+            801
+          ],
+          "TCP",
+          false,
+          "TCP"
+        ],
+        [
+          [
+            302,
+            801
+          ],
+          "TCP",
+          false,
+          "TCP"
+        ]
+      ]
+    },
+    {
+      "name": "drained_at_request",
+      "kind": "cutover",
+      "purpose": "An already drained device can fix the boundary and activate the destination in one durable transition.",
+      "input": {
+        "old": "TCP",
+        "new": "MQTT",
+        "next_event": 301,
+        "next_telemetry": 801,
+        "old_work": false,
+        "working": true,
+        "defer_until_drained": true,
+        "actions": [
+          "request",
+          "alarm"
+        ]
+      },
+      "expected": [
+        [
+          [
+            301,
+            801
+          ],
+          null,
+          false,
+          "MQTT"
+        ],
+        [
+          [
+            301,
+            801
+          ],
+          "MQTT",
+          true,
+          "MQTT"
+        ]
+      ]
+    },
+    {
+      "name": "second_refused",
+      "kind": "forced_gate",
+      "purpose": "One open forced switch for T. Restore its evidence after a restart. Assess a second explicitly requested forced switch for the same queue.",
+      "input": {
+        "report": "switching.forced_t",
+        "after_restart": true,
+        "receipt": "switching.quarantined_report"
+      },
+      "expected": {
+        "evidence_pending": true,
+        "second_allowed": false,
+        "service_required": true
+      }
+    },
+    {
+      "name": "after_acceptance",
+      "kind": "forced_gate",
+      "purpose": "One open forced switch for T. Restore its evidence after a restart. Assess a second explicitly requested forced switch for the same queue.",
+      "input": {
+        "report": "switching.forced_t",
+        "after_restart": true,
+        "receipt": "switching.forced_t.receipt_hex"
+      },
+      "expected": {
+        "evidence_pending": false,
+        "second_allowed": true,
+        "service_required": false
+      }
+    },
+    {
+      "name": "wrong_report",
+      "kind": "forced_gate",
+      "purpose": "One open forced switch for T. Restore its evidence after a restart. Assess a second explicitly requested forced switch for the same queue.",
+      "input": {
+        "report": "switching.forced_t",
+        "after_restart": true,
+        "receipt": "switching.forced_e.receipt_hex"
+      },
+      "expected": {
+        "evidence_pending": true,
+        "second_allowed": false,
+        "service_required": false
+      }
+    },
+    {
+      "name": "pending_after_restart",
+      "kind": "forced_gate",
+      "purpose": "One open forced switch for T. Restore its evidence after a restart. Assess a second explicitly requested forced switch for the same queue.",
+      "input": {
+        "report": "switching.forced_t",
+        "after_restart": true,
+        "receipt": null
+      },
+      "expected": {
+        "evidence_pending": true,
+        "second_allowed": false,
+        "service_required": false
+      }
+    },
+    {
+      "name": "fair_rotation",
+      "kind": "rotation",
+      "purpose": "Both queues share one failed retry allowance. The ordinary receipt and restart preserve the wait. Recover three identities without an extra hour per success. This restart preserves both elapsed timing and the stuck marks.",
+      "input": {
+        "initial_turns": [
+          "delivery.t800",
+          "delivery.urgent",
+          "delivery.t801"
+        ],
+        "marked_s": -3600,
+        "steps": [
+          {
+            "at_s": 0,
+            "action": "start"
+          },
+          {
+            "at_s": 30,
+            "action": "timeout"
+          },
+          {
+            "at_s": 40,
+            "action": "ordinary_progress"
+          },
+          {
+            "at_s": 100,
+            "action": "restart"
+          },
+          {
+            "at_s": 3629,
+            "action": "probe"
+          },
+          {
+            "at_s": 3630,
+            "action": "start"
+          },
+          {
+            "at_s": 3631,
+            "action": "match"
+          },
+          {
+            "at_s": 3631,
+            "action": "start"
+          },
+          {
+            "at_s": 3632,
+            "action": "match"
+          },
+          {
+            "at_s": 3632,
+            "action": "start"
+          },
+          {
+            "at_s": 3633,
+            "action": "match"
+          }
+        ]
+      },
+      "expected": [
+        {
+          "turn": "delivery.t800",
+          "blocked_until_s": null,
+          "remaining": 3
+        },
+        {
+          "turn": "delivery.t800",
+          "blocked_until_s": 3630,
+          "remaining": 3
+        },
+        {
+          "turn": null,
+          "blocked_until_s": 3630,
+          "remaining": 3
+        },
+        {
+          "turn": null,
+          "blocked_until_s": 3630,
+          "remaining": 3
+        },
+        {
+          "turn": null,
+          "blocked_until_s": 3630,
+          "remaining": 3
+        },
+        {
+          "turn": "delivery.urgent",
+          "blocked_until_s": null,
+          "remaining": 3
+        },
+        {
+          "turn": "delivery.urgent",
+          "blocked_until_s": null,
+          "remaining": 2
+        },
+        {
+          "turn": "delivery.t801",
+          "blocked_until_s": null,
+          "remaining": 2
+        },
+        {
+          "turn": "delivery.t801",
+          "blocked_until_s": null,
+          "remaining": 1
+        },
+        {
+          "turn": "delivery.t800",
+          "blocked_until_s": null,
+          "remaining": 1
+        },
+        {
+          "turn": "delivery.t800",
+          "blocked_until_s": null,
+          "remaining": 0
+        }
+      ]
+    },
+    {
+      "name": "first_retry_and_interrupt",
+      "kind": "rotation",
+      "purpose": "No early first retry. A broken write during a retry counts once. An idle disconnect consumes no turn.",
+      "input": {
+        "initial_turns": [
+          "delivery.t800",
+          "delivery.urgent"
+        ],
+        "marked_s": 0,
+        "steps": [
+          {
+            "at_s": 3599,
+            "action": "probe"
+          },
+          {
+            "at_s": 3600,
+            "action": "idle_disconnect"
+          },
+          {
+            "at_s": 3601,
+            "action": "start"
+          },
+          {
+            "at_s": 3602,
+            "action": "interrupted_write"
+          },
+          {
+            "at_s": 7201,
+            "action": "probe"
+          },
+          {
+            "at_s": 7202,
+            "action": "start"
+          },
+          {
+            "at_s": 7232,
+            "action": "timeout"
+          }
+        ]
+      },
+      "expected": [
+        {
+          "turn": null,
+          "blocked_until_s": null,
+          "remaining": 2
+        },
+        {
+          "turn": null,
+          "blocked_until_s": null,
+          "remaining": 2
+        },
+        {
+          "turn": "delivery.t800",
+          "blocked_until_s": null,
+          "remaining": 2
+        },
+        {
+          "turn": "delivery.t800",
+          "blocked_until_s": 7202,
+          "remaining": 2
+        },
+        {
+          "turn": null,
+          "blocked_until_s": 7202,
+          "remaining": 2
+        },
+        {
+          "turn": "delivery.urgent",
+          "blocked_until_s": null,
+          "remaining": 2
+        },
+        {
+          "turn": "delivery.urgent",
+          "blocked_until_s": 10832,
+          "remaining": 2
+        }
+      ]
+    },
+    {
+      "name": "unknown_elapsed",
+      "kind": "rotation",
+      "purpose": "On recovery the device cannot prove elapsed time for an active wait. Keep the saved successor and wait a full hour.",
+      "input": {
+        "initial_turns": [
+          "delivery.t800",
+          "delivery.t801"
+        ],
+        "marked_s": -3600,
+        "steps": [
+          {
+            "at_s": 0,
+            "action": "start"
+          },
+          {
+            "at_s": 30,
+            "action": "timeout"
+          },
+          {
+            "at_s": 90,
+            "action": "restart_uncertain"
+          },
+          {
+            "at_s": 3689,
+            "action": "probe"
+          },
+          {
+            "at_s": 3690,
+            "action": "start"
+          },
+          {
+            "at_s": 3691,
+            "action": "match"
+          }
+        ]
+      },
+      "expected": [
+        {
+          "turn": "delivery.t800",
+          "blocked_until_s": null,
+          "remaining": 2
+        },
+        {
+          "turn": "delivery.t800",
+          "blocked_until_s": 3630,
+          "remaining": 2
+        },
+        {
+          "turn": null,
+          "blocked_until_s": 3690,
+          "remaining": 2
+        },
+        {
+          "turn": null,
+          "blocked_until_s": 3690,
+          "remaining": 2
+        },
+        {
+          "turn": "delivery.t801",
+          "blocked_until_s": null,
+          "remaining": 2
+        },
+        {
+          "turn": "delivery.t801",
+          "blocked_until_s": null,
+          "remaining": 1
+        }
+      ]
+    },
+    {
+      "name": "quarantine_progress",
+      "kind": "rotation",
+      "purpose": "A matching terminal quarantine settles the marked record. Another eligible retry can start immediately.",
+      "input": {
+        "initial_turns": [
+          "delivery.identity_only",
+          "delivery.urgent"
+        ],
+        "marked_s": -3600,
+        "steps": [
+          {
+            "at_s": 0,
+            "action": "start"
+          },
+          {
+            "at_s": 1,
+            "action": "match"
+          },
+          {
+            "at_s": 1,
+            "action": "start"
+          },
+          {
+            "at_s": 2,
+            "action": "match"
+          }
+        ]
+      },
+      "expected": [
+        {
+          "turn": "delivery.identity_only",
+          "blocked_until_s": null,
+          "remaining": 2
+        },
+        {
+          "turn": "delivery.identity_only",
+          "blocked_until_s": null,
+          "remaining": 1
+        },
+        {
+          "turn": "delivery.urgent",
+          "blocked_until_s": null,
+          "remaining": 1
+        },
+        {
+          "turn": "delivery.urgent",
+          "blocked_until_s": null,
+          "remaining": 0
+        }
+      ]
+    },
+    {
+      "name": "hundred_stuck",
+      "kind": "load",
+      "purpose": "All retries time out. Check progress on ordinary traffic while 120 records wait across both queues. The fault lasts one hour.",
+      "input": {
+        "eligible_per_queue": [
+          60,
+          60
+        ],
+        "duration_s": 3600,
+        "send_s": 0,
+        "ordinary_ready_s": 45
+      },
+      "expected": {
+        "failed_attempts": 1,
+        "ordinary_eligible": true,
+        "next_stuck_s": 3630,
+        "remaining": 120
+      }
+    },
+    {
+      "name": "one_match",
+      "kind": "backoff",
+      "purpose": "A receipt for the first item resets backoff. The second keeps its original deadline.",
+      "input": {
+        "submitted": "delivery.batch",
+        "reply": "delivery.t800.receipt_hex",
+        "current_socket": true,
+        "failures": 5,
+        "complete_send_s": 10,
+        "arrival_s": 19,
+        "stuck_block_until_s": 1000
+      },
+      "expected": {
+        "failures": 0,
+        "remaining": 1,
+        "receipt_deadline_s": 40,
+        "stuck_block_until_s": 1000
+      }
+    },
+    {
+      "name": "quarantined_match",
+      "kind": "backoff",
+      "purpose": "A matching quarantine provides progress.",
+      "input": {
+        "submitted": "delivery.identity_only",
+        "reply": "delivery.identity_only.receipt_hex",
+        "current_socket": true,
+        "failures": 5,
+        "complete_send_s": 10,
+        "arrival_s": 19,
+        "stuck_block_until_s": 1000
+      },
+      "expected": {
+        "failures": 0,
+        "remaining": 0,
+        "receipt_deadline_s": null,
+        "stuck_block_until_s": 1000
+      }
+    },
+    {
+      "name": "changed_digest",
+      "kind": "backoff",
+      "purpose": "Correct identity with a different digest provides no progress.",
+      "input": {
+        "submitted": "delivery.t800",
+        "reply": "delivery.changed_same_id.receipt_hex",
+        "current_socket": true,
+        "failures": 5,
+        "complete_send_s": 10,
+        "arrival_s": 19,
+        "stuck_block_until_s": 1000
+      },
+      "expected": {
+        "failures": 5,
+        "remaining": 1,
+        "receipt_deadline_s": 40,
+        "stuck_block_until_s": 1000
+      }
+    },
+    {
+      "name": "retired_reply",
+      "kind": "backoff",
+      "purpose": "A retired connection cannot reset backoff.",
+      "input": {
+        "submitted": "delivery.t800",
+        "reply": "delivery.t800.receipt_hex",
+        "current_socket": false,
+        "failures": 5,
+        "complete_send_s": 10,
+        "arrival_s": 19,
+        "stuck_block_until_s": 1000
+      },
+      "expected": {
+        "failures": 5,
+        "remaining": 1,
+        "receipt_deadline_s": 40,
+        "stuck_block_until_s": 1000
+      }
+    },
+    {
+      "name": "control_only",
+      "kind": "backoff",
+      "purpose": "A valid control is independent of data progress.",
+      "input": {
+        "submitted": "delivery.t800",
+        "reply": "reset.event_reset_ack",
+        "current_socket": true,
+        "failures": 5,
+        "complete_send_s": 10,
+        "arrival_s": 19,
+        "stuck_block_until_s": 1000
+      },
+      "expected": {
+        "failures": 5,
+        "remaining": 1,
+        "receipt_deadline_s": 40,
+        "stuck_block_until_s": 1000
+      }
+    },
+    {
+      "name": "intact_upgrade",
+      "kind": "upgrade",
+      "purpose": "Resolve the telemetry declaration before allocating a position or publishing the queue descriptor.",
+      "input": {
+        "condition": "intact_no_pending_reset",
+        "next": 200003,
+        "boot": 52
+      },
+      "expected": {
+        "action": "continue",
+        "request": null,
+        "next": 200003
+      }
+    },
+    {
+      "name": "empty_but_numbered",
+      "kind": "upgrade",
+      "purpose": "Resolve the telemetry declaration before allocating a position or publishing the queue descriptor.",
+      "input": {
+        "condition": "acknowledged_empty",
+        "next": 200003,
+        "boot": 52
+      },
+      "expected": {
+        "action": "continue",
+        "request": null,
+        "next": 200003
+      }
+    },
+    {
+      "name": "prior_mqtt_reset",
+      "kind": "upgrade",
+      "purpose": "Resolve the telemetry declaration before allocating a position or publishing the queue descriptor.",
+      "input": {
+        "condition": "known_mqtt_boundary_pending",
+        "next": 200003,
+        "boot": 52
+      },
+      "expected": {
+        "action": "declare_original",
+        "request": "reset.replace",
+        "next": 200003
+      }
+    },
+    {
+      "name": "missing_boundary",
+      "kind": "upgrade",
+      "purpose": "Resolve the telemetry declaration before allocating a position or publishing the queue descriptor.",
+      "input": {
+        "condition": "unknown_required_boundary",
+        "next": 200003,
+        "boot": 52
+      },
+      "expected": {
+        "action": "reconcile",
+        "request": null,
+        "next": 200003
+      }
+    },
+    {
+      "name": "blank_used_ring",
+      "kind": "upgrade",
+      "purpose": "Resolve the telemetry declaration before allocating a position or publishing the queue descriptor.",
+      "input": {
+        "condition": "previously_used_blank_indeterminate_cause",
+        "next": null,
+        "boot": 42
+      },
+      "expected": {
+        "action": "new_period",
+        "request": "reset.changed_reason",
+        "next": 0
+      }
+    },
+    {
+      "name": "initial_use",
+      "kind": "upgrade",
+      "purpose": "Resolve the telemetry declaration before allocating a position or publishing the queue descriptor.",
+      "input": {
+        "condition": "genuinely_new",
+        "next": null,
+        "boot": 10
+      },
+      "expected": {
+        "action": "new_period",
+        "request": "reset.first",
+        "next": 0
+      }
+    },
+    {
+      "name": "read_failure",
+      "kind": "upgrade",
+      "purpose": "Resolve the telemetry declaration before allocating a position or publishing the queue descriptor.",
+      "input": {
+        "condition": "read_error_alone",
+        "next": null,
+        "boot": 52
+      },
+      "expected": {
+        "action": "reconcile",
+        "request": null,
+        "next": null
+      }
+    },
+    {
+      "name": "join_mid_period",
+      "kind": "gaps",
+      "purpose": "Use the same telemetry snapshots in different receiver histories. The duplicate revision is ineligible. A late record resolves a provisional gap.",
+      "input": {
+        "history": "commissioned_late",
+        "explicit_commissioning": true,
+        "queue": 1,
+        "period_boot": 42,
+        "existing_terminal_inclusive": [],
+        "observations": [
+          "continuity.entry",
+          "continuity.past_once",
+          "continuity.past_once",
+          "continuity.past_twice"
+        ],
+        "after_first_status": "continuity.received",
+        "late_terminal": 200002
+      },
+      "expected": {
+        "baseline": 200001,
+        "unknown_prefix": [
+          0,
+          200000
+        ],
+        "suspended": false,
+        "candidates_by_step": [
+          [],
+          [],
+          [],
+          [
+            200002
+          ]
+        ],
+        "after_late": []
+      }
+    },
+    {
+      "name": "original_queue",
+      "kind": "gaps",
+      "purpose": "Use the same telemetry snapshots in different receiver histories. The duplicate revision is ineligible. A late record resolves a provisional gap.",
+      "input": {
+        "history": "original_no_reset",
+        "explicit_commissioning": false,
+        "queue": 1,
+        "period_boot": 0,
+        "existing_terminal_inclusive": [],
+        "observations": [
+          "continuity.entry",
+          "continuity.past_once",
+          "continuity.past_once",
+          "continuity.past_twice"
+        ],
+        "after_first_status": "continuity.received",
+        "late_terminal": 200002
+      },
+      "expected": {
+        "baseline": 200001,
+        "unknown_prefix": [
+          0,
+          200000
+        ],
+        "suspended": false,
+        "candidates_by_step": [
+          [],
+          [],
+          [],
+          [
+            200002
+          ]
+        ],
+        "after_late": []
+      }
+    },
+    {
+      "name": "known_start",
+      "kind": "gaps",
+      "purpose": "Use the same telemetry snapshots in different receiver histories. The duplicate revision is ineligible. A late record resolves a provisional gap.",
+      "input": {
+        "history": "observed_from_reset",
+        "explicit_commissioning": false,
+        "queue": 1,
+        "period_boot": 42,
+        "existing_terminal_inclusive": [
+          [
+            0,
+            200000
+          ]
+        ],
+        "observations": [
+          "continuity.entry",
+          "continuity.past_once",
+          "continuity.past_once",
+          "continuity.past_twice"
+        ],
+        "after_first_status": "continuity.received",
+        "late_terminal": 200002
+      },
+      "expected": {
+        "baseline": 0,
+        "unknown_prefix": null,
+        "suspended": false,
+        "candidates_by_step": [
+          [],
+          [],
+          [],
+          [
+            200002
+          ]
+        ],
+        "after_late": []
+      }
+    },
+    {
+      "name": "lost_history",
+      "kind": "gaps",
+      "purpose": "Use the same telemetry snapshots in different receiver histories. The duplicate revision is ineligible. A late record resolves a provisional gap.",
+      "input": {
+        "history": "unexpected_history_loss",
+        "explicit_commissioning": false,
+        "queue": 1,
+        "period_boot": 42,
+        "existing_terminal_inclusive": [],
+        "observations": [
+          "continuity.entry",
+          "continuity.past_once",
+          "continuity.past_once",
+          "continuity.past_twice"
+        ],
+        "after_first_status": "continuity.received",
+        "late_terminal": 200002
+      },
+      "expected": {
+        "baseline": null,
+        "unknown_prefix": null,
+        "suspended": true,
+        "candidates_by_step": [
+          [],
+          [],
+          [],
+          []
+        ],
+        "after_late": []
+      }
+    },
+    {
+      "name": "unapproved_late_start",
+      "kind": "gaps",
+      "purpose": "Use the same telemetry snapshots in different receiver histories. The duplicate revision is ineligible. A late record resolves a provisional gap.",
+      "input": {
+        "history": "commissioned_late",
+        "explicit_commissioning": false,
+        "queue": 1,
+        "period_boot": 42,
+        "existing_terminal_inclusive": [],
+        "observations": [
+          "continuity.entry",
+          "continuity.past_once",
+          "continuity.past_once",
+          "continuity.past_twice"
+        ],
+        "after_first_status": "continuity.received",
+        "late_terminal": 200002
+      },
+      "expected": {
+        "baseline": null,
+        "unknown_prefix": null,
+        "suspended": true,
+        "candidates_by_step": [
+          [],
+          [],
+          [],
+          []
+        ],
+        "after_late": []
+      }
+    },
+    {
+      "name": "ambiguous_period",
+      "kind": "gaps",
+      "purpose": "Use the same telemetry snapshots in different receiver histories. The duplicate revision is ineligible. A late record resolves a provisional gap.",
+      "input": {
+        "history": "uncertain",
+        "explicit_commissioning": false,
+        "queue": 1,
+        "period_boot": 42,
+        "existing_terminal_inclusive": [],
+        "observations": [
+          "continuity.entry",
+          "continuity.past_once",
+          "continuity.past_once",
+          "continuity.past_twice"
+        ],
+        "after_first_status": "continuity.received",
+        "late_terminal": 200002
+      },
+      "expected": {
+        "baseline": null,
+        "unknown_prefix": null,
+        "suspended": true,
+        "candidates_by_step": [
+          [],
+          [],
+          [],
+          []
+        ],
+        "after_late": []
+      }
+    },
+    {
+      "name": "superseded_recovery",
+      "kind": "service",
+      "purpose": "Hold an undeliverable telemetry record from boot 42. Check the operator decision, evidence and durable release condition.",
+      "input": {
+        "request": "reset.replace",
+        "negative": "reset.old_ack",
+        "active_exact_refusal": true,
+        "reconciliation_exhausted": true,
+        "local_operator": true,
+        "trusted_identity": true,
+        "local_high": 43,
+        "fleetiq_high": 60,
+        "proposed_boot": 61,
+        "held": "reset.queued_during_hold",
+        "sequence": "confirm"
+      },
+      "expected": {
+        "state": "replaced",
+        "declaration": "continuity.service",
+        "held_period_retired": true,
+        "preserve_evidence": true,
+        "send_retired": false,
+        "loss_report_incomplete": true,
+        "held_status": "continuity.held_status",
+        "other_queue_reset": false,
+        "send_new": "continuity.resumed"
+      }
+    },
+    {
+      "name": "conflict_recovery",
+      "kind": "service",
+      "purpose": "Hold an undeliverable telemetry record from boot 42. Check the operator decision, evidence and durable release condition.",
+      "input": {
+        "request": "reset.changed_reason",
+        "negative": "reset.changed_reason_ack",
+        "active_exact_refusal": true,
+        "reconciliation_exhausted": true,
+        "local_operator": true,
+        "trusted_identity": true,
+        "local_high": 43,
+        "fleetiq_high": 60,
+        "proposed_boot": 61,
+        "held": "reset.queued_during_hold",
+        "sequence": "restart_then_confirm"
+      },
+      "expected": {
+        "state": "replaced",
+        "declaration": "continuity.service",
+        "held_period_retired": true,
+        "preserve_evidence": true,
+        "send_retired": false,
+        "loss_report_incomplete": true,
+        "held_status": "continuity.held_status",
+        "other_queue_reset": false,
+        "send_new": "continuity.resumed"
+      }
+    },
+    {
+      "name": "local_increment_too_low",
+      "kind": "service",
+      "purpose": "Hold an undeliverable telemetry record from boot 42. Check the operator decision, evidence and durable release condition.",
+      "input": {
+        "request": "reset.replace",
+        "negative": "reset.old_ack",
+        "active_exact_refusal": true,
+        "reconciliation_exhausted": true,
+        "local_operator": true,
+        "trusted_identity": true,
+        "local_high": 43,
+        "fleetiq_high": 60,
+        "proposed_boot": 44,
+        "held": "reset.queued_during_hold",
+        "sequence": "none"
+      },
+      "expected": {
+        "state": "hold",
+        "declaration": null,
+        "held_period_retired": false,
+        "preserve_evidence": true,
+        "send_retired": false,
+        "loss_report_incomplete": false,
+        "held_status": null,
+        "other_queue_reset": false,
+        "send_new": null
+      }
+    },
+    {
+      "name": "equal_to_server",
+      "kind": "service",
+      "purpose": "Hold an undeliverable telemetry record from boot 42. Check the operator decision, evidence and durable release condition.",
+      "input": {
+        "request": "reset.replace",
+        "negative": "reset.old_ack",
+        "active_exact_refusal": true,
+        "reconciliation_exhausted": true,
+        "local_operator": true,
+        "trusted_identity": true,
+        "local_high": 43,
+        "fleetiq_high": 60,
+        "proposed_boot": 60,
+        "held": "reset.queued_during_hold",
+        "sequence": "none"
+      },
+      "expected": {
+        "state": "hold",
+        "declaration": null,
+        "held_period_retired": false,
+        "preserve_evidence": true,
+        "send_retired": false,
+        "loss_report_incomplete": false,
+        "held_status": null,
+        "other_queue_reset": false,
+        "send_new": null
+      }
+    },
+    {
+      "name": "equal_to_device",
+      "kind": "service",
+      "purpose": "Hold an undeliverable telemetry record from boot 42. Check the operator decision, evidence and durable release condition.",
+      "input": {
+        "request": "reset.replace",
+        "negative": "reset.old_ack",
+        "active_exact_refusal": true,
+        "reconciliation_exhausted": true,
+        "local_operator": true,
+        "trusted_identity": true,
+        "local_high": 61,
+        "fleetiq_high": 60,
+        "proposed_boot": 61,
+        "held": "reset.queued_during_hold",
+        "sequence": "none"
+      },
+      "expected": {
+        "state": "hold",
+        "declaration": null,
+        "held_period_retired": false,
+        "preserve_evidence": true,
+        "send_retired": false,
+        "loss_report_incomplete": false,
+        "held_status": null,
+        "other_queue_reset": false,
+        "send_new": null
+      }
+    },
+    {
+      "name": "operator_absent",
+      "kind": "service",
+      "purpose": "Hold an undeliverable telemetry record from boot 42. Check the operator decision, evidence and durable release condition.",
+      "input": {
+        "request": "reset.replace",
+        "negative": "reset.old_ack",
+        "active_exact_refusal": true,
+        "reconciliation_exhausted": true,
+        "local_operator": false,
+        "trusted_identity": true,
+        "local_high": 43,
+        "fleetiq_high": 60,
+        "proposed_boot": 61,
+        "held": "reset.queued_during_hold",
+        "sequence": "none"
+      },
+      "expected": {
+        "state": "hold",
+        "declaration": null,
+        "held_period_retired": false,
+        "preserve_evidence": true,
+        "send_retired": false,
+        "loss_report_incomplete": false,
+        "held_status": null,
+        "other_queue_reset": false,
+        "send_new": null
+      }
+    },
+    {
+      "name": "unverified_floor",
+      "kind": "service",
+      "purpose": "Hold an undeliverable telemetry record from boot 42. Check the operator decision, evidence and durable release condition.",
+      "input": {
+        "request": "reset.replace",
+        "negative": "reset.old_ack",
+        "active_exact_refusal": true,
+        "reconciliation_exhausted": true,
+        "local_operator": true,
+        "trusted_identity": true,
+        "local_high": 43,
+        "fleetiq_high": null,
+        "proposed_boot": 61,
+        "held": "reset.queued_during_hold",
+        "sequence": "none"
+      },
+      "expected": {
+        "state": "hold",
+        "declaration": null,
+        "held_period_retired": false,
+        "preserve_evidence": true,
+        "send_retired": false,
+        "loss_report_incomplete": false,
+        "held_status": null,
+        "other_queue_reset": false,
+        "send_new": null
+      }
+    },
+    {
+      "name": "no_safe_boot",
+      "kind": "service",
+      "purpose": "Hold an undeliverable telemetry record from boot 42. Check the operator decision, evidence and durable release condition.",
+      "input": {
+        "request": "reset.replace",
+        "negative": "reset.old_ack",
+        "active_exact_refusal": true,
+        "reconciliation_exhausted": true,
+        "local_operator": true,
+        "trusted_identity": true,
+        "local_high": 43,
+        "fleetiq_high": 4294967295,
+        "proposed_boot": 4294967296,
+        "held": "reset.queued_during_hold",
+        "sequence": "none"
+      },
+      "expected": {
+        "state": "hold",
+        "declaration": null,
+        "held_period_retired": false,
+        "preserve_evidence": true,
+        "send_retired": false,
+        "loss_report_incomplete": false,
+        "held_status": null,
+        "other_queue_reset": false,
+        "send_new": null
+      }
+    },
+    {
+      "name": "identity_uncertain",
+      "kind": "service",
+      "purpose": "Hold an undeliverable telemetry record from boot 42. Check the operator decision, evidence and durable release condition.",
+      "input": {
+        "request": "reset.replace",
+        "negative": "reset.old_ack",
+        "active_exact_refusal": true,
+        "reconciliation_exhausted": true,
+        "local_operator": true,
+        "trusted_identity": false,
+        "local_high": 43,
+        "fleetiq_high": 60,
+        "proposed_boot": 61,
+        "held": "reset.queued_during_hold",
+        "sequence": "none"
+      },
+      "expected": {
+        "state": "hold",
+        "declaration": null,
+        "held_period_retired": false,
+        "preserve_evidence": true,
+        "send_retired": false,
+        "loss_report_incomplete": false,
+        "held_status": null,
+        "other_queue_reset": false,
+        "send_new": null
+      }
+    },
+    {
+      "name": "still_reconciling",
+      "kind": "service",
+      "purpose": "Hold an undeliverable telemetry record from boot 42. Check the operator decision, evidence and durable release condition.",
+      "input": {
+        "request": "reset.replace",
+        "negative": "reset.old_ack",
+        "active_exact_refusal": true,
+        "reconciliation_exhausted": false,
+        "local_operator": true,
+        "trusted_identity": true,
+        "local_high": 43,
+        "fleetiq_high": 60,
+        "proposed_boot": 61,
+        "held": "reset.queued_during_hold",
+        "sequence": "none"
+      },
+      "expected": {
+        "state": "hold",
+        "declaration": null,
+        "held_period_retired": false,
+        "preserve_evidence": true,
+        "send_retired": false,
+        "loss_report_incomplete": false,
+        "held_status": null,
+        "other_queue_reset": false,
+        "send_new": null
+      }
+    },
+    {
+      "name": "retired_refusal",
+      "kind": "service",
+      "purpose": "Hold an undeliverable telemetry record from boot 42. Check the operator decision, evidence and durable release condition.",
+      "input": {
+        "request": "reset.replace",
+        "negative": "reset.old_ack",
+        "active_exact_refusal": false,
+        "reconciliation_exhausted": true,
+        "local_operator": true,
+        "trusted_identity": true,
+        "local_high": 43,
+        "fleetiq_high": 60,
+        "proposed_boot": 61,
+        "held": "reset.queued_during_hold",
+        "sequence": "none"
+      },
+      "expected": {
+        "state": "ignore",
+        "declaration": null,
+        "held_period_retired": false,
+        "preserve_evidence": true,
+        "send_retired": false,
+        "loss_report_incomplete": false,
+        "held_status": null,
+        "other_queue_reset": false,
+        "send_new": null
+      }
+    },
+    {
+      "name": "old_ack_after_service",
+      "kind": "service",
+      "purpose": "Hold an undeliverable telemetry record from boot 42. Check the operator decision, evidence and durable release condition.",
+      "input": {
+        "request": "reset.replace",
+        "negative": "reset.old_ack",
+        "active_exact_refusal": true,
+        "reconciliation_exhausted": true,
+        "local_operator": true,
+        "trusted_identity": true,
+        "local_high": 43,
+        "fleetiq_high": 60,
+        "proposed_boot": 61,
+        "held": "reset.queued_during_hold",
+        "sequence": "late_confirmation"
+      },
+      "expected": {
+        "state": "await_confirmation",
+        "declaration": "continuity.service",
+        "held_period_retired": true,
+        "preserve_evidence": true,
+        "send_retired": false,
+        "loss_report_incomplete": true,
+        "held_status": "continuity.held_status",
+        "other_queue_reset": false,
+        "send_new": null
+      }
+    },
+    {
+      "name": "repeat_refusal",
+      "kind": "service",
+      "purpose": "Hold an undeliverable telemetry record from boot 42. Check the operator decision, evidence and durable release condition.",
+      "input": {
+        "request": "reset.replace",
+        "negative": "reset.old_ack",
+        "active_exact_refusal": true,
+        "reconciliation_exhausted": true,
+        "local_operator": true,
+        "trusted_identity": true,
+        "local_high": 43,
+        "fleetiq_high": 60,
+        "proposed_boot": 61,
+        "held": "reset.queued_during_hold",
+        "sequence": "conflict_again"
+      },
+      "expected": {
+        "state": "held_again",
+        "declaration": "continuity.service",
+        "held_period_retired": true,
+        "preserve_evidence": true,
+        "send_retired": false,
+        "loss_report_incomplete": true,
+        "held_status": "continuity.held_status",
+        "other_queue_reset": false,
+        "send_new": null
+      }
+    },
+    {
+      "name": "lost_marks",
+      "kind": "restart_proof",
+      "purpose": "A stuck retry failed at second 30. Only the next turn survives as rotation state. Replay from the saved release position. Rebuild proof from zero using the five trials of delivery.five_qualifying_failures, then apply both waits.",
+      "input": {
+        "failed_s": 30,
+        "recovery_s": 100,
+        "elapsed_known": false,
+        "marks_survive": false,
+        "saved_next_turn": "delivery.t800",
+        "pending_from_release": "delivery.t800",
+        "proof_case": "delivery.five_qualifying_failures",
+        "proof_receipts_s": [
+          160,
+          220,
+          280,
+          340,
+          400
+        ],
+        "probe_s": [
+          3699,
+          3700,
+          3999,
+          4000
+        ]
+      },
+      "expected": {
+        "replay": "delivery.t800",
+        "initial_stuck_count": 0,
+        "qualifying_after_each": [
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        "shared_deadline_s": 3700,
+        "marked_s": 400,
+        "record_deadline_s": 4000,
+        "earliest_retry_s": 4000,
+        "stuck_retry_eligible": [
+          false,
+          false,
+          false,
+          true
+        ],
+        "turn": "delivery.t800"
+      }
+    },
+    {
+      "name": "route_outage_threshold",
+      "kind": "outage",
+      "purpose": "A switch is pending with old work outstanding. Each run begins on an accepted connection. An accepted reconnection breaks continuity of the outage. An explicit boundary decision does not authorize discard.",
+      "input": {
+        "default_s": 900,
+        "runs": [
+          {
+            "route": "TCP",
+            "steps": [
+              [
+                10,
+                "lost"
+              ],
+              [
+                909,
+                "check"
+              ],
+              [
+                909,
+                "welcome_accepted"
+              ],
+              [
+                920,
+                "lost"
+              ],
+              [
+                1819,
+                "check"
+              ],
+              [
+                1820,
+                "check"
+              ]
+            ]
+          },
+          {
+            "route": "MQTT",
+            "steps": [
+              [
+                0,
+                "lost"
+              ],
+              [
+                898,
+                "broker_accepted"
+              ],
+              [
+                1000,
+                "lost"
+              ],
+              [
+                1899,
+                "check"
+              ],
+              [
+                1900,
+                "check"
+              ]
+            ]
+          },
+          {
+            "route": "TCP",
+            "steps": [
+              [
+                0,
+                "lost"
+              ],
+              [
+                40,
+                "operator_fix"
+              ],
+              [
+                60,
+                "welcome_accepted"
+              ]
+            ]
+          }
+        ]
+      },
+      "expected": [
+        {
+          "fixed_at_s": 1820,
+          "fixed_after_step": [
+            false,
+            false,
+            false,
+            false,
+            false,
+            true
+          ],
+          "discard": false
+        },
+        {
+          "fixed_at_s": 1900,
+          "fixed_after_step": [
+            false,
+            false,
+            false,
+            false,
+            true
+          ],
+          "discard": false
+        },
+        {
+          "fixed_at_s": 40,
+          "fixed_after_step": [
+            false,
+            true,
+            true
+          ],
+          "discard": false
+        }
+      ]
+    },
+    {
+      "name": "lost_boot_history",
+      "kind": "identity_recovery",
+      "purpose": "Compare a planned erase with verified external evidence against a total loss. For this test all other identity and command-counter requirements are met. Replacement IDs and certificates are synthetic labels.",
+      "input": {
+        "old_id": "A",
+        "production": true,
+        "runs": [
+          {
+            "planned": true,
+            "local_before_erase": [
+              52,
+              57,
+              51
+            ],
+            "verified_fleet_limit": 60,
+            "proposed_boot": 61,
+            "new_id": null,
+            "new_certificate": false
+          },
+          {
+            "planned": false,
+            "local_before_erase": null,
+            "verified_fleet_limit": 60,
+            "proposed_boot": 1060,
+            "new_id": null,
+            "new_certificate": false
+          },
+          {
+            "planned": false,
+            "local_before_erase": null,
+            "verified_fleet_limit": 60,
+            "proposed_boot": null,
+            "new_id": "B",
+            "new_certificate": false
+          },
+          {
+            "planned": false,
+            "local_before_erase": null,
+            "verified_fleet_limit": 60,
+            "proposed_boot": null,
+            "new_id": "B",
+            "new_certificate": true
+          }
+        ]
+      },
+      "expected": [
+        {
+          "saved_before_erase": 57,
+          "state": "verified_existing_id",
+          "active_id": "A",
+          "old_id_retired": false,
+          "old_history_id": "A"
+        },
+        {
+          "saved_before_erase": null,
+          "state": "hold",
+          "active_id": null,
+          "old_id_retired": false,
+          "old_history_id": "A"
+        },
+        {
+          "saved_before_erase": null,
+          "state": "hold",
+          "active_id": null,
+          "old_id_retired": false,
+          "old_history_id": "A"
+        },
+        {
+          "saved_before_erase": null,
+          "state": "reprovisioned",
+          "active_id": "B",
+          "old_id_retired": true,
+          "old_history_id": "A"
+        }
+      ]
+    },
+    {
+      "name": "single_queue_retirement",
+      "kind": "retirement",
+      "purpose": "Use one telemetry queue after an operator-authorized refusal retirement. Compare failed evidence verification and a restart after erasure. No USB copy is required. The same saved decision survives the restart.",
+      "input": {
+        "service_case": "superseded_recovery",
+        "runs": [
+          [
+            "offer_usb",
+            "persist",
+            "verification_failed",
+            "try_erase"
+          ],
+          [
+            "offer_usb",
+            "persist",
+            "verify",
+            "try_erase",
+            "restart",
+            "resume",
+            "send_declaration",
+            "continuity.service_ack",
+            "commit"
+          ]
+        ]
+      },
+      "expected": [
+        {
+          "erase_count": 0,
+          "decisions_saved": 1,
+          "send_allowed_after_step": [
+            false,
+            false,
+            false,
+            false
+          ]
+        },
+        {
+          "erase_count": 1,
+          "decisions_saved": 1,
+          "send_allowed_after_step": [
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            true
+          ]
+        }
+      ]
+    },
+    {
+      "name": "operator_boot_lookup",
+      "kind": "lookup",
+      "purpose": "One device. Each verified observation is a transport, queue, evidence kind and boot. Include verified reset boundaries. Surface gaps in coverage independently of any known maximum. This test exercises a platform lookup outside the wire protocol.",
+      "input": {
+        "runs": [
+          {
+            "verified": [
+              [
+                "MQTT",
+                "E",
+                "record",
+                47
+              ],
+              [
+                "MQTT",
+                "T",
+                "record",
+                58
+              ],
+              [
+                "TCP",
+                "T",
+                "record",
+                52
+              ],
+              [
+                "TCP",
+                "E",
+                "reset",
+                61
+              ]
+            ],
+            "history_complete": true
+          },
+          {
+            "verified": [
+              [
+                "TCP",
+                "E",
+                "record",
+                62
+              ],
+              [
+                "TCP",
+                "T",
+                "reset",
+                60
+              ],
+              [
+                "MQTT",
+                "E",
+                "record",
+                59
+              ],
+              [
+                "MQTT",
+                "T",
+                "reset",
+                65
+              ]
+            ],
+            "history_complete": true
+          },
+          {
+            "verified": [
+              [
+                "MQTT",
+                "E",
+                "record",
+                66
+              ],
+              [
+                "TCP",
+                "T",
+                "record",
+                60
+              ]
+            ],
+            "history_complete": false
+          },
+          {
+            "verified": [],
+            "history_complete": false
+          }
+        ]
+      },
+      "expected": [
+        {
+          "highest_verified_boot": 61,
+          "incomplete": false
+        },
+        {
+          "highest_verified_boot": 65,
+          "incomplete": false
+        },
+        {
+          "highest_verified_boot": 66,
+          "incomplete": true
+        },
+        {
+          "highest_verified_boot": null,
+          "incomplete": true
+        }
+      ]
+    }
+  ]
+}

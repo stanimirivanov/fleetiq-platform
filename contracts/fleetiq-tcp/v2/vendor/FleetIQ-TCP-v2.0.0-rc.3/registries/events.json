@@ -1,0 +1,490 @@
+{
+  "protocol": "FleetIQ TCP",
+  "version": "2.0.0-rc.3",
+  "packet": "0x11",
+  "tag": "0x04",
+  "events": [
+    {
+      "code": "0x0101",
+      "name": "CLOCK_ANCHOR",
+      "bytes": 10,
+      "fields": [
+        {
+          "offset": 0,
+          "name": "event_code",
+          "type": "u16"
+        },
+        {
+          "offset": 2,
+          "name": "uptime_ms",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "code": "0x0102",
+      "name": "QUEUE_DROPPED",
+      "bytes": 16,
+      "fields": [
+        {
+          "offset": 0,
+          "name": "event_code",
+          "type": "u16"
+        },
+        {
+          "offset": 2,
+          "name": "queue",
+          "type": "u8"
+        },
+        {
+          "offset": 3,
+          "name": "reason",
+          "type": "u8"
+        },
+        {
+          "offset": 4,
+          "name": "first",
+          "type": "u32"
+        },
+        {
+          "offset": 8,
+          "name": "last",
+          "type": "u32"
+        },
+        {
+          "offset": 12,
+          "name": "count",
+          "type": "u32"
+        }
+      ],
+      "reasons": [
+        "OTHER",
+        "OVERWRITE",
+        "WRITE_FAILED",
+        "UNREADABLE",
+        "EXPLICIT_DISCARD",
+        "MULTIPLE"
+      ],
+      "count_semantics": {
+        "zero": "Unknown exact count, at least one local loss",
+        "positive": "Exact local discard count, including any copies already held by FleetIQ",
+        "forced_switch": {
+          "reason": 4,
+          "exact": true,
+          "max_unresolved_per_queue": 1,
+          "clear_on": "matching ACCEPTED only"
+        },
+        "overwrite_unknown": {
+          "reason": 1,
+          "count": 0
+        }
+      }
+    },
+    {
+      "code": "0x0103",
+      "name": "CAN_DATA_LOSS",
+      "bytes": 12,
+      "fields": [
+        {
+          "offset": 0,
+          "name": "event_code",
+          "type": "u16"
+        },
+        {
+          "offset": 2,
+          "name": "bus",
+          "type": "u8"
+        },
+        {
+          "offset": 3,
+          "name": "category",
+          "type": "u8"
+        },
+        {
+          "offset": 4,
+          "name": "count",
+          "type": "u32"
+        },
+        {
+          "offset": 8,
+          "name": "duration_ms",
+          "type": "u32"
+        }
+      ],
+      "categories": {
+        "1": "RECEIVE_OVERRUN_FRAMES",
+        "2": "BUFFER_OVERFLOW_SAMPLES"
+      }
+    },
+    {
+      "code": "0x0104",
+      "name": "RECORD_ERROR",
+      "bytes": 12,
+      "fields": [
+        {
+          "offset": 0,
+          "name": "event_code",
+          "type": "u16"
+        },
+        {
+          "offset": 2,
+          "name": "queue",
+          "type": "u8"
+        },
+        {
+          "offset": 3,
+          "name": "reason",
+          "type": "u8"
+        },
+        {
+          "offset": 4,
+          "name": "boot",
+          "type": "u32"
+        },
+        {
+          "offset": 8,
+          "name": "sequence",
+          "type": "u32"
+        }
+      ],
+      "reasons": [
+        "OTHER",
+        "CORRUPT",
+        "UNSUPPORTED_STORAGE_FORMAT",
+        "ITEM_TOO_LARGE",
+        "UNREPRESENTABLE_FIELD"
+      ]
+    },
+    {
+      "code": "0x0105",
+      "name": "ALARM_TRANSITION",
+      "bytes": 16,
+      "fields": [
+        {
+          "offset": 0,
+          "name": "event_code",
+          "type": "u16"
+        },
+        {
+          "offset": 2,
+          "name": "state",
+          "type": "u8"
+        },
+        {
+          "offset": 3,
+          "name": "alarm_code",
+          "type": "u16"
+        },
+        {
+          "offset": 5,
+          "name": "severity",
+          "type": "u8"
+        },
+        {
+          "offset": 6,
+          "name": "bus",
+          "type": "u8"
+        },
+        {
+          "offset": 7,
+          "name": "slot",
+          "type": "u8"
+        },
+        {
+          "offset": 8,
+          "name": "activation_boot",
+          "type": "u32"
+        },
+        {
+          "offset": 12,
+          "name": "activation_sequence",
+          "type": "u32"
+        }
+      ],
+      "states": [
+        "CLEARED",
+        "ACTIVE"
+      ]
+    },
+    {
+      "code": "0x0106",
+      "name": "PREQUEUE_LOSS",
+      "bytes": 12,
+      "fields": [
+        {
+          "offset": 0,
+          "name": "event_code",
+          "type": "u16"
+        },
+        {
+          "offset": 2,
+          "name": "scope",
+          "type": "u8"
+        },
+        {
+          "offset": 3,
+          "name": "reason",
+          "type": "u8"
+        },
+        {
+          "offset": 4,
+          "name": "count",
+          "type": "u32"
+        },
+        {
+          "offset": 8,
+          "name": "duration_ms",
+          "type": "u32"
+        }
+      ],
+      "reasons": {
+        "1": {
+          "name": "NO_SAMPLER_SLOT",
+          "scopes": [
+            0,
+            1
+          ],
+          "unit": "matched frame"
+        },
+        "2": {
+          "name": "INCOMPLETE_FRAME",
+          "scopes": [
+            0,
+            1
+          ],
+          "unit": "frame"
+        },
+        "3": {
+          "name": "SAMPLE_DISCARDED",
+          "scopes": [
+            0,
+            1
+          ],
+          "unit": "selected sample"
+        },
+        "4": {
+          "name": "EVENT_NOT_QUEUED",
+          "scopes": [
+            255
+          ],
+          "unit": "unsequenced event record"
+        },
+        "5": {
+          "name": "TELEMETRY_NOT_QUEUED",
+          "scopes": [
+            255
+          ],
+          "unit": "unsequenced telemetry record"
+        }
+      }
+    }
+  ],
+  "alarms": [
+    {
+      "code": "0x1001",
+      "name": "CAN_BUS_OFF",
+      "default_severity": 3,
+      "scope": "bus",
+      "canrover_key": "can.bus_off"
+    },
+    {
+      "code": "0x1002",
+      "name": "CAN_ERROR_PASSIVE",
+      "default_severity": 2,
+      "scope": "bus",
+      "canrover_key": "can.error_passive"
+    },
+    {
+      "code": "0x1003",
+      "name": "CAN_NO_FRAMES",
+      "default_severity": 2,
+      "scope": "bus",
+      "canrover_key": "can.no_frames"
+    },
+    {
+      "code": "0x1004",
+      "name": "CAN_OPEN_FAILED",
+      "default_severity": 3,
+      "scope": "bus",
+      "canrover_key": "can.open_failed"
+    },
+    {
+      "code": "0x1101",
+      "name": "STORAGE_FAULT",
+      "default_severity": 3,
+      "scope": "device",
+      "canrover_key": null
+    },
+    {
+      "code": "0x1102",
+      "name": "EXTERNAL_POWER_LOSS",
+      "default_severity": 2,
+      "scope": "device",
+      "canrover_key": null
+    }
+  ],
+  "severity": [
+    "INFO",
+    "NOTICE",
+    "WARNING",
+    "CRITICAL"
+  ],
+  "no_bus": 255,
+  "device_slot": 0,
+  "loss_and_pressure": {
+    "encoding": "Unsigned integers, big-endian without padding. All offsets are from the start of the TLV value. All masks are hexadecimal. Tag and u16 length add three bytes.",
+    "pressure": {
+      "packet": "0x13",
+      "element": "0x85",
+      "name": "BACKPRESSURE",
+      "length": 3,
+      "fields": [
+        [
+          0,
+          "scope",
+          "u8"
+        ],
+        [
+          1,
+          "known_mask",
+          "u8"
+        ],
+        [
+          2,
+          "active_mask",
+          "u8"
+        ]
+      ],
+      "bus": {
+        "0x01": "RX_DEFERRED",
+        "0x02": "SAMPLER_BLOCKED",
+        "0x04": "SAMPLE_HANDOFF_BLOCKED"
+      },
+      "device": {
+        "0x01": "EVENT_QUEUE_BLOCKED",
+        "0x02": "TELEMETRY_QUEUE_BLOCKED",
+        "0x04": "UPLINK_STALLED",
+        "0x08": "LOSS_REPORT_PENDING",
+        "0x10": "LOSS_REPORT_INCOMPLETE"
+      },
+      "constraints": [
+        "Once per scope. CAN0=0, CAN1=1, device=255. Omit when nothing is known.",
+        "The known mask is nonzero and includes only assigned bits for that scope. The active mask is a subset of the known mask.",
+        "Current observation only. LOSS_REPORT_INCOMPLETE remains set through the reporting boot once detected. Missing bits are unknown."
+      ]
+    },
+    "event": {
+      "packet": "0x11",
+      "queue": 0,
+      "element": "0x04",
+      "code": "0x0106",
+      "name": "PREQUEUE_LOSS",
+      "length": 12,
+      "fields": [
+        [
+          0,
+          "event_code",
+          "u16"
+        ],
+        [
+          2,
+          "scope",
+          "u8"
+        ],
+        [
+          3,
+          "reason",
+          "u8"
+        ],
+        [
+          4,
+          "count",
+          "u32"
+        ],
+        [
+          8,
+          "duration_ms",
+          "u32"
+        ]
+      ],
+      "reasons": {
+        "1": {
+          "name": "NO_SAMPLER_SLOT",
+          "scopes": [
+            0,
+            1
+          ],
+          "unit": "matched frame"
+        },
+        "2": {
+          "name": "INCOMPLETE_FRAME",
+          "scopes": [
+            0,
+            1
+          ],
+          "unit": "frame"
+        },
+        "3": {
+          "name": "SAMPLE_DISCARDED",
+          "scopes": [
+            0,
+            1
+          ],
+          "unit": "selected sample"
+        },
+        "4": {
+          "name": "EVENT_NOT_QUEUED",
+          "scopes": [
+            255
+          ],
+          "unit": "unsequenced event record"
+        },
+        "5": {
+          "name": "TELEMETRY_NOT_QUEUED",
+          "scopes": [
+            255
+          ],
+          "unit": "unsequenced telemetry record"
+        }
+      },
+      "constraints": [
+        "Confirmed irreversible loss only. Classify once at the first irreversible loss point.",
+        "Zero count means at least one unit lost, exact count unknown. A positive count is an exact delta.",
+        "Header timestamp is the observation end. Duration 0 is a point. Duration 0xFFFFFFFF means unknown start. Other times describe (end-duration,end] in one boot and clock domain."
+      ]
+    },
+    "context": {
+      "packet": "0x11",
+      "element": "0x86",
+      "name": "LOSS_SOURCE",
+      "length": 5,
+      "fields": [
+        [
+          0,
+          "source_slot",
+          "u8"
+        ],
+        [
+          1,
+          "config_ref",
+          "u32"
+        ]
+      ],
+      "constraints": [
+        "Optional singleton. Both fields nonzero. Bus inherited from the event.",
+        "Allowed only on 0x0103 category 2 and 0x0106 reasons 1 to 3, for a single verified historical configuration."
+      ]
+    },
+    "existing": {
+      "0x0102": "QUEUE_DROPPED for permanently lost numbered records",
+      "0x0103/1": "Receive overrun in frames",
+      "0x0103/2": "Sample buffer overflow in selected samples",
+      "0x0104": "RECORD_ERROR for a permanently unencodable identified record",
+      "0x0105": "ALARM_TRANSITION for an independently observed alarm"
+    },
+    "rules": [
+      "Existing per-record receipts are unchanged. Only a matching identity and digest release a pending record. Only acceptance settles the covered report evidence.",
+      "No new command, receipt outcome, flow-control timer or acquisition-rate override."
+    ]
+  }
+}
