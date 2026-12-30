@@ -79,6 +79,9 @@ const fn action_name(action: TenantAction) -> &'static str {
         TenantAction::ManageAlerts => "alerts.manage",
         TenantAction::AcknowledgeAlerts => "alerts.acknowledge",
         TenantAction::ReadOperations => "operations.read",
+        TenantAction::ReadDashboards => "dashboards.read",
+        TenantAction::CreateDashboards => "dashboards.create",
+        TenantAction::EditDashboards => "dashboards.edit",
         TenantAction::ManageOperations => "operations.manage",
     }
 }

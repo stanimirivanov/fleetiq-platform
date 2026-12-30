@@ -12,3 +12,6 @@ enum:
   - "alerts.acknowledge"
   - "operations.read"
   - "operations.manage"
+  - "dashboards.read"
+  - "dashboards.create"
+  - "dashboards.edit"

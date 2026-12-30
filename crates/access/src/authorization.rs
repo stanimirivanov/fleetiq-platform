@@ -35,6 +35,36 @@ pub enum TenantAction {
     ReadOperations,
     /// Retry failed work and pause/resume tenant scheduling, independently of reads.
     ManageOperations,
+    /// Read saved dashboard definitions independently of telemetry.
+    ReadDashboards,
+    /// Create the first revision of a tenant dashboard.
+    CreateDashboards,
+    /// Append revisions to an existing tenant dashboard.
+    EditDashboards,
+}
+
+/// Read saved dashboard definitions independently of telemetry.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ReadDashboards;
+impl sealed::Sealed for ReadDashboards {}
+impl TenantActionMarker for ReadDashboards {
+    const ACTION: TenantAction = TenantAction::ReadDashboards;
+}
+
+/// Create the first revision of a tenant dashboard.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CreateDashboards;
+impl sealed::Sealed for CreateDashboards {}
+impl TenantActionMarker for CreateDashboards {
+    const ACTION: TenantAction = TenantAction::CreateDashboards;
+}
+
+/// Append revisions to an existing tenant dashboard.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct EditDashboards;
+impl sealed::Sealed for EditDashboards {}
+impl TenantActionMarker for EditDashboards {
+    const ACTION: TenantAction = TenantAction::EditDashboards;
 }
 
 mod sealed {

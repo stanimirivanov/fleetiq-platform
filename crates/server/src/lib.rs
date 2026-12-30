@@ -141,6 +141,7 @@ where
     let acknowledgement =
         alert_acknowledgement::router(pool.clone(), authentication.clone(), mutation.clone());
     let alerts = alerts::router(pool.clone(), authentication.clone());
+    let dashboards = dashboards::router(pool.clone(), authentication.clone(), mutation.clone());
     let rules = alert_rules::router(pool.clone(), authentication.clone(), mutation.clone());
     let calculators =
         calculator_configuration::router(pool.clone(), authentication.clone(), mutation.clone());
@@ -154,6 +155,7 @@ where
         .merge(calculators)
         .merge(evidence)
         .merge(rules)
+        .merge(dashboards)
         .merge(alerts)
         .merge(acknowledgement)
         .merge(diagnostics)
@@ -365,6 +367,7 @@ mod calculator_evidence;
 mod cursor_codec;
 
 mod alert_rules;
+mod dashboards;
 
 mod alerts;
 
@@ -398,3 +401,6 @@ mod export_once;
 pub use export_once::{export_once, request_export};
 
 mod export_routes;
+
+#[cfg(test)]
+mod dashboard_tests;

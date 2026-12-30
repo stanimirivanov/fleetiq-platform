@@ -1,0 +1,9 @@
+description: Appended revision or identical retry.
+headers:
+  Cache-Control:
+    $ref: ../headers/cache-control.yaml
+content:
+  application/json:
+    schema:
+      $ref: ../schemas/DashboardReceipt.yaml
+    example: {"revision": 1}

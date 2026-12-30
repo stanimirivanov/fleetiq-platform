@@ -282,6 +282,17 @@ const ADDITIONAL_PATHS: &[(&str, &[(&str, &str)])] = &[
         &[("get", "listAlertTransitions")],
     ),
     (
+        "/api/v1/tenants/{tenant_id}/dashboards/{dashboard_id}",
+        &[("get", "getLatestDashboard")],
+    ),
+    (
+        "/api/v1/tenants/{tenant_id}/dashboards/{dashboard_id}/revisions/{revision}",
+        &[
+            ("get", "getDashboardRevision"),
+            ("put", "saveDashboardRevision"),
+        ],
+    ),
+    (
         "/api/v1/tenants/{tenant_id}/alert-rules/{rule_id}",
         &[("get", "getAlertRuleHead")],
     ),
@@ -975,7 +986,7 @@ fn tenant_discovery_accepts_complete_grants_and_rejects_invalid_arrays()
     let actions = contract["components"]["schemas"]["TenantAction"]["enum"]
         .as_array()
         .expect("closed tenant action vocabulary");
-    assert_eq!(actions.len(), 11, "review changes to the action vocabulary");
+    assert_eq!(actions.len(), 14, "review changes to the action vocabulary");
     assert_eq!(
         contract["components"]["schemas"]["OperatorTenant"]["properties"]["actions"]["maxItems"],
         json!(actions.len()),

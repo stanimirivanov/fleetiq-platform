@@ -1,0 +1,12 @@
+type: object
+additionalProperties: false
+required: [label, property_id, version]
+properties:
+  label:
+    $ref: ./AdministrationIdentifier.yaml
+  property_id:
+    $ref: ./DashboardKey.yaml
+  version:
+    type: integer
+    minimum: 1
+    maximum: 4294967295

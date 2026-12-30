@@ -1,0 +1,5 @@
+description: Opaque document or property key excluding relative path segments.
+allOf:
+  - $ref: ./AdministrationIdentifier.yaml
+  - not:
+      enum: ['.', '..']

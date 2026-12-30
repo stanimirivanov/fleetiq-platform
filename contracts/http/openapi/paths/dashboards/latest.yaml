@@ -1,0 +1,25 @@
+get:
+  operationId: getLatestDashboard
+  summary: Load the newest dashboard draft
+  description: Requires dashboards.read before resource discovery. Telemetry and metadata remain independently protected. Panels target the selected asset in document order.
+  security:
+  - bearerAuth: []
+  - cookieAuth: []
+  parameters:
+  - $ref: ../../components/parameters/admin-tenant-id.yaml
+  - $ref: ../../components/parameters/dashboard-id.yaml
+  responses:
+    '200':
+      $ref: ../../components/responses/DashboardRead.yaml
+    '400':
+      $ref: ../../components/responses/InvalidRequest.yaml
+    '401':
+      $ref: ../../components/responses/Unauthenticated.yaml
+    '403':
+      $ref: ../../components/responses/Forbidden.yaml
+    '405':
+      $ref: ../../components/responses/DashboardMethodNotAllowed.yaml
+    '500':
+      $ref: ../../components/responses/InternalError.yaml
+    '404':
+      $ref: ../../components/responses/NotFound.yaml

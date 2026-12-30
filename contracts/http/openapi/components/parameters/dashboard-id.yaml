@@ -1,0 +1,6 @@
+name: dashboard_id
+in: path
+required: true
+description: Exact tenant-local dashboard identifier.
+schema:
+  $ref: ../schemas/DashboardKey.yaml
