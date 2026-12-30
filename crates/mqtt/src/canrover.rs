@@ -217,6 +217,42 @@ impl Subscriber {
         org: &str,
         did: &str,
     ) -> Result<Self, Failure> {
+        Self::bench(host, 1883, run, org, did, "engineering-plaintext")
+    }
+
+    /// Dedicated J3 subscriber. The login travels in cleartext on this test-only connection.
+    /// # Errors
+    /// Rejects invalid bench settings, empty credentials or inaccessible checkpoints.
+    #[cfg(feature = "plaintext-bench")]
+    pub fn open_adapted_j3(
+        host: std::net::Ipv4Addr,
+        port: u16,
+        run: &str,
+        org: &str,
+        did: &str,
+        username: String,
+        password: String,
+    ) -> Result<Self, Failure> {
+        if [&username, &password]
+            .iter()
+            .any(|s| s.len() > 4096 || s.trim().is_empty() || s.chars().any(char::is_control))
+        {
+            return Err(Failure::Configuration);
+        }
+        let mut subscriber = Self::bench(host, port, run, org, did, "engineering-adapted-j3")?;
+        subscriber.options.set_credentials(username, password);
+        Ok(subscriber)
+    }
+
+    #[cfg(feature = "plaintext-bench")]
+    fn bench(
+        host: std::net::Ipv4Addr,
+        port: u16,
+        run: &str,
+        org: &str,
+        did: &str,
+        namespace: &str,
+    ) -> Result<Self, Failure> {
         if run.len() != 32
             || !run.bytes().all(|b| b.is_ascii_hexdigit())
             || host.is_multicast()
@@ -229,7 +265,7 @@ impl Subscriber {
         Self::session(
             Endpoint {
                 host: host.to_string(),
-                port: 1883,
+                port,
                 client_id: format!("fiq-bench-{run}"),
                 org: org.into(),
                 did: did.into(),
@@ -238,7 +274,7 @@ impl Subscriber {
                 transport: Transport::tcp(),
             },
             false,
-            "engineering-plaintext",
+            namespace,
         )
     }
 
