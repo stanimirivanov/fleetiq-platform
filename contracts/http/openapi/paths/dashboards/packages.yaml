@@ -12,6 +12,12 @@ post:
     Library, preview, activate, rollback and retire require dashboards.assign.
     Changes compare the last generation. Resolve reads an exact generation or latest for zero.
     A null selection at generation zero means never assigned. A later null means retired.
+    Layout reads an exact revision or latest for zero. An untouched layer returns zero
+    revision and generation, null digest and manifest and empty edits. Save_layout
+    compares the active assignment generation and digest and last layout revision.
+    Submit all overrides, at most once per panel and field. Empty edits reset the layer.
+    Customer writes require dashboards.assign. Personal access requires dashboards.personalize
+    and addresses only the authenticated caller's widths.
   security:
   - bearerAuth: []
   - cookieAuth: []

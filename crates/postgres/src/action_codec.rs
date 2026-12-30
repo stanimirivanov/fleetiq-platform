@@ -52,6 +52,7 @@ pub(crate) const fn tenant_action_name(action: TenantAction) -> &'static str {
         TenantAction::DistributeDashboards => "dashboards.distribute",
         TenantAction::InstallDashboards => "dashboards.install",
         TenantAction::AssignDashboards => "dashboards.assign",
+        TenantAction::PersonalizeDashboards => "dashboards.personalize",
         TenantAction::ManageOperations => "operations.manage",
     }
 }
@@ -80,6 +81,7 @@ pub(crate) fn parse_tenant_action(
         "dashboards.distribute" => Ok(TenantAction::DistributeDashboards),
         "dashboards.install" => Ok(TenantAction::InstallDashboards),
         "dashboards.assign" => Ok(TenantAction::AssignDashboards),
+        "dashboards.personalize" => Ok(TenantAction::PersonalizeDashboards),
         "operations.manage" => Ok(TenantAction::ManageOperations),
         _ => Err(corrupt(field, value)),
     }
@@ -106,7 +108,7 @@ mod tests {
             "tenant.lifecycle.manage",
         ),
     ];
-    const TENANT_CASES: [(TenantAction, &str); 19] = [
+    const TENANT_CASES: [(TenantAction, &str); 20] = [
         (TenantAction::ReadMetadata, "metadata.read"),
         (TenantAction::ReadTelemetry, "telemetry.read"),
         (TenantAction::ManageMetadata, "metadata.manage"),
@@ -125,6 +127,10 @@ mod tests {
         (TenantAction::DistributeDashboards, "dashboards.distribute"),
         (TenantAction::InstallDashboards, "dashboards.install"),
         (TenantAction::AssignDashboards, "dashboards.assign"),
+        (
+            TenantAction::PersonalizeDashboards,
+            "dashboards.personalize",
+        ),
         (TenantAction::ManageOperations, "operations.manage"),
     ];
 
