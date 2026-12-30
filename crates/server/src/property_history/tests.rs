@@ -34,6 +34,7 @@ fn app(pool: &PgPool) -> Router {
             ),
             PostgresActorIdentityResolver::new(pool.clone()),
         ),
+        crate::mutation_guard::MutationGuard::Workload,
     )
 }
 fn request(path: &str, credential: bool) -> Request<Body> {

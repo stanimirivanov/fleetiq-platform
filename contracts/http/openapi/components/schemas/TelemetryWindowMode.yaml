@@ -1,0 +1,9 @@
+type: object
+description: Inclusive start and exclusive end in event time. The span must be positive and at most seven days.
+additionalProperties: false
+required: [type, start_at_ms, end_at_ms, columns]
+properties:
+  type: {type: string, const: window}
+  start_at_ms: {$ref: ./HistoryMillis.yaml}
+  end_at_ms: {$ref: ./HistoryMillis.yaml}
+  columns: {type: integer, minimum: 1, maximum: 64}

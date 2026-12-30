@@ -357,3 +357,5 @@ async fn portable_templates_pin_types_roles_and_signals_without_equipment_access
         definition()
     );
 }
+
+mod coordinated;

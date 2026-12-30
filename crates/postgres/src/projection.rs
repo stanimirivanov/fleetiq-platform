@@ -1,5 +1,7 @@
 //! Rebuildable current state; database functions own atomic set-based writes.
 mod fleet;
+mod group;
+pub use group::{TelemetryGroup, TelemetryResource};
 mod maintenance;
 mod snapshot;
 use sqlx::PgPool;

@@ -13,7 +13,7 @@ mod ingestion;
 mod metadata;
 mod observation_times;
 mod projection;
-pub use projection::PostgresCurrentStateRepository;
+pub use projection::{PostgresCurrentStateRepository, TelemetryGroup, TelemetryResource};
 
 pub use access::{
     PostgresActorIdentityResolver, PostgresActorIdentityResolverError,

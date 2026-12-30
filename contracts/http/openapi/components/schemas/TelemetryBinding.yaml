@@ -1,0 +1,9 @@
+type: object
+description: Optional narrowing filter for an exact binding revision and half-open installation interval. Never confers authority.
+additionalProperties: false
+required: [id, revision, start_ms]
+properties:
+  id: {type: string, minLength: 1, maxLength: 128}
+  revision: {type: string, pattern: '^[1-9][0-9]*$', maxLength: 20}
+  start_ms: {$ref: ./HistoryMillis.yaml}
+  end_ms: {anyOf: [{$ref: ./HistoryMillis.yaml}, {type: "null"}]}

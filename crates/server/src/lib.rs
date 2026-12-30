@@ -181,6 +181,7 @@ where
         .merge(property_history::router(
             pool.clone(),
             authentication.clone(),
+            mutation.clone(),
         ))
         .merge(ingestion_diagnostics::router(
             pool.clone(),

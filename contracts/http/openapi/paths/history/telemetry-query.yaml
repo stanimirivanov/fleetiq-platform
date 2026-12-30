@@ -1,0 +1,33 @@
+post:
+  operationId: queryTelemetry
+  summary: Coordinate current or historical telemetry for installed property versions
+  description: Read-only JSON request up to 65536 bytes. Requires telemetry.read for the tenant and exact resource membership. Browser sessions require configured Origin and X-FleetIQ-CSRF. Up to 2048 history rows divided evenly across distinct targets before optional binding filters. Retry budget denials with backoff or reduce scope.
+  security:
+  - bearerAuth: []
+  - cookieAuth: []
+  parameters:
+  - $ref: ../../components/parameters/telemetry-tenant-id.yaml
+  - $ref: ../../components/parameters/admin-mutation-origin.yaml
+  - $ref: ../../components/parameters/admin-mutation-csrf.yaml
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: ../../components/schemas/TelemetryQuery.yaml
+        example: {"mode": {"type": "live"}, "targets": [{"asset_id": "LOC-420", "property_id": "electrical.voltage", "version": 1}]}
+  responses:
+    '200':
+      $ref: ../../components/responses/TelemetryRead.yaml
+    '400':
+      $ref: ../../components/responses/InvalidRequest.yaml
+    '401':
+      $ref: ../../components/responses/Unauthenticated.yaml
+    '403':
+      $ref: ../../components/responses/Forbidden.yaml
+    '405':
+      $ref: ../../components/responses/TelemetryMethodNotAllowed.yaml
+    '429':
+      $ref: ../../components/responses/HistoryBudgetExceeded.yaml
+    '500':
+      $ref: ../../components/responses/InternalError.yaml

@@ -1,12 +1,14 @@
 openapi: "3.1.1"
 info:
   title: "FleetIQ HTTP UI baseline"
-  version: "1.0.0-baseline.48"
+  version: "1.0.0-baseline.49"
   description: "Backend-owned, versioned subset of the /api/v1 HTTP surface for asset identity, semantic metadata reads, and actor administration. Other implemented routes are intentionally not yet described here. Protected routes use configured workload bearer or provider-neutral OIDC browser sessions. Modes are mutually exclusive; metadata reads check current identity and tenant metadata.read policy. Operator tenant discovery returns advisory current grants without authorizing operations. Actor administration requires exact platform identity.manage and browser mutation protection. Platform-grant administration requires exact platform.access.manage authority. Tenant grant administration requires exact tenant access.manage authority. Semantic definition publication requires exact metadata.manage; bounded catalogues require metadata.read. Asset and communication-device registration require exact metadata.manage and atomically record original actor/time evidence. Relationship and signal-binding revision commands preserve immutable temporal lineage with original actor attribution and exact retry resolution. Protocol artifact registration and isolated policy-versioned admission require separate exact protocol.manage; neither activates a device. Property history and exact interpretation provenance require separately delegated telemetry.read; baseline.16 expands the closed action vocabulary without upgrading grants. Calculator configuration reads require metadata.read and revision/activation writes require separate analytics.manage; baseline.22 expands discovery to six actions without implicit grants."
 servers:
   - url: "/"
 security: []
 paths:
+  "/api/v1/tenants/{tenant_id}/telemetry/query":
+    $ref: ./paths/history/telemetry-query.yaml
   "/api/v1/tenants/{tenant_id}/dashboards/{dashboard_id}":
     $ref: ./paths/dashboards/latest.yaml
   "/api/v1/tenants/{tenant_id}/dashboards/{dashboard_id}/revisions/{revision}":
@@ -167,6 +169,22 @@ paths:
     $ref: ./paths/analytics/alert-acknowledgement.yaml
 components:
   schemas:
+    TelemetryQuery:
+      $ref: ./components/schemas/TelemetryQuery.yaml
+    TelemetryLiveMode:
+      $ref: ./components/schemas/TelemetryLiveMode.yaml
+    TelemetryWindowMode:
+      $ref: ./components/schemas/TelemetryWindowMode.yaml
+    TelemetryTarget:
+      $ref: ./components/schemas/TelemetryTarget.yaml
+    TelemetryBinding:
+      $ref: ./components/schemas/TelemetryBinding.yaml
+    TelemetryBucket:
+      $ref: ./components/schemas/TelemetryBucket.yaml
+    TelemetrySeries:
+      $ref: ./components/schemas/TelemetrySeries.yaml
+    TelemetryFrame:
+      $ref: ./components/schemas/TelemetryFrame.yaml
     DashboardReceipt:
       $ref: ./components/schemas/DashboardReceipt.yaml
     DashboardRevision:
@@ -789,6 +807,10 @@ components:
     browser-csrf:
       $ref: "./components/parameters/browser-csrf.yaml"
   responses:
+    TelemetryRead:
+      $ref: ./components/responses/TelemetryRead.yaml
+    TelemetryMethodNotAllowed:
+      $ref: ./components/responses/TelemetryMethodNotAllowed.yaml
     DashboardConflict:
       $ref: ./components/responses/DashboardConflict.yaml
     DashboardMethodNotAllowed:

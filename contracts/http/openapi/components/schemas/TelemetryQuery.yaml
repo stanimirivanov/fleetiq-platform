@@ -1,0 +1,7 @@
+type: object
+description: Repeated exact targets coalesce in first appearance order. Conflicting filters for one target are invalid.
+additionalProperties: false
+required: [mode, targets]
+properties:
+  mode: {oneOf: [{$ref: ./TelemetryLiveMode.yaml}, {$ref: ./TelemetryWindowMode.yaml}]}
+  targets: {type: array, minItems: 1, maxItems: 100, items: {$ref: ./TelemetryTarget.yaml}}

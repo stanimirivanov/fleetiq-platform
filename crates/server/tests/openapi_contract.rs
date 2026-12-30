@@ -282,6 +282,10 @@ const ADDITIONAL_PATHS: &[(&str, &[(&str, &str)])] = &[
         &[("get", "listAlertTransitions")],
     ),
     (
+        "/api/v1/tenants/{tenant_id}/telemetry/query",
+        &[("post", "queryTelemetry")],
+    ),
+    (
         "/api/v1/tenants/{tenant_id}/dashboards/{dashboard_id}",
         &[("get", "getLatestDashboard")],
     ),
