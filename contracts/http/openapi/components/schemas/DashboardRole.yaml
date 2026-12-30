@@ -1,0 +1,13 @@
+type: object
+additionalProperties: false
+required: [id, version, required]
+properties:
+  id:
+    $ref: ./DashboardKey.yaml
+  version:
+    type: integer
+    minimum: 1
+    maximum: 4294967295
+  required:
+    type: boolean
+    description: Only an absent optional position may be skipped. Ambiguity always blocks compatibility.

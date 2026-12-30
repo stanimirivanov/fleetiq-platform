@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-- Tenant-scoped [dashboard drafts](../operations/saved-dashboards.md) support immutable, consecutive revisions with implicit or explicit responsive panel widths. Reading definitions and telemetry requires independent grants.
+- Tenant-scoped [dashboard drafts](../operations/saved-dashboards.md) support immutable, consecutive revisions with implicit or explicit responsive panel widths and portable equipment templates. Reading definitions and telemetry requires independent grants.
 
 - M05-PR15 adds [explicit durable notification delivery](../operations/alert-notifications.md) to a configured Alertmanager endpoint, with generation fencing, bounded retries, restart refresh and resolved reconciliation. Remote HTTP acceptance and downstream receiver delivery have separate evidence. Installation packaging and product qualification are tracked in fleetiq-deploy.
 

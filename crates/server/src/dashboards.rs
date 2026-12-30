@@ -91,7 +91,7 @@ impl<A: RequestAuthenticator> State<A> {
 }
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct Document {
+struct Layout {
     schema_version: u8,
     title: String,
     panels: Vec<Panel>,
@@ -137,7 +137,7 @@ fn text(value: &str) -> bool {
         && value.chars().count() <= 128
         && !value.chars().any(char::is_control)
 }
-impl Document {
+impl Layout {
     fn valid(&self) -> bool {
         matches!(self.schema_version, 1 | 2)
             && text(&self.title)
@@ -151,6 +151,84 @@ impl Document {
             })
     }
 }
+#[derive(Deserialize, Serialize)]
+#[serde(untagged)]
+enum Document {
+    Layout(Layout),
+    Template(Template),
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Template {
+    schema_version: u8,
+    title: String,
+    root_type: TypeRef,
+    component_type: TypeRef,
+    roles: Vec<Role>,
+    panels: Vec<Requirement>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct TypeRef {
+    id: String,
+    version: u32,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Role {
+    id: String,
+    version: u32,
+    required: bool,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Requirement {
+    label: String,
+    property_id: String,
+    version: u32,
+    width: Width,
+    kind: String,
+    unit: String,
+    required: bool,
+}
+
+fn reference(id: &str, version: u32) -> bool {
+    version > 0 && text(id) && !matches!(id, "." | "..")
+}
+
+impl Document {
+    fn valid(&self) -> bool {
+        match self {
+            Self::Layout(layout) => layout.valid(),
+            Self::Template(t) => {
+                let mut seen = std::collections::BTreeSet::new();
+                t.schema_version == 3
+                    && text(&t.title)
+                    && reference(&t.root_type.id, t.root_type.version)
+                    && reference(&t.component_type.id, t.component_type.version)
+                    && (1..=8).contains(&t.roles.len())
+                    && (1..=20).contains(&t.panels.len())
+                    && t.roles.len() * t.panels.len() <= 80
+                    && t.roles.iter().any(|r| r.required)
+                    && t.roles
+                        .iter()
+                        .all(|r| reference(&r.id, r.version) && seen.insert(&r.id))
+                    && t.panels.iter().all(|p| {
+                        text(&p.label)
+                            && reference(&p.property_id, p.version)
+                            && PropertyDefinitionId::new(p.property_id.as_str()).is_ok()
+                            && matches!(p.kind.as_str(), "integer" | "decimal" | "boolean" | "text")
+                            && (p.unit.is_empty() || text(&p.unit))
+                    })
+            }
+        }
+    }
+}
+
 fn key(path: &Route) -> Option<DashboardId> {
     let id = &path.as_ref().ok()?.dashboard_id;
     if matches!(id.as_str(), "." | "..") {

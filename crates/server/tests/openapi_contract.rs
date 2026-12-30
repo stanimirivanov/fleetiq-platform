@@ -1031,3 +1031,60 @@ fn dashboard_versions_have_distinct_closed_panel_shapes() -> Result<(), Box<dyn 
     assert!(!valid(&doc)?);
     Ok(())
 }
+
+#[test]
+fn template_requires_explicit_equipment_and_signal_constraints() -> Result<(), Box<dyn Error>> {
+    let spec = contract()?;
+    let valid = |d: &Value| validate_component_example(&spec, "DashboardDefinition", d);
+    let mut doc = json!({
+      "schema_version": 3,
+      "title": "Drive",
+      "root_type": {
+        "id": "locomotive",
+        "version": 1
+      },
+      "component_type": {
+        "id": "motor",
+        "version": 2
+      },
+      "roles": [
+        {
+          "id": "motor.1",
+          "version": 1,
+          "required": true
+        },
+        {
+          "id": "motor.2",
+          "version": 1,
+          "required": false
+        }
+      ],
+      "panels": [
+        {
+          "label": "Winding",
+          "property_id": "motor.temperature",
+          "version": 1,
+          "width": "wide",
+          "kind": "integer",
+          "unit": "degC",
+          "required": true
+        },
+        {
+          "label": "Running",
+          "property_id": "running",
+          "version": 1,
+          "width": "standard",
+          "kind": "boolean",
+          "unit": "",
+          "required": false
+        }
+      ]
+    });
+    assert!(valid(&doc)?);
+    doc["roles"][0]["asset_id"] = json!("fixed");
+    assert!(!valid(&doc)?);
+    doc["roles"][0].as_object_mut().unwrap().remove("asset_id");
+    doc["panels"][1]["kind"] = json!("float");
+    assert!(!valid(&doc)?);
+    Ok(())
+}

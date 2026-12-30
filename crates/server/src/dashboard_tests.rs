@@ -246,3 +246,114 @@ async fn responsive_revisions_keep_legacy_history_and_validate_every_width(pool:
         definition()
     );
 }
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn portable_templates_pin_types_roles_and_signals_without_equipment_access(pool: PgPool) {
+    let router = setup(&pool).await;
+    for action in ["dashboards.read", "dashboards.create", "dashboards.edit"] {
+        grant(&pool, action).await;
+    }
+    let template = json!({
+      "schema_version": 3,
+      "title": "Drive",
+      "root_type": {
+        "id": "locomotive",
+        "version": 1
+      },
+      "component_type": {
+        "id": "motor",
+        "version": 2
+      },
+      "roles": [
+        {
+          "id": "motor.1",
+          "version": 1,
+          "required": true
+        },
+        {
+          "id": "motor.2",
+          "version": 1,
+          "required": false
+        }
+      ],
+      "panels": [
+        {
+          "label": "Winding",
+          "property_id": "motor.temperature",
+          "version": 1,
+          "width": "wide",
+          "kind": "integer",
+          "unit": "degC",
+          "required": true
+        },
+        {
+          "label": "Running",
+          "property_id": "running",
+          "version": 1,
+          "width": "standard",
+          "kind": "boolean",
+          "unit": "",
+          "required": false
+        }
+      ]
+    });
+    let put = |doc| send(&router, "PUT", "/revisions/2", doc);
+    assert_eq!(
+        send(&router, "PUT", "/revisions/1", definition()).await.0,
+        StatusCode::OK
+    );
+    let mut expanded = template.clone();
+    expanded["roles"] = Value::Array(
+        (1..=5)
+            .map(|i| json!({"id":format!("motor.{i}"),"version":1,"required":true}))
+            .collect(),
+    );
+    expanded["panels"] = json!(vec![template["panels"][0].clone(); 17]);
+    let mut rejected = vec![expanded];
+    for (path, bad) in [
+        ("/schema_version", json!(2)),
+        ("/roles/1/id", json!("motor.1")),
+        ("/roles/0/required", json!(false)),
+        ("/component_type/version", json!(0)),
+        ("/root_type/id", json!("..")),
+        ("/roles", json!([])),
+        ("/panels/0/width", Value::Null),
+        ("/panels/0/kind", json!("float")),
+        ("/panels/1/unit", Value::Null),
+        ("/panels/0/required", json!("yes")),
+        (
+            "/roles/0",
+            json!({"id":"a","version":1,"required":true,"asset_id":"fixed"}),
+        ),
+    ] {
+        let mut doc = template.clone();
+        *doc.pointer_mut(path).unwrap() = bad;
+        rejected.push(doc);
+    }
+    for doc in rejected {
+        let error = sqlx::query(
+            "SELECT metadata.append_dashboard ('tenant-a', 'traction', 2, 'operator-a', $1)",
+        )
+        .bind(&doc)
+        .execute(&pool)
+        .await
+        .unwrap_err();
+        assert_eq!(
+            error.as_database_error().unwrap().code().as_deref(),
+            Some("23514"),
+            "{doc}"
+        );
+        assert_eq!(put(doc.clone()).await.0, StatusCode::BAD_REQUEST, "{doc}");
+    }
+    for _ in 0..2 {
+        assert_eq!(put(template.clone()).await.0, StatusCode::OK);
+    }
+    assert_eq!(
+        send(&router, "GET", "", Value::Null).await.1["definition"],
+        template
+    );
+    assert_eq!(
+        send(&router, "GET", "/revisions/1", Value::Null).await.1["definition"],
+        definition()
+    );
+}
