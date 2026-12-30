@@ -32,3 +32,20 @@ Apply migration 0078 first. It locks and revalidates the action constraints on g
 Upgrade every instance and any client with a closed action vocabulary before delegating dashboard actions. Earlier clients can reject the expanded tenant catalogue. A deployment that must keep an older client should isolate the trial until that client is compatible. Roll back the Web selection independently. Revoke new actions before withdrawing support, retain immutable audit and definition history, and use a forward fix for incompatible schema or action readers. An older binary can reject a newer migration inventory or retained actions.
 
 See the [HTTP contract](../../contracts/http/README.md) and [Web M02](https://github.com/stanimirivanov/fleetiq-web/milestone/3).
+
+## Responsive layouts
+
+[Web M03](https://github.com/stanimirivanov/fleetiq-web/milestone/4) adds document schema 2 to the same endpoints. Document schema and saved revision are independent. The panel array defines reading order. Every version 2 panel requires a width. A standard panel takes one column. A wide panel starts on a new row and spans all available columns. Both fit a single column on a narrow display. Leave gaps in earlier rows to preserve order. Version 1 still omits widths and displays every panel at standard width.
+
+```json
+{
+  "schema_version": 2,
+  "title": "Traction",
+  "panels": [
+    {"label": "Winding temperature", "property_id": "motor.temperature", "version": 1, "width": "wide"},
+    {"label": "Supply voltage", "property_id": "electrical.voltage", "version": 1, "width": "standard"}
+  ]
+}
+```
+
+Apply migration 0079 in a maintenance window sized for an exclusive lock and validation scan of dashboard revisions. There is no data rewrite. Upgrade all servers and strict readers including Web before enabling Studio or other version 2 writers. Earlier servers cannot decode these revisions. Saving is explicit and preserves prior revisions. To recover, disable new writers, keep compatible readers and append a reviewed version 1 successor if needed. Retain the migration and all historical revisions. Use a forward fix for incompatible readers.

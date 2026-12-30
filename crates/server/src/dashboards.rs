@@ -102,6 +102,34 @@ struct Panel {
     label: String,
     property_id: String,
     version: u32,
+    #[serde(default, skip_serializing_if = "Width::implicit")]
+    width: Width,
+}
+#[derive(Default, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase", try_from = "String")]
+enum Width {
+    #[default]
+    #[serde(skip)]
+    Implicit,
+    Standard,
+    Wide,
+}
+// Derived enum decoding also accepts externally tagged objects. The published
+// document permits only strings and reserves omission for legacy panels.
+impl TryFrom<String> for Width {
+    type Error = &'static str;
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        match value.as_str() {
+            "standard" => Ok(Self::Standard),
+            "wide" => Ok(Self::Wide),
+            _ => Err("invalid panel width"),
+        }
+    }
+}
+impl Width {
+    fn implicit(&self) -> bool {
+        matches!(self, Self::Implicit)
+    }
 }
 fn text(value: &str) -> bool {
     !value.is_empty()
@@ -111,11 +139,12 @@ fn text(value: &str) -> bool {
 }
 impl Document {
     fn valid(&self) -> bool {
-        self.schema_version == 1
+        matches!(self.schema_version, 1 | 2)
             && text(&self.title)
             && (1..=20).contains(&self.panels.len())
             && self.panels.iter().all(|p| {
-                text(&p.label)
+                p.width.implicit() == (self.schema_version == 1)
+                    && text(&p.label)
                     && p.version > 0
                     && !matches!(p.property_id.as_str(), "." | "..")
                     && PropertyDefinitionId::new(p.property_id.as_str()).is_ok()

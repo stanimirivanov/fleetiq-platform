@@ -189,3 +189,60 @@ async fn one_concurrent_winner_and_no_cross_tenant_or_mutable_history(pool: PgPo
         Some("55000")
     );
 }
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn responsive_revisions_keep_legacy_history_and_validate_every_width(pool: PgPool) {
+    let router = setup(&pool).await;
+    for action in ["dashboards.read", "dashboards.create", "dashboards.edit"] {
+        grant(&pool, action).await;
+    }
+    assert_eq!(
+        send(&router, "PUT", "/revisions/1", definition()).await.0,
+        StatusCode::OK
+    );
+    let responsive = json!({"schema_version":2,"title":"Drive","panels":[
+        {"label":"Line","property_id":"electrical.voltage","version":1,"width":"wide"},
+        {"label":"Bus","property_id":"electrical.voltage","version":2,"width":"standard"}
+    ]});
+    for bad in [json!("huge"), Value::Null, json!(1), json!({"wide":null})] {
+        let mut doc = responsive.clone();
+        doc["panels"][1]["width"] = bad;
+        let error = sqlx::query(
+            "SELECT metadata.append_dashboard ('tenant-a', 'traction', 2, 'operator-a', $1)",
+        )
+        .bind(&doc)
+        .execute(&pool)
+        .await
+        .unwrap_err();
+        assert_eq!(
+            error.as_database_error().unwrap().code().as_deref(),
+            Some("23514")
+        );
+        assert_eq!(
+            send(&router, "PUT", "/revisions/2", doc).await.0,
+            StatusCode::BAD_REQUEST
+        );
+    }
+    let mut mixed = responsive.clone();
+    mixed["panels"][1] = definition()["panels"][0].clone();
+    assert_eq!(
+        send(&router, "PUT", "/revisions/2", mixed).await.0,
+        StatusCode::BAD_REQUEST
+    );
+    for _ in 0..2 {
+        assert_eq!(
+            send(&router, "PUT", "/revisions/2", responsive.clone())
+                .await
+                .0,
+            StatusCode::OK
+        );
+    }
+    assert_eq!(
+        send(&router, "GET", "", Value::Null).await.1["definition"],
+        responsive
+    );
+    assert_eq!(
+        send(&router, "GET", "/revisions/1", Value::Null).await.1["definition"],
+        definition()
+    );
+}

@@ -458,3 +458,7 @@ upgrading writers and readers. See [attempt semantics and retention](../../docs/
 ## Baseline.46
 
 [Saved dashboard drafts](../../docs/operations/saved-dashboards.md) add latest and exact revision reads and a guarded append command. Tenant discovery now accepts up to fourteen explicit actions. Regenerate closed clients before granting dashboards.read, dashboards.create or dashboards.edit. Existing grants and property read requirements stay unchanged.
+
+## Baseline.47
+
+[Dashboard layout](../../docs/operations/saved-dashboards.md) adds schema version 2 with required standard or wide panel widths. Version 1 remains valid without widths. Update strict readers before saving the first version 2 document. Routes, grants and revision receipts are unchanged.
