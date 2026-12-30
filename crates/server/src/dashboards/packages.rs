@@ -13,6 +13,19 @@ use std::sync::Arc;
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum Command {
+    Layout {
+        asset_id: String,
+        layer: Layer,
+        revision: u32,
+    },
+    SaveLayout {
+        asset_id: String,
+        layer: Layer,
+        revision: u32,
+        generation: u32,
+        digest: String,
+        edits: Vec<Edit>,
+    },
     Approve {
         publisher: String,
         digest: String,
@@ -67,6 +80,35 @@ pub(super) enum Command {
     },
 }
 
+#[derive(Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum Layer {
+    Customer,
+    Personal,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Edit {
+    panel: u8,
+    field: String,
+    value: String,
+}
+
+fn valid_edits(layer: &Layer, edits: &[Edit]) -> bool {
+    let mut seen = std::collections::BTreeSet::new();
+    edits.len() <= 40
+        && edits.iter().all(|edit| {
+            (1..=20).contains(&edit.panel)
+                && seen.insert((edit.panel, &edit.field))
+                && match edit.field.as_str() {
+                    "width" => matches!(edit.value.as_str(), "wide" | "standard"),
+                    "label" => *layer == Layer::Customer && text(&edit.value),
+                    _ => false,
+                }
+        })
+}
+
 fn fingerprint(s: &str) -> bool {
     s.len() == 64
         && s.bytes()
@@ -108,7 +150,22 @@ impl Command {
             Self::Inspect { asset_id, file } | Self::Install { asset_id, file } => {
                 text(asset_id) && portable(file)
             }
-            Self::Library { asset_id }
+            Self::SaveLayout {
+                asset_id,
+                layer,
+                generation,
+                digest,
+                edits,
+                revision,
+            } => {
+                text(asset_id)
+                    && *generation > 0
+                    && *revision < u32::MAX
+                    && fingerprint(digest)
+                    && valid_edits(layer, edits)
+            }
+            Self::Layout { asset_id, .. }
+            | Self::Library { asset_id }
             | Self::Resolve { asset_id, .. }
             | Self::Retire { asset_id, .. } => text(asset_id),
             Self::Activate {

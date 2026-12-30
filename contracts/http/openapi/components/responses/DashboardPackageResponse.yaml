@@ -1,4 +1,4 @@
-description: Revision evidence, exported file, pin receipt, compatibility report, library or resolved assignment.
+description: Revision evidence, exported file, pin receipt, compatibility report, library resolved assignment or pinned layout.
 headers:
   Cache-Control:
     $ref: ../headers/cache-control.yaml

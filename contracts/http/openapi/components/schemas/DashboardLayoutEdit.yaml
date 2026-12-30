@@ -1,0 +1,16 @@
+description: One presentation field on a one-based panel in the pinned package. A personal layer accepts widths only.
+oneOf:
+  - type: object
+    additionalProperties: false
+    required: [panel, field, value]
+    properties:
+      panel: {type: integer, minimum: 1, maximum: 20}
+      field: {type: string, enum: [label]}
+      value: {$ref: ./AdministrationIdentifier.yaml}
+  - type: object
+    additionalProperties: false
+    required: [panel, field, value]
+    properties:
+      panel: {type: integer, minimum: 1, maximum: 20}
+      field: {type: string, enum: [width]}
+      value: {type: string, enum: [standard, wide]}

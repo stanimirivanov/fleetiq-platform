@@ -199,3 +199,37 @@ Repeat the panels in order for each configured position in role order. Use one t
 A successful append validates structure only. It never grants access to metadata or readings. At preview or display time recheck access, then resolve directed relationships and target signal bindings at the same effective instant and recorded cutoff. Intervals include their start and exclude their end. Check observations against both intervals and exact binding revision before displaying them. Never use a current snapshot as a historical reading. Installation and assignment revalidate the target independently.
 
 Apply migration 0080 first. Allow for an exclusive lock and a scan of dashboard revisions without a rewrite. Deploy all servers and strict readers before enabling template writers. Versions 1 and 2 remain unchanged. For recovery disable template writes, retain the migration and compatible readers, and append a reviewed earlier-format successor where appropriate. Preserve all earlier revisions.
+## Assigned layouts
+
+Use the existing protected package command endpoint. Both commands recheck
+dashboard read and metadata read for the active tenant. Personal access
+also requires `dashboards.personalize`. Customer writes require
+`dashboards.assign`. Neither grants telemetry access. Owner identity always
+comes from authentication.
+
+```json
+{"action":"layout","asset_id":"engine","layer":"customer","revision":0}
+```
+
+Zero asks for the latest layer on this equipment. A positive revision asks
+for exact history. The reply returns layer, revision, base assignment
+generation, digest, original manifest and edits. An untouched layer has zero
+revision and generation, null digest and manifest and no edits.
+
+Send `save_layout` with that last revision, the current assignment generation
+and digest and an array of all desired edits. Each one-based panel and field
+appears once. For example `{"panel":1,"field":"width","value":"wide"}`.
+Widths are standard or wide. Only customer edits may change a label. No
+property, threshold, role or series changes are accepted. Empty edits append
+a reset. A retry of the latest identical write by its author is idempotent.
+A stale base or revision returns a conflict. Reload and reconcile before saving.
+An assignment change keeps the old layer pinned to its original manifest for
+comparison. Restore by reading history and appending reviewed changes against
+the active assignment. Published bytes and historical selections never change.
+
+Apply migration 0083 before the server. It takes exclusive locks and scans
+the two closed action lists without a data rewrite. Schedule for the size of
+grants and access history. Upgrade all readers before granting personalization.
+Deploy Web after the server. To recover, disable new writers and grants,
+retain the additive history and use compatible readers. A forward fix is
+required for old action decoders after the new grant is recorded.

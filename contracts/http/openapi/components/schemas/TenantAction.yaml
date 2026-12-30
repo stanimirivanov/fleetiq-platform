@@ -20,3 +20,4 @@ enum:
   - "dashboards.distribute"
   - "dashboards.install"
   - "dashboards.assign"
+  - "dashboards.personalize"

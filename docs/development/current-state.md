@@ -2,6 +2,7 @@
 
 ## TL;DR
 
+- [Assigned layouts](../operations/saved-dashboards.md#assigned-layouts) retain customer edits and caller-private widths separately from published equipment packages.
 - [Reviewed packages](../operations/saved-dashboards.md#portable-packages) support offline transfer of typed templates, local approval, compatible installation and independent equipment assignments with retained history.
 
 - [Coordinated telemetry reads](../operations/property-history.md#coordinated-dashboard-reads) provide one authorized projection checkpoint or bounded event-time window for up to 100 signals. A bounded live queue absorbs short bursts without raising the eight-reader limit.
