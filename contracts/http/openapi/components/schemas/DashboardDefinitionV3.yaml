@@ -1,0 +1,26 @@
+type: object
+additionalProperties: false
+description: One ordered panel group repeated over explicit outgoing relationship types. Distinct role IDs, at least one required role and at most 80 expanded panels are enforced on save.
+required: [schema_version, title, root_type, component_type, roles, panels]
+properties:
+  schema_version:
+    type: integer
+    const: 3
+  title:
+    $ref: ./AdministrationIdentifier.yaml
+  root_type:
+    $ref: ./DashboardType.yaml
+  component_type:
+    $ref: ./DashboardType.yaml
+  roles:
+    type: array
+    minItems: 1
+    maxItems: 8
+    items:
+      $ref: ./DashboardRole.yaml
+  panels:
+    type: array
+    minItems: 1
+    maxItems: 20
+    items:
+      $ref: ./DashboardPanelV3.yaml

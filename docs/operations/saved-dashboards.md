@@ -49,3 +49,60 @@ See the [HTTP contract](../../contracts/http/README.md) and [Web M02](https://gi
 ```
 
 Apply migration 0079 in a maintenance window sized for an exclusive lock and validation scan of dashboard revisions. There is no data rewrite. Upgrade all servers and strict readers including Web before enabling Studio or other version 2 writers. Earlier servers cannot decode these revisions. Saving is explicit and preserves prior revisions. To recover, disable new writers, keep compatible readers and append a reviewed version 1 successor if needed. Retain the migration and all historical revisions. Use a forward fix for incompatible readers.
+
+## Equipment templates
+
+[Web M04](https://github.com/stanimirivanov/fleetiq-web/milestone/5) adds schema 3. The root and component types are exact definition references. Each role pins a distinct outgoing relationship type by ID and version. Model a position using the same type across locomotives and successive installations. A type shared by two simultaneous outgoing edges is ambiguous. Never derive positions from asset IDs, display names or graph order.
+
+```json
+{
+  "schema_version": 3,
+  "title": "Drive",
+  "root_type": {
+    "id": "locomotive",
+    "version": 1
+  },
+  "component_type": {
+    "id": "motor",
+    "version": 2
+  },
+  "roles": [
+    {
+      "id": "motor.1",
+      "version": 1,
+      "required": true
+    },
+    {
+      "id": "motor.2",
+      "version": 1,
+      "required": false
+    }
+  ],
+  "panels": [
+    {
+      "label": "Winding",
+      "property_id": "motor.temperature",
+      "version": 1,
+      "width": "wide",
+      "kind": "integer",
+      "unit": "degC",
+      "required": true
+    },
+    {
+      "label": "Running",
+      "property_id": "running",
+      "version": 1,
+      "width": "standard",
+      "kind": "boolean",
+      "unit": "",
+      "required": false
+    }
+  ]
+}
+```
+
+Repeat the panels in order for each configured position in role order. Use one to eight roles with at least one required position, one to twenty panels and at most eighty expanded panels. Each panel pins a property version, value kind and exact canonical unit. An empty unit means unitless. An absent optional position or sensor needs an explicit absence state. Ambiguity, mismatched types, missing required data and incomplete traversal block compatibility. A denial leaves compatibility unknown.
+
+A successful append validates structure only. It never grants access to metadata or readings. At preview or display time recheck access, then resolve directed relationships and target signal bindings at the same effective instant and recorded cutoff. Intervals include their start and exclude their end. Check observations against both intervals and exact binding revision before displaying them. Never use a current snapshot as a historical reading. Future publication must revalidate the target independently.
+
+Apply migration 0080 first. Allow for an exclusive lock and a scan of dashboard revisions without a rewrite. Deploy all servers and strict readers before enabling template writers. Versions 1 and 2 remain unchanged. For recovery disable template writes, retain the migration and compatible readers, and append a reviewed earlier-format successor where appropriate. Preserve all earlier revisions.

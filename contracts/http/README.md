@@ -462,3 +462,7 @@ upgrading writers and readers. See [attempt semantics and retention](../../docs/
 ## Baseline.47
 
 [Dashboard layout](../../docs/operations/saved-dashboards.md) adds schema version 2 with required standard or wide panel widths. Version 1 remains valid without widths. Update strict readers before saving the first version 2 document. Routes, grants and revision receipts are unchanged.
+
+## Baseline.48
+
+[Equipment templates](../../docs/operations/saved-dashboards.md#equipment-templates) add schema 3 to the existing draft endpoints. Regenerate closed readers before enabling writers. Save checks structure, distinct role IDs, at least one required position and the expanded panel bound. Target compatibility and authorization remain separate.

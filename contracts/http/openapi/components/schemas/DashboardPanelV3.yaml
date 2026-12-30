@@ -1,0 +1,26 @@
+type: object
+additionalProperties: false
+required: [label, property_id, version, width, kind, unit, required]
+properties:
+  label:
+    $ref: ./AdministrationIdentifier.yaml
+  property_id:
+    $ref: ./DashboardKey.yaml
+  version:
+    type: integer
+    minimum: 1
+    maximum: 4294967295
+  width:
+    type: string
+    enum: [standard, wide]
+  kind:
+    type: string
+    enum: [integer, decimal, boolean, text]
+  unit:
+    description: Exact canonical unit. Empty means unitless.
+    oneOf:
+      - const: ''
+      - $ref: ./AdministrationIdentifier.yaml
+  required:
+    type: boolean
+    description: Report an absent optional sensor without supplying a value.
