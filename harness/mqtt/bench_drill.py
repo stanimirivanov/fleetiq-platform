@@ -6,6 +6,7 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
+import secrets
 import signal
 import socket
 import subprocess
@@ -14,7 +15,7 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from bench import START
+from bench import J3_START, START
 from boot import BOOT, EVENT, check_receipt, terminate
 from canrover import STORED, cbor, publication, recovery
 from fms import ACK, DEVICE, INPUTS, publish
@@ -42,9 +43,11 @@ COUNT = "SELECT count(*) FROM bench.records"
 
 
 @contextmanager
-def device(host):
-    with socket.create_connection((host, 1883), timeout=10) as client:
-        send(client, 0x10, field("MQTT") + bytes.fromhex("04 02 003c") + field(DEVICE))
+def device(host, *, port=1883, password=None):
+    with socket.create_connection((host, port), timeout=10) as client:
+        auth = field(DEVICE) + field(password) if password else b""
+        flags = 0xc2 if password else 0x02
+        send(client, 0x10, field("MQTT") + bytes([4, flags, 0, 60]) + field(DEVICE) + auth)
         require(read(client) == (0x20, b"\0\0"), "device connected")
         send(client, 0x82, b"\0\1" + field(ACK) + b"\1")
         require(read(client) == (0x90, b"\0\1\1"), "device ack subscription")
@@ -81,11 +84,14 @@ def check_custody(peer, report):
             "stored form conflicts even with identical bytes")
 
 
-def prepare(root, host, url):
+def prepare(root, host, url, *, adapted_port=None):
     env = dict(PATH=os.environ["PATH"], BENCH_BIN=os.environ["BENCH_BIN"])
     db = database(url)
     profile = root / "bench.json"
-    profile.write_text(json.dumps(dict(PROFILE, host=host)))
+    plan = dict(PROFILE, host=host)
+    if adapted_port is not None:
+        plan.update(mode="adapted-j3", port=adapted_port)
+    profile.write_text(json.dumps(plan))
 
     def command(action, *args):
         return [sys.executable, "-IB", HERE / "bench.py", action, profile, *args]
@@ -93,7 +99,7 @@ def prepare(root, host, url):
     def report():
         return json.loads(subprocess.check_output(command("report"), env=env, timeout=15))
 
-    server = command("serve", *START)
+    server = command("serve", *(START if adapted_port is None else J3_START))
     subprocess.run(command("prepare"), env=dict(env, DATABASE_URL=url), check=True, timeout=30)
     require(report()["connections"] == 0, "preparation stays offline")
     return db, env, server, report
@@ -374,6 +380,102 @@ def check_session_path(root, server, env):
             path.unlink()
 
 
+def adapted_j3():
+    port = 1884
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        compose_text = (HERE / "joint/compose.yaml").read_text()
+        (root / "compose.yaml").write_text(compose_text.replace("8883", str(port)))
+        (root / "mosquitto.conf").write_text(
+            f"listener {port} 0.0.0.0\nallow_anonymous false\npassword_file /lab/server/passwd\n"
+            "acl_file /lab/acl\npersistence true\npersistence_location /mosquitto/data/\n"
+            "max_inflight_messages 1\nlog_dest none\n")
+        (root / "acl").write_text(
+            f"user {DEVICE}\ntopic read {ACK}\n" + "".join(f"topic write {t}\n" for t in INPUTS)
+            + f"user fleet\ntopic write {ACK}\n" + "".join(f"topic read {t}\n" for t in INPUTS))
+        with prepared_laboratory(root, DEVICE) as (host, compose):
+            device_password, password = secrets.token_hex(16), secrets.token_hex(16)
+            (root / "server/passwd").write_text(f"{DEVICE}:{device_password}\nfleet:{password}\n")
+            compose("run", "--rm", "--no-deps", "-v", "./server:/tmp", "--entrypoint",
+                    "mosquitto_passwd", "keeper", "-U", "/tmp/passwd")
+            compose("up", "-d", "--wait", "broker")
+            login = root / "mqtt-login.json"
+            login.write_text(json.dumps(dict(username="fleet", password=password)))
+            with postgres() as url, device(host, port=port, password=device_password) as peer:
+                db, env, server, report = prepare(root, host, url, adapted_port=port)
+                observed = Counter()
+                with process(server, env) as live:
+                    expect_line(live.stdout, b"subscribed")
+                    publish(peer, "meta", cbor(META), retained=True)
+                    publish(peer, "tlm/live", encode(RECORD))
+                    confirm(observed, peer, RECORD)
+                    stop(live)
+                queued = dict(RECORD, sq=2)
+                publish(peer, "tlm/live", encode(queued))
+                publish(peer, "evt", encode(BOOT_EVENT))
+                no_receipt(peer[0])
+                require(sql(db, COUNT) == "1", "publisher PUBACK alone does not settle either ring")
+                with process(server, env) as live:
+                    expect_line(live.stdout, b"subscribed")
+                    confirm(observed, peer, queued)
+                    confirm(observed, peer, BOOT_EVENT)
+                    publish(peer, "tlm/hist", encode(dict(queued, h=True)))
+                    confirm(observed, peer, queued)
+                    stop(live)
+                login.unlink()
+                result = report()
+                require(result["connections"] == 2 and result["resumed"] == 1
+                        and result["receipt_pubacks"] == 4 and not result["missing_receipt_pubacks"]
+                        and sql(db, COUNT) == "3", "authenticated restart and replay settle once")
+                require(result["mode"] == "adapted-j3-plaintext-engineering-only",
+                        "distinguish non-isolated evidence after credential disposal")
+                login.write_text(json.dumps(dict(username="fleet", password=password)))
+                with process(server, env) as live, process(PSQL, db) as gate:
+                    expect_line(live.stdout, b"subscribed")
+                    gate.stdin.write(b"BEGIN; LOCK bench.records IN SHARE MODE; SELECT 1;\n")
+                    expect_line(gate.stdout, b"1")
+                    publish(peer, "tlm/live", encode(dict(RECORD, sq=3)))
+                    until(db, WAITERS.format("bench.records"), "1")
+                    login.write_text(json.dumps(dict(username="fleet", password=device_password)))
+                    release(gate)
+                    require(live.wait(timeout=8) == 1 and sql(db, COUNT) == "3"
+                            and sql(db, "SELECT count(*) FROM bench.winners") == "3",
+                            "login mutation before commit rolls back the claim and both sources")
+                    no_receipt(peer[0])
+                print("Adapted J3 authenticated restart, both rings and deduplication", flush=True)
+
+
+def check_j3_login():
+    with socket.socket() as listener, tempfile.TemporaryDirectory() as directory, postgres() as url:
+        root = Path(directory)
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        listener.settimeout(8)
+        host, port = listener.getsockname()
+        login = root / "mqtt-login.json"
+        username, password = secrets.token_hex(5), secrets.token_hex(12)
+        original = json.dumps(dict(username=username, password=password))
+        login.write_text(original)
+        db, env, server, report = prepare(root, host, url, adapted_port=port)
+        login.write_text(json.dumps(dict(username=username, password=secrets.token_hex(12))))
+        changed = subprocess.run(server, env=env, capture_output=True, timeout=10)
+        require(changed.returncode == 1, "reject changed login before CONNECT")
+        login.write_text(original)
+        with process(server, env) as live, listener.accept()[0] as client:
+            client.settimeout(5)
+            header, packet = read(client)
+            identity = "fiq-bench-" + db["PGDATABASE"].removeprefix("mqtt_joint_")
+            require(header == 0x10 and packet.startswith(field("MQTT") + b"\x05\xc0")
+                    and packet.endswith(field(identity) + field(username) + field(password)),
+                    "authenticated MQTT 5 CONNECT with persistent client ID")
+            send(client, 0x20, b"\x00\x86\x00")
+            require(live.wait(timeout=5) == 1, "authentication refusal cannot fall back or retry")
+            output = live.stdout.read() + live.stderr.read() + changed.stdout + changed.stderr
+            require(username.encode() not in output and password.encode() not in output,
+                    "private login absent from diagnostics")
+        require(report()["connections"] == 0, "authentication refusal cannot subscribe")
+
+
 def check_stop():
     # Bind a unique loopback address before launching the server. Only this
     # peer can hold back the receipt PUBACK at a deterministic boundary.
@@ -422,6 +524,8 @@ def check_stop():
 def run():
     os.umask(0o077)
     require(len(sys.argv) == 1, "no external settings")
+    check_j3_login()
+    adapted_j3()
     check_stop()
     for check in (check_history, check_epochs, exercise):
         isolated_drill(check)

@@ -3,10 +3,14 @@
 ## TL;DR
 
 Use only for an agreed J1–J4 experiment with disposable synthetic traffic.
+The [adapted J3 exception](#adapted-j3-on-a-dedicated-listener) permits
+deferred network isolation for a single subscriber outage experiment.
+All other runs use the restricted procedure below.
 A receipt can delete the board's only copy. An anonymous listener cannot
 authenticate the device, the receipt writer or a forwarded publication.
-The operator must isolate network access to the participants and exclude
-all other writers, including the emulator. Never bridge this experiment
+For the original anonymous mode isolate network access to the participants.
+In both modes exclude all other receipt writers, including the emulator.
+Never bridge this experiment
 into a commissioned assignment or use real equipment data or positions.
 
 The feature builds a separate example. The [private server](README.md)
@@ -32,7 +36,11 @@ python3 -IB -m unittest discover -s harness/mqtt
 python3 -IB harness/mqtt/bench_drill.py
 ```
 
-Expect four J lines, a controls line and exit zero. The test peer checks
+Expect four original J lines, an adapted J3 line, controls and exit zero.
+An internal password-protected broker on a separate port exercises a
+3.1.1 device and the MQTT 5 subscriber across a shortened offline interval.
+The loopback peer also checks CONNECT credentials and refusal handling.
+The test peer checks
 the exact receipt topic, QoS 1, non-retention, original identity, outcome
 and digest. Tests include a locked transaction, missing and reversed
 history, two sources, a restarted subscriber, an old-boot repeat, QoS 0
@@ -94,7 +102,58 @@ checkpoint and temporary checkpoint files must be regular files.
 After a partial failure inspect the local resources
 before preparing a fresh run. The report queries only local PostgreSQL.
 
-## Confirm the start window separately
+## Adapted J3 on a dedicated listener
+
+The qualification owner deferred network isolation for this engineering
+test. Use separate disposable accounts on a dedicated broker. Disable
+anonymous access. Allow the device to publish only its own eight uplinks
+and to read its own `ack`. Give FleetIQ the inverse grants and make the
+recorder read-only. Exclude the emulator. Only FleetIQ may publish receipts.
+Use a persistent FleetIQ client ID and keep its session and queued QoS 1
+messages on disk for at least 24 hours. The device may use MQTT 3.1.1.
+FleetIQ requires MQTT 5 on the same broker.
+
+The public listener is plaintext. Credentials and traffic can be intercepted.
+Keep all data and backlog synthetic and disposable. Use test-only passwords,
+revoke them after the run and record this limitation in the evidence.
+Matching a passive capture cannot authenticate publishers.
+
+Use the fresh private directory and database procedure above. In `bench.json`,
+add `"mode": "adapted-j3"`, keep `"transport": "plaintext"` and set `port`
+to the operator's TCP port (integer 1–65535, for example 1884).
+Omit `mode` for the original
+restricted port 1883 procedure. Never reuse that run's session or binding.
+
+Before standby, create `mqtt-login.json` alongside `bench.json` using a
+private editor. Use a regular owner-only file (0600, at most 4,096 bytes)
+containing a UTF-8 JSON object with exactly two fields, `username` and
+`password`. Both values must be nonblank printable strings. Do not put
+credentials in the profile, shell arguments, environment or evidence.
+Standby validates both files locally. Preparation binds their exact bytes.
+A changed login requires a new run. The offline report remains available
+after removal of the login and identifies `adapted-j3-plaintext-engineering-only`.
+
+Agree on starting counts, clocks, safe stop thresholds and logging.
+Wait for a separate start signal. Confirm the grants, emulator state and
+disposable data again at restart. Use this command for **both** starts,
+without claiming restricted network access.
+
+```sh
+python3 -IB harness/mqtt/bench.py serve "$PROFILE" \
+  --start --adapted-j3 --emulator-off --sole-writer --disposable
+```
+
+Drain and reconcile the opening backlog first. Follow step J3 below, timing
+600 seconds from clean exit. Keep the board, recorder, broker and database
+online. Correlate publisher PUBACK totals, retained records, receipt timeouts
+and retries with the board log. Require no application receipts during the
+outage, `resumed` increasing on restart, one durable effect per original,
+and matching receipt hashes including repeats. Reconcile both ring positions.
+Stop on changed access rules, unexpected receipts or unsafe queue growth.
+Record any unobserved behavior as inconclusive. This exception does not
+change the private mTLS server or qualify deployment.
+
+## Confirm the restricted start window separately
 
 Agree on safe stop thresholds, initial T/E counts, clocks and console
 capture. Ensure the board has no valuable backlog. Verify exclusive
@@ -159,7 +218,7 @@ trips the transport limits.
 4. **J4** — Reset the board once during sending. Reconcile T and E across
    creating boots. Require one durable winner per original.
 
-Stop on any nonzero exit, expired permission, changed isolation or unsafe
+Stop on any nonzero exit, expired permission, changed access conditions or unsafe
 queue growth. The server allows five seconds for startup and two hours
 total, including startup and shutdown. Only transient failures
 retry with bounded backoff. Preserve uncertain checkpoints and reconcile

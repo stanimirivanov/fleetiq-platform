@@ -1,4 +1,4 @@
-//! Explicit engineering exception. No platform route, credentials or normaliser outputs.
+//! Explicit engineering exceptions. No platform route or normaliser outputs.
 #[path = "plaintext_bench/custody.rs"]
 mod custody;
 
@@ -10,17 +10,35 @@ use fleetiq_mqtt::{
 use sha2::{Digest, Sha256};
 use sqlx::{Connection, PgConnection, postgres::PgConnectOptions};
 use std::{
-    env, error::Error, fs, io::Read, net::Ipv4Addr, os::unix::fs::PermissionsExt,
-    process::ExitCode, time::Duration,
+    env, error::Error, fs, io::Read, net::Ipv4Addr, os::unix::fs::MetadataExt, process::ExitCode,
+    time::Duration,
 };
 use tokio::{
     sync::Notify,
     time::{Instant, sleep, sleep_until, timeout},
 };
 
+#[derive(Default, serde::Deserialize)]
+enum Mode {
+    #[default]
+    #[serde(skip)]
+    Restricted,
+    #[serde(rename = "adapted-j3")]
+    AdaptedJ3,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Login {
+    username: String,
+    password: String,
+}
+
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Plan {
+    #[serde(default)]
+    mode: Mode,
     host: Ipv4Addr,
     port: u16,
     transport: String,
@@ -43,14 +61,17 @@ impl Owner {
     }
 }
 
-fn read_profile() -> std::io::Result<Vec<u8>> {
-    let path = "bench.json";
-    let invalid = |meta: fs::Metadata| !meta.is_file() || meta.permissions().mode() & 0o077 != 0;
-    if invalid(fs::symlink_metadata(path)?) {
+fn read_private(path: &str) -> std::io::Result<Vec<u8>> {
+    let owner = fs::metadata(".")?.uid();
+    let invalid =
+        |meta: &fs::Metadata| !meta.is_file() || meta.uid() != owner || meta.mode() & 0o077 != 0;
+    let before = fs::symlink_metadata(path)?;
+    if invalid(&before) {
         return Err(std::io::ErrorKind::PermissionDenied.into());
     }
     let file = fs::File::open(path)?;
-    if invalid(file.metadata()?) {
+    let opened = file.metadata()?;
+    if invalid(&opened) || opened.dev() != before.dev() || opened.ino() != before.ino() {
         return Err(std::io::ErrorKind::PermissionDenied.into());
     }
     let mut bytes = Vec::new();
@@ -61,20 +82,44 @@ fn read_profile() -> std::io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
-async fn profile_bytes() -> Result<Vec<u8>, Failure> {
+struct Settings {
+    plan: Plan,
+    login: Option<Login>,
+    digest: String,
+}
+
+fn read_settings() -> Result<Settings, Failure> {
+    let mut bytes = read_private("bench.json").map_err(|_| Failure::Configuration)?;
+    let plan: Plan = serde_json::from_slice(&bytes).map_err(|_| Failure::Configuration)?;
+    let login = match plan.mode {
+        Mode::Restricted => None,
+        Mode::AdaptedJ3 => {
+            let raw = read_private("mqtt-login.json").map_err(|_| Failure::Configuration)?;
+            // Same unambiguous binding as bench.py, including every byte of the private login.
+            bytes.push(0);
+            bytes.extend_from_slice(&raw);
+            Some(serde_json::from_slice(&raw).map_err(|_| Failure::Configuration)?)
+        }
+    };
+    Ok(Settings {
+        plan,
+        login,
+        digest: fingerprint(&bytes)?,
+    })
+}
+
+async fn settings() -> Result<Settings, Failure> {
     timeout(
         Duration::from_secs(1),
-        tokio::task::spawn_blocking(read_profile),
+        tokio::task::spawn_blocking(read_settings),
     )
     .await
     .map_err(|_| Failure::Configuration)?
     .map_err(|_| Failure::Configuration)?
-    .map_err(|_| Failure::Configuration)
 }
 
 async fn check_profile(digest: &str) -> Result<(), Failure> {
-    let bytes = profile_bytes().await?;
-    if fingerprint(&bytes)? != digest {
+    if settings().await?.digest != digest {
         return Err(Failure::Configuration);
     }
     Ok(())
@@ -204,24 +249,31 @@ async fn serve(mut mqtt: Subscriber, mut owner: Owner, stop: &Notify) -> Result<
 }
 
 async fn startup() -> Result<(Subscriber, Owner), Box<dyn Error>> {
+    let Settings {
+        plan,
+        login,
+        digest,
+    } = settings().await?;
+    let permission = match plan.mode {
+        Mode::Restricted if plan.port == 1883 => "--restricted",
+        Mode::Restricted => return Err(Failure::Configuration.into()),
+        Mode::AdaptedJ3 => "--adapted-j3",
+    };
     if !env::args().skip(1).eq([
         "--start",
-        "--restricted",
+        permission,
         "--emulator-off",
         "--sole-writer",
         "--disposable",
     ]) {
         return Err(Failure::Configuration.into());
     }
-    let bytes = profile_bytes().await?;
-    let plan: Plan = serde_json::from_slice(&bytes)?;
-    let digest = fingerprint(&bytes)?;
     let database: PgConnectOptions = env::var("DATABASE_URL")?.parse()?;
     let name = database.get_database().ok_or(Failure::Configuration)?;
     let run = name
         .strip_prefix("mqtt_joint_")
         .ok_or(Failure::Configuration)?;
-    if plan.port != 1883
+    if plan.port == 0
         || plan.transport != "plaintext"
         || plan.max_payload != 1400
         || plan.catalogue != "es3000-enersys-v1"
@@ -231,7 +283,18 @@ async fn startup() -> Result<(Subscriber, Owner), Box<dyn Error>> {
     {
         return Err(Failure::Configuration.into());
     }
-    let mqtt = Subscriber::open_plaintext_bench(plan.host, run, &plan.org, &plan.did)?;
+    let mqtt = match login {
+        Some(login) => Subscriber::open_adapted_j3(
+            plan.host,
+            plan.port,
+            run,
+            &plan.org,
+            &plan.did,
+            login.username,
+            login.password,
+        )?,
+        None => Subscriber::open_plaintext_bench(plan.host, run, &plan.org, &plan.did)?,
+    };
     let mut db = PgConnection::connect_with(&database).await?;
     let ready: bool = sqlx::query_scalar(indoc::indoc! { r"
         SELECT pg_try_advisory_lock(722)
