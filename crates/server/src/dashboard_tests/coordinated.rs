@@ -133,3 +133,33 @@ async fn telemetry_batch_bounds_ties_and_excludes_uncertain_measurements(pool: P
     assert_eq!(series["buckets"][0]["excluded"], 20);
     assert_eq!(series["buckets"][0]["max"], Value::Null);
 }
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn telemetry_batch_reuses_live_query_across_a_full_projection_rebuild(pool: PgPool) {
+    use fleetiq_projection::ProjectionMaintenance;
+    let router = setup(&pool).await;
+    let repo = fleetiq_postgres::PostgresCurrentStateRepository::new(pool.clone());
+    let tenant = fleetiq_domain::TenantId::new("tenant-a").unwrap();
+    repo.rebuild(&tenant).await.unwrap();
+    let single = json!({"mode":{"type":"live"},"targets":[voltage()]});
+    for _ in 0..6 {
+        assert_eq!(batch(&router, QUERY, &single).await.0, StatusCode::OK);
+    }
+    sqlx::raw_sql(include_str!("populated.sql"))
+        .execute(&pool)
+        .await
+        .unwrap();
+    repo.rebuild(&tenant).await.unwrap();
+    let targets=(0..100).rev().map(|n| json!({"asset_id":format!("unit-{n}"),"property_id":"electrical.voltage","version":1})).collect::<Vec<_>>();
+    let request = json!({"mode":{"type":"live"},"targets":targets});
+    let (status, result) = batch(&router, QUERY, &request).await;
+    assert_eq!(status, StatusCode::OK);
+    let series = result["series"].as_array().unwrap();
+    assert_eq!(series.len(), 100);
+    for (n, item) in (0..100).rev().zip(series) {
+        let c = &item["changes"][0];
+        assert_eq!(c["asset_id"], format!("unit-{n}"));
+        assert_eq!(c["binding_id"], format!("supply-{n}"));
+        assert_eq!(c["value"]["value"], (100 + n).to_string());
+    }
+}
