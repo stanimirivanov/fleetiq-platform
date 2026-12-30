@@ -378,7 +378,7 @@ async fn portable_templates_pin_types_roles_and_signals_without_equipment_access
     for (path, bad) in [
         ("/layout", catalogue.clone()),
         ("/views", json!([{"type":"value"}])),
-        ("/views/0/min", json!(-2147483649_i64)),
+        ("/views/0/min", json!(-2_147_483_649_i64)),
         ("/views/0/max", json!(90)),
         ("/views/0/warning", json!(1.5)),
         ("/views/1", json!({"type":"time_series"})),
