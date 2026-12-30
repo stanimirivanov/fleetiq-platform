@@ -1,0 +1,9 @@
+description: Revision evidence, exported file, pin receipt, compatibility report, library or resolved assignment.
+headers:
+  Cache-Control:
+    $ref: ../headers/cache-control.yaml
+content:
+  application/json:
+    schema:
+      $ref: ../schemas/DashboardPackageResult.yaml
+    example: {"generation": 0, "manifest": null, "digest": null}

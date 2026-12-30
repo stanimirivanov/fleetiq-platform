@@ -25,11 +25,12 @@ pub use tenant_discovery::{
 
 pub use actor_identity_resolver::ActorIdentityResolver;
 pub use authorization::{
-    AccessDecision, AcknowledgeAlerts, AuthorizedTenant, CreateDashboards, EditDashboards,
-    ManageAccess, ManageAlerts, ManageAnalytics, ManageMetadata, ManageOperations, ManageProtocols,
-    ReadAlerts, ReadDashboards, ReadMetadata, ReadOperations, ReadTelemetry, TenantAccessPolicy,
-    TenantAccessRequest, TenantAction, TenantActionMarker, TenantAuthorizationError,
-    TenantAuthorizationService,
+    AccessDecision, AcknowledgeAlerts, AssignDashboards, AuthorizedTenant, CreateDashboards,
+    DistributeDashboards, EditDashboards, InstallDashboards, ManageAccess, ManageAlerts,
+    ManageAnalytics, ManageMetadata, ManageOperations, ManageProtocols, PublishDashboards,
+    ReadAlerts, ReadDashboards, ReadMetadata, ReadOperations, ReadTelemetry, ReviewDashboards,
+    TenantAccessPolicy, TenantAccessRequest, TenantAction, TenantActionMarker,
+    TenantAuthorizationError, TenantAuthorizationService,
 };
 pub use caller_authentication::{
     AuthenticatedActor, CallerAuthenticationError, CallerAuthenticationService,

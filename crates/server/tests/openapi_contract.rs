@@ -286,6 +286,10 @@ const ADDITIONAL_PATHS: &[(&str, &[(&str, &str)])] = &[
         &[("post", "queryTelemetry")],
     ),
     (
+        "/api/v1/tenants/{tenant_id}/dashboards/{dashboard_id}/packages",
+        &[("post", "dashboardPackages")],
+    ),
+    (
         "/api/v1/tenants/{tenant_id}/dashboards/{dashboard_id}",
         &[("get", "getLatestDashboard")],
     ),
@@ -990,7 +994,7 @@ fn tenant_discovery_accepts_complete_grants_and_rejects_invalid_arrays()
     let actions = contract["components"]["schemas"]["TenantAction"]["enum"]
         .as_array()
         .expect("closed tenant action vocabulary");
-    assert_eq!(actions.len(), 14, "review changes to the action vocabulary");
+    assert_eq!(actions.len(), 19, "review changes to the action vocabulary");
     assert_eq!(
         contract["components"]["schemas"]["OperatorTenant"]["properties"]["actions"]["maxItems"],
         json!(actions.len()),
@@ -1096,5 +1100,27 @@ fn template_requires_explicit_equipment_and_signal_constraints() -> Result<(), B
     doc["roles"][0].as_object_mut().unwrap().remove("asset_id");
     doc["panels"][1]["kind"] = json!("float");
     assert!(!valid(&doc)?);
+    Ok(())
+}
+
+#[test]
+fn dashboard_package_commands_are_closed_by_action() -> Result<(), Box<dyn Error>> {
+    let spec = contract()?;
+    let valid = |d: &Value| validate_component_example(&spec, "DashboardPackageCommand", d);
+    let mut cmd =
+        json!({"action":"activate","asset_id":"loco","digest":"f".repeat(64),"generation":0});
+    assert!(valid(&cmd)?);
+    cmd["action"] = json!("retire");
+    assert!(!valid(&cmd)?);
+    cmd.as_object_mut().ok_or("command")?.remove("digest");
+    assert!(valid(&cmd)?);
+    assert!(!valid(
+        &json!({"action":"approve","publisher":"rail","digest":"short"})
+    )?);
+    assert!(validate_component_example(
+        &spec,
+        "DashboardPackageResult",
+        &json!({"generation":0,"manifest":null,"digest":null})
+    )?);
     Ok(())
 }

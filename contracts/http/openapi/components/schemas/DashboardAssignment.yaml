@@ -1,0 +1,9 @@
+type: object
+additionalProperties: false
+required: [generation, action, digest, actor_id, recorded_at_ms]
+properties:
+  generation: {type: integer, minimum: 1, maximum: 4294967295}
+  action: {type: string, enum: [activate, rollback, retire]}
+  digest: {oneOf: [{type: string, pattern: '^[0-9a-f]{64}$'}, {type: 'null'}]}
+  actor_id: {$ref: ./AdministrationIdentifier.yaml}
+  recorded_at_ms: {type: integer, format: int64}

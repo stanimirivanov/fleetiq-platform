@@ -1,0 +1,18 @@
+description: Portable public template with at least one required signal. Local approvals, assignments, secrets and telemetry never travel with the file.
+type: object
+additionalProperties: false
+required: [format, publisher, dashboard_id, revision, definition]
+properties:
+  format: {type: integer, const: 1}
+  publisher: {type: string, pattern: '^[a-z][a-z0-9-]{0,62}$'}
+  dashboard_id: {$ref: ./DashboardKey.yaml}
+  revision: {type: integer, minimum: 1, maximum: 4294967295}
+  definition:
+    oneOf:
+      - $ref: ./DashboardDefinitionV3.yaml
+      - allOf:
+          - $ref: ./DashboardDefinitionV4.yaml
+          - type: object
+            properties:
+              layout:
+                $ref: ./DashboardDefinitionV3.yaml

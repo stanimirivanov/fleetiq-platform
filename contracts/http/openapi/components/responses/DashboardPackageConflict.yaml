@@ -1,0 +1,12 @@
+description: Untrusted, incompatible or unavailable package, invalid lifecycle transition or stale selection.
+headers:
+  Cache-Control:
+    $ref: ../headers/cache-control.yaml
+content:
+  application/problem+json:
+    schema:
+      $ref: ../schemas/Problem.yaml
+    example:
+      type: urn:fleetiq:problem:dashboard-package-conflict
+      title: Dashboard package unavailable or conflicting
+      status: 409

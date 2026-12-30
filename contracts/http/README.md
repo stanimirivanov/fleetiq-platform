@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+Baseline.51 adds [portable dashboard packages](../../docs/operations/saved-dashboards.md#portable-packages) and five independent dashboard grants. Upgrade closed action readers before granting them.
+
 Baseline.50 adds [dashboard presentation settings](../../docs/operations/saved-dashboards.md#presentation-settings) to the definition union. Upgrade readers before saving schema 4.
 
 Baseline.49 adds the read-only, browser-protected [coordinated telemetry query](../../docs/operations/property-history.md#coordinated-dashboard-reads). Clients can continue using current, SSE, history and summary reads independently.

@@ -1,0 +1,9 @@
+type: object
+additionalProperties: false
+required: [digest, publisher, revision, installer, installed_at_ms]
+properties:
+  digest: {type: string, pattern: '^[0-9a-f]{64}$'}
+  publisher: {type: string, pattern: '^[a-z][a-z0-9-]{0,62}$'}
+  revision: {type: integer, minimum: 1, maximum: 4294967295}
+  installer: {$ref: ./AdministrationIdentifier.yaml}
+  installed_at_ms: {type: integer, format: int64}

@@ -49,6 +49,12 @@ pub(crate) fn router<A: RequestAuthenticator + 'static>(
                 .fallback(protected_request::resource_method_not_allowed),
         )
         .layer(DefaultBodyLimit::max(32768))
+        .route(
+            "/api/v1/tenants/{tenant_id}/dashboards/{dashboard_id}/packages",
+            axum::routing::post(packages::handle::<A>)
+                .fallback(protected_request::resource_method_not_allowed)
+                .layer(DefaultBodyLimit::max(131_072)),
+        )
         .with_state(Arc::new(State {
             authentication,
             mutation,
@@ -159,6 +165,7 @@ enum Document {
 }
 
 mod catalogue;
+mod packages;
 
 impl Document {
     fn valid(&self) -> bool {
