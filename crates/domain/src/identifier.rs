@@ -266,6 +266,10 @@ macro_rules! domain_identifier {
     };
 }
 
+/// Tenant-local dashboard document key.
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct DashboardId(String);
+domain_identifier!(DashboardId);
 domain_identifier!(TenantId);
 domain_identifier!(ActorId);
 domain_identifier!(ActorProvisioningId);

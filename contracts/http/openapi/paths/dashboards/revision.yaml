@@ -1,0 +1,61 @@
+get:
+  operationId: getDashboardRevision
+  summary: Load a specific dashboard draft
+  description: Requires dashboards.read before resource discovery. Telemetry and metadata remain independently protected. Panels target the selected asset in document order.
+  security:
+  - bearerAuth: []
+  - cookieAuth: []
+  parameters:
+  - $ref: ../../components/parameters/admin-tenant-id.yaml
+  - $ref: ../../components/parameters/dashboard-id.yaml
+  - $ref: ../../components/parameters/dashboard-revision.yaml
+  responses:
+    '200':
+      $ref: ../../components/responses/DashboardRead.yaml
+    '400':
+      $ref: ../../components/responses/InvalidRequest.yaml
+    '401':
+      $ref: ../../components/responses/Unauthenticated.yaml
+    '403':
+      $ref: ../../components/responses/Forbidden.yaml
+    '405':
+      $ref: ../../components/responses/DashboardMethodNotAllowed.yaml
+    '500':
+      $ref: ../../components/responses/InternalError.yaml
+    '404':
+      $ref: ../../components/responses/NotFound.yaml
+put:
+  operationId: saveDashboardRevision
+  summary: Save one immutable dashboard draft
+  description: Requires dashboards.create for revision one and dashboards.edit for a consecutive successor. Same-author identical retry preserves the receipt. Browser writes require the configured Origin and X-FleetIQ-CSRF. Maximum JSON body is 32768 bytes. No telemetry access or publication is implied.
+  security:
+  - bearerAuth: []
+  - cookieAuth: []
+  parameters:
+  - $ref: ../../components/parameters/admin-tenant-id.yaml
+  - $ref: ../../components/parameters/dashboard-id.yaml
+  - $ref: ../../components/parameters/dashboard-revision.yaml
+  - $ref: ../../components/parameters/admin-mutation-origin.yaml
+  - $ref: ../../components/parameters/admin-mutation-csrf.yaml
+  responses:
+    '200':
+      $ref: ../../components/responses/DashboardSaved.yaml
+    '400':
+      $ref: ../../components/responses/InvalidRequest.yaml
+    '401':
+      $ref: ../../components/responses/Unauthenticated.yaml
+    '403':
+      $ref: ../../components/responses/Forbidden.yaml
+    '405':
+      $ref: ../../components/responses/DashboardMethodNotAllowed.yaml
+    '500':
+      $ref: ../../components/responses/InternalError.yaml
+    '409':
+      $ref: ../../components/responses/DashboardConflict.yaml
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: ../../components/schemas/DashboardDefinition.yaml
+        example: {"schema_version": 1, "title": "Traction", "panels": [{"label": "Voltage", "property_id": "electrical.voltage", "version": 1}]}

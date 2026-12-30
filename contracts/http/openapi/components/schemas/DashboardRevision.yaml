@@ -1,0 +1,17 @@
+type: object
+additionalProperties: false
+required: [dashboard_id, revision, actor_id, recorded_at_ms, definition]
+properties:
+  dashboard_id:
+    $ref: ./DashboardKey.yaml
+  revision:
+    type: integer
+    minimum: 1
+    maximum: 4294967295
+  actor_id:
+    $ref: ./AdministrationIdentifier.yaml
+  recorded_at_ms:
+    type: integer
+    format: int64
+  definition:
+    $ref: ./DashboardDefinition.yaml

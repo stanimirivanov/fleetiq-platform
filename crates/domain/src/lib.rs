@@ -27,7 +27,7 @@ pub use device::{
 };
 pub use identifier::{
     ActorId, ActorLifecycleChangeId, ActorProvisioningId, AssetId, AssetRelationshipId,
-    AssetTypeId, DeviceEndpointId, DeviceEndpointKindId, ExternalIdentifierAuthority,
+    AssetTypeId, DashboardId, DeviceEndpointId, DeviceEndpointKindId, ExternalIdentifierAuthority,
     ExternalIdentifierKind, ExternalIdentifierValue, ExternalIdentityChangeId, IdentifierError,
     IdentityAuthorityId, PlatformAccessChangeId, PropertyDefinitionId, RelationshipTypeId,
     SignalBindingId, SourceSignalId, TenantAccessChangeId, TenantId, TenantLifecycleChangeId,

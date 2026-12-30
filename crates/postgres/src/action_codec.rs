@@ -44,6 +44,9 @@ pub(crate) const fn tenant_action_name(action: TenantAction) -> &'static str {
         TenantAction::ManageAlerts => "alerts.manage",
         TenantAction::AcknowledgeAlerts => "alerts.acknowledge",
         TenantAction::ReadOperations => "operations.read",
+        TenantAction::ReadDashboards => "dashboards.read",
+        TenantAction::CreateDashboards => "dashboards.create",
+        TenantAction::EditDashboards => "dashboards.edit",
         TenantAction::ManageOperations => "operations.manage",
     }
 }
@@ -64,6 +67,9 @@ pub(crate) fn parse_tenant_action(
         "alerts.manage" => Ok(TenantAction::ManageAlerts),
         "alerts.acknowledge" => Ok(TenantAction::AcknowledgeAlerts),
         "operations.read" => Ok(TenantAction::ReadOperations),
+        "dashboards.read" => Ok(TenantAction::ReadDashboards),
+        "dashboards.create" => Ok(TenantAction::CreateDashboards),
+        "dashboards.edit" => Ok(TenantAction::EditDashboards),
         "operations.manage" => Ok(TenantAction::ManageOperations),
         _ => Err(corrupt(field, value)),
     }
@@ -90,7 +96,7 @@ mod tests {
             "tenant.lifecycle.manage",
         ),
     ];
-    const TENANT_CASES: [(TenantAction, &str); 11] = [
+    const TENANT_CASES: [(TenantAction, &str); 14] = [
         (TenantAction::ReadMetadata, "metadata.read"),
         (TenantAction::ReadTelemetry, "telemetry.read"),
         (TenantAction::ManageMetadata, "metadata.manage"),
@@ -101,6 +107,9 @@ mod tests {
         (TenantAction::ManageAlerts, "alerts.manage"),
         (TenantAction::AcknowledgeAlerts, "alerts.acknowledge"),
         (TenantAction::ReadOperations, "operations.read"),
+        (TenantAction::ReadDashboards, "dashboards.read"),
+        (TenantAction::CreateDashboards, "dashboards.create"),
+        (TenantAction::EditDashboards, "dashboards.edit"),
         (TenantAction::ManageOperations, "operations.manage"),
     ];
 

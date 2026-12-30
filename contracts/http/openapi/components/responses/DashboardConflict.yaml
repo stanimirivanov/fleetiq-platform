@@ -1,0 +1,12 @@
+description: Conflicting author or content, or missing predecessor.
+headers:
+  Cache-Control:
+    $ref: ../headers/cache-control.yaml
+content:
+  application/problem+json:
+    schema:
+      $ref: ../schemas/Problem.yaml
+    example:
+      type: urn:fleetiq:problem:dashboard-conflict
+      title: Dashboard revision conflict
+      status: 409

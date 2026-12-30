@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+- Tenant-scoped [dashboard drafts](../operations/saved-dashboards.md) support immutable, consecutive revisions. Reading definitions and telemetry requires independent grants.
+
 - M05-PR15 adds [explicit durable notification delivery](../operations/alert-notifications.md) to a configured Alertmanager endpoint, with generation fencing, bounded retries, restart refresh and resolved reconciliation. Remote HTTP acceptance and downstream receiver delivery have separate evidence. Installation packaging and product qualification are tracked in fleetiq-deploy.
 
 - The [durable semantic worker](../operations/semantic-worker.md) now queues committed decoded outputs, pins binding selection and atomically appends history with fenced progress. Unresolved/exhausted outcomes remain retained; public history, durable current-property snapshots and authorized exact-property SSE now exist.

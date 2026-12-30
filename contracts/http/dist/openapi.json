@@ -2,7 +2,7 @@
   "openapi": "3.1.1",
   "info": {
     "title": "FleetIQ HTTP UI baseline",
-    "version": "1.0.0-baseline.45",
+    "version": "1.0.0-baseline.46",
     "description": "Backend-owned, versioned subset of the /api/v1 HTTP surface for asset identity, semantic metadata reads, and actor administration. Other implemented routes are intentionally not yet described here. Protected routes use configured workload bearer or provider-neutral OIDC browser sessions. Modes are mutually exclusive; metadata reads check current identity and tenant metadata.read policy. Operator tenant discovery returns advisory current grants without authorizing operations. Actor administration requires exact platform identity.manage and browser mutation protection. Platform-grant administration requires exact platform.access.manage authority. Tenant grant administration requires exact tenant access.manage authority. Semantic definition publication requires exact metadata.manage; bounded catalogues require metadata.read. Asset and communication-device registration require exact metadata.manage and atomically record original actor/time evidence. Relationship and signal-binding revision commands preserve immutable temporal lineage with original actor attribution and exact retry resolution. Protocol artifact registration and isolated policy-versioned admission require separate exact protocol.manage; neither activates a device. Property history and exact interpretation provenance require separately delegated telemetry.read; baseline.16 expands the closed action vocabulary without upgrading grants. Calculator configuration reads require metadata.read and revision/activation writes require separate analytics.manage; baseline.22 expands discovery to six actions without implicit grants."
   },
   "servers": [
@@ -12,6 +12,175 @@
   ],
   "security": [],
   "paths": {
+    "/api/v1/tenants/{tenant_id}/dashboards/{dashboard_id}": {
+      "get": {
+        "operationId": "getLatestDashboard",
+        "summary": "Load the newest dashboard draft",
+        "description": "Requires dashboards.read before resource discovery. Telemetry and metadata remain independently protected. Panels target the selected asset in document order.",
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "cookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/admin-tenant-id"
+          },
+          {
+            "$ref": "#/components/parameters/dashboard-id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/DashboardRead"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/DashboardMethodNotAllowed"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/dashboards/{dashboard_id}/revisions/{revision}": {
+      "get": {
+        "operationId": "getDashboardRevision",
+        "summary": "Load a specific dashboard draft",
+        "description": "Requires dashboards.read before resource discovery. Telemetry and metadata remain independently protected. Panels target the selected asset in document order.",
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "cookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/admin-tenant-id"
+          },
+          {
+            "$ref": "#/components/parameters/dashboard-id"
+          },
+          {
+            "$ref": "#/components/parameters/dashboard-revision"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/DashboardRead"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/DashboardMethodNotAllowed"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      },
+      "put": {
+        "operationId": "saveDashboardRevision",
+        "summary": "Save one immutable dashboard draft",
+        "description": "Requires dashboards.create for revision one and dashboards.edit for a consecutive successor. Same-author identical retry preserves the receipt. Browser writes require the configured Origin and X-FleetIQ-CSRF. Maximum JSON body is 32768 bytes. No telemetry access or publication is implied.",
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "cookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/admin-tenant-id"
+          },
+          {
+            "$ref": "#/components/parameters/dashboard-id"
+          },
+          {
+            "$ref": "#/components/parameters/dashboard-revision"
+          },
+          {
+            "$ref": "#/components/parameters/admin-mutation-origin"
+          },
+          {
+            "$ref": "#/components/parameters/admin-mutation-csrf"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/DashboardSaved"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "405": {
+            "$ref": "#/components/responses/DashboardMethodNotAllowed"
+          },
+          "409": {
+            "$ref": "#/components/responses/DashboardConflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DashboardDefinition"
+              },
+              "example": {
+                "schema_version": 1,
+                "title": "Traction",
+                "panels": [
+                  {
+                    "label": "Voltage",
+                    "property_id": "electrical.voltage",
+                    "version": 1
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/tenants/{tenant_id}/restores/manifests/{manifest_id}/requests/{expected_generation}": {
       "put": {
         "operationId": "requestArchiveRestore",
@@ -4922,6 +5091,115 @@
   },
   "components": {
     "schemas": {
+      "DashboardReceipt": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "revision"
+        ],
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4294967295
+          }
+        }
+      },
+      "DashboardRevision": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "dashboard_id",
+          "revision",
+          "actor_id",
+          "recorded_at_ms",
+          "definition"
+        ],
+        "properties": {
+          "dashboard_id": {
+            "$ref": "#/components/schemas/DashboardKey"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4294967295
+          },
+          "actor_id": {
+            "$ref": "#/components/schemas/AdministrationIdentifier"
+          },
+          "recorded_at_ms": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "definition": {
+            "$ref": "#/components/schemas/DashboardDefinition"
+          }
+        }
+      },
+      "DashboardDefinition": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "schema_version",
+          "title",
+          "panels"
+        ],
+        "properties": {
+          "schema_version": {
+            "type": "integer",
+            "const": 1
+          },
+          "title": {
+            "$ref": "#/components/schemas/AdministrationIdentifier"
+          },
+          "panels": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 20,
+            "items": {
+              "$ref": "#/components/schemas/DashboardPanel"
+            }
+          }
+        }
+      },
+      "DashboardKey": {
+        "description": "Opaque document or property key excluding relative path segments.",
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/AdministrationIdentifier"
+          },
+          {
+            "not": {
+              "enum": [
+                ".",
+                ".."
+              ]
+            }
+          }
+        ]
+      },
+      "DashboardPanel": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "label",
+          "property_id",
+          "version"
+        ],
+        "properties": {
+          "label": {
+            "$ref": "#/components/schemas/AdministrationIdentifier"
+          },
+          "property_id": {
+            "$ref": "#/components/schemas/DashboardKey"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4294967295
+          }
+        }
+      },
       "ExportId": {
         "type": "string",
         "pattern": "^[1-9][0-9]*$",
@@ -10665,7 +10943,10 @@
           "telemetry.read",
           "alerts.acknowledge",
           "operations.read",
-          "operations.manage"
+          "operations.manage",
+          "dashboards.read",
+          "dashboards.create",
+          "dashboards.edit"
         ]
       },
       "OperatorTenant": {
@@ -10684,7 +10965,7 @@
           "actions": {
             "type": "array",
             "minItems": 1,
-            "maxItems": 11,
+            "maxItems": 14,
             "uniqueItems": true,
             "description": "Explicit current grants ordered by action name; never reusable authorization.",
             "items": {
@@ -11380,6 +11661,26 @@
       }
     },
     "parameters": {
+      "dashboard-revision": {
+        "name": "revision",
+        "in": "path",
+        "required": true,
+        "description": "Positive ASCII decimal integer without leading zeros.",
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        }
+      },
+      "dashboard-id": {
+        "name": "dashboard_id",
+        "in": "path",
+        "required": true,
+        "description": "Exact tenant-local dashboard identifier.",
+        "schema": {
+          "$ref": "#/components/schemas/DashboardKey"
+        }
+      },
       "accepted-message-id": {
         "name": "message_id",
         "in": "query",
@@ -12456,6 +12757,102 @@
       }
     },
     "responses": {
+      "DashboardConflict": {
+        "description": "Conflicting author or content, or missing predecessor.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/cache-control"
+          }
+        },
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            },
+            "example": {
+              "type": "urn:fleetiq:problem:dashboard-conflict",
+              "title": "Dashboard revision conflict",
+              "status": 409
+            }
+          }
+        }
+      },
+      "DashboardMethodNotAllowed": {
+        "description": "Unsupported method; allowed methods depend on the dashboard resource.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/cache-control"
+          },
+          "Allow": {
+            "schema": {
+              "type": "string"
+            },
+            "description": "GET and HEAD for latest. GET, HEAD and PUT for revisions."
+          }
+        },
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            },
+            "example": {
+              "type": "urn:fleetiq:problem:method-not-allowed",
+              "title": "Method not allowed",
+              "status": 405
+            }
+          }
+        }
+      },
+      "DashboardSaved": {
+        "description": "Appended revision or identical retry.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/cache-control"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/DashboardReceipt"
+            },
+            "example": {
+              "revision": 1
+            }
+          }
+        }
+      },
+      "DashboardRead": {
+        "description": "Retained layout and original receipt.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/cache-control"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/DashboardRevision"
+            },
+            "example": {
+              "dashboard_id": "traction",
+              "revision": 1,
+              "actor_id": "operator-a",
+              "recorded_at_ms": 1791277200000,
+              "definition": {
+                "schema_version": 1,
+                "title": "Traction",
+                "panels": [
+                  {
+                    "label": "Voltage",
+                    "property_id": "electrical.voltage",
+                    "version": 1
+                  }
+                ]
+              }
+            }
+          }
+        }
+      },
       "RestoreAccepted": {
         "description": "Exact request accepted or replayed. Pending work can be retried with the same expected generation.",
         "headers": {

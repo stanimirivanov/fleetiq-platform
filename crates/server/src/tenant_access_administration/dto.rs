@@ -30,6 +30,12 @@ pub(super) enum Action {
     AcknowledgeAlerts,
     #[serde(rename = "operations.read")]
     ReadOperations,
+    #[serde(rename = "dashboards.read")]
+    ReadDashboards,
+    #[serde(rename = "dashboards.create")]
+    CreateDashboards,
+    #[serde(rename = "dashboards.edit")]
+    EditDashboards,
     #[serde(rename = "operations.manage")]
     ManageOperations,
 }
@@ -46,6 +52,9 @@ impl From<Action> for TenantAction {
             Action::ManageAlerts => Self::ManageAlerts,
             Action::AcknowledgeAlerts => Self::AcknowledgeAlerts,
             Action::ReadOperations => Self::ReadOperations,
+            Action::ReadDashboards => Self::ReadDashboards,
+            Action::CreateDashboards => Self::CreateDashboards,
+            Action::EditDashboards => Self::EditDashboards,
             Action::ManageOperations => Self::ManageOperations,
         }
     }
@@ -63,6 +72,9 @@ impl From<TenantAction> for Action {
             TenantAction::ManageAlerts => Self::ManageAlerts,
             TenantAction::AcknowledgeAlerts => Self::AcknowledgeAlerts,
             TenantAction::ReadOperations => Self::ReadOperations,
+            TenantAction::ReadDashboards => Self::ReadDashboards,
+            TenantAction::CreateDashboards => Self::CreateDashboards,
+            TenantAction::EditDashboards => Self::EditDashboards,
             TenantAction::ManageOperations => Self::ManageOperations,
         }
     }

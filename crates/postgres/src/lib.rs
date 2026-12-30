@@ -127,8 +127,12 @@ pub use calculator_evidence::{
 };
 
 mod alert_rules;
+mod dashboards;
 pub use alert_rules::{
     AlertRuleActivationRecord, AlertRuleError, AlertRuleHead, AlertRuleRevision, PostgresAlertRules,
+};
+pub use dashboards::{
+    DashboardError, DashboardRevision, DashboardWrite, append_dashboard, read_dashboard,
 };
 
 mod alerts;

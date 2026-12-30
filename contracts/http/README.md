@@ -454,3 +454,7 @@ The newest sixteen actual claims for one exact message carry independent
 database and executor timing. Missing measurements stay null. Existing
 `getWorkDiagnostics` responses are unchanged. Apply migration 0077 before
 upgrading writers and readers. See [attempt semantics and retention](../../docs/operations/work-diagnostics.md#protocol-replay-attempts).
+
+## Baseline.46
+
+[Saved dashboard drafts](../../docs/operations/saved-dashboards.md) add latest and exact revision reads and a guarded append command. Tenant discovery now accepts up to fourteen explicit actions. Regenerate closed clients before granting dashboards.read, dashboards.create or dashboards.edit. Existing grants and property read requirements stay unchanged.

@@ -1,0 +1,9 @@
+description: Retained layout and original receipt.
+headers:
+  Cache-Control:
+    $ref: ../headers/cache-control.yaml
+content:
+  application/json:
+    schema:
+      $ref: ../schemas/DashboardRevision.yaml
+    example: {"dashboard_id": "traction", "revision": 1, "actor_id": "operator-a", "recorded_at_ms": 1791277200000, "definition": {"schema_version": 1, "title": "Traction", "panels": [{"label": "Voltage", "property_id": "electrical.voltage", "version": 1}]}}
