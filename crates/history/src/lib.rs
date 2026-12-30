@@ -9,6 +9,7 @@ use std::{error::Error, future::Future};
 
 use fleetiq_semantics::AssetPropertyChange;
 
+pub mod display;
 mod observation_interpretation_page;
 mod processing;
 mod property_change_view;

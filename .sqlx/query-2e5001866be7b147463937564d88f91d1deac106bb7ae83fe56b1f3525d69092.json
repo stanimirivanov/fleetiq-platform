@@ -1,0 +1,59 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "-- Only installed versions under this exact actor's tenant telemetry grant.\nSELECT t.position AS \"position!\", d.value_kind, d.canonical_unit,\n       ($6::boolean AND EXISTS (\n           SELECT 1\n           FROM metadata.signal_binding_revisions b\n           JOIN history.asset_property_changes h\n             ON h.tenant_id=b.tenant_id AND h.binding_id=b.binding_id AND h.binding_revision=b.revision\n           WHERE b.tenant_id=$1 AND b.target_asset_id=t.asset\n             AND b.target_property_id=t.property AND b.target_property_version=t.version\n             AND h.event_at_ms IS NULL\n       )) AS \"archived!\"\nFROM unnest($2::text[], $3::text[], $4::bigint[]) WITH ORDINALITY AS t(asset, property, version, position)\nJOIN metadata.assets a ON a.tenant_id=$1 AND a.asset_id=t.asset\nJOIN metadata.asset_type_properties p\n  ON p.tenant_id=a.tenant_id AND p.type_id=a.type_id AND p.type_version=a.type_version\n AND p.property_id=t.property AND p.property_version=t.version\nJOIN metadata.property_definitions d\n  ON d.tenant_id=p.tenant_id AND d.property_id=p.property_id AND d.version=p.property_version\nJOIN identity.tenant_action_grants g\n  ON g.tenant_id=a.tenant_id AND g.actor_id=$5 AND g.action='telemetry.read'\nORDER BY t.position\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "position!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "value_kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "metadata.property_definitions",
+            "name": "value_kind"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "canonical_unit",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "metadata.property_definitions",
+            "name": "canonical_unit"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "archived!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "TextArray",
+        "TextArray",
+        "Int8Array",
+        "Text",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      null,
+      false,
+      true,
+      null
+    ]
+  },
+  "hash": "2e5001866be7b147463937564d88f91d1deac106bb7ae83fe56b1f3525d69092"
+}

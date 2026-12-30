@@ -1,0 +1,11 @@
+type: object
+description: Exact numeric extrema of good observations with matching kind and unit. Null when count is zero. Exclusions count other retained observations.
+additionalProperties: false
+required: [start_at_ms, end_at_ms, min, max, count, excluded]
+properties:
+  start_at_ms: {$ref: ./HistoryMillis.yaml}
+  end_at_ms: {$ref: ./HistoryMillis.yaml}
+  min: {type: [string, "null"]}
+  max: {type: [string, "null"]}
+  count: {type: integer, minimum: 0, maximum: 2048}
+  excluded: {type: integer, minimum: 0, maximum: 2048}

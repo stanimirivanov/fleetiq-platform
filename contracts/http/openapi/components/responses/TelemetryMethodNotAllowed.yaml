@@ -1,0 +1,12 @@
+description: Only POST is supported.
+headers:
+  Cache-Control:
+    $ref: ../headers/cache-control.yaml
+content:
+  application/problem+json:
+    schema:
+      $ref: ../schemas/Problem.yaml
+    example:
+      type: urn:fleetiq:problem:method-not-allowed
+      title: Method not allowed
+      status: 405

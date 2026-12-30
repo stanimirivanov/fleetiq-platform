@@ -154,3 +154,41 @@ in both hot history and the verified restore appears once and is marked as a
 member. An empty list means no displayed row belongs to a verified selection.
 The list describes the page snapshot. A subsequent provenance request still
 checks current authority and restore availability.
+
+## Coordinated dashboard reads
+
+Use `POST /api/v1/tenants/{tenant_id}/telemetry/query` for one read-only
+frame. Send JSON, the configured browser Origin and `X-FleetIQ-CSRF: 1`
+in session mode. Workload mode uses the existing bearer identity. A fresh
+tenant telemetry grant is required before reading and again before release.
+Each exact property version must belong to the asset's installed type in
+that tenant. Missing and out-of-scope targets both give `unavailable`.
+Dashboard access and caller-supplied binding filters grant no permissions.
+The current policy is tenant-wide and does not add individual asset ACLs.
+
+Request 1–100 targets within 64 KiB. Identical keys coalesce in request
+order. Conflicting binding filters fail the whole request. One repeatable
+read returns a common evaluation clock and projection checkpoint. Poll
+`live` for the projected current values. Replace the whole frame after
+reconnection or a generation change. Pending work may lag committed history.
+
+A `window` selects [start, end) in event milliseconds for up to seven days.
+The read takes the newest floor(2048 / distinct targets) interpretations
+per target plus a truncation sentinel. A supplied binding revision and
+installation interval narrow that suffix before aggregation. Each series
+returns up to eight exact matches, newest first. Numeric series split the
+span into at most 64 columns, rounding width up to whole milliseconds.
+Only good values matching the declared kind and unit enter extrema. Other
+samples count as exclusions. Distinct interpretations can share a time.
+An empty bucket carries no numeric inference. A partial series can omit
+earlier evidence even in an empty bucket. Zoom to reduce truncation.
+Any reclaimed evidence for the resource conservatively withholds the
+window as archived. Use the existing history and restore paths for audit.
+
+Eight requests per server can enter the read stage concurrently. Statements
+have a two-second timeout and grouped work has an eight-second deadline.
+Window reads additionally use configured tenant history budgets. The response
+cap is 1 MiB. On 429 back off and reduce columns, scope or interval. Treat
+failed reads as interrupted evidence and discard data on denied access.
+Deploy the additive API before enabling Web controls. Revert Web first.
+No new migration, grants, worker or persisted cursor are required.

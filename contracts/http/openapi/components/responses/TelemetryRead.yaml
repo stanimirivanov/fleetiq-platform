@@ -1,0 +1,8 @@
+description: One repeatable read, evaluated at a common time and projection position. Maximum 1 MiB.
+headers:
+  Cache-Control:
+    $ref: ../headers/cache-control.yaml
+content:
+  application/json:
+    schema:
+      $ref: ../schemas/TelemetryFrame.yaml

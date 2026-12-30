@@ -549,7 +549,11 @@ async fn input_history_round_trips_tied_interpretations_by_binding_revision(pool
     let inputs = members(&pool).await;
     assert_eq!(inputs.len(), 3);
     insert(&pool, "tied", inputs[..2].to_vec(), vec![], "insufficient").await;
-    let history = crate::property_history::router(pool.clone(), authenticator(&pool));
+    let history = crate::property_history::router(
+        pool.clone(),
+        authenticator(&pool),
+        crate::mutation_guard::MutationGuard::Workload,
+    );
     let mut revisions = Vec::new();
     for input in &inputs[..2] {
         let id = input[0].as_str().unwrap();

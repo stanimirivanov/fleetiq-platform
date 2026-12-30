@@ -1,0 +1,15 @@
+type: object
+description: Newest interpretations first. Samples count retained matches and filtered counts rows outside the binding. Partial covers only a bounded suffix. Archived and unavailable withhold evidence. Empty numeric columns never imply zero.
+additionalProperties: false
+required: [asset_id, property_id, version, coverage, kind, unit, samples, filtered, changes, buckets]
+properties:
+  asset_id: {type: string, minLength: 1, maxLength: 128}
+  property_id: {type: string, minLength: 1, maxLength: 128}
+  version: {type: integer, minimum: 1, maximum: 4294967295}
+  coverage: {type: string, enum: [current, hot, partial, archived, unavailable]}
+  kind: {type: [string, "null"], enum: [integer, decimal, boolean, text, null]}
+  unit: {type: [string, "null"]}
+  samples: {type: integer, minimum: 0, maximum: 2048}
+  filtered: {type: integer, minimum: 0, maximum: 2048}
+  changes: {type: array, minItems: 0, maxItems: 8, items: {$ref: ./PropertyHistoryChange.yaml}}
+  buckets: {type: array, minItems: 0, maxItems: 64, items: {$ref: ./TelemetryBucket.yaml}}

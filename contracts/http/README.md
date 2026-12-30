@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+Baseline.49 adds the read-only, browser-protected [coordinated telemetry query](../../docs/operations/property-history.md#coordinated-dashboard-reads). Clients can continue using current, SSE, history and summary reads independently.
+
 The backend owns this partial OpenAPI 3.1 description of `/api/v1`. It
 publishes actor-scoped current tenant/action discovery, version discovery, bounded asset catalogue and exact asset reads,
 immutable semantic definition publication/discovery, asset/device registration and ordered device reads, attributed relationship/binding
