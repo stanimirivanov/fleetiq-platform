@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+Baseline.50 adds [dashboard presentation settings](../../docs/operations/saved-dashboards.md#presentation-settings) to the definition union. Upgrade readers before saving schema 4.
+
 Baseline.49 adds the read-only, browser-protected [coordinated telemetry query](../../docs/operations/property-history.md#coordinated-dashboard-reads). Clients can continue using current, SSE, history and summary reads independently.
 
 The backend owns this partial OpenAPI 3.1 description of `/api/v1`. It

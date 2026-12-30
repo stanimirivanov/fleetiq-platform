@@ -1,4 +1,4 @@
-//! Persisted single-value dashboards, independent of telemetry reads.
+//! Persisted dashboard definitions, independent of telemetry reads.
 use crate::{
     mutation_guard::MutationGuard,
     protected_request::{self, ProtectedRequestError, RequestAuthenticator},
@@ -154,6 +154,24 @@ impl Layout {
 #[derive(Deserialize, Serialize)]
 #[serde(untagged)]
 enum Document {
+    Base(Base),
+    Catalogue(catalogue::Catalogue),
+}
+
+mod catalogue;
+
+impl Document {
+    fn valid(&self) -> bool {
+        match self {
+            Self::Base(base) => base.valid(),
+            Self::Catalogue(catalogue) => catalogue.valid(),
+        }
+    }
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(untagged)]
+enum Base {
     Layout(Layout),
     Template(Template),
 }
@@ -200,7 +218,7 @@ fn reference(id: &str, version: u32) -> bool {
     version > 0 && text(id) && !matches!(id, "." | "..")
 }
 
-impl Document {
+impl Base {
     fn valid(&self) -> bool {
         match self {
             Self::Layout(layout) => layout.valid(),
