@@ -233,3 +233,27 @@ grants and access history. Upgrade all readers before granting personalization.
 Deploy Web after the server. To recover, disable new writers and grants,
 retain the additive history and use compatible readers. A forward fix is
 required for old action decoders after the new grant is recorded.
+
+## Digest-pinned export
+
+An offline renderer can require that the publication exactly matches a
+reviewed release. Send this command on the protected package route with
+the actual revision and SHA-256 from the release evidence.
+
+```json
+{"action":"export_pinned","revision":2,"digest":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}
+```
+
+The existing export operation checks current dashboard read and distribution
+rights in the selected tenant. It returns the file, publisher and digest only
+for a published revision with the requested digest. A malformed pin is 400.
+Absent, unpublished and mismatched releases return the same 409. A missing
+grant returns 403 even for a wrong pin. Refresh release evidence and review
+the selection again after a conflict. Verify the exact UTF-8 bytes before
+conversion. A digest identifies the reviewed bytes and confers no authority.
+
+Deploy this server before consumers request pinned exports. Disable those
+consumers before reverting to a server without this command. Preserve the
+ordinary export path for existing callers. Never silently retry a pinned
+request as an unpinned one. There is no migration or new grant. No assigned
+layout, telemetry, delegated login or external data connection is included.

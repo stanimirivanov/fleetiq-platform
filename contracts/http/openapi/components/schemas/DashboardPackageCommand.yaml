@@ -17,7 +17,7 @@ oneOf:
     additionalProperties: false
     required: [action, revision, digest]
     properties:
-      action: {type: string, enum: [publish]}
+      action: {type: string, enum: [publish, export_pinned]}
       revision: {type: integer, minimum: 1, maximum: 4294967295}
       digest: {type: string, pattern: '^[0-9a-f]{64}$'}
   - type: object
