@@ -1,0 +1,44 @@
+post:
+  operationId: dashboardPackages
+  summary: Manage portable dashboard packages and local selections
+  description: >-
+    All commands require dashboards.read and the usual browser Origin and X-FleetIQ-CSRF.
+    Bound JSON to 131072 bytes and the exact offline UTF-8 file to 60000 bytes.
+    Status returns revision evidence. Review and approve require dashboards.review
+    and a separate reviewer. Publish requires dashboards.publish and the reviewed digest.
+    Export requires dashboards.distribute. Approve pins a separately authenticated publisher
+    and SHA-256 digest. Equipment commands also require metadata.read.
+    Inspect and install require dashboards.install, with an empty reason indicating compatibility.
+    Library, preview, activate, rollback and retire require dashboards.assign.
+    Changes compare the last generation. Resolve reads an exact generation or latest for zero.
+    A null selection at generation zero means never assigned. A later null means retired.
+  security:
+  - bearerAuth: []
+  - cookieAuth: []
+  parameters:
+  - $ref: ../../components/parameters/admin-tenant-id.yaml
+  - $ref: ../../components/parameters/dashboard-id.yaml
+  - $ref: ../../components/parameters/admin-mutation-origin.yaml
+  - $ref: ../../components/parameters/admin-mutation-csrf.yaml
+  responses:
+    '200':
+      $ref: ../../components/responses/DashboardPackageResponse.yaml
+    '400':
+      $ref: ../../components/responses/InvalidRequest.yaml
+    '401':
+      $ref: ../../components/responses/Unauthenticated.yaml
+    '403':
+      $ref: ../../components/responses/Forbidden.yaml
+    '405':
+      $ref: ../../components/responses/DashboardMethodNotAllowed.yaml
+    '500':
+      $ref: ../../components/responses/InternalError.yaml
+    '409':
+      $ref: ../../components/responses/DashboardPackageConflict.yaml
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: ../../components/schemas/DashboardPackageCommand.yaml
+        example: {"action": "status", "revision": 1}

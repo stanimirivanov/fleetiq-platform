@@ -1,0 +1,64 @@
+oneOf:
+  - type: object
+    additionalProperties: false
+    required: [action, revision]
+    properties:
+      action: {type: string, enum: [status, export]}
+      revision: {type: integer, minimum: 1, maximum: 4294967295}
+  - type: object
+    additionalProperties: false
+    required: [action, revision, publisher, note]
+    properties:
+      action: {type: string, enum: [review]}
+      revision: {type: integer, minimum: 1, maximum: 4294967295}
+      publisher: {type: string, pattern: '^[a-z][a-z0-9-]{0,62}$'}
+      note: {$ref: ./AdministrationIdentifier.yaml}
+  - type: object
+    additionalProperties: false
+    required: [action, revision, digest]
+    properties:
+      action: {type: string, enum: [publish]}
+      revision: {type: integer, minimum: 1, maximum: 4294967295}
+      digest: {type: string, pattern: '^[0-9a-f]{64}$'}
+  - type: object
+    additionalProperties: false
+    required: [action, publisher, digest]
+    properties:
+      action: {type: string, enum: [approve]}
+      publisher: {type: string, pattern: '^[a-z][a-z0-9-]{0,62}$'}
+      digest: {type: string, pattern: '^[0-9a-f]{64}$'}
+  - type: object
+    additionalProperties: false
+    required: [action, asset_id, file]
+    properties:
+      action: {type: string, enum: [inspect, install]}
+      asset_id: {$ref: ./AdministrationIdentifier.yaml}
+      file: {type: string, minLength: 1, maxLength: 60000}
+  - type: object
+    additionalProperties: false
+    required: [action, asset_id]
+    properties:
+      action: {type: string, enum: [library]}
+      asset_id: {$ref: ./AdministrationIdentifier.yaml}
+  - type: object
+    additionalProperties: false
+    required: [action, asset_id, digest]
+    properties:
+      action: {type: string, enum: [preview]}
+      asset_id: {$ref: ./AdministrationIdentifier.yaml}
+      digest: {type: string, pattern: '^[0-9a-f]{64}$'}
+  - type: object
+    additionalProperties: false
+    required: [action, asset_id, digest, generation]
+    properties:
+      action: {type: string, enum: [activate, rollback]}
+      asset_id: {$ref: ./AdministrationIdentifier.yaml}
+      digest: {type: string, pattern: '^[0-9a-f]{64}$'}
+      generation: {type: integer, minimum: 0, maximum: 4294967295}
+  - type: object
+    additionalProperties: false
+    required: [action, asset_id, generation]
+    properties:
+      action: {type: string, enum: [retire, resolve]}
+      asset_id: {$ref: ./AdministrationIdentifier.yaml}
+      generation: {type: integer, minimum: 0, maximum: 4294967295}

@@ -36,6 +36,16 @@ pub(super) enum Action {
     CreateDashboards,
     #[serde(rename = "dashboards.edit")]
     EditDashboards,
+    #[serde(rename = "dashboards.review")]
+    ReviewDashboards,
+    #[serde(rename = "dashboards.publish")]
+    PublishDashboards,
+    #[serde(rename = "dashboards.distribute")]
+    DistributeDashboards,
+    #[serde(rename = "dashboards.install")]
+    InstallDashboards,
+    #[serde(rename = "dashboards.assign")]
+    AssignDashboards,
     #[serde(rename = "operations.manage")]
     ManageOperations,
 }
@@ -55,6 +65,11 @@ impl From<Action> for TenantAction {
             Action::ReadDashboards => Self::ReadDashboards,
             Action::CreateDashboards => Self::CreateDashboards,
             Action::EditDashboards => Self::EditDashboards,
+            Action::ReviewDashboards => Self::ReviewDashboards,
+            Action::PublishDashboards => Self::PublishDashboards,
+            Action::DistributeDashboards => Self::DistributeDashboards,
+            Action::InstallDashboards => Self::InstallDashboards,
+            Action::AssignDashboards => Self::AssignDashboards,
             Action::ManageOperations => Self::ManageOperations,
         }
     }
@@ -75,6 +90,11 @@ impl From<TenantAction> for Action {
             TenantAction::ReadDashboards => Self::ReadDashboards,
             TenantAction::CreateDashboards => Self::CreateDashboards,
             TenantAction::EditDashboards => Self::EditDashboards,
+            TenantAction::ReviewDashboards => Self::ReviewDashboards,
+            TenantAction::PublishDashboards => Self::PublishDashboards,
+            TenantAction::DistributeDashboards => Self::DistributeDashboards,
+            TenantAction::InstallDashboards => Self::InstallDashboards,
+            TenantAction::AssignDashboards => Self::AssignDashboards,
             TenantAction::ManageOperations => Self::ManageOperations,
         }
     }

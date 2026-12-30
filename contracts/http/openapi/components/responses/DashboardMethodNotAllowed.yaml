@@ -5,7 +5,7 @@ headers:
   Allow:
     schema:
       type: string
-    description: GET and HEAD for latest. GET, HEAD and PUT for revisions.
+    description: GET and HEAD for latest. GET, HEAD and PUT for revisions. POST for packages.
 content:
   application/problem+json:
     schema:

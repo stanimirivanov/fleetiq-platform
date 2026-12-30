@@ -41,6 +41,16 @@ pub enum TenantAction {
     CreateDashboards,
     /// Append revisions to an existing tenant dashboard.
     EditDashboards,
+    /// Review portable definitions and approve independent publisher pins.
+    ReviewDashboards,
+    /// Publish independently reviewed dashboard revisions.
+    PublishDashboards,
+    /// Export published dashboard packages.
+    DistributeDashboards,
+    /// Inspect and install approved dashboard packages.
+    InstallDashboards,
+    /// Assign or retire installed dashboards on equipment.
+    AssignDashboards,
 }
 
 /// Read saved dashboard definitions independently of telemetry.
@@ -65,6 +75,46 @@ pub struct EditDashboards;
 impl sealed::Sealed for EditDashboards {}
 impl TenantActionMarker for EditDashboards {
     const ACTION: TenantAction = TenantAction::EditDashboards;
+}
+
+/// Review portable definitions and approve independent publisher pins.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ReviewDashboards;
+impl sealed::Sealed for ReviewDashboards {}
+impl TenantActionMarker for ReviewDashboards {
+    const ACTION: TenantAction = TenantAction::ReviewDashboards;
+}
+
+/// Publish independently reviewed dashboard revisions.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct PublishDashboards;
+impl sealed::Sealed for PublishDashboards {}
+impl TenantActionMarker for PublishDashboards {
+    const ACTION: TenantAction = TenantAction::PublishDashboards;
+}
+
+/// Export published dashboard packages.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct DistributeDashboards;
+impl sealed::Sealed for DistributeDashboards {}
+impl TenantActionMarker for DistributeDashboards {
+    const ACTION: TenantAction = TenantAction::DistributeDashboards;
+}
+
+/// Inspect and install approved dashboard packages.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct InstallDashboards;
+impl sealed::Sealed for InstallDashboards {}
+impl TenantActionMarker for InstallDashboards {
+    const ACTION: TenantAction = TenantAction::InstallDashboards;
+}
+
+/// Assign or retire installed dashboards on equipment.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct AssignDashboards;
+impl sealed::Sealed for AssignDashboards {}
+impl TenantActionMarker for AssignDashboards {
+    const ACTION: TenantAction = TenantAction::AssignDashboards;
 }
 
 mod sealed {

@@ -52,17 +52,7 @@ pub async fn append_dashboard(
     )
     .fetch_one(pool)
     .await
-    .map_err(|error| {
-        match error
-            .as_database_error()
-            .and_then(sqlx::error::DatabaseError::code)
-            .as_deref()
-        {
-            Some("42501") => DashboardError::Denied,
-            Some("23514" | "22P05") => DashboardError::Invalid,
-            _ => DashboardError::Storage,
-        }
-    })?;
+    .map_err(|error| classify(&error))?;
     if accepted {
         Ok(())
     } else {
@@ -123,4 +113,40 @@ pub async fn read_dashboard(
         })
     })
     .transpose()
+}
+
+fn classify(error: &sqlx::Error) -> DashboardError {
+    match error
+        .as_database_error()
+        .and_then(sqlx::error::DatabaseError::code)
+        .as_deref()
+    {
+        Some("42501") => DashboardError::Denied,
+        Some("23514" | "22P05") => DashboardError::Invalid,
+        _ => DashboardError::Storage,
+    }
+}
+
+/// Execute a bounded package operation. PostgreSQL rechecks read access and
+/// locks the separate operation-specific grants before discovering any state.
+///
+/// # Errors
+/// Returns a denial, conflict, invalid input or persistence error.
+pub async fn dashboard_package(
+    pool: &PgPool,
+    grant: AuthorizedTenant<fleetiq_access::ReadDashboards>,
+    id: &DashboardId,
+    command: Value,
+) -> Result<Value, DashboardError> {
+    sqlx::query_scalar!(
+        "SELECT metadata.dashboard_package ($1, $2, $3, $4)",
+        grant.tenant_id().as_str(),
+        id.as_str(),
+        grant.actor_id().as_str(),
+        command
+    )
+    .fetch_one(pool)
+    .await
+    .map_err(|error| classify(&error))?
+    .ok_or(DashboardError::Conflict)
 }

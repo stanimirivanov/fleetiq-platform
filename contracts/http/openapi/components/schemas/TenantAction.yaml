@@ -15,3 +15,8 @@ enum:
   - "dashboards.read"
   - "dashboards.create"
   - "dashboards.edit"
+  - "dashboards.review"
+  - "dashboards.publish"
+  - "dashboards.distribute"
+  - "dashboards.install"
+  - "dashboards.assign"

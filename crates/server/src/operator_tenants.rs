@@ -82,6 +82,11 @@ const fn action_name(action: TenantAction) -> &'static str {
         TenantAction::ReadDashboards => "dashboards.read",
         TenantAction::CreateDashboards => "dashboards.create",
         TenantAction::EditDashboards => "dashboards.edit",
+        TenantAction::ReviewDashboards => "dashboards.review",
+        TenantAction::PublishDashboards => "dashboards.publish",
+        TenantAction::DistributeDashboards => "dashboards.distribute",
+        TenantAction::InstallDashboards => "dashboards.install",
+        TenantAction::AssignDashboards => "dashboards.assign",
         TenantAction::ManageOperations => "operations.manage",
     }
 }

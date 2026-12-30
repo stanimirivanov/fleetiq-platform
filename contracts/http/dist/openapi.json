@@ -2,7 +2,7 @@
   "openapi": "3.1.1",
   "info": {
     "title": "FleetIQ HTTP UI baseline",
-    "version": "1.0.0-baseline.50",
+    "version": "1.0.0-baseline.51",
     "description": "Backend-owned, versioned subset of the /api/v1 HTTP surface for asset identity, semantic metadata reads, and actor administration. Other implemented routes are intentionally not yet described here. Protected routes use configured workload bearer or provider-neutral OIDC browser sessions. Modes are mutually exclusive; metadata reads check current identity and tenant metadata.read policy. Operator tenant discovery returns advisory current grants without authorizing operations. Actor administration requires exact platform identity.manage and browser mutation protection. Platform-grant administration requires exact platform.access.manage authority. Tenant grant administration requires exact tenant access.manage authority. Semantic definition publication requires exact metadata.manage; bounded catalogues require metadata.read. Asset and communication-device registration require exact metadata.manage and atomically record original actor/time evidence. Relationship and signal-binding revision commands preserve immutable temporal lineage with original actor attribution and exact retry resolution. Protocol artifact registration and isolated policy-versioned admission require separate exact protocol.manage; neither activates a device. Property history and exact interpretation provenance require separately delegated telemetry.read; baseline.16 expands the closed action vocabulary without upgrading grants. Calculator configuration reads require metadata.read and revision/activation writes require separate analytics.manage; baseline.22 expands discovery to six actions without implicit grants."
   },
   "servers": [
@@ -125,6 +125,72 @@
           },
           "500": {
             "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/dashboards/{dashboard_id}/packages": {
+      "post": {
+        "operationId": "dashboardPackages",
+        "summary": "Manage portable dashboard packages and local selections",
+        "description": "All commands require dashboards.read and the usual browser Origin and X-FleetIQ-CSRF. Bound JSON to 131072 bytes and the exact offline UTF-8 file to 60000 bytes. Status returns revision evidence. Review and approve require dashboards.review and a separate reviewer. Publish requires dashboards.publish and the reviewed digest. Export requires dashboards.distribute. Approve pins a separately authenticated publisher and SHA-256 digest. Equipment commands also require metadata.read. Inspect and install require dashboards.install, with an empty reason indicating compatibility. Library, preview, activate, rollback and retire require dashboards.assign. Changes compare the last generation. Resolve reads an exact generation or latest for zero. A null selection at generation zero means never assigned. A later null means retired.",
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "cookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/admin-tenant-id"
+          },
+          {
+            "$ref": "#/components/parameters/dashboard-id"
+          },
+          {
+            "$ref": "#/components/parameters/admin-mutation-origin"
+          },
+          {
+            "$ref": "#/components/parameters/admin-mutation-csrf"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/DashboardPackageResponse"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "405": {
+            "$ref": "#/components/responses/DashboardMethodNotAllowed"
+          },
+          "409": {
+            "$ref": "#/components/responses/DashboardPackageConflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DashboardPackageCommand"
+              },
+              "example": {
+                "action": "status",
+                "revision": 1
+              }
+            }
           }
         }
       }
@@ -5478,6 +5544,596 @@
             }
           }
         }
+      },
+      "DashboardPackageCommand": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "action",
+              "revision"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "status",
+                  "export"
+                ]
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 4294967295
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "action",
+              "revision",
+              "publisher",
+              "note"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "review"
+                ]
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 4294967295
+              },
+              "publisher": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,62}$"
+              },
+              "note": {
+                "$ref": "#/components/schemas/AdministrationIdentifier"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "action",
+              "revision",
+              "digest"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "publish"
+                ]
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 4294967295
+              },
+              "digest": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "action",
+              "publisher",
+              "digest"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "approve"
+                ]
+              },
+              "publisher": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,62}$"
+              },
+              "digest": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "action",
+              "asset_id",
+              "file"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "inspect",
+                  "install"
+                ]
+              },
+              "asset_id": {
+                "$ref": "#/components/schemas/AdministrationIdentifier"
+              },
+              "file": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60000
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "action",
+              "asset_id"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "library"
+                ]
+              },
+              "asset_id": {
+                "$ref": "#/components/schemas/AdministrationIdentifier"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "action",
+              "asset_id",
+              "digest"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "preview"
+                ]
+              },
+              "asset_id": {
+                "$ref": "#/components/schemas/AdministrationIdentifier"
+              },
+              "digest": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "action",
+              "asset_id",
+              "digest",
+              "generation"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "activate",
+                  "rollback"
+                ]
+              },
+              "asset_id": {
+                "$ref": "#/components/schemas/AdministrationIdentifier"
+              },
+              "digest": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "generation": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "action",
+              "asset_id",
+              "generation"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "retire",
+                  "resolve"
+                ]
+              },
+              "asset_id": {
+                "$ref": "#/components/schemas/AdministrationIdentifier"
+              },
+              "generation": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              }
+            }
+          }
+        ]
+      },
+      "DashboardManifest": {
+        "description": "Portable public template with at least one required signal. Local approvals, assignments, secrets and telemetry never travel with the file.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "format",
+          "publisher",
+          "dashboard_id",
+          "revision",
+          "definition"
+        ],
+        "properties": {
+          "format": {
+            "type": "integer",
+            "const": 1
+          },
+          "publisher": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,62}$"
+          },
+          "dashboard_id": {
+            "$ref": "#/components/schemas/DashboardKey"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4294967295
+          },
+          "definition": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DashboardDefinitionV3"
+              },
+              {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/DashboardDefinitionV4"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "layout": {
+                        "$ref": "#/components/schemas/DashboardDefinitionV3"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "DashboardInstallation": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "digest",
+          "publisher",
+          "revision",
+          "installer",
+          "installed_at_ms"
+        ],
+        "properties": {
+          "digest": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "publisher": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,62}$"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4294967295
+          },
+          "installer": {
+            "$ref": "#/components/schemas/AdministrationIdentifier"
+          },
+          "installed_at_ms": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "DashboardAssignment": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "generation",
+          "action",
+          "digest",
+          "actor_id",
+          "recorded_at_ms"
+        ],
+        "properties": {
+          "generation": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4294967295
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "activate",
+              "rollback",
+              "retire"
+            ]
+          },
+          "digest": {
+            "oneOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "actor_id": {
+            "$ref": "#/components/schemas/AdministrationIdentifier"
+          },
+          "recorded_at_ms": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "DashboardPackageResult": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "revision",
+              "author",
+              "created_at_ms",
+              "reviewer",
+              "reviewed_at_ms",
+              "publisher",
+              "note",
+              "digest",
+              "published_by",
+              "published_at_ms"
+            ],
+            "properties": {
+              "revision": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 4294967295
+              },
+              "author": {
+                "$ref": "#/components/schemas/AdministrationIdentifier"
+              },
+              "created_at_ms": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "reviewer": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/AdministrationIdentifier"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "reviewed_at_ms": {
+                "oneOf": [
+                  {
+                    "type": "integer",
+                    "format": "int64"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "publisher": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]{0,62}$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "note": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/AdministrationIdentifier"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "digest": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "published_by": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/AdministrationIdentifier"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "published_at_ms": {
+                "oneOf": [
+                  {
+                    "type": "integer",
+                    "format": "int64"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "file",
+              "publisher",
+              "digest"
+            ],
+            "properties": {
+              "file": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60000
+              },
+              "publisher": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,62}$"
+              },
+              "digest": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "digest"
+            ],
+            "properties": {
+              "digest": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "digest",
+              "manifest",
+              "reason"
+            ],
+            "properties": {
+              "digest": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "manifest": {
+                "$ref": "#/components/schemas/DashboardManifest"
+              },
+              "reason": {
+                "type": "string",
+                "maxLength": 128
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "installed",
+              "history"
+            ],
+            "properties": {
+              "installed": {
+                "type": "array",
+                "maxItems": 20,
+                "items": {
+                  "$ref": "#/components/schemas/DashboardInstallation"
+                }
+              },
+              "history": {
+                "type": "array",
+                "maxItems": 20,
+                "items": {
+                  "$ref": "#/components/schemas/DashboardAssignment"
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "generation",
+              "digest",
+              "manifest"
+            ],
+            "properties": {
+              "generation": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "digest": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "manifest": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/DashboardManifest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        ]
       },
       "DashboardReceipt": {
         "type": "object",
@@ -11692,7 +12348,12 @@
           "operations.manage",
           "dashboards.read",
           "dashboards.create",
-          "dashboards.edit"
+          "dashboards.edit",
+          "dashboards.review",
+          "dashboards.publish",
+          "dashboards.distribute",
+          "dashboards.install",
+          "dashboards.assign"
         ]
       },
       "OperatorTenant": {
@@ -11711,7 +12372,7 @@
           "actions": {
             "type": "array",
             "minItems": 1,
-            "maxItems": 14,
+            "maxItems": 19,
             "uniqueItems": true,
             "description": "Explicit current grants ordered by action name; never reusable authorization.",
             "items": {
@@ -13538,6 +14199,46 @@
           }
         }
       },
+      "DashboardPackageConflict": {
+        "description": "Untrusted, incompatible or unavailable package, invalid lifecycle transition or stale selection.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/cache-control"
+          }
+        },
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            },
+            "example": {
+              "type": "urn:fleetiq:problem:dashboard-package-conflict",
+              "title": "Dashboard package unavailable or conflicting",
+              "status": 409
+            }
+          }
+        }
+      },
+      "DashboardPackageResponse": {
+        "description": "Revision evidence, exported file, pin receipt, compatibility report, library or resolved assignment.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/cache-control"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/DashboardPackageResult"
+            },
+            "example": {
+              "generation": 0,
+              "manifest": null,
+              "digest": null
+            }
+          }
+        }
+      },
       "DashboardConflict": {
         "description": "Conflicting author or content, or missing predecessor.",
         "headers": {
@@ -13568,7 +14269,7 @@
             "schema": {
               "type": "string"
             },
-            "description": "GET and HEAD for latest. GET, HEAD and PUT for revisions."
+            "description": "GET and HEAD for latest. GET, HEAD and PUT for revisions. POST for packages."
           }
         },
         "content": {

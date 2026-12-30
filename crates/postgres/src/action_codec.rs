@@ -47,6 +47,11 @@ pub(crate) const fn tenant_action_name(action: TenantAction) -> &'static str {
         TenantAction::ReadDashboards => "dashboards.read",
         TenantAction::CreateDashboards => "dashboards.create",
         TenantAction::EditDashboards => "dashboards.edit",
+        TenantAction::ReviewDashboards => "dashboards.review",
+        TenantAction::PublishDashboards => "dashboards.publish",
+        TenantAction::DistributeDashboards => "dashboards.distribute",
+        TenantAction::InstallDashboards => "dashboards.install",
+        TenantAction::AssignDashboards => "dashboards.assign",
         TenantAction::ManageOperations => "operations.manage",
     }
 }
@@ -70,6 +75,11 @@ pub(crate) fn parse_tenant_action(
         "dashboards.read" => Ok(TenantAction::ReadDashboards),
         "dashboards.create" => Ok(TenantAction::CreateDashboards),
         "dashboards.edit" => Ok(TenantAction::EditDashboards),
+        "dashboards.review" => Ok(TenantAction::ReviewDashboards),
+        "dashboards.publish" => Ok(TenantAction::PublishDashboards),
+        "dashboards.distribute" => Ok(TenantAction::DistributeDashboards),
+        "dashboards.install" => Ok(TenantAction::InstallDashboards),
+        "dashboards.assign" => Ok(TenantAction::AssignDashboards),
         "operations.manage" => Ok(TenantAction::ManageOperations),
         _ => Err(corrupt(field, value)),
     }
@@ -96,7 +106,7 @@ mod tests {
             "tenant.lifecycle.manage",
         ),
     ];
-    const TENANT_CASES: [(TenantAction, &str); 14] = [
+    const TENANT_CASES: [(TenantAction, &str); 19] = [
         (TenantAction::ReadMetadata, "metadata.read"),
         (TenantAction::ReadTelemetry, "telemetry.read"),
         (TenantAction::ManageMetadata, "metadata.manage"),
@@ -110,6 +120,11 @@ mod tests {
         (TenantAction::ReadDashboards, "dashboards.read"),
         (TenantAction::CreateDashboards, "dashboards.create"),
         (TenantAction::EditDashboards, "dashboards.edit"),
+        (TenantAction::ReviewDashboards, "dashboards.review"),
+        (TenantAction::PublishDashboards, "dashboards.publish"),
+        (TenantAction::DistributeDashboards, "dashboards.distribute"),
+        (TenantAction::InstallDashboards, "dashboards.install"),
+        (TenantAction::AssignDashboards, "dashboards.assign"),
         (TenantAction::ManageOperations, "operations.manage"),
     ];
 

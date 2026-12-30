@@ -1,0 +1,47 @@
+oneOf:
+  - type: object
+    additionalProperties: false
+    required: [revision, author, created_at_ms, reviewer, reviewed_at_ms, publisher, note, digest, published_by, published_at_ms]
+    properties:
+      revision: {type: integer, minimum: 1, maximum: 4294967295}
+      author: {$ref: ./AdministrationIdentifier.yaml}
+      created_at_ms: {type: integer, format: int64}
+      reviewer: {oneOf: [{$ref: ./AdministrationIdentifier.yaml}, {type: 'null'}]}
+      reviewed_at_ms: {oneOf: [{type: integer, format: int64}, {type: 'null'}]}
+      publisher: {oneOf: [{type: string, pattern: '^[a-z][a-z0-9-]{0,62}$'}, {type: 'null'}]}
+      note: {oneOf: [{$ref: ./AdministrationIdentifier.yaml}, {type: 'null'}]}
+      digest: {oneOf: [{type: string, pattern: '^[0-9a-f]{64}$'}, {type: 'null'}]}
+      published_by: {oneOf: [{$ref: ./AdministrationIdentifier.yaml}, {type: 'null'}]}
+      published_at_ms: {oneOf: [{type: integer, format: int64}, {type: 'null'}]}
+  - type: object
+    additionalProperties: false
+    required: [file, publisher, digest]
+    properties:
+      file: {type: string, minLength: 1, maxLength: 60000}
+      publisher: {type: string, pattern: '^[a-z][a-z0-9-]{0,62}$'}
+      digest: {type: string, pattern: '^[0-9a-f]{64}$'}
+  - type: object
+    additionalProperties: false
+    required: [digest]
+    properties:
+      digest: {type: string, pattern: '^[0-9a-f]{64}$'}
+  - type: object
+    additionalProperties: false
+    required: [digest, manifest, reason]
+    properties:
+      digest: {type: string, pattern: '^[0-9a-f]{64}$'}
+      manifest: {$ref: ./DashboardManifest.yaml}
+      reason: {type: string, maxLength: 128}
+  - type: object
+    additionalProperties: false
+    required: [installed, history]
+    properties:
+      installed: {type: array, maxItems: 20, items: {$ref: ./DashboardInstallation.yaml}}
+      history: {type: array, maxItems: 20, items: {$ref: ./DashboardAssignment.yaml}}
+  - type: object
+    additionalProperties: false
+    required: [generation, digest, manifest]
+    properties:
+      generation: {type: integer, minimum: 0, maximum: 4294967295}
+      digest: {oneOf: [{type: string, pattern: '^[0-9a-f]{64}$'}, {type: 'null'}]}
+      manifest: {oneOf: [{$ref: ./DashboardManifest.yaml}, {type: 'null'}]}

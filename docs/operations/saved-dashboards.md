@@ -4,6 +4,79 @@
 
 Use the tenant dashboard API to create a draft and load its newest or an exact revision. Dashboard definitions contain ordered signal bindings. The viewer supplies the asset and reads each property through the existing current-value endpoint. No definition contains credentials, asset IDs, observations, execution instructions or implied access.
 
+## Portable packages
+
+Use `POST /api/v1/tenants/{tenant_id}/dashboards/{dashboard_id}/packages`
+with a JSON `action` and only the arguments in `DashboardPackageCommand`.
+Every request needs current `dashboards.read` in that tenant. Browser requests
+also need the configured origin and CSRF header. The maximum body is 131072
+bytes. A 403 means authorization failed. A 409 means the state, trust or
+compatibility check failed. Refresh evidence before issuing a new command.
+
+### Release a revision
+
+1. Save a schema 3 template, optionally wrapped in schema 4. Mark at least one role and
+   one signal as required. Verify labels, keys, units,
+   instructions and publisher are public, contain no credentials or
+   customer-specific details and suit the intended configurations. Preview
+   required and optional equipment. The server validates structure and
+   resource bounds. A human must review the meaning of free text and the
+   suitability of display settings.
+2. Use `status` with that revision to check the author and local audit record.
+   A different actor with `dashboards.review` sends `review` with revision,
+   public publisher slug and a short local change note. This freezes the
+   exact public file. A correction requires a new revision.
+3. An actor with `dashboards.publish` sends `publish` with the revision and
+   reviewed digest. An actor with `dashboards.distribute` can now `export`
+   that revision. Save the returned file string as exact UTF-8 bytes with
+   no BOM, reformatting or trailing newline. The format 1 manifest contains
+   publisher, dashboard ID, revision and definition only. Audit identities,
+   notes, assets, bindings, permissions and readings stay local.
+
+### Adopt a file
+
+1. Independently authenticate the publisher and all 64 lowercase SHA-256
+   hex digits through a trusted channel separate from file delivery. A
+   digest received with the file proves no origin. This workflow relies on
+   the two reviewers and channel integrity. There is no signing service.
+   A customer reviewer with `dashboards.review` sends `approve` with publisher
+   and digest for this dashboard. Each pin permits just one exact file.
+2. All equipment commands additionally require `metadata.read` and a local
+   asset ID. A separate actor with `dashboards.install` sends `inspect` with
+   that file (up to 60000 bytes) and asset. Check the definition and reason,
+   then explicitly `install`. Validation checks current type versions,
+   positions, properties, units and bindings without querying observations.
+   Empty reason means compatible. One version per publisher and revision
+   can be installed. No assignment changes.
+3. With `dashboards.assign`, use `library` for the latest 20 installations
+   and 20 equipment events. Use `preview` with an installed digest to check
+   the target again. Send `activate` with digest and current generation.
+   Each accepted change advances one generation and applies only to
+   authorized tenant readers of this equipment. Finer audience groups are
+   outside this version. Telemetry and alert checks remain independent.
+4. Use `resolve` with generation zero for the latest selection. Only a
+   response at zero permits legacy draft fallback. A positive generation
+   reads an exact historical selection under current access. Revalidate
+   local bindings at use time because equipment can change after activation.
+   Keep the selection unavailable on denial, errors or retirement.
+5. For recovery use `rollback` with the current generation and a previously
+   active compatible digest, or `retire` with the generation to stop using
+   the package. Retirement preserves history. If trust is lost, suspend
+   install and assignment grants, retire affected selections and review
+   previously pinned digests before restoring access. Pins and audit records
+   are append-only. A replacement needs new content and approval.
+
+### Rollout
+
+Migration 0082 expands the closed action lists under exclusive locks on the
+grant and access change tables. Size the maintenance window for revalidation.
+It creates empty lifecycle tables and grants nothing. Upgrade servers and
+clients consuming action lists before enabling the five new actions. Use
+assignment-aware readers before activation. To back out, stop new changes,
+retire affected selections, revoke new grants and keep compatible readers,
+schema and evidence. Old binaries cannot interpret the new access history.
+Existing draft endpoints and revisions remain independent.
+
 ## Presentation settings
 
 Schema 4 wraps a version 2 layout or version 3 template in `layout`. Each
@@ -123,6 +196,6 @@ Apply migration 0079 in a maintenance window sized for an exclusive lock and val
 
 Repeat the panels in order for each configured position in role order. Use one to eight roles with at least one required position, one to twenty panels and at most eighty expanded panels. Each panel pins a property version, value kind and exact canonical unit. An empty unit means unitless. An absent optional position or sensor needs an explicit absence state. Ambiguity, mismatched types, missing required data and incomplete traversal block compatibility. A denial leaves compatibility unknown.
 
-A successful append validates structure only. It never grants access to metadata or readings. At preview or display time recheck access, then resolve directed relationships and target signal bindings at the same effective instant and recorded cutoff. Intervals include their start and exclude their end. Check observations against both intervals and exact binding revision before displaying them. Never use a current snapshot as a historical reading. Future publication must revalidate the target independently.
+A successful append validates structure only. It never grants access to metadata or readings. At preview or display time recheck access, then resolve directed relationships and target signal bindings at the same effective instant and recorded cutoff. Intervals include their start and exclude their end. Check observations against both intervals and exact binding revision before displaying them. Never use a current snapshot as a historical reading. Installation and assignment revalidate the target independently.
 
 Apply migration 0080 first. Allow for an exclusive lock and a scan of dashboard revisions without a rewrite. Deploy all servers and strict readers before enabling template writers. Versions 1 and 2 remain unchanged. For recovery disable template writes, retain the migration and compatible readers, and append a reviewed earlier-format successor where appropriate. Preserve all earlier revisions.

@@ -54,14 +54,12 @@ fn acknowledgement_contract_preserves_independent_authority_and_exact_versions()
     assert!(validate.is_valid(&annotated));
     annotated["phase"] = json!("acknowledged");
     assert!(!validate.is_valid(&annotated));
-    assert!(
-        spec["components"]["schemas"]["TenantAction"]["enum"]
-            .as_array()
-            .unwrap()
-            .contains(&json!("alerts.acknowledge"))
-    );
+    let actions = spec["components"]["schemas"]["TenantAction"]["enum"]
+        .as_array()
+        .unwrap();
+    assert!(actions.contains(&json!("alerts.acknowledge")));
     assert_eq!(
         spec["components"]["schemas"]["OperatorTenant"]["properties"]["actions"]["maxItems"],
-        14
+        actions.len()
     );
 }

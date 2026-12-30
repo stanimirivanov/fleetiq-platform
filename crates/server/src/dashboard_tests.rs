@@ -12,9 +12,12 @@ const ROOT: &str = "/api/v1/tenants/tenant-a/dashboards/traction";
 const TOKEN: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
 fn app(pool: &PgPool, guard: MutationGuard) -> Router {
+    as_subject(pool, guard, "operator")
+}
+fn as_subject(pool: &PgPool, guard: MutationGuard, subject: &str) -> Router {
     let config = crate::ServerConfig::from_values("postgres://localhost/test", "127.0.0.1:0")
         .unwrap()
-        .with_bearer_identity(TOKEN, "workload", "operator")
+        .with_bearer_identity(TOKEN, "workload", subject)
         .unwrap();
     let authentication = fleetiq_access::CallerAuthenticationService::new(
         crate::bearer_authentication::ConfiguredBearerAuthenticator::new(
@@ -417,3 +420,4 @@ async fn portable_templates_pin_types_roles_and_signals_without_equipment_access
 }
 
 mod coordinated;
+mod packages;
