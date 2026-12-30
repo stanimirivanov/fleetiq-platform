@@ -1031,6 +1031,12 @@ fn dashboard_versions_have_distinct_closed_panel_shapes() -> Result<(), Box<dyn 
     assert!(!valid(&doc)?);
     doc["schema_version"] = json!(2);
     assert!(valid(&doc)?);
+    let mut catalogue = json!({"schema_version":4,"layout":doc,"views":[{"type":"timeline"}],"instructions":"","alerts":false});
+    assert!(valid(&catalogue)?);
+    catalogue["views"][0] = json!({"type":"gauge","min":0,"max":110,"warning":70,"critical":95});
+    assert!(valid(&catalogue)?);
+    catalogue["views"][0]["unit"] = json!("V");
+    assert!(!valid(&catalogue)?);
     doc["panels"][0]["width"] = json!("unbounded");
     assert!(!valid(&doc)?);
     Ok(())

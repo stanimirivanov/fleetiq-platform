@@ -2,7 +2,27 @@
 
 ## TL;DR
 
-Use the tenant dashboard API to create a draft and load its newest or an exact revision. Dashboard definitions contain ordered single-value panels. The viewer supplies the asset and reads each property through the existing current-value endpoint. No definition contains credentials, asset IDs, observations, execution instructions or implied access.
+Use the tenant dashboard API to create a draft and load its newest or an exact revision. Dashboard definitions contain ordered signal bindings. The viewer supplies the asset and reads each property through the existing current-value endpoint. No definition contains credentials, asset IDs, observations, execution instructions or implied access.
+
+## Presentation settings
+
+Schema 4 wraps a version 2 layout or version 3 template in `layout`. Each
+entry of `views` corresponds to the panel at the same index, before role
+expansion. Reorder them together. Choose `value`, `time_series`, `gauge`,
+`status`, `table` or `timeline` in the view's `type`. A gauge also requires
+strictly increasing signed 32-bit integer `min`, `warning`, `critical` and
+`max` boundaries in the signal unit. Gauge bands are display guidance only.
+Templates require numeric bindings for charts and gauges. For untyped layouts,
+verify the resolved signal before plotting. Render `instructions` as inert
+text (empty or up to 128 characters with no controls or surrounding whitespace).
+The `alerts` boolean enables an independent alert list and conveys no rights.
+
+Migration 0081 replaces the check constraint and revalidates existing rows
+under an exclusive table lock. Allow a maintenance window proportional to table
+size. There is no backfill. Upgrade every server and reader before enabling
+schema 4 writes. On rollback stop those writes and use an earlier compatible
+revision. Keep the migration and a schema 4 reader while those revisions exist.
+An old server cannot decode them.
 
 ## First traction dashboard
 

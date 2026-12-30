@@ -1,5 +1,6 @@
-description: Ordered single-value panels. Version 1 has implicit standard widths. Version 2 requires an explicit width for each panel. Version 3 repeats typed panels across versioned roles.
+description: Ordered panels. Version 4 adds presentation to version 2 or 3. Version 1 has implicit standard widths. Version 2 requires an explicit width for each panel. Version 3 repeats typed panels across versioned roles.
 oneOf:
   - $ref: ./DashboardDefinitionV1.yaml
   - $ref: ./DashboardDefinitionV2.yaml
   - $ref: ./DashboardDefinitionV3.yaml
+  - $ref: ./DashboardDefinitionV4.yaml

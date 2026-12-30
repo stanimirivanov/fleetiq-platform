@@ -245,6 +245,20 @@ async fn responsive_revisions_keep_legacy_history_and_validate_every_width(pool:
         send(&router, "GET", "/revisions/1", Value::Null).await.1["definition"],
         definition()
     );
+    let catalogue = json!({
+        "schema_version":4,"layout":responsive,"alerts":false,"instructions":"",
+        "views":[{"type":"time_series"},{"type":"table"}]
+    });
+    assert_eq!(
+        send(&router, "PUT", "/revisions/3", catalogue.clone())
+            .await
+            .0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        send(&router, "GET", "", Value::Null).await.1["definition"],
+        catalogue
+    );
 }
 
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
@@ -355,6 +369,50 @@ async fn portable_templates_pin_types_roles_and_signals_without_equipment_access
     assert_eq!(
         send(&router, "GET", "/revisions/1", Value::Null).await.1["definition"],
         definition()
+    );
+    let catalogue = json!({
+        "schema_version":4,"layout":template,"alerts":true,"instructions":"Check bearing",
+        "views":[{"type":"gauge","min":-20,"warning":70,"critical":90,"max":100},{"type":"status"}]
+    });
+    let put = |doc| send(&router, "PUT", "/revisions/3", doc);
+    for (path, bad) in [
+        ("/layout", catalogue.clone()),
+        ("/views", json!([{"type":"value"}])),
+        ("/views/0/min", json!(-2147483649_i64)),
+        ("/views/0/max", json!(90)),
+        ("/views/0/warning", json!(1.5)),
+        ("/views/1", json!({"type":"time_series"})),
+        ("/views/1", json!({"type":"status","command":"run"})),
+        ("/views/1/type", json!("script")),
+        ("/alerts", Value::Null),
+        ("/instructions", json!(" a")),
+    ] {
+        let mut doc = catalogue.clone();
+        *doc.pointer_mut(path).unwrap() = bad;
+        let error = sqlx::query(
+            "SELECT metadata.append_dashboard ('tenant-a', 'traction', 3, 'operator-a', $1)",
+        )
+        .bind(&doc)
+        .execute(&pool)
+        .await
+        .unwrap_err();
+        assert_eq!(
+            error.as_database_error().unwrap().code().as_deref(),
+            Some("23514"),
+            "{doc}"
+        );
+        assert_eq!(put(doc.clone()).await.0, StatusCode::BAD_REQUEST, "{doc}");
+    }
+    for _ in 0..2 {
+        assert_eq!(put(catalogue.clone()).await.0, StatusCode::OK);
+    }
+    assert_eq!(
+        send(&router, "GET", "", Value::Null).await.1["definition"],
+        catalogue
+    );
+    assert_eq!(
+        send(&router, "GET", "/revisions/2", Value::Null).await.1["definition"],
+        template
     );
 }
 

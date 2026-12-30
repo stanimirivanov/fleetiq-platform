@@ -4,7 +4,7 @@
 
 - [Coordinated telemetry reads](../operations/property-history.md#coordinated-dashboard-reads) provide one authorized projection checkpoint or bounded event-time window for up to 100 signals.
 
-- Tenant-scoped [dashboard drafts](../operations/saved-dashboards.md) support immutable, consecutive revisions with implicit or explicit responsive panel widths and portable equipment templates. Reading definitions and telemetry requires independent grants.
+- Tenant-scoped [dashboard drafts](../operations/saved-dashboards.md) support immutable, consecutive revisions with implicit or explicit responsive panel widths, portable equipment templates and ordered presentation settings. Reading definitions and telemetry requires independent grants.
 
 - M05-PR15 adds [explicit durable notification delivery](../operations/alert-notifications.md) to a configured Alertmanager endpoint, with generation fencing, bounded retries, restart refresh and resolved reconciliation. Remote HTTP acceptance and downstream receiver delivery have separate evidence. Installation packaging and product qualification are tracked in fleetiq-deploy.
 
