@@ -102,8 +102,15 @@ async fn pinned_export_requires_the_published_bytes_and_current_distribution_gra
     ] {
         assert_eq!(post(invalid).await.0, StatusCode::BAD_REQUEST);
     }
-    sqlx::query("DELETE FROM identity.tenant_action_grants WHERE tenant_id = 'tenant-a' AND actor_id = 'operator-a' AND action = 'dashboards.distribute'")
-        .execute(&pool).await.unwrap();
+    sqlx::query(indoc::indoc! { r"
+        DELETE FROM identity.tenant_action_grants
+        WHERE tenant_id = 'tenant-a'
+            AND actor_id = 'operator-a'
+            AND action = 'dashboards.distribute'
+        " })
+    .execute(&pool)
+    .await
+    .unwrap();
     assert_eq!(post(command).await.0, StatusCode::FORBIDDEN);
     assert_eq!(post(wrong).await.0, StatusCode::FORBIDDEN);
 }
