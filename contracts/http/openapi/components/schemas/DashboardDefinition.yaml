@@ -1,15 +1,4 @@
-type: object
-additionalProperties: false
-required: [schema_version, title, panels]
-properties:
-  schema_version:
-    type: integer
-    const: 1
-  title:
-    $ref: ./AdministrationIdentifier.yaml
-  panels:
-    type: array
-    minItems: 1
-    maxItems: 20
-    items:
-      $ref: ./DashboardPanel.yaml
+description: Ordered single-value panels. Version 1 has implicit standard widths. Version 2 requires an explicit width for each panel.
+oneOf:
+  - $ref: ./DashboardDefinitionV1.yaml
+  - $ref: ./DashboardDefinitionV2.yaml

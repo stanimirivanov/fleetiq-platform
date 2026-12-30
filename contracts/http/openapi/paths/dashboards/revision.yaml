@@ -58,4 +58,4 @@ put:
       application/json:
         schema:
           $ref: ../../components/schemas/DashboardDefinition.yaml
-        example: {"schema_version": 1, "title": "Traction", "panels": [{"label": "Voltage", "property_id": "electrical.voltage", "version": 1}]}
+        example: {"schema_version": 2, "title": "Traction", "panels": [{"label": "Voltage", "property_id": "electrical.voltage", "version": 1, "width": "wide"}]}

@@ -1016,3 +1016,18 @@ fn tenant_discovery_accepts_complete_grants_and_rejects_invalid_arrays()
     }
     Ok(())
 }
+
+#[test]
+fn dashboard_versions_have_distinct_closed_panel_shapes() -> Result<(), Box<dyn Error>> {
+    let spec = contract()?;
+    let mut doc = json!({"schema_version":1,"title":"Test","panels":[{"label":"A","property_id":"x","version":1}]});
+    let valid = |d: &Value| validate_component_example(&spec, "DashboardDefinition", d);
+    assert!(valid(&doc)?);
+    doc["panels"][0]["width"] = json!("wide");
+    assert!(!valid(&doc)?);
+    doc["schema_version"] = json!(2);
+    assert!(valid(&doc)?);
+    doc["panels"][0]["width"] = json!("unbounded");
+    assert!(!valid(&doc)?);
+    Ok(())
+}
