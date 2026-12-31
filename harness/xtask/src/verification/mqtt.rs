@@ -1,4 +1,5 @@
 //! Bounded MQTT report checks. No report can confer hardware support.
+use super::hardware::{valid_digest, valid_id};
 mod observations;
 mod provenance;
 mod v2;
@@ -102,21 +103,6 @@ impl<T, S, C> Plan<T, S, C> {
         }
         Ok(())
     }
-}
-
-fn valid_id(id: &str) -> bool {
-    (1..=64).contains(&id.len())
-        && id.starts_with(|c: char| c.is_ascii_alphanumeric())
-        && id
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
-}
-
-fn valid_digest(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
 }
 
 #[derive(Deserialize)]

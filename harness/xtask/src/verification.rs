@@ -9,6 +9,7 @@ mod coverage;
 mod download;
 mod evidence;
 pub(crate) mod fizzbee;
+mod hardware;
 mod isolation;
 mod measurements;
 pub(crate) mod mqtt;
@@ -23,6 +24,7 @@ mod process;
 mod runner;
 pub(crate) mod rust_cache;
 pub(crate) mod sql_style;
+pub(crate) mod tcp;
 
 pub(crate) use catalogue::Group;
 
