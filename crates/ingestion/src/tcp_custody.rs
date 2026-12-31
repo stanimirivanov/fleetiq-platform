@@ -119,8 +119,27 @@ pub struct Acceptance {
 pub struct Withheld;
 
 /// Application port for exact lookup and atomic pending-work acceptance.
-/// Quarantine, reset decisions and session fencing have separate owners.
+/// Reset decisions and session fencing have separate owners.
 pub trait RecordCustody: Send + Sync {
+    /// Look up either committed disposition before decoding.
+    /// # Errors
+    /// Withhold when durable evidence cannot be verified.
+    fn outcome<'a>(
+        &'a self,
+        copy: RecordCopy<'a>,
+    ) -> impl Future<Output = Result<Option<Disposition>, Withheld>> + Send + 'a;
+
+    /// Commit one member of a complete preflighted packet, retaining sibling
+    /// claims on its position even if another member later fails.
+    /// # Errors
+    /// Withhold on invalid grouping, uncertain history or failed commit.
+    fn settle<'a>(
+        &'a self,
+        packet: &'a [Claim<'a>],
+        index: usize,
+    ) -> impl Future<Output = Result<Disposition, Withheld>> + Send + 'a;
+
+    /// Acceptance-only compatibility lookup. Quarantines return withheld.
     /// Resolve before invoking a decoder or allocating any provenance.
     /// # Errors
     /// Unavailable or inconsistent evidence is never a cache miss.
@@ -143,5 +162,102 @@ impl std::fmt::Debug for RecordCopy<'_> {
         f.debug_struct("RecordCopy")
             .field("size", &self.body.len())
             .finish_non_exhaustive()
+    }
+}
+
+/// Permanent record failure or evidence of conflicting claims.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Reason {
+    /// Identifiable record failed content validation.
+    InvalidContent,
+    /// Another body already owns the same original identity.
+    ChangedBody,
+    /// Multiple creating boots occupy a queue position.
+    SequenceCollision,
+}
+
+/// Durable result for exactly one original item. Session fencing still applies.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Disposition {
+    /// Accepted with pending work.
+    Accepted {
+        /// Digest of the original bytes.
+        digest: [u8; 16],
+        /// First committed work.
+        work: Box<Acceptance>,
+    },
+    /// Permanently isolated from interpretation and live effects.
+    Quarantined {
+        /// Digest of the original bytes including damaged content.
+        digest: [u8; 16],
+        /// Immutable alert within this device.
+        alert_id: i64,
+        /// Original numbering boundary.
+        period: u32,
+        /// Permanent diagnosis.
+        reason: Reason,
+    },
+}
+
+/// Host diagnosis after whole-packet preflight. Transient errors never qualify.
+#[derive(Clone, Copy, Debug)]
+pub struct Claim<'a> {
+    /// Original item.
+    pub copy: RecordCopy<'a>,
+    /// Authorized route and verified history.
+    pub proposal: &'a Proposal,
+    invalid: bool,
+}
+
+impl<'a> Claim<'a> {
+    /// Recheck the bounded grouping before taking any lock or issuing work.
+    /// # Errors
+    /// Withhold for mixed scopes, mixed packet types or repeated identities.
+    pub fn packet_member(packet: &[Self], index: usize) -> Result<Self, Withheld> {
+        let claim = *packet.get(index).ok_or(Withheld)?;
+        let copy = claim.copy;
+
+        if packet.len() > 16 {
+            return Err(Withheld);
+        }
+        for (i, item) in packet.iter().enumerate() {
+            if item.copy.tenant() != copy.tenant()
+                || item.copy.device() != copy.device()
+                || item.copy.packet_type() != copy.packet_type()
+                || packet
+                    .iter()
+                    .take(i)
+                    .any(|p| p.copy.identity() == item.copy.identity())
+            {
+                return Err(Withheld);
+            }
+        }
+        Ok(claim)
+    }
+
+    /// Independently validated item.
+    #[must_use]
+    pub const fn valid(copy: RecordCopy<'a>, proposal: &'a Proposal) -> Self {
+        Self {
+            copy,
+            proposal,
+            invalid: false,
+        }
+    }
+
+    /// Permanent content error with readable identity.
+    #[must_use]
+    pub const fn invalid(copy: RecordCopy<'a>, proposal: &'a Proposal) -> Self {
+        Self {
+            copy,
+            proposal,
+            invalid: true,
+        }
+    }
+
+    /// Short identifiable records are always permanent errors.
+    #[must_use]
+    pub fn invalid_content(self) -> bool {
+        self.invalid || self.copy.body().len() < 24
     }
 }

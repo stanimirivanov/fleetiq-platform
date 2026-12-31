@@ -35,22 +35,30 @@ not select a catalogue, apply a configuration or issue a receipt.
 
 ## PostgreSQL custody
 
-After authorization and host preflight, call `RecordCustody::lookup` before
+After authorization and host preflight, call `RecordCustody::outcome` before
 reader execution or generic append. Use the complete original item body
-without its length. A miss permits further checks only. Submit a proposal to
-`accept` only for a validated, undisputed copy with verified queue history.
+without its length. A miss permits further checks only. Pass the complete
+preflighted packet to `settle` for each item. Supply verified numbering
+periods and use `Claim::invalid` only for permanent content errors. Withhold
+on transient failures. The acceptance-only API cannot issue quarantine.
 The tenant, registered device and copy ID together identify its pending work.
 
 Follow ADR 0187 for lock order. Authority fences precede the common MQTT
 device lock. This offline adapter starts at that device lock, reads the
 winner in a fresh statement, then uses constraints for the period-scoped
-position and original copy before inserting work. A conflicting claim
-withholds acceptance. Keep the listener disabled pending live fencing,
-history revalidation and dispute handling.
+position and original copy. A quarantine commits the bytes and one immutable
+operator alert together. Notification delivery is independent. A quarantine
+never creates interpretation work. The first successful conflict transaction
+records all rival bodies in `ingestion.tcp_disputed_claims`. Suspend sequence
+inferences for those positions pending reconciliation, even when a sibling
+has no disposition yet. Keep the listener disabled pending live fencing
+and history revalidation.
 
 On commit uncertainty or disconnect, retry by exact lookup. Only fresh
-session authority can authorize a reply. Apply migration 0084 before use.
-For rollback stop writers and retain both tables and the pinned runtime
+session authority can authorize a reply. Apply migrations through 0085
+with writers stopped. The new generated keys rewrite the offline copy
+table under an exclusive lock. For rollback keep TCP writers disabled.
+Retain copies, work, alerts, disputed claims and the pinned runtime
 through all pending work, replay and dispute resolution. No automated expiry
 is enabled.
 
