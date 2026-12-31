@@ -50,3 +50,6 @@ fn rc3_matches_the_reviewed_manifest() {
     }
     assert!(expected.is_empty(), "missing files {expected:?}");
 }
+
+#[path = "fleetiq_tcp_contract/companion.rs"]
+mod companion;
