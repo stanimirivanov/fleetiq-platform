@@ -23,6 +23,7 @@ RUN --mount=type=cache,id=fleetiq-cargo-registry,target=/usr/local/cargo/registr
     cp target/release/fleetiq-server /tmp/fleetiq-server && \
     cp target/release/fleetiq-protocol-admission /tmp/fleetiq-protocol-admission && \
     cp target/release/fleetiq-protocol-decode /tmp/fleetiq-protocol-decode && \
+    cp target/release/fleetiq-protocol-record /tmp/fleetiq-protocol-record && \
     cp target/release/fleetiq-protocol-live /tmp/fleetiq-protocol-live
 
 # Generate the inventory before entering the shell-free runtime stage.
@@ -57,6 +58,7 @@ COPY --from=runtime-libraries /usr/share/lintian/overrides/libgcc-s1 /usr/share/
 COPY --from=builder /tmp/fleetiq-server /usr/local/bin/fleetiq-server
 COPY --from=builder /tmp/fleetiq-protocol-admission /usr/local/bin/fleetiq-protocol-admission
 COPY --from=builder /tmp/fleetiq-protocol-decode /usr/local/bin/fleetiq-protocol-decode
+COPY --from=builder /tmp/fleetiq-protocol-record /usr/local/bin/fleetiq-protocol-record
 COPY --from=builder /tmp/fleetiq-protocol-live /usr/local/bin/fleetiq-protocol-live
 COPY --from=builder /tmp/migrations.json /usr/share/fleetiq/migrations.json
 

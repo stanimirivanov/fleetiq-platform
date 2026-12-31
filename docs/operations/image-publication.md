@@ -145,7 +145,7 @@ image loader and libraries could open both encodings with `iconv_open`.
 The process started in the C locale. No compiled `yi_US` locale or locale
 archive was present, and selecting `yi_US` or `yi_US.CP1255` failed even
 with `LANG=yi_US.CP1255`. The image sets no locale override. Neither the
-server nor the three protocol executors directly import `setlocale`,
+server nor the four protocol executors directly import `setlocale`,
 `newlocale`, `uselocale`, `wcrtomb`, `wcsrtombs` or `iconv_open`.
 No affected conversion path was identified in the shipped configuration.
 Reassess if native dependencies, locale data or runtime mounts change.
@@ -167,7 +167,7 @@ a secret, a scanner error or expiration prevents that exception.
 Run `node scripts/images/qualify.mjs` on Linux with GNU tar. Trivy returns
 42 for findings. The verifier checks the original OCI blobs and uncompressed
 layer digests, exact environment, reviewed base and library fingerprints,
-and a closed list of application paths. It screens all four binaries for
+and a closed list of application paths. It screens all five binaries for
 direct locale and conversion references. This static check cannot establish
 safety for external locale mounts, environment overrides or injected code.
 Those configurations are outside this decision. Reinspect the filesystem

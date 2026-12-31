@@ -9,7 +9,9 @@ import { DIGEST, ensure, hash } from "./policy.mjs";
 // (no locale archive, LC_CTYPE data or i18n sources). See image-publication.md.
 const base = "6d8461851bf6c740d954b2ca16b58ff199abd434e3f4d21e3ac11b8e40540da1";
 const libraries = "f38993a2f17233bb9b3a44712239bc0862cb69918f789af21bd322d07e781b22";
-const programs = ["server", "protocol-admission", "protocol-decode", "protocol-live"];
+const programs = ["server", "protocol-admission", "protocol-decode", "protocol-record", "protocol-live"];
+const applicationStart = 23; // 14 base layers and nine reviewed library overlays.
+const layerCount = applicationStart + programs.length + 1; // Final migration inventory.
 const limit = 64 * 1024 * 1024;
 
 function tar(input, ...args) {
@@ -23,6 +25,7 @@ function tar(input, ...args) {
 }
 
 export function verifyApplicationLayer(bytes, index) {
+  ensure(Number.isInteger(index) && index >= 0 && index <= programs.length, "Unexpected application layer.");
   const executable = index < programs.length;
   const path = executable ? "usr/local/bin/fleetiq-" + programs[index] : "usr/share/fleetiq/migrations.json";
   const names = tar(bytes, "-itvf", "-", "--numeric-owner", "--quoting-style=escape")
@@ -63,7 +66,7 @@ export function verifyLocaleAbsence(directory, artifact) {
       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
       "SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt", "FLEETIQ_BIND_ADDRESS=0.0.0.0:8080",
     ]) && !config.config.Volumes &&
-    manifest.layers.length === 28 && ids?.length === 28 &&
+    manifest.layers.length === layerCount && ids?.length === layerCount &&
     hash(ids.slice(0, 14).join("\n")) === base, "Unreviewed runtime for locale assessment.");
   const overlays = [];
   for (const [i, layer] of manifest.layers.entries()) {
@@ -71,8 +74,8 @@ export function verifyLocaleAbsence(directory, artifact) {
     const bytes = gunzipSync(blob(layer), { maxOutputLength: limit });
     ensure("sha256:" + hash(bytes) === ids[i], "Layer content differs from config.");
     if (i < 14) continue;
-    if (i >= 23) {
-      verifyApplicationLayer(bytes, i - 23);
+    if (i >= applicationStart) {
+      verifyApplicationLayer(bytes, i - applicationStart);
       continue;
     }
     // Pin the Debian overlay and donor files including paths, types, sizes
