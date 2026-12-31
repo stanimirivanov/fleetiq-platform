@@ -73,10 +73,12 @@ async fn joint_dispute_survives_partial_failure_and_isolated_replay(pool: PgPool
     assert_eq!(store.outcome(copy).await.unwrap(), Some(first));
     assert_eq!(counts(&pool).await, (1, 0));
     assert_eq!(evidence(&pool).await, (1, 2));
-    sqlx::raw_sql("DROP TRIGGER fail_alert ON ingestion.tcp_quarantine_alerts")
-        .execute(&pool)
-        .await
-        .unwrap();
+    sqlx::raw_sql(indoc::indoc! { r"
+        DROP TRIGGER fail_alert ON ingestion.tcp_quarantine_alerts;
+        " })
+    .execute(&pool)
+    .await
+    .unwrap();
     let mut reset = proposal(2);
     reset.period = Some(43);
     assert!(
