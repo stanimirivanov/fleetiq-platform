@@ -15,6 +15,8 @@ pub(super) enum Command {
     #[cfg(target_os = "linux")]
     NightlyModels(String),
     Repository,
+    ExecutionPins,
+    ExecutionPreflight(ReportArgs),
     TcpReport(ReportArgs),
     MqttReport(ReportArgs),
     Executables {
@@ -59,9 +61,10 @@ pub(super) fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Comma
         ["architecture"] => Ok(Command::Architecture),
         #[cfg(target_os = "linux")]
         ["nightly-models", seed] => Ok(Command::NightlyModels((*seed).to_owned())),
+        ["execution-pins"] => Ok(Command::ExecutionPins),
         ["repository"] => Ok(Command::Repository),
         [
-            command @ ("tcp-report" | "mqtt-report"),
+            command @ ("tcp-report" | "mqtt-report" | "execution-preflight"),
             directory,
             plan,
             pin @ ..,
@@ -71,10 +74,10 @@ pub(super) fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Comma
                 plan: (*plan).to_owned(),
                 pin: pin.first().map(|value| (*value).to_owned()),
             };
-            Ok(if *command == "tcp-report" {
-                Command::TcpReport(args)
-            } else {
-                Command::MqttReport(args)
+            Ok(match *command {
+                "execution-preflight" => Command::ExecutionPreflight(args),
+                "tcp-report" => Command::TcpReport(args),
+                _ => Command::MqttReport(args),
             })
         }
         ["executables", "--base", base] if valid_base(base) => Ok(Command::Executables {
