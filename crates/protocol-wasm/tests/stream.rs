@@ -6,7 +6,8 @@ use serde_json::Value;
 macro_rules! vectors {
     ($file:literal) => {
         serde_json::from_str::<Value>(include_str!(concat!(
-            "../../../contracts/fleetiq-tcp/v2/vendor/FleetIQ-TCP-v2.0.0-rc.3/vectors/",
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../contracts/fleetiq-tcp/v2/vendor/FleetIQ-TCP-v2.0.0-rc.3/vectors/",
             $file
         )))
         .unwrap()
@@ -122,7 +123,24 @@ fn isolated_guest_agrees_on_every_inbound_base_packet_and_r1() {
         let output = child.wait_with_output().unwrap();
         assert!(output.status.success(), "{}", case["name"]);
         let proposal: PacketProposal = serde_json::from_slice(&output.stdout).unwrap();
-        assert!(checked.agree(&proposal).is_some());
+        if proposal.kind == 0x10 {
+            let items = checked.telemetry(&proposal).unwrap();
+            for (index, item) in items.iter().enumerate() {
+                let invalid = matches!(
+                    case["name"].as_str(),
+                    Some("fd_length_nine" | "unknown_required")
+                ) || item.body().len() < 24;
+                assert_eq!(item.decode().is_err(), invalid, "{} {index}", case["name"]);
+            }
+            let mut forged = proposal;
+            forged.items.last_mut().unwrap().offset += 1;
+            let Preflight::Ready(rechecked) = preflight(&data, phase) else {
+                panic!()
+            };
+            assert!(rechecked.telemetry(&forged).is_none());
+        } else {
+            assert!(checked.agree(&proposal).is_some());
+        }
     }
 }
 
@@ -185,3 +203,6 @@ fn r12_rejects_downgrade_and_changes_of_major_or_phase() {
         }
     }
 }
+
+#[path = "stream/telemetry.rs"]
+mod telemetry;

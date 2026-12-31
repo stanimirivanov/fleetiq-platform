@@ -1,5 +1,6 @@
 //! Recheck record proposals against host-delimited bytes on both sides of IPC.
 //! The caller owns phase, content validation and custody.
+pub mod telemetry;
 use fleetiq_protocol_sdk::record_wire::{ItemProposal, PacketProposal, RecordIdentity};
 
 /// Device-to-platform phase selected by the authenticated host.
