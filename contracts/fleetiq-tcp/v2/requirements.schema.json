@@ -1,0 +1,500 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "profile": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "enum": [
+            "CORE",
+            "RAW-CAN",
+            "DURABLE-DELIVERY",
+            "EVENTS",
+            "SNAPSHOTS",
+            "DIAGNOSTICS",
+            "DUAL-TRANSPORT",
+            "COMMANDS",
+            "ACQUISITION",
+            "MIGRATION",
+            "SOFTWARE",
+            "PRODUCTION"
+          ]
+        },
+        "dependencies": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "CORE",
+              "RAW-CAN",
+              "DURABLE-DELIVERY",
+              "EVENTS",
+              "SNAPSHOTS",
+              "DIAGNOSTICS",
+              "DUAL-TRANSPORT",
+              "COMMANDS",
+              "ACQUISITION",
+              "MIGRATION",
+              "SOFTWARE",
+              "PRODUCTION"
+            ]
+          }
+        },
+        "selection": {
+          "enum": [
+            "Required",
+            "Conditional",
+            "Optional",
+            "Release"
+          ]
+        },
+        "applicability": {
+          "enum": [
+            "baseline",
+            "dual-transport",
+            "advertised-or-used",
+            "release"
+          ]
+        },
+        "scope": {
+          "type": "string",
+          "minLength": 1
+        },
+        "issues": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[PSD][0-9]{2}$"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "qualified": {
+          "const": false
+        }
+      },
+      "required": [
+        "id",
+        "dependencies",
+        "selection",
+        "applicability",
+        "scope",
+        "issues",
+        "qualified"
+      ]
+    },
+    "check": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/checkId"
+        },
+        "section": {
+          "type": "string",
+          "pattern": "^[0-9]+([.][0-9]+)?$"
+        },
+        "issues": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[PSD][0-9]{2}$"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "evidence": {
+          "const": "unverified"
+        },
+        "suites": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "acquisition",
+              "acquisition-limits",
+              "alarm",
+              "backpressure",
+              "base",
+              "boundaries",
+              "command",
+              "compatibility",
+              "continuity",
+              "delivery",
+              "diagnostic",
+              "event",
+              "offline",
+              "operation",
+              "portable-can",
+              "reset",
+              "snapshot",
+              "switching"
+            ]
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "id",
+        "section",
+        "issues",
+        "evidence",
+        "suites"
+      ]
+    },
+    "checkId": {
+      "enum": [
+        "VERIFY-FIQ-SEC-1",
+        "VERIFY-FIQ-SEC-2-1",
+        "VERIFY-FIQ-SEC-2-2",
+        "VERIFY-FIQ-SEC-2-3",
+        "VERIFY-FIQ-SEC-3-1",
+        "VERIFY-FIQ-SEC-3-2",
+        "VERIFY-FIQ-SEC-3-3",
+        "VERIFY-FIQ-SEC-3-4",
+        "VERIFY-FIQ-SEC-4-1",
+        "VERIFY-FIQ-SEC-4-2",
+        "VERIFY-FIQ-SEC-5-1",
+        "VERIFY-FIQ-SEC-5-2",
+        "VERIFY-FIQ-SEC-5-3",
+        "VERIFY-FIQ-SEC-5-4",
+        "VERIFY-FIQ-SEC-5-5",
+        "VERIFY-FIQ-SEC-5-6",
+        "VERIFY-FIQ-SEC-5-7",
+        "VERIFY-FIQ-SEC-5-8",
+        "VERIFY-FIQ-SEC-5-9",
+        "VERIFY-FIQ-SEC-5-10",
+        "VERIFY-FIQ-SEC-5-11",
+        "VERIFY-FIQ-SEC-5-12",
+        "VERIFY-FIQ-SEC-6-1",
+        "VERIFY-FIQ-SEC-6-2",
+        "VERIFY-FIQ-SEC-6-3",
+        "VERIFY-FIQ-SEC-6-4",
+        "VERIFY-FIQ-SEC-6-5",
+        "VERIFY-FIQ-SEC-6-6",
+        "VERIFY-FIQ-SEC-6-7",
+        "VERIFY-FIQ-SEC-6-8",
+        "VERIFY-FIQ-SEC-6-9",
+        "VERIFY-FIQ-SEC-6-10",
+        "VERIFY-FIQ-SEC-6-11",
+        "VERIFY-FIQ-SEC-7-1",
+        "VERIFY-FIQ-SEC-7-2",
+        "VERIFY-FIQ-SEC-7-3",
+        "VERIFY-FIQ-SEC-7-4",
+        "VERIFY-FIQ-SEC-7-5",
+        "VERIFY-FIQ-SEC-7-6",
+        "VERIFY-FIQ-SEC-7-7",
+        "VERIFY-FIQ-SEC-7-8",
+        "VERIFY-FIQ-SEC-7-9",
+        "VERIFY-FIQ-SEC-7-10",
+        "VERIFY-FIQ-SEC-7-11",
+        "VERIFY-FIQ-SEC-7-12",
+        "VERIFY-FIQ-SEC-7-13",
+        "VERIFY-FIQ-SEC-7-14",
+        "VERIFY-FIQ-SEC-7-15",
+        "VERIFY-FIQ-SEC-7-16",
+        "VERIFY-FIQ-SEC-8-1",
+        "VERIFY-FIQ-SEC-8-2",
+        "VERIFY-FIQ-SEC-8-3",
+        "VERIFY-FIQ-SEC-8-4",
+        "VERIFY-FIQ-SEC-9-1",
+        "VERIFY-FIQ-SEC-9-2",
+        "VERIFY-FIQ-SEC-9-3",
+        "VERIFY-FIQ-SEC-9-4",
+        "VERIFY-FIQ-SEC-9-5",
+        "VERIFY-FIQ-SEC-9-6",
+        "VERIFY-FIQ-SEC-9-7",
+        "VERIFY-FIQ-SEC-9-8",
+        "VERIFY-FIQ-SEC-10-1",
+        "VERIFY-FIQ-SEC-10-2",
+        "VERIFY-FIQ-SEC-10-3",
+        "VERIFY-FIQ-SEC-10-4",
+        "VERIFY-FIQ-SEC-10-5",
+        "VERIFY-FIQ-SEC-10-6",
+        "VERIFY-FIQ-SEC-10-7",
+        "VERIFY-FIQ-SEC-10-8",
+        "VERIFY-FIQ-SEC-11-1",
+        "VERIFY-FIQ-SEC-11-2",
+        "VERIFY-FIQ-SEC-11-3",
+        "VERIFY-FIQ-SEC-11-4",
+        "VERIFY-FIQ-SEC-11-5",
+        "VERIFY-FIQ-SEC-11-6",
+        "VERIFY-FIQ-SEC-11-7",
+        "VERIFY-FIQ-SEC-11-8",
+        "VERIFY-FIQ-SEC-11-9",
+        "VERIFY-FIQ-SEC-11-10",
+        "VERIFY-FIQ-SEC-11-11",
+        "VERIFY-FIQ-SEC-11-12",
+        "VERIFY-FIQ-SEC-11-13",
+        "VERIFY-FIQ-SEC-11-14",
+        "VERIFY-FIQ-SEC-11-15",
+        "VERIFY-FIQ-SEC-11-16",
+        "VERIFY-FIQ-SEC-12-1",
+        "VERIFY-FIQ-SEC-12-2",
+        "VERIFY-FIQ-SEC-12-3",
+        "VERIFY-FIQ-SEC-12-4",
+        "VERIFY-FIQ-SEC-12-5",
+        "VERIFY-FIQ-SEC-12-6",
+        "VERIFY-FIQ-SEC-12-7",
+        "VERIFY-FIQ-SEC-12-8",
+        "VERIFY-FIQ-SEC-12-9",
+        "VERIFY-FIQ-SEC-13-1",
+        "VERIFY-FIQ-SEC-13-2",
+        "VERIFY-FIQ-SEC-13-3",
+        "VERIFY-FIQ-SEC-13-4",
+        "VERIFY-FIQ-SEC-13-5",
+        "VERIFY-FIQ-SEC-13-6",
+        "VERIFY-FIQ-SEC-13-7",
+        "VERIFY-FIQ-SEC-14-1",
+        "VERIFY-FIQ-SEC-14-2",
+        "VERIFY-FIQ-SEC-14-3",
+        "VERIFY-FIQ-SEC-14-4",
+        "VERIFY-FIQ-SEC-14-5",
+        "VERIFY-FIQ-SEC-14-6",
+        "VERIFY-FIQ-SEC-14-7",
+        "VERIFY-FIQ-SEC-15"
+      ]
+    },
+    "anchor": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^FIQ-[A-Z]+-[0-9]{3}$"
+        },
+        "role": {
+          "enum": [
+            "both",
+            "receiver",
+            "device",
+            "operator"
+          ]
+        },
+        "rule": {
+          "type": "string",
+          "minLength": 1
+        },
+        "check": {
+          "$ref": "#/$defs/checkId"
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^FIQ-SRC-[0-9A-F]{12}$"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "id",
+        "role",
+        "rule",
+        "check",
+        "sources"
+      ]
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^FIQ-SRC-[0-9A-F]{12}$"
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "profile": {
+          "enum": [
+            "CORE",
+            "RAW-CAN",
+            "DURABLE-DELIVERY",
+            "EVENTS",
+            "SNAPSHOTS",
+            "DIAGNOSTICS",
+            "DUAL-TRANSPORT",
+            "COMMANDS",
+            "ACQUISITION",
+            "MIGRATION",
+            "SOFTWARE",
+            "PRODUCTION"
+          ]
+        },
+        "role": {
+          "enum": [
+            "both",
+            "receiver",
+            "device",
+            "operator"
+          ]
+        },
+        "check": {
+          "$ref": "#/$defs/checkId"
+        },
+        "clauses": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/clause"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "id",
+        "line",
+        "profile",
+        "role",
+        "check",
+        "clauses"
+      ]
+    },
+    "clause": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^FIQ-R-[A-F0-9]{12}$"
+        },
+        "end": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "strength": {
+          "type": "string",
+          "minLength": 1
+        },
+        "disposition": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "id",
+        "end",
+        "strength",
+        "disposition"
+      ],
+      "oneOf": [
+        {
+          "properties": {
+            "strength": {
+              "const": "required"
+            },
+            "disposition": {
+              "const": "enforce"
+            }
+          }
+        },
+        {
+          "properties": {
+            "strength": {
+              "const": "recommended"
+            },
+            "disposition": {
+              "const": "advise"
+            }
+          }
+        },
+        {
+          "properties": {
+            "strength": {
+              "const": "permitted"
+            },
+            "disposition": {
+              "const": "allow"
+            }
+          }
+        },
+        {
+          "properties": {
+            "strength": {
+              "const": "context"
+            },
+            "disposition": {
+              "const": "index"
+            }
+          }
+        },
+        {
+          "properties": {
+            "strength": {
+              "const": "example"
+            },
+            "disposition": {
+              "const": "illustrate"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "platform_commit": {
+      "const": "0f33a95833b4b3624069bdbc0e6978fa64d038b4"
+    },
+    "version": {
+      "const": "1.0.0"
+    },
+    "wire": {
+      "const": "2.0.0-rc.3"
+    },
+    "owner": {
+      "const": "fleetiq-platform"
+    },
+    "manifest": {
+      "const": "ba9852ad2c5635bc75555ac798a284919574c4ebf18bd884c6504a7f7146a6ad"
+    },
+    "profiles": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/profile"
+      },
+      "minItems": 1,
+      "uniqueItems": true
+    },
+    "checks": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/check"
+      },
+      "minItems": 1,
+      "uniqueItems": true
+    },
+    "anchors": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/anchor"
+      },
+      "minItems": 1,
+      "uniqueItems": true
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/source"
+      },
+      "minItems": 1,
+      "uniqueItems": true
+    }
+  },
+  "required": [
+    "platform_commit",
+    "version",
+    "wire",
+    "owner",
+    "manifest",
+    "profiles",
+    "checks",
+    "anchors",
+    "sources"
+  ]
+}
