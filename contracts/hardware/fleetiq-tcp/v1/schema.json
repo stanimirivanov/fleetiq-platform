@@ -1,0 +1,511 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FleetIQ TCP rc.3 evidence v1",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/plan"
+    },
+    {
+      "$ref": "#/$defs/fixture"
+    },
+    {
+      "$ref": "#/$defs/report"
+    },
+    {
+      "$ref": "#/$defs/review"
+    }
+  ],
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "time": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 18446744073709551615
+    },
+    "result": {
+      "enum": [
+        "passed",
+        "failed",
+        "incomplete",
+        "not-run"
+      ]
+    },
+    "scope": {
+      "enum": [
+        "synthetic",
+        "plaintext-board",
+        "authenticated-board",
+        "installed",
+        "field"
+      ]
+    },
+    "test": {
+      "enum": [
+        "J1",
+        "J2",
+        "J3",
+        "J4",
+        "R1",
+        "R2",
+        "R3",
+        "R4",
+        "R5",
+        "R6",
+        "R7",
+        "R8",
+        "R9",
+        "R10",
+        "R11",
+        "R12"
+      ]
+    },
+    "pending": {
+      "type": "array",
+      "minItems": 0,
+      "maxItems": 64,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/id"
+      }
+    },
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "firmware",
+        "server_build",
+        "settings_sha256",
+        "manifest_sha256",
+        "transport",
+        "trust"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "firmware": {
+          "$ref": "#/$defs/id"
+        },
+        "server_build": {
+          "$ref": "#/$defs/id"
+        },
+        "settings_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "manifest_sha256": {
+          "const": "ba9852ad2c5635bc75555ac798a284919574c4ebf18bd884c6504a7f7146a6ad"
+        },
+        "transport": {
+          "const": "tcp"
+        },
+        "trust": {
+          "enum": [
+            "isolated-loopback",
+            "isolated-plaintext",
+            "device-mtls"
+          ]
+        }
+      }
+    },
+    "synthetic": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "synthetic"
+      ],
+      "properties": {
+        "synthetic": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "fixture_sha256"
+          ],
+          "properties": {
+            "fixture_sha256": {
+              "$ref": "#/$defs/sha256"
+            }
+          }
+        }
+      }
+    },
+    "original": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "original"
+      ],
+      "properties": {
+        "original": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "custody",
+            "authorization",
+            "operator"
+          ],
+          "properties": {
+            "custody": {
+              "$ref": "#/$defs/id"
+            },
+            "authorization": {
+              "$ref": "#/$defs/id"
+            },
+            "operator": {
+              "$ref": "#/$defs/id"
+            }
+          }
+        }
+      }
+    },
+    "expectation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "test",
+        "case",
+        "expected",
+        "expected_pending"
+      ],
+      "properties": {
+        "test": {
+          "$ref": "#/$defs/test"
+        },
+        "case": {
+          "$ref": "#/$defs/id"
+        },
+        "expected": {
+          "$ref": "#/$defs/id",
+          "not": {
+            "const": "unavailable"
+          }
+        },
+        "expected_pending": {
+          "$ref": "#/$defs/pending"
+        }
+      }
+    },
+    "observation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "test",
+        "case",
+        "expected",
+        "observed",
+        "pending",
+        "result"
+      ],
+      "properties": {
+        "test": {
+          "$ref": "#/$defs/test"
+        },
+        "case": {
+          "$ref": "#/$defs/id"
+        },
+        "expected": {
+          "$ref": "#/$defs/id",
+          "not": {
+            "const": "unavailable"
+          }
+        },
+        "observed": {
+          "$ref": "#/$defs/id"
+        },
+        "pending": {
+          "$ref": "#/$defs/pending"
+        },
+        "result": {
+          "$ref": "#/$defs/result"
+        }
+      }
+    },
+    "plan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract",
+        "run",
+        "scope",
+        "target",
+        "frozen_at",
+        "window_start",
+        "window_end",
+        "source",
+        "cases"
+      ],
+      "properties": {
+        "contract": {
+          "const": "fleetiq-tcp-evidence-v1"
+        },
+        "run": {
+          "$ref": "#/$defs/id"
+        },
+        "scope": {
+          "$ref": "#/$defs/scope"
+        },
+        "target": {
+          "$ref": "#/$defs/target"
+        },
+        "frozen_at": {
+          "$ref": "#/$defs/time"
+        },
+        "window_start": {
+          "$ref": "#/$defs/time"
+        },
+        "window_end": {
+          "$ref": "#/$defs/time"
+        },
+        "source": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/synthetic"
+            },
+            {
+              "$ref": "#/$defs/original"
+            }
+          ]
+        },
+        "cases": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/expectation"
+          }
+        }
+      },
+      "oneOf": [
+        {
+          "properties": {
+            "scope": {
+              "const": "synthetic"
+            },
+            "target": {
+              "properties": {
+                "trust": {
+                  "const": "isolated-loopback"
+                }
+              }
+            },
+            "source": {
+              "$ref": "#/$defs/synthetic"
+            }
+          }
+        },
+        {
+          "properties": {
+            "scope": {
+              "const": "plaintext-board"
+            },
+            "target": {
+              "properties": {
+                "trust": {
+                  "const": "isolated-plaintext"
+                }
+              }
+            },
+            "source": {
+              "$ref": "#/$defs/original"
+            }
+          }
+        },
+        {
+          "properties": {
+            "scope": {
+              "const": "authenticated-board"
+            },
+            "target": {
+              "properties": {
+                "trust": {
+                  "const": "device-mtls"
+                }
+              }
+            },
+            "source": {
+              "$ref": "#/$defs/original"
+            }
+          }
+        },
+        {
+          "properties": {
+            "scope": {
+              "const": "installed"
+            },
+            "target": {
+              "properties": {
+                "trust": {
+                  "const": "device-mtls"
+                }
+              }
+            },
+            "source": {
+              "$ref": "#/$defs/original"
+            }
+          }
+        },
+        {
+          "properties": {
+            "scope": {
+              "const": "field"
+            },
+            "target": {
+              "properties": {
+                "trust": {
+                  "const": "device-mtls"
+                }
+              }
+            },
+            "source": {
+              "$ref": "#/$defs/original"
+            }
+          }
+        }
+      ]
+    },
+    "report": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract",
+        "plan_sha256",
+        "evidence_sha256",
+        "run",
+        "scope",
+        "started_at",
+        "finished_at",
+        "cases",
+        "cleanup",
+        "result"
+      ],
+      "properties": {
+        "contract": {
+          "const": "fleetiq-tcp-evidence-v1"
+        },
+        "plan_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "evidence_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "run": {
+          "$ref": "#/$defs/id"
+        },
+        "scope": {
+          "$ref": "#/$defs/scope"
+        },
+        "started_at": {
+          "$ref": "#/$defs/time"
+        },
+        "finished_at": {
+          "$ref": "#/$defs/time"
+        },
+        "cases": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/observation"
+          }
+        },
+        "cleanup": {
+          "$ref": "#/$defs/result"
+        },
+        "result": {
+          "$ref": "#/$defs/result"
+        }
+      }
+    },
+    "fixture": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "run",
+        "scope",
+        "started_at",
+        "finished_at",
+        "cases",
+        "cleanup"
+      ],
+      "properties": {
+        "run": {
+          "$ref": "#/$defs/id"
+        },
+        "scope": {
+          "const": "synthetic"
+        },
+        "started_at": {
+          "$ref": "#/$defs/time"
+        },
+        "finished_at": {
+          "$ref": "#/$defs/time"
+        },
+        "cases": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/observation"
+          }
+        },
+        "cleanup": {
+          "$ref": "#/$defs/result"
+        }
+      }
+    },
+    "review": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "plan_sha256",
+        "report_sha256",
+        "custody",
+        "authorization",
+        "reviewer",
+        "authorized_at",
+        "retrieved_at",
+        "expires_at",
+        "active"
+      ],
+      "properties": {
+        "plan_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "report_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "custody": {
+          "$ref": "#/$defs/id"
+        },
+        "authorization": {
+          "$ref": "#/$defs/id"
+        },
+        "reviewer": {
+          "$ref": "#/$defs/id"
+        },
+        "authorized_at": {
+          "$ref": "#/$defs/time"
+        },
+        "retrieved_at": {
+          "$ref": "#/$defs/time"
+        },
+        "expires_at": {
+          "$ref": "#/$defs/time"
+        },
+        "active": {
+          "const": true
+        }
+      }
+    }
+  }
+}
