@@ -98,3 +98,8 @@ clause boundaries, links, baseline closure and rejection fixtures. A separate
 review pin binds the parsed schema and catalogue together. For a revision,
 check the JSON against its schema, review the changed ranges and mappings,
 and update the pin alongside the reviewed changes. Keep the vendor pin intact.
+
+## Portable behavior
+
+The [custody replay contract](behavior/README.md) defines virtual ordering,
+fault decisions, durable and volatile state, and independent reader fixtures.

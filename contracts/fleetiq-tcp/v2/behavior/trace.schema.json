@@ -1,0 +1,258 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fleetiq:tcp:behavior:1:trace",
+  "$defs": {
+    "step": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "event_id": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_-]{1,48}$"
+        },
+        "elapsed_ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "order": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "actor": {
+          "enum": [
+            "peer",
+            "receiver",
+            "network"
+          ]
+        },
+        "transition": {
+          "enum": [
+            "commit",
+            "lose_write",
+            "lose_confirmation",
+            "recover",
+            "send",
+            "receive",
+            "restart",
+            "retry"
+          ]
+        },
+        "record": {
+          "enum": [
+            "t800",
+            "t801",
+            null
+          ]
+        },
+        "choice": {
+          "enum": [
+            "confirmed",
+            "rolled_back",
+            "committed_unobserved",
+            "exact_copy",
+            "matching_digest",
+            "whole_valid",
+            "both_processes_restart",
+            "authorized_isolated"
+          ]
+        },
+        "expected": {
+          "$ref": "#/$defs/state"
+        },
+        "assertions": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "SAFE-001",
+              "SAFE-002",
+              "SAFE-003",
+              "SAFE-006",
+              "SAFE-007",
+              "SAFE-008"
+            ]
+          },
+          "minItems": 1
+        }
+      },
+      "required": [
+        "event_id",
+        "elapsed_ms",
+        "order",
+        "actor",
+        "transition",
+        "record",
+        "choice",
+        "expected",
+        "assertions"
+      ]
+    },
+    "state": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "durable": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "accepted": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "t800",
+                  "t801"
+                ]
+              }
+            },
+            "released": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "t800",
+                  "t801"
+                ]
+              }
+            },
+            "next_unreleased": {
+              "enum": [
+                800,
+                801,
+                802
+              ]
+            }
+          },
+          "required": [
+            "accepted",
+            "released",
+            "next_unreleased"
+          ]
+        },
+        "volatile": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "outstanding": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "t800",
+                  "t801"
+                ]
+              }
+            },
+            "eligible": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "t800",
+                  "t801"
+                ]
+              }
+            },
+            "uncertain": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "t800",
+                  "t801"
+                ]
+              }
+            },
+            "wire": {
+              "enum": [
+                "t800",
+                "t801",
+                null
+              ]
+            },
+            "deadline_ms": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "const": null
+                }
+              ]
+            }
+          },
+          "required": [
+            "outstanding",
+            "eligible",
+            "uncertain",
+            "wire",
+            "deadline_ms"
+          ]
+        }
+      },
+      "required": [
+        "durable",
+        "volatile"
+      ]
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "const": "1.0.0"
+    },
+    "pins": {
+      "const": {
+        "wire": "2.0.0-rc.3",
+        "companion": "1.0.0",
+        "platform": "22abd37822a261566940c776d7f75d6c4934b44a",
+        "builds": {
+          "receiver": "synthetic-store-1",
+          "peer": "synthetic-journal-1",
+          "network": "synthetic-link-1"
+        }
+      }
+    },
+    "seed": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "clock": {
+      "const": {
+        "origin_ms": 0,
+        "receipt_wait_ms": 30000
+      }
+    },
+    "packet": {
+      "enum": [
+        "t800",
+        "batch"
+      ]
+    },
+    "initial": {
+      "$ref": "#/$defs/state"
+    },
+    "steps": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/step"
+      },
+      "minItems": 1
+    }
+  },
+  "required": [
+    "version",
+    "pins",
+    "seed",
+    "clock",
+    "packet",
+    "initial",
+    "steps"
+  ]
+}

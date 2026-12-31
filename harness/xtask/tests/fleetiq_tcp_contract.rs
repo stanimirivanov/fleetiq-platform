@@ -53,3 +53,6 @@ fn rc3_matches_the_reviewed_manifest() {
 
 #[path = "fleetiq_tcp_contract/companion.rs"]
 mod companion;
+
+#[path = "fleetiq_tcp_contract/behavior.rs"]
+mod behavior;
