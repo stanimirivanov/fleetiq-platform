@@ -12,6 +12,7 @@ COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
 COPY examples/custom-protocol ./examples/custom-protocol
 COPY packages/mqtt-gateway ./packages/mqtt-gateway
+COPY packages/fleetiq-tcp ./packages/fleetiq-tcp
 COPY packages/teltonika ./packages/teltonika
 COPY migrations ./migrations
 COPY .sqlx ./.sqlx

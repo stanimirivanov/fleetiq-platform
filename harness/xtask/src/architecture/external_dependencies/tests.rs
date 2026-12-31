@@ -23,7 +23,26 @@ use super::*;
 // The MQTT adapter owns three normal edges and three loopback TLS test edges.
 // Its connection schedules add development-only Hegel and Flume.
 // The CANRover adapter adds generated exports, native SHA-256 and test-only Hegel.
-const REVIEWED_EXTERNAL_EDGES: usize = 96 + 3;
+// FleetIQ TCP reuses the wasm32-only generator without a native dependency.
+const REVIEWED_EXTERNAL_EDGES: usize = 96 + 3 + 1;
+
+#[test]
+fn record_guest_adds_only_wasm32_bindings() {
+    let mut metadata = metadata();
+    let binding = dependency_mut(&mut metadata, "fleetiq-tcp", "wit-bindgen");
+    assert_eq!(
+        binding.target.as_ref().unwrap().to_string(),
+        r#"cfg(target_arch = "wasm32")"#
+    );
+    let (mut edges, violations) = external_edges(&metadata);
+    assert_eq!(violations, BTreeSet::new());
+    assert!(edges.remove(&DependencyEdge::new(
+        "fleetiq-tcp",
+        "wit-bindgen",
+        DependencyClass::Normal
+    )));
+    assert_eq!(edges.len(), 99);
+}
 
 #[test]
 fn canrover_adds_only_three_edges_to_the_reviewed_inventory() {
@@ -36,7 +55,7 @@ fn canrover_adds_only_three_edges_to_the_reviewed_inventory() {
     ] {
         assert!(edges.remove(&DependencyEdge::new("fleetiq-canrover", name, class)));
     }
-    assert_eq!(edges.len(), 96);
+    assert_eq!(edges.len(), REVIEWED_EXTERNAL_EDGES - 3);
 }
 
 #[test]

@@ -23,6 +23,7 @@ members = [
     "crates/test-support",
     "examples/custom-protocol",
     "packages/mqtt-gateway",
+    "packages/fleetiq-tcp",
     "packages/teltonika",
 ]
 resolver = "3"

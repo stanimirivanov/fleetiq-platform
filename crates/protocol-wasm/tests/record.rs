@@ -188,7 +188,7 @@ fn checks_persistent_identity_including_zero_sequence() {
         artifact,
         packet: vec![
             0, 0, 0, 0, 0, 0, 0, 19, 0xf1, 2, 0x11, 1, 0, 12, 0, 0, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0,
-            1, 0, 0, 0, 0,
+            1, 0, 0, 0xef, 0xbe,
         ],
     };
     let output = execute(&request);
@@ -198,5 +198,6 @@ fn checks_persistent_identity_including_zero_sequence() {
     let key = response.items[0].key.unwrap();
     assert_eq!((key.queue, key.boot, key.sequence), (0, 7, 0));
     request.packet[25] = 1;
+    request.packet[29..].copy_from_slice(&[0x7f, 0xbf]);
     rejected(&request);
 }

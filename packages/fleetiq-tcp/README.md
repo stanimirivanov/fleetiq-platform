@@ -1,0 +1,34 @@
+# FleetIQ TCP rc.3 framing
+
+## TL;DR
+
+The platform host validates one incoming prefix. This import-free
+[record-v1 reader](../../crates/protocol-wasm/wit/record/record.wit) independently
+derives the same body spans and persistent identities from that packet.
+Neither parser owns storage, device authorization or replies.
+
+## Stream handoff
+
+Call `fleetiq_protocol_host::record::preflight` with the current phase and
+unread bytes. Limit assembly to 1,280 bytes. Retain incomplete prefixes until
+more input arrives, discarding on timeout or EOF. On `Close`, end the session
+without resynchronizing. On `Ready`, submit only `CheckedPacket::bytes()` to
+the isolated record worker and leave any next prefix buffered.
+
+Require a successful child exit and `CheckedPacket::agree` before using spans.
+A missing or mismatched proposal gives no permission to accept, quarantine or
+acknowledge. A readable 12–23 byte persistent body retains its identity for
+later content validation. Follow [ADR 0187](../../docs/adr/0187-fleetiq-tcp-record-custody.md)
+for exact-copy lookup, quarantine and post-commit receipts.
+
+## Qualification and rollback
+
+On Linux run `cargo test --locked -p fleetiq-protocol-wasm --test stream`.
+The test builds and componentizes the wasm32 guest, exercises the isolated
+executor, and checks published base, delivery and compatibility examples.
+No production route is enabled. Commissioning requires separate approval.
+
+The added workspace package changes the lock-derived execution fingerprint.
+Use [execution preflight](../../docs/operations/execution-preflight.md)
+before changing readers or rolling back. Drain pending work or retain the
+matching runtime with the same schema. Never rewrite historical pins.
