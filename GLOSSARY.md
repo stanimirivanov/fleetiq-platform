@@ -64,6 +64,12 @@ Canonical shared product terminology. Repository-local vocabulary extends these 
 
 **Durable acceptance**: Retention of an accepted message under the receiving system’s durability contract.
 
+**Record copy**: One persistent FleetIQ TCP record identified by its authorized tenant and device, original type and major, queue, creating boot, sequence and exact body. Repacking preserves the copy.
+
+**Queue position**: A sequence number within a tenant, registered device, queue and confirmed numbering period. Distinct copies can dispute one position.
+
+**Record custody**: Durable responsibility for an exact copy after acceptance or quarantine. A [receipt](docs/adr/0187-fleetiq-tcp-record-custody.md) reports that outcome independently of interpretation.
+
 **Processing evidence**: Evidence of a named stage: semantically processed, projected or browser-visible. Each stage requires its own observation. _Avoid_: delivered without a named boundary.
 
 **Registered-identifier routing**: Selection of a registered device route using identifier evidence; this is distinct from cryptographic peer authentication.
