@@ -1,0 +1,1238 @@
+{
+  "partial": {
+    "version": "1.0.0",
+    "pins": {
+      "wire": "2.0.0-rc.3",
+      "companion": "1.0.0",
+      "platform": "22abd37822a261566940c776d7f75d6c4934b44a",
+      "builds": {
+        "receiver": "synthetic-store-1",
+        "peer": "synthetic-journal-1",
+        "network": "synthetic-link-1"
+      }
+    },
+    "seed": 42,
+    "clock": {
+      "origin_ms": 0,
+      "receipt_wait_ms": 30000
+    },
+    "packet": "batch",
+    "initial": {
+      "durable": {
+        "accepted": [],
+        "released": [],
+        "next_unreleased": 800
+      },
+      "volatile": {
+        "outstanding": [
+          "t800",
+          "t801"
+        ],
+        "eligible": [],
+        "uncertain": [],
+        "wire": null,
+        "deadline_ms": 30000
+      }
+    },
+    "steps": [
+      {
+        "event_id": "e01",
+        "elapsed_ms": 1,
+        "order": 1,
+        "actor": "receiver",
+        "transition": "commit",
+        "record": "t801",
+        "choice": "confirmed",
+        "expected": {
+          "durable": {
+            "accepted": [
+              "t801"
+            ],
+            "released": [],
+            "next_unreleased": 800
+          },
+          "volatile": {
+            "outstanding": [
+              "t800",
+              "t801"
+            ],
+            "eligible": [
+              "t801"
+            ],
+            "uncertain": [],
+            "wire": null,
+            "deadline_ms": 30000
+          }
+        },
+        "assertions": [
+          "SAFE-001",
+          "SAFE-002"
+        ]
+      },
+      {
+        "event_id": "e02",
+        "elapsed_ms": 1,
+        "order": 2,
+        "actor": "receiver",
+        "transition": "send",
+        "record": "t801",
+        "choice": "matching_digest",
+        "expected": {
+          "durable": {
+            "accepted": [
+              "t801"
+            ],
+            "released": [],
+            "next_unreleased": 800
+          },
+          "volatile": {
+            "outstanding": [
+              "t800",
+              "t801"
+            ],
+            "eligible": [],
+            "uncertain": [],
+            "wire": "t801",
+            "deadline_ms": 30000
+          }
+        },
+        "assertions": [
+          "SAFE-001"
+        ]
+      },
+      {
+        "event_id": "e03",
+        "elapsed_ms": 2,
+        "order": 1,
+        "actor": "peer",
+        "transition": "receive",
+        "record": "t801",
+        "choice": "whole_valid",
+        "expected": {
+          "durable": {
+            "accepted": [
+              "t801"
+            ],
+            "released": [
+              "t801"
+            ],
+            "next_unreleased": 800
+          },
+          "volatile": {
+            "outstanding": [
+              "t800"
+            ],
+            "eligible": [],
+            "uncertain": [],
+            "wire": null,
+            "deadline_ms": 30000
+          }
+        },
+        "assertions": [
+          "SAFE-006",
+          "SAFE-008"
+        ]
+      },
+      {
+        "event_id": "e04",
+        "elapsed_ms": 3,
+        "order": 1,
+        "actor": "receiver",
+        "transition": "commit",
+        "record": "t800",
+        "choice": "confirmed",
+        "expected": {
+          "durable": {
+            "accepted": [
+              "t800",
+              "t801"
+            ],
+            "released": [
+              "t801"
+            ],
+            "next_unreleased": 800
+          },
+          "volatile": {
+            "outstanding": [
+              "t800"
+            ],
+            "eligible": [
+              "t800"
+            ],
+            "uncertain": [],
+            "wire": null,
+            "deadline_ms": 30000
+          }
+        },
+        "assertions": [
+          "SAFE-001",
+          "SAFE-002"
+        ]
+      },
+      {
+        "event_id": "e05",
+        "elapsed_ms": 4,
+        "order": 1,
+        "actor": "receiver",
+        "transition": "send",
+        "record": "t800",
+        "choice": "matching_digest",
+        "expected": {
+          "durable": {
+            "accepted": [
+              "t800",
+              "t801"
+            ],
+            "released": [
+              "t801"
+            ],
+            "next_unreleased": 800
+          },
+          "volatile": {
+            "outstanding": [
+              "t800"
+            ],
+            "eligible": [],
+            "uncertain": [],
+            "wire": "t800",
+            "deadline_ms": 30000
+          }
+        },
+        "assertions": [
+          "SAFE-001"
+        ]
+      },
+      {
+        "event_id": "e06",
+        "elapsed_ms": 5,
+        "order": 1,
+        "actor": "peer",
+        "transition": "receive",
+        "record": "t800",
+        "choice": "whole_valid",
+        "expected": {
+          "durable": {
+            "accepted": [
+              "t800",
+              "t801"
+            ],
+            "released": [
+              "t800",
+              "t801"
+            ],
+            "next_unreleased": 802
+          },
+          "volatile": {
+            "outstanding": [],
+            "eligible": [],
+            "uncertain": [],
+            "wire": null,
+            "deadline_ms": null
+          }
+        },
+        "assertions": [
+          "SAFE-006",
+          "SAFE-008"
+        ]
+      }
+    ]
+  },
+  "lost-write": {
+    "version": "1.0.0",
+    "pins": {
+      "wire": "2.0.0-rc.3",
+      "companion": "1.0.0",
+      "platform": "22abd37822a261566940c776d7f75d6c4934b44a",
+      "builds": {
+        "receiver": "synthetic-store-1",
+        "peer": "synthetic-journal-1",
+        "network": "synthetic-link-1"
+      }
+    },
+    "seed": 42,
+    "clock": {
+      "origin_ms": 0,
+      "receipt_wait_ms": 30000
+    },
+    "packet": "t800",
+    "initial": {
+      "durable": {
+        "accepted": [],
+        "released": [],
+        "next_unreleased": 800
+      },
+      "volatile": {
+        "outstanding": [
+          "t800"
+        ],
+        "eligible": [],
+        "uncertain": [],
+        "wire": null,
+        "deadline_ms": 30000
+      }
+    },
+    "steps": [
+      {
+        "event_id": "e01",
+        "elapsed_ms": 1,
+        "order": 1,
+        "actor": "receiver",
+        "transition": "lose_write",
+        "record": "t800",
+        "choice": "rolled_back",
+        "expected": {
+          "durable": {
+            "accepted": [],
+            "released": [],
+            "next_unreleased": 800
+          },
+          "volatile": {
+            "outstanding": [
+              "t800"
+            ],
+            "eligible": [],
+            "uncertain": [
+              "t800"
+            ],
+            "wire": null,
+            "deadline_ms": 30000
+          }
+        },
+        "assertions": [
+          "SAFE-001",
+          "SAFE-003"
+        ]
+      },
+      {
+        "event_id": "e02",
+        "elapsed_ms": 3,
+        "order": 1,
+        "actor": "network",
+        "transition": "restart",
+        "record": null,
+        "choice": "both_processes_restart",
+        "expected": {
+          "durable": {
+            "accepted": [],
+            "released": [],
+            "next_unreleased": 800
+          },
+          "volatile": {
+            "outstanding": [],
+            "eligible": [],
+            "uncertain": [],
+            "wire": null,
+            "deadline_ms": null
+          }
+        },
+        "assertions": [
+          "SAFE-003",
+          "SAFE-008"
+        ]
+      },
+      {
+        "event_id": "e03",
+        "elapsed_ms": 4000,
+        "order": 1,
+        "actor": "peer",
+        "transition": "retry",
+        "record": "t800",
+        "choice": "authorized_isolated",
+        "expected": {
+          "durable": {
+            "accepted": [],
+            "released": [],
+            "next_unreleased": 800
+          },
+          "volatile": {
+            "outstanding": [
+              "t800"
+            ],
+            "eligible": [],
+            "uncertain": [],
+            "wire": null,
+            "deadline_ms": 34000
+          }
+        },
+        "assertions": [
+          "SAFE-007",
+          "SAFE-003"
+        ]
+      },
+      {
+        "event_id": "e04",
+        "elapsed_ms": 4001,
+        "order": 1,
+        "actor": "receiver",
+        "transition": "commit",
+        "record": "t800",
+        "choice": "confirmed",
+        "expected": {
+          "durable": {
+            "accepted": [
+              "t800"
+            ],
+            "released": [],
+            "next_unreleased": 800
+          },
+          "volatile": {
+            "outstanding": [
+              "t800"
+            ],
+            "eligible": [
+              "t800"
+            ],
+            "uncertain": [],
+            "wire": null,
+            "deadline_ms": 34000
+          }
+        },
+        "assertions": [
+          "SAFE-001",
+          "SAFE-002"
+        ]
+      },
+      {
+        "event_id": "e05",
+        "elapsed_ms": 4002,
+        "order": 1,
+        "actor": "receiver",
+        "transition": "send",
+        "record": "t800",
+        "choice": "matching_digest",
+        "expected": {
+          "durable": {
+            "accepted": [
+              "t800"
+            ],
+            "released": [],
+            "next_unreleased": 800
+          },
+          "volatile": {
+            "outstanding": [
+              "t800"
+            ],
+            "eligible": [],
+            "uncertain": [],
+            "wire": "t800",
+            "deadline_ms": 34000
+          }
+        },
+        "assertions": [
+          "SAFE-001"
+        ]
+      },
+      {
+        "event_id": "e06",
+        "elapsed_ms": 4003,
+        "order": 1,
+        "actor": "peer",
+        "transition": "receive",
+        "record": "t800",
+        "choice": "whole_valid",
+        "expected": {
+          "durable": {
+            "accepted": [
+              "t800"
+            ],
+            "released": [
+              "t800"
+            ],
+            "next_unreleased": 801
+          },
+          "volatile": {
+            "outstanding": [],
+            "eligible": [],
+            "uncertain": [],
+            "wire": null,
+            "deadline_ms": null
+          }
+        },
+        "assertions": [
+          "SAFE-006",
+          "SAFE-008"
+        ]
+      }
+    ]
+  },
+  "lost-confirmation": {
+    "version": "1.0.0",
+    "pins": {
+      "wire": "2.0.0-rc.3",
+      "companion": "1.0.0",
+      "platform": "22abd37822a261566940c776d7f75d6c4934b44a",
+      "builds": {
+        "receiver": "synthetic-store-1",
+        "peer": "synthetic-journal-1",
+        "network": "synthetic-link-1"
+      }
+    },
+    "seed": 42,
+    "clock": {
+      "origin_ms": 0,
+      "receipt_wait_ms": 30000
+    },
+    "packet": "t800",
+    "initial": {
+      "durable": {
+        "accepted": [],
+        "released": [],
+        "next_unreleased": 800
+      },
+      "volatile": {
+        "outstanding": [
+          "t800"
+        ],
+        "eligible": [],
+        "uncertain": [],
+        "wire": null,
+        "deadline_ms": 30000
+      }
+    },
+    "steps": [
+      {
+        "event_id": "e01",
+        "elapsed_ms": 1,
+        "order": 1,
+        "actor": "receiver",
+        "transition": "lose_confirmation",
+        "record": "t800",
+        "choice": "committed_unobserved",
+        "expected": {
+          "durable": {
+            "accepted": [
+              "t800"
+            ],
+            "released": [],
+            "next_unreleased": 800
+          },
+          "volatile": {
+            "outstanding": [
+              "t800"
+            ],
+            "eligible": [],
+            "uncertain": [
+              "t800"
+            ],
+            "wire": null,
+            "deadline_ms": 30000
+          }
+        },
+        "assertions": [
+          "SAFE-001",
+          "SAFE-003"
+        ]
+      },
+      {
+        "event_id": "e02",
+        "elapsed_ms": 3,
+        "order": 1,
+        "actor": "network",
+        "transition": "restart",
+        "record": null,
+        "choice": "both_processes_restart",
+        "expected": {
+          "durable": {
+            "accepted": [
+              "t800"
+            ],
+            "released": [],
+            "next_unreleased": 800
+          },
+          "volatile": {
+            "outstanding": [],
+            "eligible": [],
+            "uncertain": [],
+            "wire": null,
+            "deadline_ms": null
+          }
+        },
+        "assertions": [
+          "SAFE-003",
+          "SAFE-008"
+        ]
+      },
+      {
+        "event_id": "e03",
+        "elapsed_ms": 4000,
+        "order": 1,
+        "actor": "peer",
+        "transition": "retry",
+        "record": "t800",
+        "choice": "authorized_isolated",
+        "expected": {
+          "durable": {
+            "accepted": [
+              "t800"
+            ],
+            "released": [],
+            "next_unreleased": 800
+          },
+          "volatile": {
+            "outstanding": [
+              "t800"
+            ],
+            "eligible": [],
+            "uncertain": [],
+            "wire": null,
+            "deadline_ms": 34000
+          }
+        },
+        "assertions": [
+          "SAFE-007",
+          "SAFE-003"
+        ]
+      },
+      {
+        "event_id": "e04",
+        "elapsed_ms": 4001,
+        "order": 1,
+        "actor": "receiver",
+        "transition": "recover",
+        "record": "t800",
+        "choice": "exact_copy",
+        "expected": {
+          "durable": {
+            "accepted": [
+              "t800"
+            ],
+            "released": [],
+            "next_unreleased": 800
+          },
+          "volatile": {
+            "outstanding": [
+              "t800"
+            ],
+            "eligible": [
+              "t800"
+            ],
+            "uncertain": [],
+            "wire": null,
+            "deadline_ms": 34000
+          }
+        },
+        "assertions": [
+          "SAFE-001",
+          "SAFE-002"
+        ]
+      },
+      {
+        "event_id": "e05",
+        "elapsed_ms": 4002,
+        "order": 1,
+        "actor": "receiver",
+        "transition": "send",
+        "record": "t800",
+        "choice": "matching_digest",
+        "expected": {
+          "durable": {
+            "accepted": [
+              "t800"
+            ],
+            "released": [],
+            "next_unreleased": 800
+          },
+          "volatile": {
+            "outstanding": [
+              "t800"
+            ],
+            "eligible": [],
+            "uncertain": [],
+            "wire": "t800",
+            "deadline_ms": 34000
+          }
+        },
+        "assertions": [
+          "SAFE-001"
+        ]
+      },
+      {
+        "event_id": "e06",
+        "elapsed_ms": 4003,
+        "order": 1,
+        "actor": "peer",
+        "transition": "receive",
+        "record": "t800",
+        "choice": "whole_valid",
+        "expected": {
+          "durable": {
+            "accepted": [
+              "t800"
+            ],
+            "released": [
+              "t800"
+            ],
+            "next_unreleased": 801
+          },
+          "volatile": {
+            "outstanding": [],
+            "eligible": [],
+            "uncertain": [],
+            "wire": null,
+            "deadline_ms": null
+          }
+        },
+        "assertions": [
+          "SAFE-006",
+          "SAFE-008"
+        ]
+      }
+    ]
+  },
+  "restart": {
+    "version": "1.0.0",
+    "pins": {
+      "wire": "2.0.0-rc.3",
+      "companion": "1.0.0",
+      "platform": "22abd37822a261566940c776d7f75d6c4934b44a",
+      "builds": {
+        "receiver": "synthetic-store-1",
+        "peer": "synthetic-journal-1",
+        "network": "synthetic-link-1"
+      }
+    },
+    "seed": 42,
+    "clock": {
+      "origin_ms": 0,
+      "receipt_wait_ms": 30000
+    },
+    "packet": "t800",
+    "initial": {
+      "durable": {
+        "accepted": [],
+        "released": [],
+        "next_unreleased": 800
+      },
+      "volatile": {
+        "outstanding": [
+          "t800"
+        ],
+        "eligible": [],
+        "uncertain": [],
+        "wire": null,
+        "deadline_ms": 30000
+      }
+    },
+    "steps": [
+      {
+        "event_id": "e01",
+        "elapsed_ms": 1,
+        "order": 1,
+        "actor": "receiver",
+        "transition": "commit",
+        "record": "t800",
+        "choice": "confirmed",
+        "expected": {
+          "durable": {
+            "accepted": [
+              "t800"
+            ],
+            "released": [],
+            "next_unreleased": 800
+          },
+          "volatile": {
+            "outstanding": [
+              "t800"
+            ],
+            "eligible": [
+              "t800"
+            ],
+            "uncertain": [],
+            "wire": null,
+            "deadline_ms": 30000
+          }
+        },
+        "assertions": [
+          "SAFE-001",
+          "SAFE-002"
+        ]
+      },
+      {
+        "event_id": "e02",
+        "elapsed_ms": 2,
+        "order": 1,
+        "actor": "receiver",
+        "transition": "send",
+        "record": "t800",
+        "choice": "matching_digest",
+        "expected": {
+          "durable": {
+            "accepted": [
+              "t800"
+            ],
+            "released": [],
+            "next_unreleased": 800
+          },
+          "volatile": {
+            "outstanding": [
+              "t800"
+            ],
+            "eligible": [],
+            "uncertain": [],
+            "wire": "t800",
+            "deadline_ms": 30000
+          }
+        },
+        "assertions": [
+          "SAFE-001"
+        ]
+      },
+      {
+        "event_id": "e03",
+        "elapsed_ms": 3,
+        "order": 1,
+        "actor": "network",
+        "transition": "restart",
+        "record": null,
+        "choice": "both_processes_restart",
+        "expected": {
+          "durable": {
+            "accepted": [
+              "t800"
+            ],
+            "released": [],
+            "next_unreleased": 800
+          },
+          "volatile": {
+            "outstanding": [],
+            "eligible": [],
+            "uncertain": [],
+            "wire": null,
+            "deadline_ms": null
+          }
+        },
+        "assertions": [
+          "SAFE-003",
+          "SAFE-008"
+        ]
+      },
+      {
+        "event_id": "e04",
+        "elapsed_ms": 4000,
+        "order": 1,
+        "actor": "peer",
+        "transition": "retry",
+        "record": "t800",
+        "choice": "authorized_isolated",
+        "expected": {
+          "durable": {
+            "accepted": [
+              "t800"
+            ],
+            "released": [],
+            "next_unreleased": 800
+          },
+          "volatile": {
+            "outstanding": [
+              "t800"
+            ],
+            "eligible": [],
+            "uncertain": [],
+            "wire": null,
+            "deadline_ms": 34000
+          }
+        },
+        "assertions": [
+          "SAFE-007",
+          "SAFE-003"
+        ]
+      },
+      {
+        "event_id": "e05",
+        "elapsed_ms": 4001,
+        "order": 1,
+        "actor": "receiver",
+        "transition": "recover",
+        "record": "t800",
+        "choice": "exact_copy",
+        "expected": {
+          "durable": {
+            "accepted": [
+              "t800"
+            ],
+            "released": [],
+            "next_unreleased": 800
+          },
+          "volatile": {
+            "outstanding": [
+              "t800"
+            ],
+            "eligible": [
+              "t800"
+            ],
+            "uncertain": [],
+            "wire": null,
+            "deadline_ms": 34000
+          }
+        },
+        "assertions": [
+          "SAFE-001",
+          "SAFE-002"
+        ]
+      },
+      {
+        "event_id": "e06",
+        "elapsed_ms": 4002,
+        "order": 1,
+        "actor": "receiver",
+        "transition": "send",
+        "record": "t800",
+        "choice": "matching_digest",
+        "expected": {
+          "durable": {
+            "accepted": [
+              "t800"
+            ],
+            "released": [],
+            "next_unreleased": 800
+          },
+          "volatile": {
+            "outstanding": [
+              "t800"
+            ],
+            "eligible": [],
+            "uncertain": [],
+            "wire": "t800",
+            "deadline_ms": 34000
+          }
+        },
+        "assertions": [
+          "SAFE-001"
+        ]
+      },
+      {
+        "event_id": "e07",
+        "elapsed_ms": 4003,
+        "order": 1,
+        "actor": "peer",
+        "transition": "receive",
+        "record": "t800",
+        "choice": "whole_valid",
+        "expected": {
+          "durable": {
+            "accepted": [
+              "t800"
+            ],
+            "released": [
+              "t800"
+            ],
+            "next_unreleased": 801
+          },
+          "volatile": {
+            "outstanding": [],
+            "eligible": [],
+            "uncertain": [],
+            "wire": null,
+            "deadline_ms": null
+          }
+        },
+        "assertions": [
+          "SAFE-006",
+          "SAFE-008"
+        ]
+      }
+    ]
+  },
+  "partial-restart": {
+    "version": "1.0.0",
+    "pins": {
+      "wire": "2.0.0-rc.3",
+      "companion": "1.0.0",
+      "platform": "22abd37822a261566940c776d7f75d6c4934b44a",
+      "builds": {
+        "receiver": "synthetic-store-1",
+        "peer": "synthetic-journal-1",
+        "network": "synthetic-link-1"
+      }
+    },
+    "seed": 42,
+    "clock": {
+      "origin_ms": 0,
+      "receipt_wait_ms": 30000
+    },
+    "packet": "batch",
+    "initial": {
+      "durable": {
+        "accepted": [],
+        "released": [],
+        "next_unreleased": 800
+      },
+      "volatile": {
+        "outstanding": [
+          "t800",
+          "t801"
+        ],
+        "eligible": [],
+        "uncertain": [],
+        "wire": null,
+        "deadline_ms": 30000
+      }
+    },
+    "steps": [
+      {
+        "event_id": "e01",
+        "elapsed_ms": 1,
+        "order": 1,
+        "actor": "receiver",
+        "transition": "commit",
+        "record": "t801",
+        "choice": "confirmed",
+        "expected": {
+          "durable": {
+            "accepted": [
+              "t801"
+            ],
+            "released": [],
+            "next_unreleased": 800
+          },
+          "volatile": {
+            "outstanding": [
+              "t800",
+              "t801"
+            ],
+            "eligible": [
+              "t801"
+            ],
+            "uncertain": [],
+            "wire": null,
+            "deadline_ms": 30000
+          }
+        },
+        "assertions": [
+          "SAFE-001",
+          "SAFE-002"
+        ]
+      },
+      {
+        "event_id": "e02",
+        "elapsed_ms": 1,
+        "order": 1,
+        "actor": "receiver",
+        "transition": "send",
+        "record": "t801",
+        "choice": "matching_digest",
+        "expected": {
+          "durable": {
+            "accepted": [
+              "t801"
+            ],
+            "released": [],
+            "next_unreleased": 800
+          },
+          "volatile": {
+            "outstanding": [
+              "t800",
+              "t801"
+            ],
+            "eligible": [],
+            "uncertain": [],
+            "wire": "t801",
+            "deadline_ms": 30000
+          }
+        },
+        "assertions": [
+          "SAFE-001"
+        ]
+      },
+      {
+        "event_id": "e03",
+        "elapsed_ms": 2,
+        "order": 1,
+        "actor": "peer",
+        "transition": "receive",
+        "record": "t801",
+        "choice": "whole_valid",
+        "expected": {
+          "durable": {
+            "accepted": [
+              "t801"
+            ],
+            "released": [
+              "t801"
+            ],
+            "next_unreleased": 800
+          },
+          "volatile": {
+            "outstanding": [
+              "t800"
+            ],
+            "eligible": [],
+            "uncertain": [],
+            "wire": null,
+            "deadline_ms": 30000
+          }
+        },
+        "assertions": [
+          "SAFE-006",
+          "SAFE-008"
+        ]
+      },
+      {
+        "event_id": "e04",
+        "elapsed_ms": 3,
+        "order": 1,
+        "actor": "network",
+        "transition": "restart",
+        "record": null,
+        "choice": "both_processes_restart",
+        "expected": {
+          "durable": {
+            "accepted": [
+              "t801"
+            ],
+            "released": [
+              "t801"
+            ],
+            "next_unreleased": 800
+          },
+          "volatile": {
+            "outstanding": [],
+            "eligible": [],
+            "uncertain": [],
+            "wire": null,
+            "deadline_ms": null
+          }
+        },
+        "assertions": [
+          "SAFE-003",
+          "SAFE-008"
+        ]
+      },
+      {
+        "event_id": "e05",
+        "elapsed_ms": 4000,
+        "order": 1,
+        "actor": "peer",
+        "transition": "retry",
+        "record": "t800",
+        "choice": "authorized_isolated",
+        "expected": {
+          "durable": {
+            "accepted": [
+              "t801"
+            ],
+            "released": [
+              "t801"
+            ],
+            "next_unreleased": 800
+          },
+          "volatile": {
+            "outstanding": [
+              "t800"
+            ],
+            "eligible": [],
+            "uncertain": [],
+            "wire": null,
+            "deadline_ms": 34000
+          }
+        },
+        "assertions": [
+          "SAFE-007",
+          "SAFE-003"
+        ]
+      },
+      {
+        "event_id": "e06",
+        "elapsed_ms": 4001,
+        "order": 1,
+        "actor": "receiver",
+        "transition": "commit",
+        "record": "t800",
+        "choice": "confirmed",
+        "expected": {
+          "durable": {
+            "accepted": [
+              "t800",
+              "t801"
+            ],
+            "released": [
+              "t801"
+            ],
+            "next_unreleased": 800
+          },
+          "volatile": {
+            "outstanding": [
+              "t800"
+            ],
+            "eligible": [
+              "t800"
+            ],
+            "uncertain": [],
+            "wire": null,
+            "deadline_ms": 34000
+          }
+        },
+        "assertions": [
+          "SAFE-001",
+          "SAFE-002"
+        ]
+      },
+      {
+        "event_id": "e07",
+        "elapsed_ms": 4002,
+        "order": 1,
+        "actor": "receiver",
+        "transition": "send",
+        "record": "t800",
+        "choice": "matching_digest",
+        "expected": {
+          "durable": {
+            "accepted": [
+              "t800",
+              "t801"
+            ],
+            "released": [
+              "t801"
+            ],
+            "next_unreleased": 800
+          },
+          "volatile": {
+            "outstanding": [
+              "t800"
+            ],
+            "eligible": [],
+            "uncertain": [],
+            "wire": "t800",
+            "deadline_ms": 34000
+          }
+        },
+        "assertions": [
+          "SAFE-001"
+        ]
+      },
+      {
+        "event_id": "e08",
+        "elapsed_ms": 4003,
+        "order": 1,
+        "actor": "peer",
+        "transition": "receive",
+        "record": "t800",
+        "choice": "whole_valid",
+        "expected": {
+          "durable": {
+            "accepted": [
+              "t800",
+              "t801"
+            ],
+            "released": [
+              "t800",
+              "t801"
+            ],
+            "next_unreleased": 802
+          },
+          "volatile": {
+            "outstanding": [],
+            "eligible": [],
+            "uncertain": [],
+            "wire": null,
+            "deadline_ms": null
+          }
+        },
+        "assertions": [
+          "SAFE-006",
+          "SAFE-008"
+        ]
+      }
+    ]
+  }
+}
