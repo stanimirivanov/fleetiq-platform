@@ -237,3 +237,29 @@ fn transition_vocabulary_resolves_to_rc3_evidence() {
     }
     assert_eq!(exercised.len(), rules.len());
 }
+
+#[test]
+fn broken_checkpoint_counterexample_is_rejected_by_replay() {
+    let regression = read("../models/counterexample.json");
+    let traces = read("traces.json");
+    let mut trace = traces[regression["scenario"].as_str().unwrap()].clone();
+    let steps = trace["steps"].as_array_mut().unwrap();
+    steps.truncate(regression["prefix"].as_array().unwrap().len());
+    for (event, expected) in steps.iter().zip(regression["prefix"].as_array().unwrap()) {
+        assert_eq!(event["transition"], expected["transition"]);
+        assert_eq!(event["record"], expected["record"]);
+    }
+    assert!(
+        steps.last().unwrap()["assertions"]
+            .as_array()
+            .unwrap()
+            .contains(&regression["assertion"])
+    );
+    replay(&trace).unwrap();
+    let cursor = trace
+        .pointer_mut(regression["path"].as_str().unwrap())
+        .unwrap();
+    assert_eq!(*cursor, regression["correct"]);
+    *cursor = regression["mutant"].clone();
+    assert_eq!(replay(&trace), Err("state"));
+}
