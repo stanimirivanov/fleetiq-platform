@@ -1,5 +1,7 @@
 //! PostgreSQL adapters for the ingestion capability.
 
+mod tcp_custody;
+pub use tcp_custody::PostgresRecordCustody;
 mod accepted_message_log;
 mod canrover_application;
 pub use canrover_application::{CanroverClaim, CanroverEffect, CanroverInput, CanroverResult};

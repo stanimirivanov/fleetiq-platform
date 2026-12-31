@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                SELECT EXISTS (\n                        SELECT 1\n                        FROM pg_locks\n                        WHERE locktype = 'advisory'\n                            AND NOT granted\n                            AND objid = 853\n                            AND DATABASE = (\n                                SELECT oid\n                                FROM pg_database\n                                WHERE datname = current_database())) AS \"blocked!\"\n                ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "blocked!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "48222ac93d66ac8723cc28856e6058997867b7d42ba8f305ee0ba0fa48f7308c"
+}

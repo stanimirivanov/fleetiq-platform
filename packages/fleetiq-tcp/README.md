@@ -33,6 +33,27 @@ with `Sample::matches_layout` before interpretation. Retain mismatches,
 opaque extensions and unusable measurements as evidence. This step does
 not select a catalogue, apply a configuration or issue a receipt.
 
+## PostgreSQL custody
+
+After authorization and host preflight, call `RecordCustody::lookup` before
+reader execution or generic append. Use the complete original item body
+without its length. A miss permits further checks only. Submit a proposal to
+`accept` only for a validated, undisputed copy with verified queue history.
+The tenant, registered device and copy ID together identify its pending work.
+
+Follow ADR 0187 for lock order. Authority fences precede the common MQTT
+device lock. This offline adapter starts at that device lock, reads the
+winner in a fresh statement, then uses constraints for the period-scoped
+position and original copy before inserting work. A conflicting claim
+withholds acceptance. Keep the listener disabled pending live fencing,
+history revalidation and dispute handling.
+
+On commit uncertainty or disconnect, retry by exact lookup. Only fresh
+session authority can authorize a reply. Apply migration 0084 before use.
+For rollback stop writers and retain both tables and the pinned runtime
+through all pending work, replay and dispute resolution. No automated expiry
+is enabled.
+
 ## Qualification and rollback
 
 On Linux run `cargo test --locked -p fleetiq-protocol-wasm --test stream`.
