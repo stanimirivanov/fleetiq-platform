@@ -1,0 +1,206 @@
+{
+  "protocol": "FleetIQ TCP",
+  "version": "2.0.0-rc.3",
+  "suite": "boundaries",
+  "assumptions": "Independent fixtures except named receipt pairs. Start the sequence collision test with no prior history. The keep-alive trace uses null capture and change values when no sample was handed off.",
+  "packets": [
+    {
+      "name": "fd_rebase",
+      "expected": "Accept two records. Capture times are base + 0..12 ms in order. Both records retain their reference.",
+      "bytes": 1087,
+      "hex": "00 00 00 00 00 00 04 33 F1 02 10 02 03 B7 01 00 01 02 00 00 00 29 00 00 04 4C 00 00 01 8B CF E5 68 00 00 00 00 02 03 03 93 00 01 0C 18 FF 01 00 00 00 00 00 00 01 03 40 00 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 18 FF 01 01 00 00 00 01 00 01 03 40 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 40 18 FF 01 02 00 00 00 02 00 01 03 40 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 40 41 18 FF 01 03 00 00 00 03 00 01 03 40 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 40 41 42 18 FF 01 04 00 00 00 04 00 01 03 40 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 40 41 42 43 18 FF 01 05 00 00 00 05 00 01 03 40 05 06 07 08 09 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 40 41 42 43 44 18 FF 01 06 00 00 00 06 00 01 03 40 06 07 08 09 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 40 41 42 43 44 45 18 FF 01 07 00 00 00 07 00 01 03 40 07 08 09 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 40 41 42 43 44 45 46 18 FF 01 08 00 00 00 08 00 01 03 40 08 09 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 40 41 42 43 44 45 46 47 18 FF 01 09 00 00 00 09 00 01 03 40 09 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 40 41 42 43 44 45 46 47 48 18 FF 01 0A 00 00 00 0A 00 01 03 40 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 40 41 42 43 44 45 46 47 48 49 18 FF 01 0B 00 00 00 0B 00 01 03 40 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 40 41 42 43 44 45 46 47 48 49 4A 81 00 06 00 01 00 00 00 11 00 73 01 00 01 02 00 00 00 29 00 00 04 4D 00 00 01 8B CF E5 68 0C 00 00 00 02 03 00 4F 00 01 01 18 FF 01 0C 00 00 00 00 00 01 03 40 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 40 41 42 43 44 45 46 47 48 49 4A 4B 81 00 06 00 01 00 00 00 11 02 00 00 5A F0"
+    },
+    {
+      "name": "fd_receipt",
+      "expected": "Receipt for 1101 then 1100 releases both.",
+      "bytes": 73,
+      "hex": "00 00 00 00 00 00 00 3D F1 02 20 02 00 1A 01 00 00 00 29 00 00 04 4D 00 95 E7 F0 2C D8 56 7B 6B B8 E6 0F E1 FB 7F 88 C7 00 1A 01 00 00 00 29 00 00 04 4C 00 A1 26 92 45 4D E0 FF 45 69 B3 10 EA 71 C1 59 D8 02 00 00 13 67"
+    },
+    {
+      "name": "duplicate_receipt",
+      "expected": "Reject the entire receipt. No partial release. Each identity can occur once.",
+      "bytes": 73,
+      "hex": "00 00 00 00 00 00 00 3D F1 02 20 02 00 1A 01 00 00 00 29 00 00 04 4C 00 A1 26 92 45 4D E0 FF 45 69 B3 10 EA 71 C1 59 D8 00 1A 01 00 00 00 29 00 00 04 4C 01 A1 26 92 45 4D E0 FF 45 69 B3 10 EA 71 C1 59 D8 02 00 00 D4 F3"
+    },
+    {
+      "name": "late_receipt",
+      "expected": "When only 1101 is in flight on this socket, release only 1101. A queued 1100 not submitted here is unaffected.",
+      "bytes": 73,
+      "hex": "00 00 00 00 00 00 00 3D F1 02 20 02 00 1A 01 00 00 00 29 00 00 04 4C 00 A1 26 92 45 4D E0 FF 45 69 B3 10 EA 71 C1 59 D8 00 1A 01 00 00 00 29 00 00 04 4D 00 95 E7 F0 2C D8 56 7B 6B B8 E6 0F E1 FB 7F 88 C7 02 00 00 87 D7"
+    },
+    {
+      "name": "sequence_collision",
+      "expected": "Independent case. Both identities are unseen. Quarantine both conflicting claims on telemetry position 1100.",
+      "bytes": 1087,
+      "hex": "00 00 00 00 00 00 04 33 F1 02 10 02 03 B7 01 00 01 02 00 00 00 29 00 00 04 4C 00 00 01 8B CF E5 68 00 00 00 00 02 03 03 93 00 01 0C 18 FF 01 00 00 00 00 00 00 01 03 40 00 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 18 FF 01 01 00 00 00 01 00 01 03 40 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 40 18 FF 01 02 00 00 00 02 00 01 03 40 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 40 41 18 FF 01 03 00 00 00 03 00 01 03 40 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 40 41 42 18 FF 01 04 00 00 00 04 00 01 03 40 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 40 41 42 43 18 FF 01 05 00 00 00 05 00 01 03 40 05 06 07 08 09 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 40 41 42 43 44 18 FF 01 06 00 00 00 06 00 01 03 40 06 07 08 09 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 40 41 42 43 44 45 18 FF 01 07 00 00 00 07 00 01 03 40 07 08 09 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 40 41 42 43 44 45 46 18 FF 01 08 00 00 00 08 00 01 03 40 08 09 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 40 41 42 43 44 45 46 47 18 FF 01 09 00 00 00 09 00 01 03 40 09 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 40 41 42 43 44 45 46 47 48 18 FF 01 0A 00 00 00 0A 00 01 03 40 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 40 41 42 43 44 45 46 47 48 49 18 FF 01 0B 00 00 00 0B 00 01 03 40 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 40 41 42 43 44 45 46 47 48 49 4A 81 00 06 00 01 00 00 00 11 00 73 01 00 01 02 00 00 00 2A 00 00 04 4C 00 00 01 8B CF E5 68 0C 00 00 00 02 03 00 4F 00 01 01 18 FF 01 0C 00 00 00 00 00 01 03 40 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 40 41 42 43 44 45 46 47 48 49 4A 4B 81 00 06 00 01 00 00 00 11 02 00 00 FE 90"
+    },
+    {
+      "name": "conflict_reply",
+      "expected": "Two distinct full identities, each matched to its quarantined body.",
+      "bytes": 73,
+      "hex": "00 00 00 00 00 00 00 3D F1 02 20 02 00 1A 01 00 00 00 29 00 00 04 4C 01 A1 26 92 45 4D E0 FF 45 69 B3 10 EA 71 C1 59 D8 00 1A 01 00 00 00 2A 00 00 04 4C 01 4A DF 47 40 F4 79 A7 83 02 46 68 F4 D8 08 65 9A 02 00 00 EE 54"
+    },
+    {
+      "name": "singleton_unknown",
+      "expected": "Exact local loss membership for position 121 follows from the singleton interval. Preserve raw count zero. A sender with exact knowledge should send 1.",
+      "bytes": 62,
+      "hex": "00 00 00 00 00 00 00 32 F1 02 11 01 00 2B 00 01 01 01 00 00 00 29 00 00 01 F5 00 00 01 8B CF E5 68 00 00 00 00 01 04 00 10 01 02 01 01 00 00 00 79 00 00 00 79 00 00 00 00 01 00 00 A6 0E"
+    },
+    {
+      "name": "zero_io_id",
+      "expected": "One nonempty I/O value for profile ID zero. Preserve the byte 00 as raw I/O under the u16 grammar.",
+      "bytes": 51,
+      "hex": "00 00 00 00 00 00 00 27 F1 02 10 01 00 20 01 00 01 01 00 00 00 29 00 00 04 B0 00 00 01 8B CF E5 68 00 00 00 00 01 02 00 05 00 00 00 01 00 01 00 00 4A 3E"
+    }
+  ],
+  "scenarios": [
+    {
+      "name": "independent_timers",
+      "section": "3.2",
+      "steps": [
+        "Begin inbound prefix at monotonic time 10. Assembly timeout is 5. More bytes arrive at 13.",
+        "In a separate session finish writing data at 20 with receipt timeout 10. A partial confirmation arrives at 23. PONG arrives at 29."
+      ],
+      "expected": [
+        "Incomplete prefix expires at 15.",
+        "At 30 close and retry only outstanding items. Neither timeout proves local loss."
+      ]
+    },
+    {
+      "name": "current_exchange",
+      "section": "5.3",
+      "steps": [
+        "Use fd_rebase as the source of the two item bodies. On this socket send only 1101. Keep 1100 unsent.",
+        "Receive late_receipt."
+      ],
+      "expected": [
+        "Release 1101 only. A different run receiving duplicate_receipt must close with no releases."
+      ]
+    },
+    {
+      "name": "one_queue_position",
+      "section": "5.2",
+      "steps": [
+        "Start without history. Deliver sequence_collision.",
+        "Repeat from an empty history with the two items in the opposite order and recompute the frame CRC."
+      ],
+      "expected": [
+        "In each run quarantine both and return the two outcomes in conflict_reply in either order. If one claim was already accepted, preserve it and quarantine only the other."
+      ]
+    },
+    {
+      "name": "outstanding_overwrite",
+      "section": "5.5",
+      "steps": [
+        "Send events 300 and 301. Irreversibly lose every local copy of 300 before receipt.",
+        "Reconnect with 301 still pending."
+      ],
+      "expected": [
+        "Retry only 301 unchanged. Retain the loss evidence. Send QUEUE_DROPPED for 300 at the next eligible opportunity. Do not infer server loss."
+      ]
+    },
+    {
+      "name": "capture_clock_change",
+      "section": "4.1",
+      "steps": [
+        "Observe one frame at uptime 9000 ms and then one after GNSS synchronization.",
+        "Receive a third frame after a GNSS time step."
+      ],
+      "expected": [
+        "Create three records. Each has an offset-zero frame and its own base. Preserve elapsed-time sampling and original capture instants."
+      ]
+    },
+    {
+      "name": "unallocated_alarm",
+      "section": "6.8",
+      "steps": [
+        "A known condition remains active but its ACTIVE occurrence has no allocated identity. There are no other conditions.",
+        "Allocation recovers and no previous identity can be recovered."
+      ],
+      "expected": [
+        "Omit the inventory or send 22 00 01 00. Never claim a complete empty set.",
+        "Issue a new ACTIVE and retain independent loss evidence."
+      ]
+    },
+    {
+      "name": "silent_due_keepalive",
+      "section": "12.7",
+      "period_s": 5,
+      "keepalive_s": 20,
+      "input_s_value": [
+        [
+          0,
+          "A"
+        ],
+        [
+          6,
+          "A"
+        ],
+        [
+          26,
+          "B"
+        ]
+      ],
+      "expected_due_s_capture_s_change": [
+        [
+          5,
+          0,
+          false
+        ],
+        [
+          10,
+          null,
+          null
+        ],
+        [
+          15,
+          null,
+          null
+        ],
+        [
+          20,
+          null,
+          null
+        ],
+        [
+          25,
+          6,
+          false
+        ],
+        [
+          30,
+          26,
+          true
+        ]
+      ],
+      "expected": "At 25 s a successful handoff leaves the idle count at 2. B is a change at 30 s."
+    },
+    {
+      "name": "activation_boundary",
+      "section": "10.6",
+      "steps": [
+        "Activate reference 18 after 17 on CAN0. One old sample is due, one timed state has no due work and one EVERY_FRAME sample has already been selected."
+      ],
+      "expected": [
+        "Process the due work and preserve selected samples under 17. Drop only the unselected future state. Reset timed state on CAN0 and start a new record under 18."
+      ]
+    },
+    {
+      "name": "lookup_sources",
+      "section": "11.9",
+      "independent_sources": [
+        "METADATA.CAN_DESCRIPTOR",
+        "TELEMETRY.CAN_CONFIG_REF",
+        "EVENT.LOSS_SOURCE",
+        "RESULT.CAN_CONFIG_APPLY.OK"
+      ],
+      "key": [
+        0,
+        1,
+        17
+      ],
+      "expected_arguments_hex": "00 01 00 00 00 11",
+      "expected": "Each exact trusted key independently permits lookup for the same device, subject to current authorization and capabilities. No historical key grants a write or delays custody."
+    }
+  ]
+}

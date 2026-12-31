@@ -1,0 +1,213 @@
+{
+  "protocol": "FleetIQ TCP",
+  "version": "2.0.0-rc.3",
+  "suite": "base",
+  "assumptions": "Synthetic independent fixtures on an authorized session unless a prior record or handshake is specified. Hex is space separated. No TCP or TLS headers included.",
+  "cases": [
+    {
+      "name": "hello",
+      "direction": "device to FleetIQ",
+      "expected": "valid",
+      "description": "Synthetic device CR1-000017.",
+      "octets": 29,
+      "hex": "00 00 00 00 00 00 00 11 F1 02 01 01 00 0A 43 52 31 2D 30 30 30 30 31 37 01 00 00 CD D3"
+    },
+    {
+      "name": "welcome",
+      "direction": "FleetIQ to device",
+      "expected": "valid",
+      "description": "Accept this session.",
+      "octets": 20,
+      "hex": "00 00 00 00 00 00 00 08 F1 02 02 01 00 01 00 01 00 00 6A 41"
+    },
+    {
+      "name": "refused",
+      "direction": "FleetIQ to device",
+      "expected": "valid",
+      "description": "Reject this session, then close.",
+      "octets": 20,
+      "hex": "00 00 00 00 00 00 00 08 F1 02 02 01 00 01 01 01 00 00 FA 40"
+    },
+    {
+      "name": "ping",
+      "direction": "FleetIQ to device",
+      "expected": "valid",
+      "description": "Request an echo.",
+      "octets": 23,
+      "hex": "00 00 00 00 00 00 00 0B F1 02 03 01 00 04 01 23 45 67 01 00 00 EC BE"
+    },
+    {
+      "name": "pong",
+      "direction": "device to FleetIQ",
+      "expected": "valid",
+      "description": "Echo the exact token.",
+      "octets": 23,
+      "hex": "00 00 00 00 00 00 00 0B F1 02 04 01 00 04 01 23 45 67 01 00 00 DC 98"
+    },
+    {
+      "name": "two_buses",
+      "direction": "device to FleetIQ",
+      "expected": "valid",
+      "description": "Queue 1, boot 7, sequence 42. GNSS UTC 1700000000000 ms, age 2 s. CAN0 slot 1 standard 0x301, 500 seen. CAN1 slot 2 extended FD 0x301 with BRS after 5 ms, 12 bytes.",
+      "octets": 99,
+      "hex": "00 00 00 00 00 00 00 57 F1 02 10 01 00 50 01 00 01 02 00 00 00 07 00 00 00 2A 00 00 01 8B CF E5 68 00 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 01 F4 00 08 13 F8 FE 57 A2 43 00 FF 03 00 1B 01 02 01 00 00 03 01 00 00 00 05 00 01 53 0C 00 01 02 03 04 05 06 07 08 09 0A 0B 01 00 00 CA DC"
+    },
+    {
+      "name": "two_buses_receipt",
+      "direction": "FleetIQ to device",
+      "expected": "valid",
+      "description": "After commit. A matching retry gets the same outcome.",
+      "octets": 45,
+      "hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 01 00 00 00 07 00 00 00 2A 00 FA C9 1A C5 75 DE 74 32 9B 83 BE 14 B9 A0 31 05 01 00 00 6F 53"
+    },
+    {
+      "name": "full_fd",
+      "direction": "device to FleetIQ",
+      "expected": "valid",
+      "description": "Boot-relative 6000 ms. Two extended FD samples with the maximum ID. One has 64 bytes, BRS, ESI, change, count 65535. Next has zero bytes at +70000 ms.",
+      "octets": 137,
+      "hex": "00 00 00 00 00 00 00 7D F1 02 10 01 00 76 01 00 00 01 00 00 00 07 00 00 00 2B 00 00 00 00 00 00 17 70 FF FF FF FF 03 00 5B 01 02 02 1F FF FF FF 00 00 00 00 FF FF 77 40 00 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 1F FF FF FF 00 01 11 70 00 01 43 00 01 00 00 BC 90"
+    },
+    {
+      "name": "repacked_retry",
+      "direction": "device to FleetIQ",
+      "expected": "valid",
+      "description": "Receiver test for a rebuilt queue. After loss of volatile packet membership, both 43 and 42 remain pending. The original boot 7 bodies are unchanged. A known outstanding exchange containing only 42 must retry 42 alone.",
+      "octets": 219,
+      "hex": "00 00 00 00 00 00 00 CF F1 02 10 02 00 76 01 00 00 01 00 00 00 07 00 00 00 2B 00 00 00 00 00 00 17 70 FF FF FF FF 03 00 5B 01 02 02 1F FF FF FF 00 00 00 00 FF FF 77 40 00 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 1F FF FF FF 00 01 11 70 00 01 43 00 00 50 01 00 01 02 00 00 00 07 00 00 00 2A 00 00 01 8B CF E5 68 00 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 01 F4 00 08 13 F8 FE 57 A2 43 00 FF 03 00 1B 01 02 01 00 00 03 01 00 00 00 05 00 01 53 0C 00 01 02 03 04 05 06 07 08 09 0A 0B 02 00 00 55 F4"
+    },
+    {
+      "name": "two_receipts",
+      "direction": "FleetIQ to device",
+      "expected": "valid",
+      "description": "Second digest matches two_buses_receipt despite the different packet.",
+      "octets": 73,
+      "hex": "00 00 00 00 00 00 00 3D F1 02 20 02 00 1A 01 00 00 00 07 00 00 00 2B 00 37 97 10 8B BF D4 89 DF 70 B9 C2 8E 68 65 75 15 00 1A 01 00 00 00 07 00 00 00 2A 00 FA C9 1A C5 75 DE 74 32 9B 83 BE 14 B9 A0 31 05 02 00 00 38 FF"
+    },
+    {
+      "name": "position_io",
+      "direction": "device to FleetIQ",
+      "expected": "valid",
+      "description": "Optional extension 0x80 accompanies longitude 10.23456, latitude 50.12345, altitude 99 m and raw IO 7 and 19. Keep extension bytes.",
+      "octets": 93,
+      "hex": "00 00 00 00 00 00 00 51 F1 02 10 01 00 4A 01 00 01 03 00 00 00 07 00 00 00 2C 00 00 01 8B CF E5 68 00 00 00 00 02 01 00 1C 00 00 01 8B CF E5 68 00 06 19 AB 80 1D E0 3B 44 00 01 82 B8 00 00 00 00 03 0E 00 5A 02 00 0B 00 07 00 02 00 01 00 13 00 01 00 80 00 02 AB CD 01 00 00 FF 15"
+    },
+    {
+      "name": "event",
+      "direction": "device to FleetIQ",
+      "expected": "valid",
+      "description": "Event queue 0 sequence 42, event code 1 with two opaque bytes. Distinct from telemetry sequence 42.",
+      "octets": 50,
+      "hex": "00 00 00 00 00 00 00 26 F1 02 11 01 00 1F 00 01 01 01 00 00 00 07 00 00 00 2A 00 00 01 8B CF E5 68 00 00 00 00 02 04 00 04 00 01 01 02 01 00 00 76 0A"
+    },
+    {
+      "name": "event_receipt",
+      "direction": "FleetIQ to device",
+      "expected": "valid",
+      "description": "Event receipt uses type 0x11 in the digest.",
+      "octets": 45,
+      "hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 07 00 00 00 2A 00 43 48 6E A8 56 9A F8 B9 B3 20 13 E5 70 55 E1 85 01 00 00 4C 8E"
+    },
+    {
+      "name": "unknown_required",
+      "direction": "device to FleetIQ",
+      "expected": "quarantine",
+      "description": "Unrecognized critical element. No success receipt. Quarantine requires a durable copy, reason and alert.",
+      "octets": 47,
+      "hex": "00 00 00 00 00 00 00 23 F1 02 10 01 00 1C 01 00 01 01 00 00 00 07 00 00 00 2D 00 00 01 8B CF E5 68 00 00 00 00 02 40 00 01 01 01 00 00 7E B5"
+    },
+    {
+      "name": "quarantine_receipt",
+      "direction": "FleetIQ to device",
+      "expected": "valid",
+      "description": "Terminal quarantine receipt only after durable quarantine.",
+      "octets": 45,
+      "hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 01 00 00 00 07 00 00 00 2D 01 A0 3B 64 51 65 49 38 CD B8 18 81 B1 AF FD 17 4A 01 00 00 31 C9"
+    },
+    {
+      "name": "identity_conflict",
+      "direction": "device to FleetIQ",
+      "expected": "quarantine",
+      "description": "After two_buses has committed, different stable content reuses its identity. Preserve original and quarantine conflict.",
+      "octets": 69,
+      "hex": "00 00 00 00 00 00 00 39 F1 02 10 01 00 32 01 00 01 01 00 00 00 07 00 00 00 2A 00 00 01 8B CF E5 68 00 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 01 F4 00 08 13 F8 FE 57 A2 43 00 FF 01 00 00 09 52"
+    },
+    {
+      "name": "count_mismatch",
+      "direction": "device to FleetIQ",
+      "expected": "close_without_receipt",
+      "description": "Valid CRC, invalid trailing count.",
+      "octets": 99,
+      "hex": "00 00 00 00 00 00 00 57 F1 02 10 01 00 50 01 00 01 02 00 00 00 07 00 00 00 2A 00 00 01 8B CF E5 68 00 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 01 F4 00 08 13 F8 FE 57 A2 43 00 FF 03 00 1B 01 02 01 00 00 03 01 00 00 00 05 00 01 53 0C 00 01 02 03 04 05 06 07 08 09 0A 0B 02 00 00 CB 9C"
+    },
+    {
+      "name": "wrong_crc",
+      "direction": "device to FleetIQ",
+      "expected": "close_without_receipt",
+      "description": "A single checksum bit differs.",
+      "octets": 99,
+      "hex": "00 00 00 00 00 00 00 57 F1 02 10 01 00 50 01 00 01 02 00 00 00 07 00 00 00 2A 00 00 01 8B CF E5 68 00 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 01 F4 00 08 13 F8 FE 57 A2 43 00 FF 03 00 1B 01 02 01 00 00 03 01 00 00 00 05 00 01 53 0C 00 01 02 03 04 05 06 07 08 09 0A 0B 01 00 00 CA DD"
+    },
+    {
+      "name": "too_long",
+      "direction": "device to FleetIQ",
+      "expected": "close_without_receipt",
+      "description": "Reject the declared size before waiting for a body.",
+      "octets": 8,
+      "hex": "00 00 00 00 00 00 04 F5"
+    },
+    {
+      "name": "truncated",
+      "direction": "device to FleetIQ",
+      "expected": "need_more",
+      "description": "Prefix only. Buffer until more data arrive, discard on EOF.",
+      "octets": 96,
+      "hex": "00 00 00 00 00 00 00 57 F1 02 10 01 00 50 01 00 01 02 00 00 00 07 00 00 00 2A 00 00 01 8B CF E5 68 00 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 01 F4 00 08 13 F8 FE 57 A2 43 00 FF 03 00 1B 01 02 01 00 00 03 01 00 00 00 05 00 01 53 0C 00 01 02 03 04 05 06 07 08 09 0A 0B 01 00"
+    },
+    {
+      "name": "coalesced",
+      "direction": "device to FleetIQ",
+      "expected": "two_packets",
+      "description": "Consume two consecutive packets, even if both arrive in one TCP read.",
+      "octets": 236,
+      "hex": "00 00 00 00 00 00 00 57 F1 02 10 01 00 50 01 00 01 02 00 00 00 07 00 00 00 2A 00 00 01 8B CF E5 68 00 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 01 F4 00 08 13 F8 FE 57 A2 43 00 FF 03 00 1B 01 02 01 00 00 03 01 00 00 00 05 00 01 53 0C 00 01 02 03 04 05 06 07 08 09 0A 0B 01 00 00 CA DC 00 00 00 00 00 00 00 7D F1 02 10 01 00 76 01 00 00 01 00 00 00 07 00 00 00 2B 00 00 00 00 00 00 17 70 FF FF FF FF 03 00 5B 01 02 02 1F FF FF FF 00 00 00 00 FF FF 77 40 00 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 1F FF FF FF 00 01 11 70 00 01 43 00 01 00 00 BC 90"
+    },
+    {
+      "name": "fd_length_nine",
+      "direction": "device to FleetIQ",
+      "expected": "quarantined",
+      "description": "FD length 9 is invalid. Quarantine the identifiable record and return a matching terminal receipt.",
+      "octets": 70,
+      "hex": "00 00 00 00 00 00 00 3A F1 02 10 01 00 33 01 00 01 01 00 00 00 07 00 00 00 2E 00 00 01 8B CF E5 68 00 00 00 00 02 03 00 18 00 01 01 00 00 03 01 00 00 00 00 00 0A 02 09 00 01 02 03 04 05 06 07 08 01 00 00 53 D7",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 01 00 00 00 07 00 00 00 2E 01 D2 56 C7 FA 5D 70 E0 D1 85 0A 4C 0F 18 33 F2 FD 01 00 00 EF CA"
+    },
+    {
+      "name": "bad_digest",
+      "direction": "FleetIQ to device",
+      "expected": "keep_pending",
+      "description": "Valid CRC. Digest does not match pending sequence 42.",
+      "octets": 45,
+      "hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 01 00 00 00 07 00 00 00 2A 00 FA C9 1A C5 75 DE 74 32 9B 83 BE 14 B9 A0 31 04 01 00 00 FF 52"
+    },
+    {
+      "name": "max_record",
+      "direction": "device to FleetIQ",
+      "expected": "valid",
+      "description": "Exactly 1024 record bytes including the record header.",
+      "octets": 1043,
+      "hex": "00 00 00 00 00 00 04 07 F1 02 10 01 04 00 01 00 01 01 00 00 00 07 00 00 00 2F 00 00 01 8B CF E5 68 00 00 00 00 02 02 03 E5 00 7B 03 E1 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 00 00 4A 2E"
+    },
+    {
+      "name": "max_packet",
+      "direction": "device to FleetIQ",
+      "expected": "valid",
+      "description": "Exactly 1280 bytes including the envelope and CRC.",
+      "octets": 1280,
+      "hex": "00 00 00 00 00 00 04 F4 F1 02 10 02 04 00 01 00 01 01 00 00 00 07 00 00 00 2F 00 00 01 8B CF E5 68 00 00 00 00 02 02 03 E5 00 7B 03 E1 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 EB 01 00 01 01 00 00 00 07 00 00 00 30 00 00 01 8B CF E5 68 00 00 00 00 02 02 00 D0 01 41 00 CC 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 02 00 00 EA 51"
+    }
+  ]
+}
