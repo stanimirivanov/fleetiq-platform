@@ -10,15 +10,29 @@ const OWNERS: &[&str] = &[
     "packages/teltonika/src/component.rs",
     "packages/mqtt-gateway/src/component.rs",
     "crates/canrover/src/component.rs",
+    "packages/fleetiq-tcp/src/component.rs",
 ];
+const RECORD_BINDINGS: &str = "packages/fleetiq-tcp/src/component/bindings.rs";
 const GENERATED: &[&str] = &[
     "examples/custom-protocol/src/component/bindings.rs",
     "packages/teltonika/src/component/bindings.rs",
     "packages/mqtt-gateway/src/component/bindings.rs",
     "crates/canrover/src/component/bindings.rs",
+    RECORD_BINDINGS,
 ];
 const GENERATED_ALLOWANCE_REASON: &str = "Generated canonical ABI exports use unsafe, allocate buffers with capacity equal to length, and transfer ownership with mem::forget";
 const GLUE: &str = r#"wit_bindgen::generate!({path:"../../crates/protocol-wasm/wit",world:"identity-protocol-package"});use super::Package;export!(Package);"#;
+const RECORD_GLUE: &str = r#"wit_bindgen::generate!({path:"../../crates/protocol-wasm/wit/record",world:"record-v1"});use super::Package;export!(Package);"#;
+
+fn matches_glue(path: &str, source: &str) -> bool {
+    let expected = if path == RECORD_BINDINGS {
+        RECORD_GLUE
+    } else {
+        GLUE
+    };
+    compact(source) == compact(expected)
+}
+
 fn compact(s: &str) -> String {
     s.chars().filter(|c| !c.is_whitespace()).collect()
 }
@@ -175,7 +189,7 @@ pub(super) fn check(root: &Path) -> Result<(), Vec<String>> {
         ));
     }
     for generated in GENERATED {
-        if !fs::read_to_string(root.join(generated)).is_ok_and(|s| compact(&s) == compact(GLUE)) {
+        if !fs::read_to_string(root.join(generated)).is_ok_and(|s| matches_glue(generated, &s)) {
             violations.push(format!(
                 "{generated}: only the reviewed generator and export invocations are permitted"
             ));
@@ -292,6 +306,22 @@ mod tests {
             owner,
             &ALLOWANCE.replace("mod bindings;", "mod bindings {}"),
         );
+    }
+
+    #[test]
+    fn record_world_is_restricted_to_its_generated_module() {
+        assert_eq!(
+            inspect("packages/fleetiq-tcp/src/component.rs", ALLOWANCE).unwrap(),
+            1
+        );
+        assert_allowance_rejected("packages/fleetiq-tcp/src/lib.rs", ALLOWANCE);
+        assert!(matches_glue(RECORD_BINDINGS, RECORD_GLUE));
+        assert!(!matches_glue(RECORD_BINDINGS, GLUE));
+        assert!(!matches_glue(GENERATED[0], RECORD_GLUE));
+        assert!(!matches_glue(
+            RECORD_BINDINGS,
+            &format!("{RECORD_GLUE} fn extra() {{}}")
+        ));
     }
 
     #[test]

@@ -1,15 +1,97 @@
 //! Recheck record proposals against host-delimited bytes on both sides of IPC.
-//! The caller owns CRC, direction, phase, content validation and custody.
+//! The caller owns phase, content validation and custody.
 use fleetiq_protocol_sdk::record_wire::{ItemProposal, PacketProposal, RecordIdentity};
+
+/// Device-to-platform phase selected by the authenticated host.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Phase {
+    /// Only a supported HELLO is legal.
+    Hello,
+    /// The host has accepted the session.
+    Authorized,
+}
+
+/// Result for one prefix. No case consumes the caller's buffer.
+#[derive(Debug)]
+pub enum Preflight<'a> {
+    /// Retain the prefix, or discard it on EOF.
+    NeedMore,
+    /// Discard this session without resynchronizing or replying.
+    Close,
+    /// Submit only these bytes to the isolated reader.
+    Ready(CheckedPacket<'a>),
+}
+
+/// An envelope with all identities checked, before any custody decision.
+#[derive(Debug)]
+pub struct CheckedPacket<'a> {
+    bytes: &'a [u8],
+    expected: PacketProposal,
+}
+
+impl<'a> CheckedPacket<'a> {
+    /// One packet, excluding any following stream bytes.
+    #[must_use]
+    pub const fn bytes(&self) -> &'a [u8] {
+        self.bytes
+    }
+
+    /// Release only host-derived spans after complete agreement with the reader.
+    /// No item-level validity or receipt is implied.
+    #[must_use]
+    pub fn agree(self, proposal: &PacketProposal) -> Option<PacketProposal> {
+        (proposal == &self.expected).then_some(self.expected)
+    }
+}
+
+/// Bound a single packet before inspecting any bodies. The adapter owns EOF and deadlines.
+#[must_use]
+pub fn preflight(input: &[u8], phase: Phase) -> Preflight<'_> {
+    let Some(header) = input.first_chunk::<8>() else {
+        return Preflight::NeedMore;
+    };
+    let Some(total) = packet_length(*header) else {
+        return Preflight::Close;
+    };
+    let Some(bytes) = input.get(..total) else {
+        return Preflight::NeedMore;
+    };
+    match expected_packet(bytes) {
+        Some(expected) if (expected.kind == 1) == (phase == Phase::Hello) => {
+            Preflight::Ready(CheckedPacket { bytes, expected })
+        }
+        _ => Preflight::Close,
+    }
+}
+
+fn packet_length(header: [u8; 8]) -> Option<usize> {
+    let [0, 0, 0, 0, a, b, c, d] = header else {
+        return None;
+    };
+    let length = usize::try_from(u32::from_be_bytes([a, b, c, d])).ok()?;
+    if !(8..=1268).contains(&length) {
+        return None;
+    }
+    Some(length + 12)
+}
+
+fn crc_arc(bytes: &[u8]) -> u32 {
+    let mut crc = 0_u16;
+    for byte in bytes {
+        crc ^= u16::from(*byte);
+        for _ in 0..8 {
+            crc = (crc >> 1) ^ if crc & 1 == 1 { 0xa001 } else { 0 };
+        }
+    }
+    u32::from(crc)
+}
 
 /// Derive all permitted spans and identities before invoking a reader.
 /// Returns no partial result if a length, count or identity is inconsistent.
 #[must_use]
 pub fn expected_packet(packet: &[u8]) -> Option<PacketProposal> {
-    if !(20..=1280).contains(&packet.len())
-        || packet.get(..4)? != [0; 4]
-        || usize::try_from(u32::from_be_bytes(packet.get(4..8)?.try_into().ok()?)).ok()?
-            != packet.len() - 12
+    if packet_length(*packet.first_chunk()?)? != packet.len()
+        || crc_arc(packet.get(8..packet.len() - 4)?).to_be_bytes() != *packet.last_chunk::<4>()?
         || packet.get(8..10)? != [0xf1, 2]
     {
         return None;
@@ -35,6 +117,17 @@ pub fn expected_packet(packet: &[u8]) -> Option<PacketProposal> {
         }
         cursor += 2;
         let offset = u16::try_from(cursor).ok()?;
+        if !match kind {
+            1 => (3..=32).contains(&size),
+            3 | 4 => size == 4,
+            5 => size == 10,
+            0x12 => size >= 17,
+            0x13 => size >= 26,
+            0x31 => size >= 11,
+            _ => true,
+        } {
+            return None;
+        }
         let body = packet.get(..end)?.get(cursor..cursor + usize::from(size))?;
         let key = if let Some(queue) = queue {
             let prefix = body.get(..12)?;
@@ -65,7 +158,12 @@ pub fn expected_packet(packet: &[u8]) -> Option<PacketProposal> {
 mod tests {
     use super::expected_packet;
 
-    // Synthetic framing without CRC. The stream adapter checks CRC separately.
+    fn seal(bytes: &mut [u8]) {
+        let end = bytes.len() - 4;
+        let crc = super::crc_arc(&bytes[8..end]);
+        bytes[end..].copy_from_slice(&crc.to_be_bytes());
+    }
+
     fn packet(count: u8, size: u16) -> Vec<u8> {
         let mut bytes = vec![0, 0, 0, 0, 0, 0, 0, 0, 0xf1, 2, 0x10, count];
         for sequence in 0..count {
@@ -77,6 +175,7 @@ mod tests {
         let length = u32::try_from(bytes.len() - 7).unwrap();
         bytes[4..8].copy_from_slice(&length.to_be_bytes());
         bytes.extend([count, 0, 0, 0, 0]);
+        seal(&mut bytes);
         bytes
     }
 
@@ -91,12 +190,39 @@ mod tests {
     }
 
     #[test]
+    fn rejects_trailing_data_and_nonzero_upper_crc() {
+        assert_eq!(super::crc_arc(b"123456789"), 0xbb3d);
+        let mut data = packet(1, 13);
+        data[13] = 12;
+        seal(&mut data);
+        assert!(expected_packet(&data).is_none());
+        let mut data = packet(1, 12);
+        let end = data.len() - 4;
+        data[end] = 1;
+        assert!(expected_packet(&data).is_none());
+    }
+
+    #[test]
     fn no_partial_proposal_for_a_bad_second_record() {
         let original = packet(2, 12);
         let mut wrong = original.clone();
         for (index, value) in [(28, 0), (35, 0), (39, 0), (40, 1), (27, 13)] {
             wrong[index] = value;
-            assert!(expected_packet(&wrong).is_none());
+            seal(&mut wrong);
+            let mut custody_calls = 0;
+            if let super::Preflight::Ready(checked) =
+                super::preflight(&wrong, super::Phase::Authorized)
+            {
+                let original_proposal = expected_packet(&original).unwrap();
+                if checked.agree(&original_proposal).is_some() {
+                    custody_calls += 1;
+                }
+            }
+            assert_eq!(custody_calls, 0);
+            assert!(matches!(
+                super::preflight(&wrong, super::Phase::Authorized),
+                super::Preflight::Close
+            ));
             wrong.clone_from(&original);
         }
     }

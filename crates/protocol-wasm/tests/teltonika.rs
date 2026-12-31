@@ -14,13 +14,11 @@ use fleetiq_telemetry::{
     ObservationQuality, ProtocolPackageId, ProtocolPackageRef, ProtocolPackageVersion,
 };
 use std::{
-    fs,
     num::{NonZeroU64, NonZeroUsize},
-    path::PathBuf,
     process::Command,
     time::Duration,
 };
-use wit_component::ComponentEncoder;
+mod guest;
 fn nz(n: usize) -> NonZeroUsize {
     NonZeroUsize::new(n).unwrap()
 }
@@ -32,43 +30,6 @@ fn budget() -> InvocationBudget {
         nz(1000),
     )
     .unwrap()
-}
-fn build() -> Vec<u8> {
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let target = root.join("target/protocol-guest");
-    for operation in ["clippy", "build"] {
-        let mut command = Command::new(env!("CARGO"));
-        command
-            .current_dir(&root)
-            .args([
-                operation,
-                "--locked",
-                "--release",
-                "--target",
-                "wasm32-unknown-unknown",
-                "-p",
-                "fleetiq-teltonika",
-                "--target-dir",
-            ])
-            .arg(&target);
-        if operation == "clippy" {
-            command.args(["--", "-D", "warnings"]);
-        }
-        let output = command.output().expect("pinned guest toolchain must run");
-        assert!(
-            output.status.success(),
-            "guest {operation} failed: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-    }
-    let module =
-        fs::read(target.join("wasm32-unknown-unknown/release/fleetiq_teltonika.wasm")).unwrap();
-    ComponentEncoder::default()
-        .module(&module)
-        .unwrap()
-        .validate(true)
-        .encode()
-        .unwrap()
 }
 fn fixture(text: &str) -> Vec<u8> {
     text.trim()
@@ -223,7 +184,7 @@ fn check_packet(
 }
 #[test]
 fn built_teltonika_identifies_frames_replays_and_preserves_ack_and_error_gates() {
-    let bytes = build();
+    let bytes = guest::build("fleetiq-teltonika");
     let package = ProtocolPackageRef::new(
         ProtocolPackageId::new("teltonika.tcp").unwrap(),
         ProtocolPackageVersion::new("1").unwrap(),
@@ -253,7 +214,7 @@ fn built_teltonika_identifies_frames_replays_and_preserves_ack_and_error_gates()
 #[test]
 fn durable_replay_boundary_carries_state_and_outputs_but_never_replies() {
     use fleetiq_protocol_sdk::replay_wire::{ReplayRequest, ReplayResponse};
-    let bytes = build();
+    let bytes = guest::build("fleetiq-teltonika");
     let request = |frame, state| ReplayRequest {
         policy: 1,
         execution: fleetiq_protocol_sdk::replay_wire::replay_fingerprint(),
@@ -322,7 +283,7 @@ fn durable_replay_boundary_carries_state_and_outputs_but_never_replies() {
 #[test]
 fn live_envelope_frames_fragments_and_preserves_identity_state_and_reply_stages() {
     use fleetiq_protocol_sdk::live_wire::{LiveRequest, LiveResponse};
-    let bytes = build();
+    let bytes = guest::build("fleetiq-teltonika");
     let request = |unread, state, identify| LiveRequest {
         policy: 1,
         execution: fleetiq_protocol_sdk::replay_wire::replay_fingerprint(),

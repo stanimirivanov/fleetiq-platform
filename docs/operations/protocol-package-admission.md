@@ -99,7 +99,7 @@ P38 owns commissioning and separate tenant admission evidence.
    host-delimited packet. Apply the existing process deadline and byte
    ceilings. A successful child returns only a `PacketProposal`.
    Compare the entire result to the host's `expected_packet` before use.
-   Stream framing, CRC and session checks remain mandatory outside this
+   Use the host stream preflight for framing, CRC and phase checks before this
    comparison. The worker cannot authorize a receipt or a database write.
 4. Discard the whole response on mismatch, excess output, timeout, bad exit
    or cancellation. Exit 2 means rejection and 78 means unavailable.

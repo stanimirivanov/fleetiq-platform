@@ -1424,6 +1424,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "fleetiq-tcp"
+version = "0.1.0"
+dependencies = [
+ "wit-bindgen",
+]
+
+[[package]]
 name = "fleetiq-telemetry"
 version = "0.1.0"
 dependencies = [
