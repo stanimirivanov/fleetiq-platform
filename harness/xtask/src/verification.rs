@@ -8,6 +8,7 @@ pub(crate) mod ci;
 mod coverage;
 mod download;
 mod evidence;
+pub(crate) mod execution;
 pub(crate) mod fizzbee;
 mod hardware;
 mod isolation;
@@ -72,6 +73,15 @@ pub(crate) fn pre_push() -> Result<(), String> {
     let root =
         std::env::var_os("FLEETIQ_PRE_PUSH_ROOT").ok_or("missing originating push checkout")?;
     pre_push::run(Path::new(&root), std::io::stdin().lock())
+}
+
+fn hex(bytes: &[u8]) -> Result<String, String> {
+    use std::fmt::Write as _;
+    let mut digest = String::new();
+    for byte in bytes {
+        write!(digest, "{byte:02x}").map_err(|_| "cannot format checksum")?;
+    }
+    Ok(digest)
 }
 
 fn read_regular(root: &Path, relative: &str) -> Result<String, String> {

@@ -84,6 +84,10 @@ retention automation is supplied yet.
 
 ## Upgrades and compatibility
 
+Run the [execution preflight](execution-preflight.md) before selecting a
+reader on upgrade or rollback. Retain the reviewed plan and decision for each
+affected execution identity.
+
 The session execution fingerprint is SHA-256 of the versioned replay policy tag
 and exact Cargo.lock bytes embedded in the worker/executor. Both processes verify
 it; claims and exhausted-lease cleanup leave other fingerprints untouched.
