@@ -111,6 +111,11 @@ export function validateDockerfile(text, rust) {
   );
   ensure(/^USER 10001:10001$/m.test(text), "Runtime must be nonroot.");
   ensure(
+    text.includes("cp target/release/fleetiq-protocol-record /tmp/fleetiq-protocol-record") &&
+      text.includes("COPY --from=builder /tmp/fleetiq-protocol-record /usr/local/bin/fleetiq-protocol-record"),
+    "Production must package the fixed isolated record executor.",
+  );
+  ensure(
     text.includes("cp target/release/fleetiq-protocol-live /tmp/fleetiq-protocol-live") &&
       text.includes("COPY --from=builder /tmp/fleetiq-protocol-live /usr/local/bin/fleetiq-protocol-live"),
     "Production must package the fixed isolated live executor.",

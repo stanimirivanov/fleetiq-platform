@@ -115,3 +115,6 @@ pub use replay::{ReplayExecutionError, replay_frame};
 
 mod live;
 pub use live::{classify_live_turn, live_turn};
+
+mod record;
+pub use record::{RECORD_WIT, admit_record, inspect_record};

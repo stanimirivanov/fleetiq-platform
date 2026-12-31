@@ -35,3 +35,6 @@ pub mod replay_wire;
 
 /// Internal bounded live-child process contract.
 pub mod live_wire;
+
+/// Standalone record worker envelopes.
+pub mod record_wire;
