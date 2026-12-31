@@ -2,14 +2,14 @@
 
 ## Status
 
-Proposed, 31 December 2026.
+Accepted, 31 December 2026.
 
 Supersedes: none. Superseded by: none.
 
-[Platform #846](https://github.com/stanimirivanov/fleetiq-platform/issues/846)
-requires platform architecture review before the dependent ABI or migrations
-land. Record the reviewer and reviewed revision here on acceptance. Any
-incompatible extension requires explicit approval and scoped supersession.
+Stanimir Ivanov approved the platform architecture in revision
+[`eebff5c`](https://github.com/stanimirivanov/fleetiq-platform/commit/eebff5ceba6b6e43bc506ee27bacbbae32b0bed4)
+for [Platform #846](https://github.com/stanimirivanov/fleetiq-platform/issues/846).
+Any incompatible extension requires explicit approval and scoped supersession.
 
 ## Context
 
