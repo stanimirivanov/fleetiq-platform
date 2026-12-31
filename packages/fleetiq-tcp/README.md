@@ -21,6 +21,18 @@ acknowledge. A readable 12–23 byte persistent body retains its identity for
 later content validation. Follow [ADR 0187](../../docs/adr/0187-fleetiq-tcp-record-custody.md)
 for exact-copy lookup, quarantine and post-commit receipts.
 
+## Telemetry evidence
+
+Pass the isolated proposal to `CheckedPacket::telemetry`. The host checks
+every span before exposing original item slices. Resolve exact copies and
+conflicts before calling `Item::decode` on new identities. A content error
+leaves that body available for quarantine and does not affect neighbors.
+
+Keep sample ordinals within the original record. Match a selected layout
+with `Sample::matches_layout` before interpretation. Retain mismatches,
+opaque extensions and unusable measurements as evidence. This step does
+not select a catalogue, apply a configuration or issue a receipt.
+
 ## Qualification and rollback
 
 On Linux run `cargo test --locked -p fleetiq-protocol-wasm --test stream`.
