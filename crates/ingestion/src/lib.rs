@@ -11,6 +11,7 @@ mod observation_persistence;
 mod protocol_artifacts;
 mod protocol_package_catalog;
 mod reply_settlement;
+pub mod tcp_custody;
 pub use protocol_artifacts::{
     MAX_PROTOCOL_ARTIFACT_BYTES, PROTOCOL_ADMISSION_POLICY, ProtocolAdmission,
     ProtocolAdmissionWorld, ProtocolArtifact, ProtocolArtifactError, ProtocolArtifactStore,

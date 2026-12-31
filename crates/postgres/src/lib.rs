@@ -10,6 +10,7 @@ mod error;
 mod history;
 mod identity;
 mod ingestion;
+pub use ingestion::PostgresRecordCustody;
 mod metadata;
 mod observation_times;
 mod projection;
