@@ -88,7 +88,10 @@ async fn tcp_level_reaches_authorized_history_once(pool: PgPool) {
         worker.run_once().await.unwrap(),
         fleetiq_history::SemanticTick::Idle
     ));
-    let app = app(&pool);
+    check_history(app(&pool)).await;
+}
+
+async fn check_history(app: Router) {
     let root = ROOT.replace("electrical.voltage", "bench.level");
     let url = format!("{root}/history?start_at_ms=1700000000000&end_at_ms=1700000001000");
     assert_eq!(

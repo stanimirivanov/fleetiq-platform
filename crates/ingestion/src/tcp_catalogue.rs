@@ -112,7 +112,7 @@ pub struct BenchAnchor<'a> {
 }
 
 impl<'a> BenchAnchor<'a> {
-    /// Validate one event and retain the pair only for CLOCK_ANCHOR.
+    /// Validate one event and retain the pair only for `CLOCK_ANCHOR`.
     /// # Errors
     /// Malformed events follow the normal quarantine path.
     pub fn decode(item: Item<'a>, period: u32) -> Result<Option<Self>, RecordError> {

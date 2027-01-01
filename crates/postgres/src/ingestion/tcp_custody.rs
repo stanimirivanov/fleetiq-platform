@@ -168,6 +168,36 @@ enum BenchEvidence<'a> {
     Anchor(&'a BenchAnchor<'a>),
 }
 
+impl BenchEvidence<'_> {
+    async fn append(
+        self,
+        db: &mut PgConnection,
+        copy: RecordCopy<'_>,
+        work: &Acceptance,
+    ) -> Result<(), Withheld> {
+        match self {
+            Self::Samples(plan) => {
+                plan.append(db, copy, &work.pin, work.work_id, 1).await?;
+            }
+            Self::Anchor(anchor) => {
+                let (utc, uptime) = anchor.pair(copy.body()).ok_or(Withheld)?;
+                sqlx::query_file!(
+                    "src/ingestion/tcp_custody/anchor.sql",
+                    copy.tenant().as_str(),
+                    copy.device().as_str(),
+                    work.work_id,
+                    bigdecimal::BigDecimal::from(utc),
+                    bigdecimal::BigDecimal::from(uptime)
+                )
+                .execute(db)
+                .await
+                .map_err(|_| Withheld)?;
+            }
+        }
+        Ok(())
+    }
+}
+
 impl PostgresRecordCustody {
     /// Record the verified clock pair only with its accepted bench event.
     /// # Errors
@@ -275,26 +305,8 @@ impl PostgresRecordCustody {
             quarantine(&mut tx, claim, period, reason).await?
         } else {
             let work = accept(&mut tx, copy, claim.proposal, period).await?;
-            match plan {
-                None => {}
-                Some(BenchEvidence::Samples(plan)) => {
-                    plan.append(&mut tx, copy, &work.pin, work.work_id, 1)
-                        .await?;
-                }
-                Some(BenchEvidence::Anchor(anchor)) => {
-                    let (utc, uptime) = anchor.pair(copy.body()).ok_or(Withheld)?;
-                    sqlx::query_file!(
-                        "src/ingestion/tcp_custody/anchor.sql",
-                        tenant,
-                        device,
-                        work.work_id,
-                        bigdecimal::BigDecimal::from(utc),
-                        bigdecimal::BigDecimal::from(uptime)
-                    )
-                    .execute(&mut *tx)
-                    .await
-                    .map_err(|_| Withheld)?;
-                }
+            if let Some(evidence) = plan {
+                evidence.append(&mut tx, copy, &work).await?;
             }
             Disposition::Accepted {
                 digest: copy.digest(),
