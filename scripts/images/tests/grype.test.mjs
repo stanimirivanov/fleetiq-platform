@@ -62,6 +62,7 @@ test("database failure is visible, private and separate from qualification", asy
   const reports = join(f.directory, "reports");
   mkdirSync(reports);
   await advisory(f.directory, "unused", image, async args => {
+    if (args[0] === "pull") return;
     assert.ok(args.includes("update"));
     assert.ok(!args.some(a => a.includes("/scan")));
     throw Error("synthetic private diagnostic");
@@ -92,16 +93,24 @@ test("Cargo observations must use the identical verified database and cannot hid
 });
 
 test("only an updater network failure can permit independent Trivy qualification", async t => {
-  for (const [code, bounded, category, expected] of [
-    [1, false, "network-or-timeout", "updater-network"], [125, false, "network-or-timeout"],
-    [1, true, "network-or-timeout"], [1, false, "storage-exhausted"], [1, false, "command-failed"],
+  const message = "[0000]  WARN unable to check for vulnerability database update\n" +
+    "[0000] ERROR unable to update vulnerability database: check for vulnerability database update failed: " +
+    'unable to download listing: Get "https://grype.anchore.io/databases/v6/latest.json": ' +
+    "dial tcp: lookup grype.anchore.io on 192.0.2.1:53: dial udp 192.0.2.1:53: connect: network is unreachable\n";
+  for (const [code, bounded, diagnostic, expected] of [
+    [1, false, message, "updater-network"], [125, false, message],
+    [1, false, message + "permission denied"], [1, false, "TLS handshake timeout\npermission denied"],
+    [1, false, message.trimEnd() + "; database checksum mismatch\n"],
+    [1, false, "connection refused; database checksum mismatch"],
+    [1, true, message], [1, false, "storage-exhausted"], [1, false, "command-failed"],
   ]) {
     const f = layoutFixture();
     t.after(f.cleanup);
     const reports = join(f.directory, "reports");
     mkdirSync(reports);
-    await advisory(f.directory, "unused", image, async () => {
-      throw new ImageToolFailure("run", code, bounded, category);
+    await advisory(f.directory, "unused", image, async (args, options) => {
+      if (args[0] === "pull") return;
+      throw new ImageToolFailure("run", code, bounded, options.classifyFailure(diagnostic));
     });
     assert.equal(JSON.parse(readFileSync(join(reports, "grype.json"))).reason, expected);
   }

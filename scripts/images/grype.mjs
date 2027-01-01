@@ -72,6 +72,24 @@ export function combine(runtime, rust, catalog) {
     blocking: findings.filter(f => ["HIGH", "CRITICAL"].includes(f.severity)).length };
 }
 
+// Match only the pinned updater's complete listing error. Docker diagnostics
+// and mixed or truncated failures cannot establish an advisory outage.
+export function updaterFailure(stderr) {
+  const lines = stderr.split("\n");
+  const prefix = 'unable to update vulnerability database: check for vulnerability database update failed: ' +
+    'unable to download listing: Get "https://grype.anchore.io/databases/v6/latest.json": ';
+  if (lines.length !== 3 || lines[2] ||
+      !/^\[\d+\]  WARN unable to check for vulnerability database update$/.test(lines[0]))
+    return "command-failed";
+  const error = lines[1].replace(/^\[\d+\] ERROR /, "");
+  if (error === lines[1] || !error.startsWith(prefix)) return "command-failed";
+  const cause = error.slice(prefix.length);
+  const dns = /^dial tcp: lookup grype\.anchore\.io on [\d.]+:53: (?:dial udp [\d.]+:53: connect: network is unreachable|no such host)$/;
+  const connection = /^dial tcp [\d.]+:443: (?:i\/o timeout|connect: (?:connection refused|network is unreachable))$/;
+  return dns.test(cause) || connection.test(cause) || cause === "net/http: TLS handshake timeout"
+    ? "updater-network" : "command-failed";
+}
+
 export async function advisory(directory, view, artifact, execute = docker) {
   const options = [
     "run", "--rm", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges",
@@ -88,10 +106,11 @@ export async function advisory(directory, view, artifact, execute = docker) {
     const out = join(scratch, "out");
     mkdirSync(db);
     mkdirSync(out);
+    await execute(["pull", scanner], { timeout: 360000 });
     stage = "database";
     // Only the updater gets network access. It cannot see the runtime or reports.
-    await execute([...options, "--pull=always", "-v", db + ":/db", scanner, "db", "update"],
-      { timeout: 360000 });
+    await execute([...options, "--pull=never", "-v", db + ":/db", scanner, "db", "update"],
+      { timeout: 360000, classifyFailure: updaterFailure });
     stage = "scan";
     const raw = await execute([
       ...options, "--pull=never", "--network", "none", "-e", "GRYPE_DB_AUTO_UPDATE=false",
@@ -114,7 +133,7 @@ export async function advisory(directory, view, artifact, execute = docker) {
   } catch (error) {
     const outage = stage === "database" && error instanceof ImageToolFailure &&
       error.details.operation === "run" && error.details.exitCode === 1 &&
-      error.details.bounded === false && error.details.category === "network-or-timeout";
+      error.details.bounded === false && error.details.category === "updater-network";
     result = { status: "unavailable", stage, scanner,
       ...(outage ? { reason: "updater-network" } : {}),
       manifest: artifact.manifest, config: artifact.config };
