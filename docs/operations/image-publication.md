@@ -450,7 +450,8 @@ program can contain new static code even without new dynamic imports.
 The executable fingerprint hashes the five lowercase SHA-256 hex strings
 in Dockerfile order joined by LF without a trailing newline.
 
-**Synthetic M10 #812** (source `48d1efae836b`). The registry and migration changed the server. All four workers were unchanged.
+**Synthetic M10 #813** (source `a6452611064d`). The reader adds direct use of existing ring and tokio-rustls dependencies.
+The server and three workers changed. Admission was unchanged.
 The isolated linux/amd64 rebuild matched all 274 runtime ELF libraries.
 Only libc defined the catalog functions. No program imported them.
 No catalog files, C++ runtime linkage or affected template inputs were
