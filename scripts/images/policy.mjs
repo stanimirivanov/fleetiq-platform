@@ -190,6 +190,9 @@ export function validateScan(scan, database, now = Date.now(), expectedConfig) {
       "High/critical runtime vulnerability.",
     );
   }
+  validateDatabase(database, now);
+}
+export function validateDatabase(database, now) {
   ensure(
     database.Version === "0.76.0" && database.VulnerabilityDB?.Version === 2,
     "Unexpected vulnerability scanner/database.",

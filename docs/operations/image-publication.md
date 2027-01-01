@@ -340,6 +340,19 @@ The upstream Trivy supply-chain incident is a reason to retain reviewed image
 digests and avoid mutable Trivy action tags, not to disable scanning; see the
 [upstream advisory](https://github.com/aquasecurity/trivy/security/advisories/GHSA-69fq-xp46-6x23).
 
+## Database readiness
+
+The hourly Trivy database health workflow runs on main with read-only
+access. For the same check locally, use Node 24, authenticated GitHub CLI
+and Docker on Linux amd64. Run `node scripts/images/check-health.mjs`.
+It downloads official data with the reviewed scanner into an ephemeral
+cache and checks the publisher and common, Debian and NVD collection
+workflows. Inactive workflows, unsuccessful or missing recent runs,
+invalid timestamps, stale data and tool errors all return nonzero.
+A successful probe only signals when to attempt full image qualification.
+Keep the original scan, image identity, freshness and secret checks on
+every attempt. Do not copy probe data into release evidence.
+
 ## Failure and recovery
 
 A missing tool, incompatible source, invalid inventory, stale/failed scan or
