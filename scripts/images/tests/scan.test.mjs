@@ -195,3 +195,17 @@ test("scanner exit 1 alone or findings for a different image cannot diagnose the
     }
   }
 });
+
+test("advisory observation cannot authorize a stale Trivy scan", async t => {
+  const f = layoutFixture();
+  t.after(f.cleanup);
+  const s = scannerFixture(f);
+  let observed = false;
+  await assert.rejects(scanRuntime(f.directory, s.tools, s.artifact, s.resources,
+    args => args.includes("version") ? JSON.stringify({
+      Version: "0.76.0", VulnerabilityDB: { Version: 2, UpdatedAt: "2001-01-01", NextUpdate: "2001-01-02" },
+    }) : s.execute(args),
+    { observe: async () => { observed = true; return { status: "observed", blocking: 0 }; } }),
+    /stale or unavailable/);
+  assert.ok(observed);
+});

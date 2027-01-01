@@ -7,6 +7,7 @@ import { ImageToolFailure } from "../failure.mjs";
 import { scanRuntime } from "../scan.mjs";
 import { validateEvidence } from "../publication.mjs";
 import { evidenceFixture, layoutFixture } from "./fixtures.mjs";
+import { hash } from "../policy.mjs";
 import { verifyApplicationLayer } from "../locale-proof.mjs";
 import { localeStatement, eligibleFinding, assessScan, recordVex, verifyVex } from "../vex.mjs";
 
@@ -101,7 +102,7 @@ test("application layers cannot introduce locale data, links or conversion impor
     const elf = "\x7fELF\0libc.so.6\0";
     const layer = () => execFileSync("tar", ["-cf", "-", "usr"], { cwd: f.directory });
     writeFileSync(path, elf);
-    verifyApplicationLayer(layer(), 0);
+    assert.equal(verifyApplicationLayer(layer(), 0), hash(Buffer.from(elf)));
     assert.throws(() => verifyApplicationLayer(layer(), 1));
     for (const name of ["setlocale", "newlocale", "uselocale", "wcrtomb", "wcsrtombs", "iconv_open"]) {
       writeFileSync(path, elf + name + "\0");
