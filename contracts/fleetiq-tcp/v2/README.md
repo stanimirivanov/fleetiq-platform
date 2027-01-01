@@ -5,6 +5,10 @@ and [interoperability corpus](vendor/FleetIQ-TCP-v2.0.0-rc.3/README.md) for wire
 This release supersedes rc.2. The [joint tests](vendor/FleetIQ-TCP-v2.0.0-rc.3/JOINT-TESTS.md)
 describe planned qualification. Importing the contract enables no listener.
 
+See the [telemetry threat model](../../../docs/architecture/telemetry-security.md)
+and [synthetic security review](security-acceptance.json) for the control tests
+and unresolved risks.
+
 ## What to pin
 
 Record the full platform merge commit for [#845](https://github.com/stanimirivanov/fleetiq-platform/issues/845)

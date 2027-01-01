@@ -9,6 +9,9 @@ and keeps protocol decoding separate from semantic attribution. PostgreSQL is
 the initial transactional source of truth; interfaces allow measured evolution
 without committing to premature services or specialized databases.
 
+See the [FleetIQ TCP telemetry threat model](telemetry-security.md) for
+trust boundaries, control tests and single-administrator recovery.
+
 ## System context
 
 ```mermaid
