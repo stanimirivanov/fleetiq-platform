@@ -1,5 +1,6 @@
 //! Serialize replacement and effect decisions on one canonical device row.
 pub(super) mod reset;
+mod snapshot;
 use super::PostgresRecordCustody;
 use fleetiq_domain::{AssetId, TenantId};
 use fleetiq_ingestion::{

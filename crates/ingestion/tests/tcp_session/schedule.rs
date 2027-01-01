@@ -66,6 +66,7 @@ impl<'a> VirtualHost<'a> {
             labels.push(match effect {
                 Effect::Authorize(_) => "authorize".to_owned(),
                 Effect::Reset(..) => panic!("unexpected reset"),
+                Effect::Snapshot(_, owner) => format!("snapshot-{owner}"),
                 Effect::Settle(_, owner, index) => format!("settle-{owner}-{index}"),
                 Effect::Write(_, Some(owner), Reply::Welcome(true)) => format!("welcome-{owner}"),
                 Effect::Write(

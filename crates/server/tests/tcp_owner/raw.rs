@@ -292,3 +292,6 @@ mod events;
 
 #[path = "catalogue.rs"]
 mod catalogue;
+
+#[path = "snapshots.rs"]
+mod snapshots;

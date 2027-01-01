@@ -229,7 +229,7 @@ fn earlier(target: RecordIdentity, report: RecordIdentity, period: u32) -> bool 
 }
 
 impl Cursor<'_> {
-    fn word(&mut self) -> Option<u32> {
+    pub(super) fn word(&mut self) -> Option<u32> {
         Some(u32::from_be_bytes(self.array()?))
     }
 
@@ -256,12 +256,7 @@ fn alarm<'a>(
     let [severity @ 0..=3, bus @ (0..=1 | 255), slot] = input.array()? else {
         return None;
     };
-    match code {
-        0 => return None,
-        0x1001..=0x1004 if bus == 255 || slot != 0 => return None,
-        0x1101 | 0x1102 if bus != 255 || slot != 0 => return None,
-        _ => {}
-    }
+    valid_scope(code, bus, slot).then_some(())?;
     let activation = input.reference(0)?;
     let active = state == 1;
     if (active && activation != id) || (!active && !earlier(activation, id, period)) {
@@ -276,4 +271,13 @@ fn alarm<'a>(
         activation,
         detail,
     })
+}
+
+pub(super) fn valid_scope(code: u16, bus: u8, slot: u8) -> bool {
+    match code {
+        0 => false,
+        0x1001..=0x1004 => bus <= 1 && slot == 0,
+        0x1101 | 0x1102 => bus == 255 && slot == 0,
+        _ => matches!(bus, 0..=1 | 255),
+    }
 }

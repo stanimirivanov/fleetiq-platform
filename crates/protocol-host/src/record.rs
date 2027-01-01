@@ -122,8 +122,6 @@ pub fn expected_packet(packet: &[u8]) -> Option<PacketProposal> {
             1 => (3..=32).contains(&size),
             3 | 4 => size == 4,
             5 => size == 10,
-            0x12 => size >= 17,
-            0x13 => size >= 26,
             0x31 => size >= 11,
             _ => true,
         } {

@@ -5,6 +5,7 @@ mod can;
 pub mod event;
 mod gps;
 mod io;
+pub mod snapshot;
 pub use can::{FrameFormat, Sample};
 pub use gps::Fix;
 pub use io::{Entry, Reading};

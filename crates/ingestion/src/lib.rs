@@ -16,6 +16,7 @@ pub mod tcp_catalogue;
 pub mod tcp_custody;
 pub mod tcp_reset;
 pub mod tcp_session;
+pub use fleetiq_protocol_host::record::telemetry::snapshot::Snapshot;
 pub use protocol_artifacts::{
     MAX_PROTOCOL_ARTIFACT_BYTES, PROTOCOL_ADMISSION_POLICY, ProtocolAdmission,
     ProtocolAdmissionWorld, ProtocolArtifact, ProtocolArtifactError, ProtocolArtifactStore,

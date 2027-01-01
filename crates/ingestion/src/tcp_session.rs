@@ -19,7 +19,7 @@ pub enum Profile {
     Control,
     /// Controls and raw TELEMETRY only.
     Telemetry,
-    /// Also allow preflighted EVENT and TELEMETRY custody requests.
+    /// EVENT and TELEMETRY custody plus reply-free snapshots.
     Records,
 }
 
@@ -52,6 +52,8 @@ pub enum Event<'a> {
     Authorized(Ticket, Option<NonZeroU64>),
     /// Result for the requested ordinal in the retained original packet.
     Stored(Ticket, Storage<'a>),
+    /// Finish best-effort snapshot handling without a reply.
+    Observed(Ticket),
     /// Exact decision after commit, or withheld on unavailable evidence.
     Decided(Ticket, Option<Decision>),
     /// Complete write delivered under the required fence.
@@ -120,6 +122,8 @@ pub enum Effect {
     Authorize(Ticket),
     /// Decide a reset under the current owner and custody lock.
     Reset(Ticket, NonZeroU64, Declaration),
+    /// Inspect one nonpersistent snapshot on this generation.
+    Snapshot(Ticket, NonZeroU64),
     /// Validate the complete packet and settle this zero-based item under the owner.
     Settle(Ticket, NonZeroU64, usize),
     /// A refusal alone can be written without an owner.
@@ -137,6 +141,7 @@ impl Effect {
         match self {
             Self::Authorize(t)
             | Self::Reset(t, ..)
+            | Self::Snapshot(t, _)
             | Self::Settle(t, _, _)
             | Self::Write(t, _, _) => Some(t),
             Self::Cancel(_) | Self::Close(_) => None,
@@ -281,6 +286,7 @@ impl Session {
             Event::Bytes(bytes) => self.receive(bytes)?,
             Event::Decided(t, _)
             | Event::Authorized(t, _)
+            | Event::Observed(t)
             | Event::Stored(t, _)
             | Event::Written(t) => {
                 if self.pending.and_then(Effect::ticket) != Some(t) {
@@ -329,7 +335,7 @@ impl Session {
                         }
                         Some(3..=5) => {}
                         Some(0x10) if self.profile == Profile::Telemetry => {}
-                        Some(0x10 | 0x11) if self.profile == Profile::Records => {}
+                        Some(0x10..=0x13) if self.profile == Profile::Records => {}
                         _ => return Err(End::Invalid),
                     }
                     let size = packet.len();
@@ -370,6 +376,9 @@ impl Session {
                     self.packets.pop_front();
                     continue;
                 }
+                Some(0x12 | 0x13) => {
+                    Effect::Snapshot(self.next_ticket()?, self.owner.ok_or(End::Invalid)?)
+                }
                 Some(0x10 | 0x11) => {
                     if self.ordinal >= usize::from(*packet.get(11).ok_or(End::Invalid)?) {
                         self.packets.pop_front();
@@ -407,6 +416,9 @@ impl Session {
                 } else {
                     self.packets.pop_front();
                 }
+            }
+            (Some(Effect::Snapshot(..)), Event::Observed(_)) => {
+                self.packets.pop_front();
             }
             (Some(Effect::Settle(_, owner, index)), Event::Stored(_, result)) => {
                 if let Storage::Proven(copy, proof) = result {

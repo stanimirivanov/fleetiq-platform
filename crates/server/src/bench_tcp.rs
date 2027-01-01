@@ -276,6 +276,12 @@ async fn connection<O: Owner, F: Future<Output = Option<O>>>(
     }
 }
 
+fn active_raw(owner: Option<&impl Owner>, generation: NonZeroU64) -> Option<&Raw> {
+    owner
+        .filter(|o| o.generation() == generation)
+        .and_then(Owner::raw)
+}
+
 async fn drive<O: Owner, F: Future<Output = Option<O>>>(
     profile: Profile,
     mut socket: TcpStream,
@@ -332,12 +338,18 @@ async fn drive<O: Owner, F: Future<Output = Option<O>>>(
                     .flatten();
                 Event::Decided(ticket, decision)
             }
+            Some(Effect::Snapshot(ticket, generation)) => {
+                let Some(raw) = active_raw(owner.as_ref(), generation) else {
+                    return;
+                };
+                let Some(packet) = session.packet(ticket) else {
+                    return;
+                };
+                let _best_effort = timeout(Duration::from_secs(10), raw.snapshot(packet)).await;
+                Event::Observed(ticket)
+            }
             Some(Effect::Settle(ticket, generation, index)) => {
-                let Some(raw) = owner
-                    .as_ref()
-                    .filter(|o| o.generation() == generation)
-                    .and_then(Owner::raw)
-                else {
+                let Some(raw) = active_raw(owner.as_ref(), generation) else {
                     return;
                 };
                 if index == 0 {

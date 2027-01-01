@@ -2,6 +2,8 @@
 //! independent of receipt time and of the transport that supplied the frame.
 use fleetiq_protocol_host::record::telemetry::{Clock, Evidence, Item, RecordError, Sample};
 
+pub use fleetiq_protocol_host::record::telemetry::Reading;
+
 /// Complete effective window of a pinned fixture assignment.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Assignment {

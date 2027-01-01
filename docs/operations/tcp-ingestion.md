@@ -126,7 +126,7 @@ ID for that revision. Configure one registration per process. All competing list
 | Required variable | Value |
 |---|---|
 | `DATABASE_URL` | Private migrated test database |
-| `FLEETIQ_BENCH_PROFILE` | `isolated-test` for controls or `isolated-raw` for controls and TELEMETRY, `isolated-records` to add EVENT, or `isolated-catalogue` to interpret synthetic CAN |
+| `FLEETIQ_BENCH_PROFILE` | `isolated-test` for controls or `isolated-raw` for controls and TELEMETRY, `isolated-records` to add EVENT and snapshots, or `isolated-catalogue` to interpret synthetic CAN |
 | `FLEETIQ_BENCH_BIND` | Explicit loopback socket such as `127.0.0.1:55028` |
 | `FLEETIQ_BENCH_TENANT` | Registered tenant ID |
 | `FLEETIQ_BENCH_DEVICE` | Communication device asset ID |
@@ -183,6 +183,48 @@ checks against the [rc.3 vectors](../../contracts/fleetiq-tcp/v2/README.md).
 Stop with SIGINT or SIGTERM before changing grants or rolling back. Shutdown
 drops active sockets. Leave the mode off to disable it. The original
 `ingest-tcp` command and its configuration are independent.
+
+### Connection snapshots and diagnostic evidence
+
+Stop bench listeners before applying migrations 0092 and 0093. The new
+tables and views take brief dependency locks without a backfill or rewrite.
+Rebuild and admit the matching record reader before selecting the new listener.
+In addition to existing custody grants, the listener needs SELECT on the
+snapshot history, queue periods and boundaries, and INSERT on snapshot
+history and diagnostic evidence. Keep this on an isolated fixture database.
+
+In `isolated-records` and `isolated-catalogue`, METADATA and STATUS each
+carry one bounded item. Framing errors terminate the stream. Invalid
+bodies, stale reports, conflicts and busy readers leave earlier evidence
+intact. Neither packet earns a receipt. The first accepted pair of boot
+and connection counters on a socket must exceed the preceding socket's
+pair. A socket keeps that pair. Each type advances its own revision.
+
+Filter every read by tenant and device. Use `ingestion.tcp_snapshots`
+for accepted bodies and last-known facts. Use
+`ingestion.tcp_current_snapshots` for current observations. The latter
+selects only the active generation and current route. It loses both types
+on release or replacement. Never use a query result as authority for a
+command. Recheck socket ownership, authorization and capability dependencies
+when deciding to send. Health, pressure, server observation time, reported
+uptime and clock age cannot establish reachability or anchor another clock.
+
+The facts object replaces one whole type. Missing descriptors are unknown.
+CAN descriptors are keyed by bus. Limits retain the exact descriptor bytes
+by bus and format, including opaque future formats. Sampler occupancy and
+pressure masks are independent of capacity and loss. A pressure bit is
+meaningful only inside its reported known mask. Read the alarm inventory,
+completeness and EVENT next position from the same observation. A partial
+inventory cannot establish clearance. A device must omit bounds under reset
+hold. FleetIQ additionally masks a known unresolved refusal or changed
+numbering period for the affected queue. An omitted bound establishes no gap.
+
+The catalogue profile stores original I/O order, raw bytes and quality in
+`ingestion.tcp_diagnostics` with the accepted record. A valid measurement
+has an exact integer string before dictionary scaling. Opaque and unusable
+entries have no numeric value. Historical diagnostics cannot refresh STATUS.
+For rollback, disable selection and retain history, ownership generations,
+reset decisions and raw evidence together.
 
 ### Synthetic interpretation
 

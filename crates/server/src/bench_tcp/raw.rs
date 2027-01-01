@@ -26,6 +26,16 @@ pub(super) struct Raw {
 }
 
 impl Raw {
+    pub(super) async fn snapshot(&self, packet: &[u8]) -> Option<()> {
+        let proposal = self.inspect(packet).await?;
+        let Preflight::Ready(checked) = preflight(packet, Phase::Authorized) else {
+            return None;
+        };
+        let candidate = checked.snapshot(&proposal)?;
+        self.owner.snapshot(&candidate).await.ok()?;
+        Some(())
+    }
+
     async fn inspect(&self, packet: &[u8]) -> Option<PacketProposal> {
         static SLOT: Semaphore = Semaphore::const_new(1);
         let permit = SLOT.try_acquire().ok()?;

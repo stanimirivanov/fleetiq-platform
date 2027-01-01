@@ -1,7 +1,7 @@
 use super::{
     Claim, Disposition, PgConnection, PostgresRecordCustody, RecordCopy, RoutePin, Withheld, exact,
 };
-use fleetiq_ingestion::tcp_catalogue::{Assignment, Observations, Outcome};
+use fleetiq_ingestion::tcp_catalogue::{Assignment, Observations, Outcome, Reading};
 use serde_json::{Value, json};
 
 #[derive(PartialEq, Eq)]
@@ -16,6 +16,7 @@ pub struct BenchPlan<'a> {
     pin: RoutePin,
     selection: Selection,
     samples: Value,
+    diagnostics: Option<Value>,
     winner: Option<(i64, bool)>,
 }
 
@@ -108,7 +109,24 @@ impl PostgresRecordCustody {
                 "quality": quality, "bench_level_half_units": signal,
             }));
         }
+        let diagnostics = (!evidence.io.is_empty()).then(|| {
+            Value::Array(
+                evidence
+                    .io
+                    .iter()
+                    .map(|entry| {
+                        let (quality, value) = match entry.reading {
+                            Reading::Value(raw) => ("valid", Some(raw.to_string())),
+                            Reading::Unusable => ("unusable", None),
+                            Reading::Opaque => ("opaque", None),
+                        };
+                        json!({"id":entry.id,"raw":entry.raw,"quality":quality,"value":value})
+                    })
+                    .collect(),
+            )
+        });
         Ok(BenchPlan {
+            diagnostics,
             copy,
             pin: pin.clone(),
             selection: selected,
@@ -208,6 +226,20 @@ impl BenchPlan<'_> {
         .fetch_one(&mut *db)
         .await
         .map_err(|_| Withheld)?;
+        if revision == 1
+            && let Some(entries) = &self.diagnostics
+        {
+            sqlx::query_file!(
+                "src/ingestion/tcp_custody/diagnostics.sql",
+                tenant,
+                device,
+                work,
+                entries
+            )
+            .execute(&mut *db)
+            .await
+            .map_err(|_| Withheld)?;
+        }
         if self.winner.is_some() || revision > 1 {
             sqlx::query_file!(
                 "src/ingestion/tcp_custody/publish.sql",
