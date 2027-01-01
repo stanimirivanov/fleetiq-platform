@@ -10,6 +10,7 @@ mod frame_acceptance;
 mod observation_persistence;
 mod protocol_artifacts;
 mod protocol_package_catalog;
+pub mod record_routes;
 mod reply_settlement;
 pub mod tcp_custody;
 pub use protocol_artifacts::{

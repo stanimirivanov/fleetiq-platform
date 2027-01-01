@@ -2,6 +2,7 @@
 mod canrover;
 pub use canrover::PostgresCanroverCommit;
 mod read;
+mod record;
 mod write;
 use crate::error::{PostgresRepositoryError, classify_database_error, corrupt};
 use fleetiq_domain::{ActorId, AssetId, TenantId, UnixTimeMillis};

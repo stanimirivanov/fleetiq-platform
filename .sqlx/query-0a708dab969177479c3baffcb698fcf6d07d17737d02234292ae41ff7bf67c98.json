@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT t.tenant_id\nFROM metadata.tenants t\nJOIN identity.tenant_action_grants g USING (tenant_id)\nJOIN identity.actors a USING (actor_id)\nWHERE t.tenant_id = $1 AND g.actor_id = $2 AND g.action = 'protocol.manage'\n    AND t.is_active AND a.is_active\nFOR SHARE OF t, g, a;\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "tenant_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "metadata.tenants",
+            "name": "tenant_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "0a708dab969177479c3baffcb698fcf6d07d17737d02234292ae41ff7bf67c98"
+}

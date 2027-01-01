@@ -42,6 +42,7 @@ mod protected_relationship;
 mod protected_request;
 mod protected_signal_binding;
 mod protocol_packages;
+pub use protocol_packages::record_commissioning;
 mod protocol_routes;
 mod registration;
 mod revision_commands;
