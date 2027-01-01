@@ -254,7 +254,7 @@ impl<R: RecordRoutes, C: RecordCompiler> RecordCommissioning<R, C> {
     }
 }
 
-fn validate_id(bytes: &[u8]) -> Result<&str, RouteError> {
+pub(crate) fn validate_id(bytes: &[u8]) -> Result<&str, RouteError> {
     if !(3..=32).contains(&bytes.len())
         || bytes.starts_with(b"-")
         || !bytes
