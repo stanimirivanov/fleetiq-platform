@@ -13,16 +13,16 @@ assert.equal(createHash('sha256').update(readFileSync(jar)).digest('hex'),
 const regression = JSON.parse(readFileSync(new URL('counterexample.json', import.meta.url)));
 const work = mkdtempSync(join(tmpdir(), 'fleetiq-tlc-'));
 
-function check(profile, status) {
+function check(profile, status, module = 'Custody') {
   const result = spawnSync('java', [
     '-Xmx512m', '-XX:+UseParallelGC', '-cp', jar, 'tlc2.TLC',
     '-workers', '1', '-fp', '0', '-seed', '42', '-noGenerateSpecTE',
     '-metadir', join(work, profile), '-dumpTrace', 'json', join(work, profile + '.json'),
-    '-dump', join(work, profile), '-config', profile + '.cfg', 'Custody',
+    '-dump', join(work, profile), '-config', profile + '.cfg', module,
   ], { cwd: import.meta.dirname, encoding: 'utf8', timeout: 120_000 });
   if (result.error) throw result.error;
   assert.equal(result.status, status, result.stdout + result.stderr);
-  console.log(profile, result.stdout.match(/\d+ states generated, .+/)?.[0]);
+  console.log(profile, result.stdout.match(/^\d+ states generated, .+/m)?.[0]);
   return result.stdout;
 }
 
@@ -34,11 +34,11 @@ try {
 
   // Check that the normal model actually reaches the safety-critical paths.
   const states = readFileSync(join(work, 'Small.dump'), 'utf8').split(/^State \d+:/m);
-  function witness(scenario, ...facts) {
-    const required = ['scenario = "' + scenario + '"', ...facts];
-    assert(states.some(state => required.every(fact => state.includes('/\\ ' + fact))),
+  function reachable(graph, ...required) {
+    assert(graph.some(state => required.every(fact => state.includes('/\\ ' + fact))),
       'Unreachable: ' + required.join(', '));
   }
+  const witness = (scenario, ...facts) => reachable(states, 'scenario = "' + scenario + '"', ...facts);
   witness('mixed', 'accepted = {"t800"}', 'quarantined = {"bad801"}', 'cursor = 802');
   witness('changed', 'accepted = {"t800"}', 'quarantined = {"changed"}');
   witness('priorBoot', 'accepted = {"t800"}', 'quarantined = {"otherBoot"}');
@@ -60,6 +60,51 @@ try {
   assert.deepEqual(last.flight, ['t800']);
   assert.equal(last.cursor, regression.mutant);
   console.log('Reproduced', regression.invariant, 'after', action.length, 'actions');
+
+  const safety = check('Safety', 0, 'Continuity');
+  const progress = check('Progress', 0, 'Continuity');
+  for (const result of [safety, progress]) {
+    assert.match(result, /Model checking completed\. No error has been found\./);
+    assert.match(result, /initial states: 2 distinct states generated/);
+    assert.match(result, /, 0 states left on queue\./);
+  }
+  assert.match(progress, /Checking temporal properties for the complete state space/);
+
+  const graph = readFileSync(join(work, 'Safety.dump'), 'utf8').split(/^State \d+:/m);
+  const seen = (...facts) => reachable(graph, ...facts);
+  seen('handover = "refused"', 'owner = 1', 'attempt = 1', 'stage = 1');
+  seen('handover = "accepted"', 'owner = 2', 'attempt = 0', 'stage = 0',
+    'work = [item |-> "event", epoch |-> 1, phase |-> "prepared"]');
+  seen('declaration = 2', 'confirmed = FALSE', 'ack = [epoch |-> 1, boot |-> 1]');
+  seen('owner = 2', 'confirmed = FALSE', 'ack = [epoch |-> 1, boot |-> 1]');
+  seen('profile = "reset"', 'confirmed = FALSE', 'released = {"t801"}');
+  seen('handover = "known"', 'turn = "t800"', 'wait = 1');
+  seen('handover = "unknown"', 'turn = "t800"', 'wait = 2', 'released = {"t801"}');
+  seen('route = "fixed"', 'owner = 2', 'released = {}',
+    'stored = [event |-> "tcp", t800 |-> "none", t801 |-> "none", new |-> "none"]',
+    'work = [item |-> "event", epoch |-> 2, phase |-> "prepared"]');
+  seen('replay = "prior"', 'route = "mqtt"');
+  seen('replay = "conflict"', 'route = "mqtt"');
+  for (const profile of ['reset', 'rotation']) {
+    seen('profile = "' + profile + '"', 'route = "mqtt"',
+      'stored = [event |-> "tcp", t800 |-> "tcp", t801 |-> "tcp", new |-> "mqtt"]');
+  }
+
+  const stale = JSON.parse(readFileSync(new URL('stale-generation.json', import.meta.url)));
+  const weakened = check('Stale', 13, 'Continuity');
+  assert(weakened.includes('Action property ' + stale.property + ' is violated.'));
+  const steps = JSON.parse(readFileSync(join(work, 'Stale.json'))).counterexample.action;
+  steps.sort(([a], [b]) => a[0] - b[0]);
+  assert.deepEqual(steps.map(([, step]) => [step.name, step.context ?? {}]), stale.actions);
+  assert.deepEqual(steps.map(([, , [, state]]) => {
+    assert.equal(state.profile, stale.profile);
+    return { owner: state.owner, worker: state.work.epoch, event: state.stored.event };
+  }), stale.observed);
+  console.log('Reproduced', stale.property, 'after', steps.length, 'actions');
+
+  const unfair = check('Unfair', 13, 'Continuity');
+  assert.match(unfair, /Temporal property Progress was violated\./);
+  console.log('Reproduced missing progress without fairness');
 } finally {
   rmSync(work, { recursive: true, force: true });
 }

@@ -1,0 +1,14 @@
+{
+  "property": "Fencing",
+  "profile": "rotation",
+  "actions": [
+    ["Start", {"c": "event"}],
+    ["Replace", {}],
+    ["Commit", {}]
+  ],
+  "observed": [
+    {"owner": 1, "worker": 1, "event": "none"},
+    {"owner": 2, "worker": 1, "event": "none"},
+    {"owner": 2, "worker": 1, "event": "tcp"}
+  ]
+}
