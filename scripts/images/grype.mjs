@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { DIGEST, ensure, readJson } from "./policy.mjs";
 import { containerUser, docker } from "./process.mjs";
 
-const scanner = "anchore/grype:v0.124.0@sha256:4a04a5aa499cf7b31034a7a64adc098d642ab35b76535db878503dfacf8e9a77";
+export const scanner = "anchore/grype:v0.124.0@sha256:4a04a5aa499cf7b31034a7a64adc098d642ab35b76535db878503dfacf8e9a77";
 const invalid = "Incomplete Grype evidence.";
 
 function field(value) {

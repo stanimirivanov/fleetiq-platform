@@ -31,6 +31,7 @@ import {
 import { qualifyCompose } from "./compose.mjs";
 import { qualifyRuntime } from "./runtime.mjs";
 import { scanRuntime } from "./scan.mjs";
+import { recordComparison } from "./comparison.mjs";
 import { advisory } from "./grype.mjs";
 import { failureDetails } from "./failure.mjs";
 export async function qualify() {
@@ -151,10 +152,14 @@ export async function qualify() {
     stage = "scan";
     await resources.start();
     // Scan the bytes we publish directly, before any Docker archive conversion.
-    record.scan = await scanRuntime(directory, tools, artifact, resources, docker, {
-      reviewLocaleFinding: true,
-      observe: advisory,
-    });
+    try {
+      record.scan = await scanRuntime(directory, tools, artifact, resources, docker, {
+        reviewLocaleFinding: true,
+        observe: advisory,
+      });
+    } finally {
+      recordComparison(reports, artifact);
+    }
     stage = "runtime-export";
     loaded = await loadRuntime(
       tools,

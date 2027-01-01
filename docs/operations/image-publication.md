@@ -362,6 +362,29 @@ or override qualification. Existing evidence and cleanup failures remain
 fatal. Disable the advisory invocation by reverting its integration and
 retain mandatory Trivy scanning.
 
+### Interpreting scanner differences
+
+Inspect `reports/comparison.json` alongside the two scanner reports.
+This compares Debian binary package name, full version including epoch
+and release, and architecture on the selected runtime. A package version
+change appears as two one-sided identities. Findings use the package
+identity plus exact advisory ID. Compare severity and whether a fix is
+listed whenever either scanner reports HIGH or CRITICAL. A missing match
+can reflect threshold filtering or a different advisory ID.
+
+- `incomplete` means missing or rejected evidence, including missing
+  Trivy freshness evidence. Any retained differences are diagnostic.
+- `differences` identifies inventory or finding discrepancies.
+- `observed` means the compared fields agree. Neither agreement nor
+  more findings proves security equivalence.
+
+The tests use synthetic Debian OpenSSL 3.0.9-1, two known findings and
+an unaffected inventory control. Run `node scripts/images/tests/comparison.test.mjs`.
+Before SR05, repeat with fresh feeds on representative runtime images.
+Review advisory aliases, vendor severity, fix availability and language
+coverage separately. Keep every Trivy secret check and image-specific
+exception decision independent. There is no fallback approval here.
+
 ## Database readiness
 
 The hourly Trivy database health workflow runs on main with read-only
