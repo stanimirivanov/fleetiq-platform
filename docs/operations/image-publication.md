@@ -450,10 +450,11 @@ program can contain new static code even without new dynamic imports.
 The executable fingerprint hashes the five lowercase SHA-256 hex strings
 in Dockerfile order joined by LF without a trailing newline.
 
-**Synthetic TCP #861** (source `370edb9ebc5a`). The stack changes custody,
+**Synthetic TCP #861** (source `44295ea713d3`). The stack changes custody,
 alarm history and record processing. Cargo manifests and lockfile match
 `cfc10553`. The independent Grype scan reproduced the CI package inventory
-and findings. The server and three workers changed. Admission was unchanged.
+and findings. In the clean pinned BuildKit build only the server and record
+worker changed from the reviewed #813 image.
 The isolated linux/amd64 rebuild matched all 274 runtime ELF libraries.
 Only libc defined the catalog functions. No program imported them.
 No catalog files, C++ runtime linkage or affected template inputs were
