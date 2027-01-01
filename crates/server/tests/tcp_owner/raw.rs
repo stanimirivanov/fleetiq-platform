@@ -289,3 +289,6 @@ async fn exact_proof_survives_unavailable_reader_and_changed_semantics(pool: PgP
 
 #[path = "events.rs"]
 mod events;
+
+#[path = "catalogue.rs"]
+mod catalogue;

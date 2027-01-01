@@ -12,6 +12,7 @@ mod protocol_artifacts;
 mod protocol_package_catalog;
 pub mod record_routes;
 mod reply_settlement;
+pub mod tcp_catalogue;
 pub mod tcp_custody;
 pub mod tcp_reset;
 pub mod tcp_session;

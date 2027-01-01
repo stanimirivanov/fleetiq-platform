@@ -1,4 +1,6 @@
 //! Single-copy custody. No receipt is constructed by this adapter.
+mod catalogue;
+pub use catalogue::BenchPlan;
 use fleetiq_domain::UnixTimeMillis;
 use fleetiq_ingestion::{
     ProtocolChannelId,
@@ -147,7 +149,7 @@ impl RecordCustody for PostgresRecordCustody {
         proposal: &Proposal,
     ) -> Result<Acceptance, Withheld> {
         match self
-            .commit_item(&[Claim::valid(copy, proposal)], 0, false)
+            .commit_item(&[Claim::valid(copy, proposal)], 0, false, None)
             .await?
         {
             Disposition::Accepted { work, .. } => Ok(*work),
@@ -156,7 +158,7 @@ impl RecordCustody for PostgresRecordCustody {
     }
 
     async fn settle(&self, packet: &[Claim<'_>], index: usize) -> Result<Disposition, Withheld> {
-        self.commit_item(packet, index, true).await
+        self.commit_item(packet, index, true, None).await
     }
 }
 
@@ -166,6 +168,7 @@ impl PostgresRecordCustody {
         packet: &[Claim<'_>],
         index: usize,
         allow_quarantine: bool,
+        plan: Option<&BenchPlan<'_>>,
     ) -> Result<Disposition, Withheld> {
         let claim = Claim::packet_member(packet, index)?;
         let copy = claim.copy;
@@ -251,6 +254,10 @@ impl PostgresRecordCustody {
             quarantine(&mut tx, claim, period, reason).await?
         } else {
             let work = accept(&mut tx, copy, claim.proposal, period).await?;
+            if let Some(plan) = plan {
+                plan.append(&mut tx, copy, &work.pin, work.work_id, 1)
+                    .await?;
+            }
             Disposition::Accepted {
                 digest: copy.digest(),
                 work: Box::new(work),

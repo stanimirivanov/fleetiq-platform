@@ -118,7 +118,7 @@ private synthetic database. This separate process is off by default. It binds
 one loopback address and speaks plaintext. Anyone with local access can claim
 an identifier. Never forward the port or supply production credentials.
 
-Apply migrations through 0088 separately. Install the matching admission
+Apply migrations through 0089 separately. Install the matching admission
 worker. Use `record_commissioning` to admit the record-v1 release, select it
 for a synthetic communication device and channel, and grant the exact HELLO
 ID for that revision. Configure one registration per process. All competing listeners must share the same database.
@@ -126,7 +126,7 @@ ID for that revision. Configure one registration per process. All competing list
 | Required variable | Value |
 |---|---|
 | `DATABASE_URL` | Private migrated test database |
-| `FLEETIQ_BENCH_PROFILE` | `isolated-test` for controls or `isolated-raw` for controls and TELEMETRY, or `isolated-records` to add EVENT |
+| `FLEETIQ_BENCH_PROFILE` | `isolated-test` for controls or `isolated-raw` for controls and TELEMETRY, `isolated-records` to add EVENT, or `isolated-catalogue` to interpret synthetic CAN |
 | `FLEETIQ_BENCH_BIND` | Explicit loopback socket such as `127.0.0.1:55028` |
 | `FLEETIQ_BENCH_TENANT` | Registered tenant ID |
 | `FLEETIQ_BENCH_DEVICE` | Communication device asset ID |
@@ -140,7 +140,7 @@ A refused WELCOME ends the attempt. After acceptance, PING echoes the four
 token bytes in PONG. Unsupported data, version changes and illegal exchanges
 close the socket. Neither profile runs commands or falls back to Codec 8/8E.
 
-Use either data profile only with verified synthetic history from the original
+Use a data profile only with verified synthetic history from the original
 queue onward. A boot before the first confirmed boundary uses period zero.
 Never use a partial restore. Build the matching worker with
 `cargo build --locked -p fleetiq-protocol-wasm --bin fleetiq-protocol-record`
@@ -152,7 +152,7 @@ slot per process bounds execution. Busy or failed execution withholds new
 receipts. Each item has a 20-second settlement limit. A successful commit
 preserves the original body, including every unknown CAN sample, with the
 route revision and reader execution pin in the required pending interpretation.
-No catalogue is selected and alarm state stays unchanged. Permanent content
+Only `isolated-catalogue` can select an interpretation and update bench alarm state. Permanent content
 errors require a quarantine alert. The receiver rechecks ownership before
 writing each single-item receipt. Disable selection before rollback and keep
 the ledger, pending work, alerts and queue history together.
@@ -169,7 +169,7 @@ Keep capture loss, prequeue loss and allocated drops separate. Retain the
 reported interval, count, source and clock. A zero count means unknown.
 A sparse range does not prove that every position was lost. Do not sum
 overlaps, count deliberate sampling as loss or treat a report as proof of
-custody for a referenced record. The test listener performs no projection.
+custody for a referenced record. Event records do not update the synthetic CAN signal.
 
 The process limits itself to eight concurrent connections,
 two database connections and 1,280 buffered input bytes per session. Assembly
@@ -183,6 +183,41 @@ checks against the [rc.3 vectors](../../contracts/fleetiq-tcp/v2/README.md).
 Stop with SIGINT or SIGTERM before changing grants or rolling back. Shutdown
 drops active sockets. Leave the mode off to disable it. The original
 `ingest-tcp` command and its configuration are independent.
+
+### Synthetic interpretation
+
+Migration 0089 creates empty tables and views with brief foreign key locks.
+Stop older test listeners before applying it. Use a private database with
+complete history. The [fixture assignment](../../crates/server/tests/tcp_owner/assignment.sql)
+shows the tenant, device, channel and route revision needed for the bench.
+Only the latest assignment for that exact route applies. It defines one UTC
+window, inclusive at the start and exclusive at the end. Each new assignment
+replaces that entire window for future evaluations. An absent binding, uptime
+without a UTC mapping or an uncertainty interval crossing a boundary leaves
+the sample unresolved. Never substitute arrival time.
+
+The synthetic property is the level of slot 1 on CAN0. It uses standard
+classical identifier `0x301`, eight data bytes and the first unsigned
+big-endian 16-bit word. Catalogue 1 uses whole units and catalogue 2 uses
+half units. Evidence uses integer half units. A level of 4,000 units or more
+is active. Other frames keep their ordinal, original byte range, clock,
+configuration reference and quality. This fixture has no catalogue importer,
+customer mappings or live delivery.
+
+Read revision one from `ingestion.tcp_decode_revisions` for the first result.
+For an as-of read, restrict by tenant, device and copy, filter recorded time
+through the cutoff and take the highest revision. The latest view
+`ingestion.tcp_latest_decode` selects the current approved revision per copy.
+The alarm view uses the latest decoded capture, with copy ID breaking ties.
+All readers must filter by tenant and device. An empty result never clears
+an alarm. The application stores publication work in the same commit.
+
+An approved fixture correction uses a fresh prepared plan and
+`correct_bench` with the expected predecessor. On stale state, prepare again
+from the original evidence. Never resend a live alarm or a receipt for a
+correction. Replaying a device packet returns the original disposition.
+Disable selection before rollback. Retain the ledger, assignments, revision
+history and unpublished work together.
 
 ### Session ownership and recovery
 

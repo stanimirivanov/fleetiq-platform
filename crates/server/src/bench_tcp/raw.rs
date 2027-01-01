@@ -1,9 +1,10 @@
-//! Isolated fixtures start with known original queue continuity. No catalogue,
-//! alarm mutation or live projection. The original body is the sample ledger.
+//! Isolated fixtures start with known original queue continuity. Only the opt-in fixture
+//! can interpret a signal. The original body is the sample ledger.
 use crate::protocol_process::{Cancellation, supervise};
 use fleetiq_domain::{AssetId, TenantId, UnixTimeMillis};
 use fleetiq_ingestion::{
     ProtocolArtifact,
+    tcp_catalogue::Observations,
     tcp_custody::{Claim, Disposition, Proposal, RecordCopy, RecordCustody, RoutePin},
 };
 use fleetiq_postgres::PostgresTcpOwner;
@@ -16,6 +17,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::sync::{OnceCell, Semaphore, oneshot};
 
 pub(super) struct Raw {
+    pub catalogue: bool,
     pub owner: PostgresTcpOwner,
     pub tenant: TenantId,
     pub device: AssetId,
@@ -131,6 +133,7 @@ impl Batch {
         if items.len() != proposals.len() {
             return None;
         }
+        let mut observations = None;
         let claims = items
             .into_iter()
             .zip(proposals)
@@ -140,7 +143,10 @@ impl Batch {
                 // Siblings supply position claims only. Their own turn determines validity.
                 let valid = i == index
                     && match self.spans.kind {
-                        0x10 => item.decode().is_ok(),
+                        0x10 => {
+                            observations = Observations::decode(item).ok();
+                            observations.is_some()
+                        }
                         0x11 => item.decode_event(proposal.period?).is_ok(),
                         _ => return None,
                     };
@@ -151,6 +157,12 @@ impl Batch {
                 })
             })
             .collect::<Option<Vec<_>>>()?;
-        Some((copy, custody.settle(&claims, index).await.ok()?))
+        let result = if let Some(batch) = observations.filter(|_| raw.catalogue) {
+            let plan = custody.prepare_bench(copy, &raw.pin, batch).await.ok()?;
+            custody.settle_bench(&claims, index, &plan).await
+        } else {
+            custody.settle(&claims, index).await
+        };
+        Some((copy, result.ok()?))
     }
 }

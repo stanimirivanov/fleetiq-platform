@@ -107,16 +107,23 @@ impl PostgresTcpOwner {
         Ok(())
     }
 
+    pub(super) fn matches_scope(
+        &self,
+        copy: fleetiq_ingestion::tcp_custody::RecordCopy<'_>,
+        pin: &RoutePin,
+    ) -> bool {
+        copy.tenant() == &self.tenant && copy.device() == &self.device && pin == &self.pin
+    }
+
     pub(super) async fn fence(
         &self,
         db: &mut PgConnection,
         claims: &[Claim<'_>],
     ) -> Result<(), Withheld> {
-        if claims.iter().any(|c| {
-            c.copy.tenant() != &self.tenant
-                || c.copy.device() != &self.device
-                || c.proposal.pin != self.pin
-        }) {
+        if claims
+            .iter()
+            .any(|c| !self.matches_scope(c.copy, &c.proposal.pin))
+        {
             return Err(Withheld);
         }
         self.registration(db).await?;

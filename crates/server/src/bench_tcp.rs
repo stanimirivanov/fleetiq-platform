@@ -31,6 +31,7 @@ use tokio::{
 
 struct Config {
     profile: Profile,
+    catalogue: bool,
     database: String,
     bind: SocketAddr,
     tenant: TenantId,
@@ -45,9 +46,10 @@ impl Config {
         let bind = required("FLEETIQ_BENCH_BIND")?
             .parse::<SocketAddr>()
             .map_err(|_| invalid)?;
-        let profile = match required("FLEETIQ_BENCH_PROFILE")?.as_str() {
+        let mode = required("FLEETIQ_BENCH_PROFILE")?;
+        let profile = match mode.as_str() {
             "isolated-test" => Profile::Control,
-            "isolated-records" => Profile::Records,
+            "isolated-records" | "isolated-catalogue" => Profile::Records,
             "isolated-raw" => Profile::Telemetry,
             _ => return Err(invalid),
         };
@@ -56,6 +58,7 @@ impl Config {
         }
         Ok(Self {
             profile,
+            catalogue: mode == "isolated-catalogue",
             database: required("DATABASE_URL")?,
             bind,
             tenant: TenantId::new(required("FLEETIQ_BENCH_TENANT")?).map_err(|_| invalid)?,
@@ -111,6 +114,7 @@ pub async fn run_bench_tcp() -> Result<(), &'static str> {
             let raw =
                 matches!(config.profile, Profile::Telemetry | Profile::Records).then(|| Raw {
                     owner: owner.clone(),
+                    catalogue: config.catalogue,
                     tenant: config.tenant.clone(),
                     device: config.route.device.clone(),
                     pin,

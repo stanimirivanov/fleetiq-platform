@@ -2,7 +2,7 @@
 
 mod tcp_custody;
 mod tcp_owner;
-pub use tcp_custody::PostgresRecordCustody;
+pub use tcp_custody::{BenchPlan, PostgresRecordCustody};
 pub use tcp_owner::PostgresTcpOwner;
 mod accepted_message_log;
 mod canrover_application;
