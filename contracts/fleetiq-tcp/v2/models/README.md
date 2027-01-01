@@ -5,7 +5,10 @@
 and [rc.3 §§5.2–5.5](../vendor/FleetIQ-TCP-v2.0.0-rc.3/SPECIFICATION.md).
 The [portable traces](../behavior/README.md) start after packet preflight.
 
-## Run both checks
+See the [command model](commands.md) for the optional, synthetic-only
+activation and readback scenarios checked in the same run.
+
+## Run the checks
 
 Use Node.js 22.12 or later and Java (checked with OpenJDK 25.0.5.1).
 Download the official [TLA+ tools 1.8.0 jar](https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar)
