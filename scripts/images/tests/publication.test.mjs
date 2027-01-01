@@ -88,3 +88,18 @@ test("development CI cannot produce release evidence", () => {
     f.cleanup();
   }
 });
+
+test("publication replays the release decision and requires independent secrets evidence", () => {
+  for (const change of ["primary", "secret", "grype"]) {
+    const f = evidenceFixture();
+    try {
+      if (change === "primary") f.receipt.scan.decision.primary = "grype";
+      if (change === "secret") delete f.receipt.secrets;
+      if (change === "grype") writeFileSync(join(f.reports, "grype.json"), "{}");
+      f.save();
+      assert.throws(() => validateEvidence(f.directory, f.source, f.now, f.directory));
+    } finally {
+      f.cleanup();
+    }
+  }
+});

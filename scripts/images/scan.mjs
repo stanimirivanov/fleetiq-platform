@@ -7,6 +7,7 @@ import {
   existsSync,
 } from "node:fs";
 import { join } from "node:path";
+import { decide } from "./decision.mjs";
 import { assessScan, eligibleFinding, recordVex } from "./vex.mjs";
 import { ImageToolFailure } from "./failure.mjs";
 import { docker, containerUser } from "./process.mjs";
@@ -83,7 +84,7 @@ export async function scanRuntime(
   artifact,
   resources,
   execute = docker,
-  { reviewLocaleFinding = false, observe } = {},
+  { reviewLocaleFinding = false, observe, development } = {},
 ) {
   const view = prepareScanLayout(directory, artifact);
   if (observe) await observe(directory, view, artifact);
@@ -178,8 +179,19 @@ export async function scanRuntime(
   const database = JSON.parse(
     await execute([...base, "version", "--format", "json"]),
   );
+  writeFileSync(join(reports, "scanner.json"), JSON.stringify(database, null, 2) + "\n", { flag: "wx" });
   let vex;
-  if (failure) {
+  let decision;
+  if (typeof development === "boolean") {
+    const { locale, ...receipt } = decide({
+      directory, image: artifact, trivy: scan, database, development, now: Date.now(),
+      grype: readJson(join(reports, "grype.json")), lock: readFileSync("Cargo.lock", "utf8"),
+    });
+    ensure(Boolean(locale) === Boolean(failure), "Scanner exit differs from runtime evidence.");
+    decision = receipt;
+    vex = recordVex(reports, locale);
+    console.log("Primary vulnerability scanner=" + decision.primary);
+  } else if (failure) {
     const bytes = assessScan(directory, artifact, scan, database, Date.now());
     ensure(bytes, "Missing runtime VEX decision.");
     vex = recordVex(reports, bytes);
@@ -187,12 +199,9 @@ export async function scanRuntime(
   } else {
     validateScan(scan, database, Date.now(), artifact.config);
   }
-  writeFileSync(
-    join(reports, "scanner.json"),
-    JSON.stringify(database, null, 2) + "\n",
-  );
   return {
     outcome: "passed",
+    ...(decision && { decision }),
     ...vex,
     digest: "sha256:" + hash(readFileSync(join(reports, "scan.json"))),
     tool: tools.scanner,

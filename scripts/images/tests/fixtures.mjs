@@ -1,6 +1,7 @@
 import { mkdtempSync, readFileSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
+import { scanner } from "../grype.mjs";
 import { inspectLayout } from "../oci.mjs";
 import { hash, CHECKS } from "../policy.mjs";
 export function layoutFixture(overrides = {}) {
@@ -146,7 +147,10 @@ export function evidenceFixture() {
     fingerprint: "sha256:" + "f".repeat(64),
   };
   const now = Date.parse("2026-10-18T12:00:00Z");
+  writeFileSync(join(fixture.directory, "Cargo.lock"), "");
   const values = {
+    grype: { status: "unavailable", stage: "database", scanner,
+      manifest: artifact.manifest, config: artifact.config },
     migrations: {
       format: "fleetiq-migrations.v1",
       checksum_algorithm: "sha384",
@@ -189,7 +193,9 @@ export function evidenceFixture() {
       manifest: artifact.manifest,
     },
     checks: CHECKS,
-    scan: { outcome: "passed", digest: digest("scan") },
+    secrets: { outcome: "passed", tool: "fixture", manifest: artifact.manifest, config: artifact.config },
+    scan: { outcome: "passed", tool: "fixture", digest: digest("scan"),
+      decision: { primary: "trivy", grypeDigest: "sha256:" + hash(JSON.stringify(values.grype) + "\n") } },
     inventory: { count: 1, digest: digest("migrations") },
     sbom: { digest: digest("sbom") },
     provenance: { digest: digest("provenance") },

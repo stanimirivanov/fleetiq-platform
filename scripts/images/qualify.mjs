@@ -159,6 +159,7 @@ export async function qualify({ development = false } = {}) {
     try {
       record.scan = await scanRuntime(directory, tools, artifact, resources, docker, {
         reviewLocaleFinding: true,
+        development,
         observe: async (dir, view, image) => {
           record.secrets = await scanSecrets(dir, view, image, tools);
           await advisory(dir, view, image);
@@ -168,6 +169,9 @@ export async function qualify({ development = false } = {}) {
       recordComparison(reports, artifact);
       recordApplicability(directory, artifact);
     }
+    if (record.scan.decision.grypeVex)
+      ensure("sha256:" + hash(readFileSync(join(reports, "grype-vex.json"))) === record.scan.decision.grypeVex,
+        "Grype VEX evidence differs.");
     stage = "runtime-export";
     loaded = await loadRuntime(
       tools,

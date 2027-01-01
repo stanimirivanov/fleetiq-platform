@@ -175,6 +175,10 @@ export function validateRuntime(config, revision) {
   );
 }
 export function validateScan(scan, database, now = Date.now(), expectedConfig) {
+  validateFindings(scan, expectedConfig);
+  validateDatabase(database, now);
+}
+export function validateFindings(scan, expectedConfig) {
   if (expectedConfig)
     ensure(
       scan.Metadata?.ImageID === expectedConfig,
@@ -200,22 +204,22 @@ export function validateScan(scan, database, now = Date.now(), expectedConfig) {
       "High/critical runtime vulnerability.",
     );
   }
-  validateDatabase(database, now);
 }
 export function validateDatabase(database, now) {
+  ensure(databaseFresh(database, now), "Vulnerability database is stale or unavailable.");
+}
+export function databaseFresh(database, now) {
   ensure(
     database.Version === "0.76.0" && database.VulnerabilityDB?.Version === 2,
     "Unexpected vulnerability scanner/database.",
   );
   const updated = Date.parse(database.VulnerabilityDB.UpdatedAt);
   const next = Date.parse(database.VulnerabilityDB.NextUpdate);
-  ensure(
-    Number.isFinite(updated) &&
-      now >= updated &&
-      now - updated <= 86_400_000 &&
-      next > now,
-    "Vulnerability database is stale or unavailable.",
-  );
+  const utc = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
+  ensure(utc.test(database.VulnerabilityDB.UpdatedAt) && utc.test(database.VulnerabilityDB.NextUpdate) &&
+    Number.isFinite(now) && updated <= now && next > updated,
+    "Vulnerability database is stale or unavailable.");
+  return now - updated <= 86_400_000 && next > now;
 }
 export function validateQualification(record, revision) {
   ensure(
