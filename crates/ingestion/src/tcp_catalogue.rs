@@ -102,3 +102,35 @@ impl std::fmt::Debug for Observations<'_> {
             .finish_non_exhaustive()
     }
 }
+
+/// Clock pair tied to an original, validated event.
+#[derive(Debug)]
+pub struct BenchAnchor<'a> {
+    item: Item<'a>,
+    utc: u64,
+    uptime: u64,
+}
+
+impl<'a> BenchAnchor<'a> {
+    /// Validate one event and retain the pair only for CLOCK_ANCHOR.
+    /// # Errors
+    /// Malformed events follow the normal quarantine path.
+    pub fn decode(item: Item<'a>, period: u32) -> Result<Option<Self>, RecordError> {
+        use fleetiq_protocol_host::record::telemetry::event::Kind;
+        let event = item.decode_event(period)?;
+        Ok(match event.kind {
+            Kind::Anchor(uptime) => Some(Self {
+                item,
+                utc: event.base_ms,
+                uptime,
+            }),
+            _ => None,
+        })
+    }
+
+    /// Return UTC and uptime milliseconds only for the identical body.
+    #[must_use]
+    pub fn pair(&self, body: &[u8]) -> Option<(u64, u64)> {
+        (self.item.body() == body).then_some((self.utc, self.uptime))
+    }
+}

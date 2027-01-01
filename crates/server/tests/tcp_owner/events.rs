@@ -129,3 +129,42 @@ async fn loss_while_reporting_preserves_independent_evidence(pool: PgPool) {
     .await
     .unwrap();
 }
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn delayed_anchor_keeps_empty_fd_projection_and_original(pool: PgPool) {
+    provision(&pool).await;
+    timeout(Duration::from_secs(60), async {
+        let (child, mut peer) = start_profile(&pool, "isolated-catalogue").await;
+        assert!(exchange(&mut peer, "hello", "welcome").await);
+        let fd = vector("full_fd");
+        peer.write_all(&fd).await.unwrap();
+        let body = &fd[14..fd.len() - 5];
+        receipt(&mut peer, body, 0).await;
+        let worker = fleetiq_postgres::PostgresRecordCustody::new(pool.clone());
+        assert!(worker.publish_bench_once().await.unwrap());
+        let anchor = &suite!("event.json")["cases"][0];
+        exchange_bytes(
+            &mut peer,
+            &hex(&anchor["packet_hex"]),
+            &hex(&anchor["receipt_hex"]),
+        )
+        .await;
+        assert!(!worker.publish_bench_once().await.unwrap());
+        assert!(exchange(&mut peer, "ping", "pong").await);
+        stop(child).await;
+        counts(&pool, (2, 2, 0)).await;
+        let rows: Vec<(i32, i64, Vec<u8>, i64)> = sqlx::query_as(include_str!("anchored.sql"))
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            rows,
+            [
+                (0, 1_699_999_986_000, body.to_vec(), 0),
+                (1, 1_700_000_056_000, body.to_vec(), 0)
+            ]
+        );
+    })
+    .await
+    .unwrap();
+}

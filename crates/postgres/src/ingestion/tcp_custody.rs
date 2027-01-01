@@ -4,6 +4,7 @@ pub use catalogue::BenchPlan;
 use fleetiq_domain::UnixTimeMillis;
 use fleetiq_ingestion::{
     ProtocolChannelId,
+    tcp_catalogue::BenchAnchor,
     tcp_custody::{
         Acceptance, Claim, Disposition, Proposal, Reason, RecordCopy, RecordCustody, RoutePin,
         Withheld,
@@ -162,13 +163,33 @@ impl RecordCustody for PostgresRecordCustody {
     }
 }
 
+enum BenchEvidence<'a> {
+    Samples(&'a BenchPlan<'a>),
+    Anchor(&'a BenchAnchor<'a>),
+}
+
+impl PostgresRecordCustody {
+    /// Record the verified clock pair only with its accepted bench event.
+    /// # Errors
+    /// Withhold on mismatched evidence or failed custody.
+    pub async fn settle_anchor(
+        &self,
+        packet: &[Claim<'_>],
+        index: usize,
+        anchor: &BenchAnchor<'_>,
+    ) -> Result<Disposition, Withheld> {
+        self.commit_item(packet, index, true, Some(BenchEvidence::Anchor(anchor)))
+            .await
+    }
+}
+
 impl PostgresRecordCustody {
     async fn commit_item(
         &self,
         packet: &[Claim<'_>],
         index: usize,
         allow_quarantine: bool,
-        plan: Option<&BenchPlan<'_>>,
+        plan: Option<BenchEvidence<'_>>,
     ) -> Result<Disposition, Withheld> {
         let claim = Claim::packet_member(packet, index)?;
         let copy = claim.copy;
@@ -254,9 +275,26 @@ impl PostgresRecordCustody {
             quarantine(&mut tx, claim, period, reason).await?
         } else {
             let work = accept(&mut tx, copy, claim.proposal, period).await?;
-            if let Some(plan) = plan {
-                plan.append(&mut tx, copy, &work.pin, work.work_id, 1)
-                    .await?;
+            match plan {
+                None => {}
+                Some(BenchEvidence::Samples(plan)) => {
+                    plan.append(&mut tx, copy, &work.pin, work.work_id, 1)
+                        .await?;
+                }
+                Some(BenchEvidence::Anchor(anchor)) => {
+                    let (utc, uptime) = anchor.pair(copy.body()).ok_or(Withheld)?;
+                    sqlx::query_file!(
+                        "src/ingestion/tcp_custody/anchor.sql",
+                        tenant,
+                        device,
+                        work.work_id,
+                        bigdecimal::BigDecimal::from(utc),
+                        bigdecimal::BigDecimal::from(uptime)
+                    )
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(|_| Withheld)?;
+                }
             }
             Disposition::Accepted {
                 digest: copy.digest(),

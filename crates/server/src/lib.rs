@@ -408,3 +408,7 @@ mod export_routes;
 
 #[cfg(test)]
 mod dashboard_tests;
+
+#[cfg(test)]
+#[path = "../tests/tcp_owner/fixture.rs"]
+mod tcp_fixture;

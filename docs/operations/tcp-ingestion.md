@@ -219,6 +219,49 @@ correction. Replaying a device packet returns the original disposition.
 Disable selection before rollback. Retain the ledger, assignments, revision
 history and unpublished work together.
 
+### Publishing bench observations
+
+Stop older bench processes before applying migrations 0090 and 0091. They
+take brief foreign key locks and add empty ledgers without rewriting data.
+Keep this profile on a private fixture database. Configure the listener and
+[semantic worker](semantic-worker.md) with
+`FLEETIQ_BENCH_PROFILE=isolated-catalogue`. Run the usual
+[current state worker](current-property-state.md) for latest values.
+Other profiles do not start TCP publication.
+
+Commission the `can0` endpoint and bind `bench.level` to a unitless decimal
+property before enabling publication. The [HTTP test fixture](../../crates/server/src/property_history/tests/tcp.sql)
+shows one binding. The worker uses one locked revision per turn, including
+existing revisions and terminal empty results. The immutable revision owns
+the signal values. A later assignment cannot change them. The original
+reader and receipt timestamp come from the pending interpretation. The
+message key `tcp-bench-<copy>-<revision>` identifies the retained body and
+approved decode. Reserve that prefix for this fixture. A key collision
+aborts publication. Investigate the existing evidence before restarting.
+
+The accepted-message mirror, result, decoded outputs, semantic work and
+progress commit together. The publisher has no reply channel. Retry after
+an interruption. A completed revision cannot publish again. For each
+authorized history source, look up its tenant and message in
+`ingestion.tcp_signal_projections`. The array at `output_index + 1` gives
+the original zero-based frame ordinal, even when unknown frames precede
+the signal. Restrict all evidence reads by tenant and device. An empty
+array is terminal for that revision. Only a separate approved correction
+can add another result. History retains prior interpretations.
+
+A delayed CLOCK_ANCHOR gives one derived time per matching device, tenant,
+boot, uptime sample and anchor in `ingestion.tcp_bench_anchored_samples`.
+Keep competing anchors distinct. Derived times do not revise custody or
+automatically promote uncertain samples to properties. Earlier event bodies
+remain available without an anchor backfill.
+
+In addition to existing worker privileges, allow reading the TCP evidence,
+row locking on decode revisions, and inserting the mirror, decoded results,
+observations and progress. Allow the listener to insert anchors. The
+semantic enqueue trigger requires its usual grants. Stop both processes and
+disable the profile before rollback. Preserve original bytes, progress,
+anchor pairs, semantic work and history together.
+
 ### Session ownership and recovery
 
 Stop all older bench processes before applying 0087. The migration adds

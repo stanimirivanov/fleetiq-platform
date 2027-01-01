@@ -4,7 +4,7 @@ use crate::protocol_process::{Cancellation, supervise};
 use fleetiq_domain::{AssetId, TenantId, UnixTimeMillis};
 use fleetiq_ingestion::{
     ProtocolArtifact,
-    tcp_catalogue::Observations,
+    tcp_catalogue::{BenchAnchor, Observations},
     tcp_custody::{Claim, Disposition, Proposal, RecordCopy, RecordCustody, RoutePin},
 };
 use fleetiq_postgres::PostgresTcpOwner;
@@ -134,6 +134,7 @@ impl Batch {
             return None;
         }
         let mut observations = None;
+        let mut anchor = None;
         let claims = items
             .into_iter()
             .zip(proposals)
@@ -147,7 +148,13 @@ impl Batch {
                             observations = Observations::decode(item).ok();
                             observations.is_some()
                         }
-                        0x11 => item.decode_event(proposal.period?).is_ok(),
+                        0x11 => match BenchAnchor::decode(item, proposal.period?) {
+                            Ok(pair) => {
+                                anchor = pair;
+                                true
+                            }
+                            Err(_) => false,
+                        },
                         _ => return None,
                     };
                 Some(if valid {
@@ -160,6 +167,8 @@ impl Batch {
         let result = if let Some(batch) = observations.filter(|_| raw.catalogue) {
             let plan = custody.prepare_bench(copy, &raw.pin, batch).await.ok()?;
             custody.settle_bench(&claims, index, &plan).await
+        } else if let Some(pair) = anchor.filter(|_| raw.catalogue) {
+            custody.settle_anchor(&claims, index, &pair).await
         } else {
             custody.settle(&claims, index).await
         };

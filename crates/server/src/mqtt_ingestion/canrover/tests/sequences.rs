@@ -908,8 +908,7 @@ async fn canrover_diagnostics_distinguish_open_and_confirmed_drops_from_loss(poo
     assert_eq!(limited["outbox_head"]["loss_ring"], "t");
 }
 
-#[path = "../../../../tests/tcp_owner/fixture.rs"]
-mod tcp;
+use crate::tcp_fixture as tcp;
 
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
 async fn mqtt_first_binds_original_boundary_on_tcp_upgrade(pool: PgPool) {

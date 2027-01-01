@@ -126,7 +126,13 @@ impl PostgresRecordCustody {
         index: usize,
         plan: &BenchPlan<'_>,
     ) -> Result<Disposition, Withheld> {
-        self.commit_item(packet, index, true, Some(plan)).await
+        self.commit_item(
+            packet,
+            index,
+            true,
+            Some(super::BenchEvidence::Samples(plan)),
+        )
+        .await
     }
 
     /// Append an explicitly approved synthetic correction. Never issue a receipt.
@@ -221,5 +227,20 @@ impl BenchPlan<'_> {
 impl std::fmt::Debug for BenchPlan<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("BenchPlan").finish_non_exhaustive()
+    }
+}
+
+impl PostgresRecordCustody {
+    /// Project one committed bench revision into the reply-free semantic queue.
+    /// Returns false when no active, unlocked work is visible.
+    ///
+    /// # Errors
+    /// Database failure rolls back the complete statement, including progress.
+    pub async fn publish_bench_once(&self) -> Result<bool, Withheld> {
+        sqlx::query_file!("src/ingestion/tcp_custody/project.sql")
+            .execute(&self.pool)
+            .await
+            .map(|result| result.rows_affected() == 1)
+            .map_err(|_| Withheld)
     }
 }
