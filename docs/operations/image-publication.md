@@ -340,6 +340,28 @@ The upstream Trivy supply-chain incident is a reason to retain reviewed image
 digests and avoid mutable Trivy action tags, not to disable scanning; see the
 [upstream advisory](https://github.com/aquasecurity/trivy/security/advisories/GHSA-69fq-xp46-6x23).
 
+## Advisory Grype scan
+
+The Linux amd64 image qualification path runs
+[Grype 0.124.0](https://github.com/anchore/grype/releases/tag/v0.124.0)
+before Trivy. The Docker Hub digest in
+[grype.mjs](../../scripts/images/grype.mjs) pins the reviewed release.
+The isolated updater downloads the independent Anchore database. Allow
+roughly 5 GiB additional scratch space for the update. Only the offline
+scanner sees the selected read-only OCI view and it receives no registry
+credentials. The updater has a six-minute budget and scanning has five.
+
+Inspect `reports/grype.json` for the two runtime digests, database build
+time and schema, Debian inventory and findings. An unavailable observation
+names the failing stage. Treat it as missing evidence, never as zero findings.
+Invalid or future metadata, a database older than 24 hours, a mismatched
+image or a suppressed result prevent a usable observation. Private scanner
+output is discarded. Investigate HIGH and CRITICAL counts independently
+without importing Trivy exceptions. The advisory report cannot satisfy
+or override qualification. Existing evidence and cleanup failures remain
+fatal. Disable the advisory invocation by reverting its integration and
+retain mandatory Trivy scanning.
+
 ## Database readiness
 
 The hourly Trivy database health workflow runs on main with read-only

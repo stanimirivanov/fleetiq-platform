@@ -1,0 +1,93 @@
+/** Independent observations only. Never return a qualification decision. */
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { DIGEST, ensure, readJson } from "./policy.mjs";
+import { containerUser, docker } from "./process.mjs";
+
+const scanner = "anchore/grype:v0.124.0@sha256:4a04a5aa499cf7b31034a7a64adc098d642ab35b76535db878503dfacf8e9a77";
+const invalid = "Incomplete Grype evidence.";
+
+function field(value) {
+  ensure(typeof value === "string" && /^[a-z0-9][a-z0-9.+~_:@-]{0,191}$/i.test(value), invalid);
+  return value;
+}
+
+function identity({ name, version, type, architecture }) {
+  return { name: field(name), version: field(version), type: field(type),
+    architecture: field(architecture || "unknown") };
+}
+
+export function summarize(report, catalog, artifact, now = Date.now()) {
+  const { descriptor, source, matches } = report;
+  const status = descriptor?.db?.status;
+  ensure(descriptor?.name === "grype" && descriptor.version === "0.124.0" &&
+    status?.valid === true && /^v6\.\d+\.\d+$/.test(status.schemaVersion), invalid);
+  const age = now - Date.parse(status.built);
+  ensure(age >= 0 && age <= 86400000, invalid);
+  ensure(DIGEST.test(artifact.manifest) && DIGEST.test(artifact.config) &&
+    source?.type === "image" && source.target?.manifestDigest === artifact.manifest &&
+    source.target.imageID === artifact.config && source.target.architecture === "amd64" &&
+    report.distro?.name === "debian" && Array.isArray(matches) &&
+    !report.ignoredMatches?.length && catalog.bomFormat === "CycloneDX", invalid);
+  // Matches alone omit packages with no known vulnerabilities.
+  const packages = catalog.components.filter(c => c.purl?.startsWith("pkg:deb/debian/"))
+    .map(c => {
+      const arch = new URL(c.purl).searchParams.get("arch");
+      ensure(arch, invalid);
+      return identity({ ...c, type: "deb", architecture: arch });
+    });
+  ensure(packages.length > 0, invalid);
+  const findings = matches.map(({ artifact: pkg, vulnerability: v }) => ({
+    ...identity(pkg), id: field(v.id), severity: field(v.severity).toUpperCase(),
+    fix: field(v.fix?.state ?? "unknown"),
+  }));
+  return {
+    status: "observed", scanner, manifest: artifact.manifest, config: artifact.config,
+    built: new Date(status.built).toISOString(), schema: status.schemaVersion,
+    packages, findings,
+    blocking: findings.filter(f => ["HIGH", "CRITICAL"].includes(f.severity)).length,
+  };
+}
+
+export async function advisory(directory, view, artifact, execute = docker) {
+  const options = [
+    "run", "--rm", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges",
+    "--user", containerUser(), "--tmpfs", "/tmp:rw,noexec,nosuid,size=1g,mode=1777",
+    "-e", "GRYPE_CHECK_FOR_APP_UPDATE=false", "-e", "GRYPE_DB_CACHE_DIR=/db",
+    "-e", "GRYPE_DB_MAX_ALLOWED_BUILT_AGE=24h",
+  ];
+  let scratch;
+  let stage = "setup";
+  let result;
+  try {
+    scratch = mkdtempSync(join(directory, "grype-"));
+    const db = join(scratch, "db");
+    const out = join(scratch, "out");
+    mkdirSync(db);
+    mkdirSync(out);
+    stage = "database";
+    // Only the updater gets network access. It cannot see the runtime or reports.
+    await execute([...options, "--pull=always", "-v", db + ":/db", scanner, "db", "update"],
+      { timeout: 360000 });
+    stage = "scan";
+    const raw = await execute([
+      ...options, "--pull=never", "--network", "none", "-e", "GRYPE_DB_AUTO_UPDATE=false",
+      "-v", db + ":/db:ro", "-v", view + ":/scan:ro",
+      "-v", join(directory, "layout", "blobs") + ":/scan/blobs:ro",
+      "-v", out + ":/out", scanner, "oci-dir:/scan",
+      "-o", "json", "-o", "cyclonedx-json=/out/catalog.json",
+    ], { timeout: 300000 });
+    stage = "evidence";
+    result = summarize(JSON.parse(raw), readJson(join(out, "catalog.json")), artifact);
+  } catch {
+    result = { status: "unavailable", stage, scanner,
+      manifest: artifact.manifest, config: artifact.config };
+  } finally {
+    if (scratch) rmSync(scratch, { recursive: true });
+  }
+  writeFileSync(join(directory, "reports", "grype.json"),
+    JSON.stringify(result) + "\n", { flag: "wx" });
+  console.log(result.status === "observed"
+    ? "Advisory Grype HIGH/CRITICAL matches=" + result.blocking
+    : "Advisory Grype unavailable at " + result.stage);
+}

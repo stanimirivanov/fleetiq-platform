@@ -83,9 +83,10 @@ export async function scanRuntime(
   artifact,
   resources,
   execute = docker,
-  { reviewLocaleFinding = false } = {},
+  { reviewLocaleFinding = false, observe } = {},
 ) {
   const view = prepareScanLayout(directory, artifact);
+  if (observe) await observe(directory, view, artifact);
   const reports = join(directory, "reports");
   const privateOutput = join(directory, "private-scan");
   mkdirSync(privateOutput, { recursive: true, mode: 0o700 });
