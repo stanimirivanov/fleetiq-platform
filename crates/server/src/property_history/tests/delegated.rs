@@ -171,7 +171,19 @@ async fn continuation_checks_scope_limits_enrollment_and_grant(pool: PgPool) {
     let mut other = next.clone();
     other["tenant_id"] = json!("tenant-b");
     assert_eq!(read(&app, other.clone()).await.0, StatusCode::FORBIDDEN);
-    sqlx::raw_sql("INSERT INTO identity.tenant_action_grants (tenant_id,actor_id,action) VALUES ('tenant-b','operator-a','telemetry.read')").execute(&pool).await.unwrap();
+    sqlx::raw_sql(indoc::indoc! { r"
+        INSERT INTO identity.tenant_action_grants (
+            tenant_id,
+            actor_id,
+            action)
+        VALUES (
+            'tenant-b',
+            'operator-a',
+            'telemetry.read')
+    " })
+    .execute(&pool)
+    .await
+    .unwrap();
     assert_eq!(read(&app, other).await.0, StatusCode::BAD_REQUEST);
     for (field, v) in [
         ("limit", json!(101)),
@@ -236,10 +248,13 @@ async fn paused(
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
 async fn losing_grant_before_release_withholds_entire_page(pool: PgPool) {
     let (task, resume) = paused(&pool).await;
-    sqlx::raw_sql("DELETE FROM identity.tenant_action_grants WHERE action='telemetry.read'")
-        .execute(&pool)
-        .await
-        .unwrap();
+    sqlx::raw_sql(indoc::indoc! { r"
+        DELETE FROM identity.tenant_action_grants
+        WHERE action = 'telemetry.read'
+    " })
+    .execute(&pool)
+    .await
+    .unwrap();
     resume.notify_one();
     let (status, problem) = task.await.unwrap();
     assert_eq!(status, StatusCode::FORBIDDEN);
