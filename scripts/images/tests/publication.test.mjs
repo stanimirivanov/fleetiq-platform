@@ -67,3 +67,24 @@ test("cross-artifact, tampered evidence, incomplete cleanup and wrong scan ident
     }
   }
 });
+
+test("development CI cannot produce release evidence", () => {
+  for (const path of [".github/workflows/ci.yml", ".github/ci.yml.template"]) {
+    const ci = readFileSync(path, "utf8");
+    assert.match(ci, /run: node scripts\/images\/qualify\.mjs --development\r?$/m);
+  }
+  const release = readFileSync(".github/workflows/publish-image.yml", "utf8");
+  assert.match(release, /run: node scripts\/images\/qualify\.mjs\r?$/m);
+  const f = evidenceFixture();
+  try {
+    f.receipt.format = "fleetiq-image-development.v1";
+    f.save();
+    assert.throws(() => validateEvidence(f.directory, f.source, f.now, f.directory), /incomplete/);
+    f.receipt.format = "fleetiq-image-qualification.v1";
+    f.receipt.checks = CHECKS.filter(c => c !== "registry-roundtrip");
+    f.save();
+    assert.throws(() => validateEvidence(f.directory, f.source, f.now, f.directory), /checks/);
+  } finally {
+    f.cleanup();
+  }
+});

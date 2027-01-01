@@ -35,7 +35,10 @@ import { recordComparison } from "./comparison.mjs";
 import { recordApplicability } from "./applicability.mjs";
 import { advisory } from "./grype.mjs";
 import { failureDetails } from "./failure.mjs";
-export async function qualify() {
+import { scanSecrets } from "./coverage.mjs";
+
+export async function qualify({ development = false } = {}) {
+  const required = development ? CHECKS.filter(c => c !== "registry-roundtrip") : CHECKS;
   ensure(
     process.versions.node.split(".")[0] === "24",
     "Image tooling requires reviewed Node.js 24.",
@@ -54,7 +57,7 @@ export async function qualify() {
   const reports = join(directory, "reports");
   mkdirSync(reports, { recursive: true });
   const record = {
-    format: "fleetiq-image-qualification.v1",
+    format: development ? "fleetiq-image-development.v1" : "fleetiq-image-qualification.v1",
     outcome: "incomplete",
     source,
     platform: tools.platform,
@@ -156,7 +159,10 @@ export async function qualify() {
     try {
       record.scan = await scanRuntime(directory, tools, artifact, resources, docker, {
         reviewLocaleFinding: true,
-        observe: advisory,
+        observe: async (dir, view, image) => {
+          record.secrets = await scanSecrets(dir, view, image, tools);
+          await advisory(dir, view, image);
+        },
       });
     } finally {
       recordComparison(reports, artifact);
@@ -189,14 +195,16 @@ export async function qualify() {
     stage = "development-compose";
     await qualifyCompose(tag, directory, resources, tools);
     record.checks.push("development-compose");
-    stage = "registry-roundtrip";
-    await roundtrip(tools, directory, artifact, resources);
-    ensure(
-      inspectLayout(join(directory, "roundtrip"), source.revision).digest ===
-        artifact.digest,
-      "Roundtrip did not preserve the complete OCI artifact.",
-    );
-    record.checks.push("registry-roundtrip");
+    if (!development) {
+      stage = "registry-roundtrip";
+      await roundtrip(tools, directory, artifact, resources);
+      ensure(
+        inspectLayout(join(directory, "roundtrip"), source.revision).digest ===
+          artifact.digest,
+        "Roundtrip did not preserve the complete OCI artifact.",
+      );
+      record.checks.push("registry-roundtrip");
+    }
     stage = "source-integrity";
     ensure(
       JSON.stringify(await sourceIdentity(root)) === JSON.stringify(source),
@@ -230,7 +238,7 @@ export async function qualify() {
       if (successful) {
         record.checks.push("cleanup");
         ensure(
-          JSON.stringify(record.checks) === JSON.stringify(CHECKS),
+          JSON.stringify(record.checks) === JSON.stringify(required),
           "Qualification checks differ.",
         );
         record.outcome = "passed";
@@ -251,7 +259,7 @@ export async function qualify() {
     }
   }
   rmSync(join(directory, "runtime.tar"));
-  if (process.env.GITHUB_OUTPUT)
+  if (!development && process.env.GITHUB_OUTPUT)
     appendFileSync(
       process.env.GITHUB_OUTPUT,
       "directory=" + directory.replaceAll("\\", "/") + "\n",
@@ -269,7 +277,9 @@ if (
   import.meta.url === pathToFileURL(resolve(process.argv[1])).href
 ) {
   try {
-    await qualify();
+    const args = process.argv.slice(2);
+    ensure(!args.length || (args.length === 1 && args[0] === "--development"), "Unknown qualification mode.");
+    await qualify({ development: args.length === 1 });
   } catch (error) {
     console.error(error.message);
     process.exitCode = 1;
