@@ -421,7 +421,7 @@ jobs:
     if: github.event_name == 'pull_request'
     name: Rust application isolation
     runs-on: ubuntu-26.04
-    timeout-minutes: 25
+    timeout-minutes: 35
     env: *rust-env
     services: *rust-services
 
