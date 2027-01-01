@@ -1,10 +1,12 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { applicability, reviewedFindings } from "./applicability.mjs";
 import { compare } from "./comparison.mjs";
 import { assertCoverage } from "./coverage.mjs";
 import { scanner } from "./grype.mjs";
 import { verifyLocaleAbsence } from "./locale-proof.mjs";
-import { databaseFresh, ensure, hash } from "./policy.mjs";
-import { assessFindings } from "./vex.mjs";
+import { databaseFresh, ensure, hash, readJson } from "./policy.mjs";
+import { assessFindings, verifyVex } from "./vex.mjs";
 
 const invalid = "Incomplete or blocking Grype evidence.";
 
@@ -41,6 +43,7 @@ export function decide({ directory, image, trivy, database, grype, lock, develop
   ensure(grype.scanner === scanner && grype.config === image.config &&
     grype.manifest === image.manifest, invalid);
   const evidence = { primary: fresh ? "trivy" : "grype", locale,
+    trivyDatabaseDigest: "sha256:" + hash(JSON.stringify(database)),
     grypeDigest: "sha256:" + hash(JSON.stringify(grype) + "\n") };
   if (grype.status === "unavailable") {
     ensure(fresh && grype.stage === "database" && !grype.findings && !grype.packages, invalid);
@@ -53,4 +56,23 @@ export function decide({ directory, image, trivy, database, grype, lock, develop
     !comparison.differences.some(d => d.trivyOnlyPackage || d.grypeOnlyPackage), invalid);
   const grypeVex = enforceMatches(directory, image, grype, locale, now);
   return { ...evidence, grypeVex, grypeBuilt: grype.built };
+}
+
+export function replaySecurity(directory, sourceRoot, artifact, record, development, now) {
+  const reports = join(directory, "reports");
+  const { locale, ...decision } = decide({
+    directory, image: artifact, trivy: readJson(join(reports, "scan.json")),
+    database: readJson(join(reports, "scanner.json")), development, now,
+    grype: readJson(join(reports, "grype.json")), lock: readFileSync(join(sourceRoot, "Cargo.lock"), "utf8"),
+  });
+  verifyVex(reports, locale, record.scan.vex);
+  ensure(record.secrets?.outcome === "passed" && record.secrets.config === artifact.config &&
+    record.secrets.manifest === artifact.manifest && record.secrets.tool === record.scan.tool &&
+    record.scan.tool === readJson(new URL("./tools.json", import.meta.url)).scanner &&
+    record.scan.digest === "sha256:" + hash(readFileSync(join(reports, "scan.json"))) &&
+    JSON.stringify(record.scan.decision) === JSON.stringify(decision),
+    "Security decision differs from the recorded evidence.");
+  if (decision.grypeVex)
+    ensure("sha256:" + hash(readFileSync(join(reports, "grype-vex.json"))) === decision.grypeVex,
+      "Grype VEX evidence differs.");
 }

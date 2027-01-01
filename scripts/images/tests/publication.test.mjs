@@ -103,3 +103,19 @@ test("publication replays the release decision and requires independent secrets 
     }
   }
 });
+
+test("replay rejects changed database metadata and substituted secret scanner identity", () => {
+  for (const change of ["database", "tool"]) {
+    const f = evidenceFixture();
+    try {
+      if (change === "database") {
+        f.values.scanner.VulnerabilityDB.UpdatedAt = "2026-10-18T11:00:00Z";
+        writeFileSync(join(f.reports, "scanner.json"), JSON.stringify(f.values.scanner));
+      } else f.receipt.secrets.tool = f.receipt.scan.tool = "replacement";
+      f.save();
+      assert.throws(() => validateEvidence(f.directory, f.source, f.now, f.directory));
+    } finally {
+      f.cleanup();
+    }
+  }
+});

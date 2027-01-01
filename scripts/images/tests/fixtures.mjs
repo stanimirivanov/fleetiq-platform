@@ -182,6 +182,7 @@ export function evidenceFixture() {
     writeFileSync(join(reports, name + ".json"), artifact[name].bytes);
   const digest = (name) =>
     "sha256:" + hash(readFileSync(join(reports, name + ".json")));
+  const tool = JSON.parse(readFileSync("scripts/images/tools.json")).scanner;
   const receipt = {
     format: "fleetiq-image-qualification.v1",
     outcome: "passed",
@@ -193,9 +194,10 @@ export function evidenceFixture() {
       manifest: artifact.manifest,
     },
     checks: CHECKS,
-    secrets: { outcome: "passed", tool: "fixture", manifest: artifact.manifest, config: artifact.config },
-    scan: { outcome: "passed", tool: "fixture", digest: digest("scan"),
-      decision: { primary: "trivy", grypeDigest: "sha256:" + hash(JSON.stringify(values.grype) + "\n") } },
+    secrets: { outcome: "passed", tool, manifest: artifact.manifest, config: artifact.config },
+    scan: { outcome: "passed", tool, digest: digest("scan"),
+      decision: { primary: "trivy", trivyDatabaseDigest: "sha256:" + hash(JSON.stringify(values.scanner)),
+        grypeDigest: "sha256:" + hash(JSON.stringify(values.grype) + "\n") } },
     inventory: { count: 1, digest: digest("migrations") },
     sbom: { digest: digest("sbom") },
     provenance: { digest: digest("provenance") },

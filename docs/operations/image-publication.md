@@ -36,12 +36,14 @@ start private by default; confirm visibility and source-repository access before
 consumption. Publication uses the job-scoped GITHUB_TOKEN, not the deployment
 source-read PAT. Never paste credentials into commands, build arguments or issues.
 
-## Qualify locally or in PR CI
+## Verify development or qualify a release
 
 From a clean reviewed checkout, or a dirty candidate explicitly labelled as such:
 
 ```bash
 node --test scripts/images/tests/*.test.mjs
+node scripts/images/qualify.mjs --development
+# Full release checks, without publishing
 node scripts/images/qualify.mjs
 ```
 
@@ -88,9 +90,9 @@ exported. Cache hits never replace metadata, scan or runtime checks.
 Qualification assigns a unique local-only image reference so BuildKit populates
 statement subjects; this does not push a tag. It builds once, exports OCI
 metadata/SBOM/provenance, verifies the
-actual image, scans its runtime archive, then tests empty/stale-schema refusal,
+actual image, scans its OCI runtime, then tests empty/stale-schema refusal,
 explicit migration, a no-DDL runtime credential, health/discovery, nonroot/read-only
-execution, SIGTERM, exact inventory and real development Compose. It roundtrips
+execution, SIGTERM, exact inventory and real development Compose. Full release qualification also roundtrips
 the complete index through an isolated registry without a second build.
 
 Ignored `target/images/run-<uuid>/reports/qualification.json` remains incomplete
@@ -110,7 +112,7 @@ The digest-pinned Distroless base-nossl-debian13 runtime supplies glibc and
 certificate data. A separately pinned cc-debian13 donor supplies only libgcc and
 its complete package records, checksums and license/docs. The closed COPY list
 keeps unused OpenSSL, zlib, zstd, C++ and OpenMP runtime libraries out of the final
-image. The Rust server and all three executors use glibc/libgcc and rustls TLS.
+image. The Rust server and all four executors use glibc/libgcc and rustls TLS.
 See [ADR 0138](../adr/0138-minimize-native-runtime-libraries.md).
 
 The runtime temporarily overlays Debian `libc6` `2.41-12+deb13u6` for
@@ -120,7 +122,7 @@ package record, and checksums over the Distroless package. Retire the overlay
 and its policy test when a reviewed Distroless digest supplies a fixed version.
 
 Fresh scans reject HIGH/CRITICAL findings, including unfixed vulnerabilities,
-subject only to the image-specific decision below.
+subject only to the image-specific decisions below.
 Both donor/runtime updates require the complete platform and image gates.
 The compiler, native-library donor and final runtime remain separate stages.
 
@@ -327,8 +329,9 @@ removed manifest requires a reviewed replacement; never fall back to a mutable
 tag. Preflight uses `--pull always` so a warm daemon cache cannot hide a missing
 upstream manifest. This adds no retry or skipped check.
 
-Trivy uses a current official schema-v2 database, at most 24 hours old and before
-its next-update deadline. The only exception is the scoped CVE-2026-146838 assessment above.
+Release requires the official Trivy schema-v2 database, at most 24 hours
+old and before its next-update deadline. CVE-2026-146838 has a scoped
+finding assessment only. It never excuses a stale database.
 No ignore file, insecure public-registry TLS or absent-tool pass
 is added. Only the disposable private registry uses HTTP within its owned network.
 The source's cargo-deny exception policy remains unchanged and separately enforced.
@@ -340,27 +343,64 @@ The upstream Trivy supply-chain incident is a reason to retain reviewed image
 digests and avoid mutable Trivy action tags, not to disable scanning; see the
 [upstream advisory](https://github.com/aquasecurity/trivy/security/advisories/GHSA-69fq-xp46-6x23).
 
-## Advisory Grype scan
+## Development scanner policy and release boundary
+
+PR CI uses `--development`. Its `fleetiq-image-development.v1` receipt
+omits registry roundtrip and cannot supply a publication directory.
+The publication workflow uses the default release command. It accepts
+only `fleetiq-image-qualification.v1` with a successful registry roundtrip,
+a current Trivy scan and a replay against the identical source and image.
+
+Both paths run an offline secret-only scan first. It uses the pinned
+Trivy executable with no network or vulnerability feed and no severity
+filter. The original combined secret and vulnerability scan also runs.
+Tool errors, secrets, malformed records, image mismatches and unresolved
+HIGH or CRITICAL findings block verification. One clean result never
+cancels another scanner's finding.
+
+| Trivy result | Grype result | Development | Release |
+|---|---|---|---|
+| Fresh | Complete and fresh | Require both | Require both |
+| Fresh | Database updater unavailable | Require Trivy | Require Trivy |
+| Proven expired metadata, otherwise successful scan | Complete and fresh | Require Grype and retain all Trivy findings | Block |
+| Missing report, invalid metadata or operational failure | Any | Block | Block |
+| Any | Partial scan, invalid evidence or unresolved blocker | Block | Block |
+| Expired | Unavailable | Block | Block |
+
+A verified expiry is the only supported Trivy outage. A failed download
+without a usable report cannot prove that condition. Do not retry with a
+different policy. Inspect `qualification.json` under `scan.decision` for the
+primary scanner, database metadata digest and Grype evidence digest.
+The scan tool field identifies the Trivy observation even during fallback.
+Review `scanner.json`, `scan.json`, `grype.json` and both applicable VEX
+documents. Replay before completion rejects changed evidence and expired
+reviews. A diagnostic `comparison.json` remains incomplete if Trivy is stale.
+
+### Grype coverage
 
 The Linux amd64 image qualification path runs
 [Grype 0.124.0](https://github.com/anchore/grype/releases/tag/v0.124.0)
-before Trivy. The Docker Hub digest in
+before the combined Trivy scan. The Docker Hub digest in
 [grype.mjs](../../scripts/images/grype.mjs) pins the reviewed release.
 The isolated updater downloads the independent Anchore database. Allow
 roughly 5 GiB additional scratch space for the update. Only the offline
 scanner sees the selected read-only OCI view and it receives no registry
-credentials. The updater has a six-minute budget and scanning has five.
+credentials. The updater has six minutes. Each offline scan has five.
+The second scan sees only the root Cargo.lock. Both observations must
+use the same database build and schema. Verify external package URLs
+against the lockfile and builder SBOM, and Debian names, versions and
+architectures against the runtime SBOM and Trivy. This measures inventory
+coverage. It does not imply identical advisory coverage. Keep the
+independent RustSec, cargo-deny and repository secret checks.
 
 Inspect `reports/grype.json` for the two runtime digests, database build
 time and schema, Debian inventory and findings. An unavailable observation
 names the failing stage. Treat it as missing evidence, never as zero findings.
 Invalid or future metadata, a database older than 24 hours, a mismatched
 image or a suppressed result prevent a usable observation. Private scanner
-output is discarded. Investigate HIGH and CRITICAL counts independently
-without importing Trivy exceptions. The advisory report cannot satisfy
-or override qualification. Existing evidence and cleanup failures remain
-fatal. Disable the advisory invocation by reverting its integration and
-retain mandatory Trivy scanning.
+output is discarded. The five reviewed matches require exact runtime
+proof. A shared CVE-2026-146838 match also requires its separate Trivy
+decision. All new or changed blocking matches require investigation.
 
 ### Interpreting scanner differences
 
@@ -380,17 +420,15 @@ can reflect threshold filtering or a different advisory ID.
 
 The tests use synthetic Debian OpenSSL 3.0.9-1, two known findings and
 an unaffected inventory control. Run `node scripts/images/tests/comparison.test.mjs`.
-Before granting any fallback authority, repeat with fresh feeds on representative runtime images.
-Review advisory aliases, vendor severity, fix availability and language
-coverage separately. Keep every Trivy secret check and image-specific
-exception decision independent. There is no fallback approval here.
+Repeat the comparison with both feeds fresh when the publisher recovers.
+Review advisory aliases, vendor severity and fix availability separately.
 
 ### SR05 advisory applicability (1 January 2027)
 
 Read `applicability.json` alongside `grype.json`. The latter retains every
 finding. Only an assessed run writes `grype-vex.json`. Check its SHA-256
 against the assessment and use only with the recorded manifest, config,
-database and review window. These files have no release authority. Trivy
+database and review window. These diagnostics alone cannot authorize release. Trivy
 freshness, findings, secrets and publication replay remain mandatory.
 The CVE-2026-146838 policy and its January 21 deadline stay independent.
 
@@ -418,8 +456,25 @@ assessment on upgrade.
 The image check rejects declared volumes and environment drift. Deployment
 owners must separately verify that workloads preserve LANG=C and introduce
 no NLSPATH, LC_* overrides, catalog mounts or injected native code. An
-external override invalidates this assessment. Roll back by reverting SR05
-as a unit and rebuilding, retaining both scanner reports and Trivy enforcement.
+external override invalidates this assessment. Rebuild after every change.
+
+### Transition and rollback
+
+Review SR01 through SR09 together against main. Require the complete
+platform acceptance suite, the hosted Compose job and all other applicable
+checks on the merge candidate. Keep the separate security review and branch
+protections. No administrator override or automatic release is part of this
+transition. Revert the consolidated merge as one unit to restore the previous
+Trivy-only policy. Rebuild and requalify from source. Never reuse a
+development receipt for rollback.
+
+After merge, update platform #906, then #910, then deploy #279 in order.
+Each binary change needs a new applicability review before it can rely on
+the five scoped decisions. Build each candidate with a fresh builder.
+Reusing a mutable Cargo target across checkouts can reuse stale outputs
+when source timestamps move backwards. Recheck exact program hashes, imports,
+native dependencies and catalog assumptions before approving any new pins.
+Keep synthetic development separate from signing and production activation.
 
 ## Database readiness
 

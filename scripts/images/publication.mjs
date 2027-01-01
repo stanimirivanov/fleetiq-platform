@@ -13,8 +13,7 @@ import { inspectLayout } from "./oci.mjs";
 import { Resources } from "./resources.mjs";
 import { cancellation } from "./process.mjs";
 import { transport } from "./transport.mjs";
-import { decide } from "./decision.mjs";
-import { verifyVex } from "./vex.mjs";
+import { replaySecurity } from "./decision.mjs";
 import { validateInventory } from "./inventory.mjs";
 import {
   ensure,
@@ -59,19 +58,7 @@ export function validateEvidence(
       "sha256:" + hash(artifact.provenance.bytes) === record.provenance.digest,
     "Detached attestations differ from the actual image.",
   );
-  const { locale, ...decision } = decide({
-    directory, image: artifact, trivy: readJson(join(reports, "scan.json")),
-    database: readJson(join(reports, "scanner.json")), development: false, now,
-    grype: readJson(join(reports, "grype.json")), lock: readFileSync(join(sourceRoot, "Cargo.lock"), "utf8"),
-  });
-  verifyVex(reports, locale, record.scan.vex);
-  ensure(record.secrets?.outcome === "passed" && record.secrets.config === artifact.config &&
-    record.secrets.manifest === artifact.manifest && record.secrets.tool === record.scan.tool &&
-    JSON.stringify(record.scan.decision) === JSON.stringify(decision),
-    "Security decision differs from the release evidence.");
-  if (decision.grypeVex)
-    ensure("sha256:" + hash(readFileSync(join(reports, "grype-vex.json"))) === decision.grypeVex,
-      "Grype VEX evidence differs.");
+  replaySecurity(directory, sourceRoot, artifact, record, false, now);
   validateInventory(readJson(join(reports, "migrations.json")), sourceRoot);
   return { record, artifact, reports };
 }

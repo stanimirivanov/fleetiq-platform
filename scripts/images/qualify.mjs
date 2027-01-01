@@ -35,6 +35,7 @@ import { recordComparison } from "./comparison.mjs";
 import { recordApplicability } from "./applicability.mjs";
 import { advisory } from "./grype.mjs";
 import { failureDetails } from "./failure.mjs";
+import { replaySecurity } from "./decision.mjs";
 import { scanSecrets } from "./coverage.mjs";
 
 export async function qualify({ development = false } = {}) {
@@ -169,9 +170,6 @@ export async function qualify({ development = false } = {}) {
       recordComparison(reports, artifact);
       recordApplicability(directory, artifact);
     }
-    if (record.scan.decision.grypeVex)
-      ensure("sha256:" + hash(readFileSync(join(reports, "grype-vex.json"))) === record.scan.decision.grypeVex,
-        "Grype VEX evidence differs.");
     stage = "runtime-export";
     loaded = await loadRuntime(
       tools,
@@ -209,6 +207,8 @@ export async function qualify({ development = false } = {}) {
       );
       record.checks.push("registry-roundtrip");
     }
+    stage = "security-replay";
+    replaySecurity(directory, root, artifact, record, development, Date.now());
     stage = "source-integrity";
     ensure(
       JSON.stringify(await sourceIdentity(root)) === JSON.stringify(source),
