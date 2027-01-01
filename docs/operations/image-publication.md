@@ -144,7 +144,7 @@ The amd64 image includes both gconv modules. An isolated check with the
 image loader and libraries could open both encodings with `iconv_open`.
 The process started in the C locale. No compiled `yi_US` locale or locale
 archive was present, and selecting `yi_US` or `yi_US.CP1255` failed even
-with `LANG=yi_US.CP1255`. The image sets no locale override. Neither the
+with `LANG=yi_US.CP1255`. The original image set no locale override. SR05 pins `LANG=C`. Neither the
 server nor the four protocol executors directly import `setlocale`,
 `newlocale`, `uselocale`, `wcrtomb`, `wcsrtombs` or `iconv_open`.
 No affected conversion path was identified in the shipped configuration.
@@ -380,10 +380,46 @@ can reflect threshold filtering or a different advisory ID.
 
 The tests use synthetic Debian OpenSSL 3.0.9-1, two known findings and
 an unaffected inventory control. Run `node scripts/images/tests/comparison.test.mjs`.
-Before SR05, repeat with fresh feeds on representative runtime images.
+Before granting any fallback authority, repeat with fresh feeds on representative runtime images.
 Review advisory aliases, vendor severity, fix availability and language
 coverage separately. Keep every Trivy secret check and image-specific
 exception decision independent. There is no fallback approval here.
+
+### SR05 advisory applicability (1 January 2027)
+
+Read `applicability.json` alongside `grype.json`. The latter retains every
+finding. Only an assessed run writes `grype-vex.json`. Check its SHA-256
+against the assessment and use only with the recorded manifest, config,
+database and review window. These files have no release authority. Trivy
+freshness, findings, secrets and publication replay remain mandatory.
+The CVE-2026-146838 policy and its January 21 deadline stay independent.
+
+| Debian amd64 package | Advisory | Reviewed reason |
+|---|---|---|
+| gcc-14-base and libgcc-s1 14.2.0-19 | [CVE-2026-95619](https://github.com/gcc-mirror/gcc/commit/59d235ffa5a69231eb42e5290d52dc8c90d28b7a) | The GCC metadata and unwinder lack libstdc++ aligned new. |
+| Same two packages | [CVE-2026-102010](https://github.com/gcc-mirror/gcc/commit/aaa8351f4d2e636f9680a1f0a8ebc2f0a60611e6) | No GNU PBDS binary heap template in the reviewed build inputs. |
+| libc6 2.41-12+deb13u6 | [CVE-2026-146837](https://security-tracker.debian.org/tracker/CVE-2026-146837) | libc exports catopen. No caller identified in the server, four workers or other runtime libraries. |
+
+The five HIGH matches must each be unique and marked `wont-fix` by the
+pinned scanner with current data. Verify the base, overlays, application
+layer membership and exact executable bytes directly from OCI. A changed
+program can contain new static code even without new dynamic imports.
+The executable fingerprint hashes the five lowercase SHA-256 hex strings
+in Dockerfile order joined by LF without a trailing newline.
+
+Missing proof, drift or expiry at **2027-01-31 00:00 UTC** leaves the
+assessment `under_investigation`. Never refresh pins or dates mechanically.
+Rebuild with the locked toolchain, inspect the package files and ELF
+imports, check native and template dependencies in the locked build,
+and repeat the independent scan and image tests before renewed review.
+Prefer a corrected Debian package when available. Retire the corresponding
+assessment on upgrade.
+
+The image check rejects declared volumes and environment drift. Deployment
+owners must separately verify that workloads preserve LANG=C and introduce
+no NLSPATH, LC_* overrides, catalog mounts or injected native code. An
+external override invalidates this assessment. Roll back by reverting SR05
+as a unit and rebuilding, retaining both scanner reports and Trivy enforcement.
 
 ## Database readiness
 

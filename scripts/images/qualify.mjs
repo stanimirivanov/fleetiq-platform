@@ -32,6 +32,7 @@ import { qualifyCompose } from "./compose.mjs";
 import { qualifyRuntime } from "./runtime.mjs";
 import { scanRuntime } from "./scan.mjs";
 import { recordComparison } from "./comparison.mjs";
+import { recordApplicability } from "./applicability.mjs";
 import { advisory } from "./grype.mjs";
 import { failureDetails } from "./failure.mjs";
 export async function qualify() {
@@ -159,6 +160,7 @@ export async function qualify() {
       });
     } finally {
       recordComparison(reports, artifact);
+      recordApplicability(directory, artifact);
     }
     stage = "runtime-export";
     loaded = await loadRuntime(

@@ -65,6 +65,9 @@ export function validateTools(tools) {
   }
 }
 export function validateDockerfile(text, rust) {
+  const env = text.split(" AS runtime\n").at(-1).match(/^\s*ENV[ \t].+$/gmi);
+  ensure(env?.map(line => line.trim()).join("\n") === "ENV FLEETIQ_BIND_ADDRESS=0.0.0.0:8080\nENV LANG=C",
+    "Runtime requires the reviewed C locale and environment.");
   const from = [...text.matchAll(/^FROM ([^ ]+) AS ([^ \r\n]+)$/gm)];
   ensure(
     from.length === 3 &&
@@ -142,7 +145,14 @@ export function validateDockerfile(text, rust) {
     "Image build must use locked offline SQLx compilation.",
   );
 }
+export function validateEnvironment(config) {
+  ensure(JSON.stringify(config.config.Env) === JSON.stringify([
+      "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+      "SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt", "FLEETIQ_BIND_ADDRESS=0.0.0.0:8080", "LANG=C",
+    ]) && !config.config.Volumes, "Unreviewed runtime environment or volume.");
+}
 export function validateRuntime(config, revision) {
+  validateEnvironment(config);
   ensure(
     config.os === "linux" && config.architecture === "amd64",
     "Unsupported runtime platform.",

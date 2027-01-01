@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { inspectLayout } from "../oci.mjs";
 import { hash, CHECKS } from "../policy.mjs";
-export function layoutFixture() {
+export function layoutFixture(overrides = {}) {
   const directory = mkdtempSync(join(tmpdir(), "fleetiq-image-oci-"));
   const root = resolve(directory);
   const parent = resolve(tmpdir());
@@ -31,6 +31,9 @@ export function layoutFixture() {
     architecture: "amd64",
     config: {
       User: "10001:10001",
+      Env: ["PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+        "SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt", "FLEETIQ_BIND_ADDRESS=0.0.0.0:8080", "LANG=C"],
+      ...overrides,
       Entrypoint: ["/usr/local/bin/fleetiq-server"],
       Cmd: ["serve", "--check-schema"],
       Labels: {
