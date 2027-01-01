@@ -353,6 +353,24 @@ A successful probe only signals when to attempt full image qualification.
 Keep the original scan, image identity, freshness and secret checks on
 every attempt. Do not copy probe data into release evidence.
 
+### Recovery retries
+
+Run `node scripts/images/retry-health.mjs` locally for a live dry run.
+An unhealthy probe exits nonzero and blocks all requests. Manual dispatch
+only probes. On the hourly main schedule, the isolated retry job gets
+Actions write permission after the read-only job succeeds. It uses no
+PR checkout, executes no downloaded log and has no merge permission.
+
+The reviewed PR and issue-branch pairs are #906 (812), #910 (813) and
+#917 (913). Extend the allowlist only by review. Only open same-repository
+PRs targeting main qualify. Merge #906 and retarget #910 first.
+The latest CI run must have exactly one failed Compose step with the
+stale database diagnostic and predate the recovered database. Recheck
+the head and run attempt immediately before requesting the job rerun.
+A new attempt on the same database is ineligible. Investigate any
+unconfirmed response on GitHub before retrying. Changing the schedule
+or removing the retry job has no effect on scan or publication policy.
+
 ## Failure and recovery
 
 A missing tool, incompatible source, invalid inventory, stale/failed scan or

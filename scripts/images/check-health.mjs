@@ -1,3 +1,4 @@
+import { appendFileSync } from "node:fs";
 import { monitor } from "./health.mjs";
 import { readJson, validateTools } from "./policy.mjs";
 import { containerUser, docker, run } from "./process.mjs";
@@ -17,6 +18,11 @@ async function download() {
 }
 
 const api = async path => JSON.parse(await run("gh", ["api", path], { timeout: 20000 }));
-const report = await monitor(api, download);
-console.log(JSON.stringify(report));
-if (!report.ready) process.exitCode = 1;
+export const check = () => monitor(api, download);
+if (import.meta.main) {
+  const report = await check();
+  console.log(JSON.stringify(report));
+  if (!report.ready) process.exitCode = 1;
+  else if (process.env.GITHUB_OUTPUT)
+    appendFileSync(process.env.GITHUB_OUTPUT, "health=" + JSON.stringify(report) + "\n");
+}

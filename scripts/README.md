@@ -118,6 +118,8 @@ context above.
 | [images/runtime.mjs](images/runtime.mjs) | Runtime checks |
 | [images/check-health.mjs](images/check-health.mjs) | Run node scripts/images/check-health.mjs to probe upstream readiness. |
 | [images/health.mjs](images/health.mjs) | Evaluate publisher, feed and scanner timestamps for recovery. |
+| [images/recovery.mjs](images/recovery.mjs) | Check stale-only Compose job evidence and verify the current reviewed PR head. |
+| [images/retry-health.mjs](images/retry-health.mjs) | Run node scripts/images/retry-health.mjs for read-only retry eligibility. |
 | [images/scan.mjs](images/scan.mjs) | Image scan handling |
 | [images/source.mjs](images/source.mjs) | Source checks |
 | [images/transport.mjs](images/transport.mjs) | Image export and round trip |
@@ -143,6 +145,7 @@ shown below.
 | [images/tests/rehearsal.mjs](images/tests/rehearsal.mjs) | [Local publication comparison](../docs/operations/image-publication.md#rehearse-verification-offline) with a cached Skopeo image and Rust example |
 | [images/tests/runtime-transfer.test.mjs](images/tests/runtime-transfer.test.mjs) | `pnpm test:images` |
 | [images/tests/health.test.mjs](images/tests/health.test.mjs) | Exercise database outage and recovery decisions with pnpm test:images. |
+| [images/tests/recovery.test.mjs](images/tests/recovery.test.mjs) | Check current head, dependency and failure restrictions with pnpm test:images. |
 | [images/tests/scan.test.mjs](images/tests/scan.test.mjs) | `pnpm test:images` |
 | [images/tests/vex.test.mjs](images/tests/vex.test.mjs) | Exercise VEX and runtime verification with `pnpm test:images` |
 | [tests/install-gitleaks.test.mjs](tests/install-gitleaks.test.mjs) | `node --test scripts/tests/install-gitleaks.test.mjs` on Linux with tar and gzip. See [bootstrap qualification](../docs/development/harness-protection.md#why-gitleaks-installation-stays-independent). |
