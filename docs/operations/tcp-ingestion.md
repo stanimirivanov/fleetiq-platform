@@ -118,7 +118,7 @@ private synthetic database. This separate process is off by default. It binds
 one loopback address and speaks plaintext. Anyone with local access can claim
 an identifier. Never forward the port or supply production credentials.
 
-Apply migrations through 0089 separately. Install the matching admission
+Apply migrations through 0090 separately. Install the matching admission
 worker. Use `record_commissioning` to admit the record-v1 release, select it
 for a synthetic communication device and channel, and grant the exact HELLO
 ID for that revision. Configure one registration per process. All competing listeners must share the same database.
@@ -186,7 +186,7 @@ drops active sockets. Leave the mode off to disable it. The original
 
 ### Connection snapshots and diagnostic evidence
 
-Stop bench listeners before applying migrations 0092 and 0093. The new
+Stop bench listeners before applying migrations 0093 and 0094. The new
 tables and views take brief dependency locks without a backfill or rewrite.
 Rebuild and admit the matching record reader before selecting the new listener.
 In addition to existing custody grants, the listener needs SELECT on the
@@ -226,9 +226,45 @@ entries have no numeric value. Historical diagnostics cannot refresh STATUS.
 For rollback, disable selection and retain history, ownership generations,
 reset decisions and raw evidence together.
 
+### Device alarm history and clock evidence
+
+For private bench databases start from the published chain through 0087
+(delegated logins). Unpublished TCP migrations now occupy 0088–0094.
+Do not apply these over an earlier synthetic chain with colliding numbers.
+Retain the original database and replay fixtures into a fresh database.
+Migrations 0095 and 0096 add read-only projections without rewriting history.
+Stop older processes before migrating and disable readers before rollback.
+
+Scope each query by tenant and device. Use one database snapshot for related
+reads. These views replay committed work on demand, even after a restart.
+They do not consume work, update live telemetry, enqueue notifications or
+emit commands or receipts. Repeated wire deliveries still receive their
+original custody outcome. Keep equipment thresholds in `tcp_bench_alarm`
+separate from device reports.
+
+- `ingestion.tcp_alarm_transitions` retains each accepted report by copy ID.
+  Join `ingestion.tcp_record_times` on tenant, device and copy ID.
+- `ingestion.tcp_device_alarms` pairs by original activation boot and sequence.
+  Inspect `pairing_conflict` before using the descriptor. A conflicting clear
+  cannot close the activation. An unmatched clear remains evidence. A valid
+  match stays cleared even when the activation arrives later.
+- An active observation can come from STATUS. Only a complete inventory
+  with a safe EVENT boundary can establish absence by omission. It covers
+  earlier periods and sequences strictly below the boundary in its period.
+  Absent means observed missing, never a synthesized clearance. A partial
+  list adds positive observations only. An unbounded list cannot order
+  missing entries against delayed reports. Inspect the original snapshots
+  for uncertainty. Last supported state does not establish reachability.
+- `ingestion.tcp_clock_witnesses` exposes the clock source, age in seconds,
+  original UTC and uptime. Unknown age remains null. Historical record
+  base UTC stays unknown for uptime without a unique same-boot offset
+  or outside the unsigned 64-bit range. Preserve first arrival separately.
+  Apply sample offsets before interpreting individual CAN observations.
+  Never infer time from STATUS or use corrections to renew freshness.
+
 ### Synthetic interpretation
 
-Migration 0089 creates empty tables and views with brief foreign key locks.
+Migration 0090 creates empty tables and views with brief foreign key locks.
 Stop older test listeners before applying it. Use a private database with
 complete history. The [fixture assignment](../../crates/server/tests/tcp_owner/assignment.sql)
 shows the tenant, device, channel and route revision needed for the bench.
@@ -263,7 +299,7 @@ history and unpublished work together.
 
 ### Publishing bench observations
 
-Stop older bench processes before applying migrations 0090 and 0091. They
+Stop older bench processes before applying migrations 0091 and 0092. They
 take brief foreign key locks and add empty ledgers without rewriting data.
 Keep this profile on a private fixture database. Configure the listener and
 [semantic worker](semantic-worker.md) with
@@ -306,7 +342,7 @@ anchor pairs, semantic work and history together.
 
 ### Session ownership and recovery
 
-Stop all older bench processes before applying 0087. The migration adds
+Stop all older bench processes before applying 0088. The migration adds
 one initially empty table and briefly locks the grants table for a foreign
 key. No backfill is needed. Never mix the earlier local-only owner check
 with the database-backed listener. To roll back, stop the listeners and
@@ -338,7 +374,7 @@ sockets. The test also checks revocation, stale traffic and bounded shutdown.
 
 ### Queue numbering and recovery
 
-Stop old bench writers before 0088. The empty decision ledger adds a brief
+Stop old bench writers before 0089. The empty decision ledger adds a brief
 registration lock and a view over confirmed TCP and MQTT boundaries. No
 backfill runs. On rollback disable selection and retain all decisions,
 record copies, disputes and MQTT evidence. Restore consistent history before
