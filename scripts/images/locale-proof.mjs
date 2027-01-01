@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync, lstatSync } from "node:fs";
 import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
-import { DIGEST, ensure, hash } from "./policy.mjs";
+import { validateEnvironment, DIGEST, ensure, hash } from "./policy.mjs";
 
 // Ordered uncompressed layer identities of the reviewed amd64 base-nossl
 // (no locale archive, LC_CTYPE data or i18n sources). See image-publication.md.
@@ -44,6 +44,7 @@ export function verifyApplicationLayer(bytes, index) {
     !["setlocale", "newlocale", "uselocale", "wcrtomb", "wcsrtombs",
       "wcsnrtombs", "wctomb", "iconv_open"].some((name) => binary.includes(name + "\0")),
     "Runtime locale reassessment required.");
+  return hash(binary);
 }
 
 export function verifyLocaleAbsence(directory, artifact) {
@@ -59,23 +60,22 @@ export function verifyLocaleAbsence(directory, artifact) {
   }
   const manifest = JSON.parse(blob(artifact.runtime));
   const config = JSON.parse(blob(manifest.config));
+  validateEnvironment(config);
   const ids = config.rootfs?.diff_ids;
   ensure(artifact.runtime.digest === artifact.manifest && manifest.config.digest === artifact.config &&
     config.os === "linux" && config.architecture === "amd64" &&
-    JSON.stringify(config.config.Env) === JSON.stringify([
-      "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
-      "SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt", "FLEETIQ_BIND_ADDRESS=0.0.0.0:8080",
-    ]) && !config.config.Volumes &&
     manifest.layers.length === layerCount && ids?.length === layerCount &&
     hash(ids.slice(0, 14).join("\n")) === base, "Unreviewed runtime for locale assessment.");
   const overlays = [];
+  const binaries = [];
   for (const [i, layer] of manifest.layers.entries()) {
     ensure(layer.mediaType === "application/vnd.oci.image.layer.v1.tar+gzip", "Unexpected layer format.");
     const bytes = gunzipSync(blob(layer), { maxOutputLength: limit });
     ensure("sha256:" + hash(bytes) === ids[i], "Layer content differs from config.");
     if (i < 14) continue;
     if (i >= applicationStart) {
-      verifyApplicationLayer(bytes, i - applicationStart);
+      const digest = verifyApplicationLayer(bytes, i - applicationStart);
+      if (digest) binaries.push(digest);
       continue;
     }
     // Pin the Debian overlay and donor files including paths, types, sizes
@@ -85,4 +85,5 @@ export function verifyLocaleAbsence(directory, artifact) {
     overlays.push(hash(Buffer.concat([Buffer.from(listing), tar(bytes, "-ixOf", "-")])));
   }
   ensure(hash(overlays.join("\n")) === libraries, "Unreviewed runtime libraries.");
+  return binaries;
 }
