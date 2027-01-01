@@ -110,3 +110,44 @@ the next separate product slice; no hardware or deployed-production claim is mad
 
 See [ADR 0116](../adr/0116-accept-bounded-durable-tcp-sessions.md) for ownership
 and consistency boundaries.
+
+## FleetIQ TCP rc.3 synthetic control sessions
+
+Run `fleetiq-server bench-tcp` only on an isolated Linux test host with a
+private synthetic database. This separate process is off by default. It binds
+one loopback address and speaks plaintext. Anyone with local access can claim
+an identifier. Never forward the port or supply production credentials.
+
+Apply migrations through 0086 separately. Install the matching admission
+worker. Use `record_commissioning` to admit the record-v1 release, select it
+for a synthetic communication device and channel, and grant the exact HELLO
+ID for that revision. Configure one process per registration.
+
+| Required variable | Value |
+|---|---|
+| `DATABASE_URL` | Private migrated test database |
+| `FLEETIQ_BENCH_PROFILE` | `isolated-test` |
+| `FLEETIQ_BENCH_BIND` | Explicit loopback socket such as `127.0.0.1:55028` |
+| `FLEETIQ_BENCH_TENANT` | Registered tenant ID |
+| `FLEETIQ_BENCH_DEVICE` | Communication device asset ID |
+| `FLEETIQ_BENCH_CHANNEL` | Dedicated record channel ID |
+| `FLEETIQ_BENCH_REVISION` | Positive granted selection revision |
+
+Each valid HELLO checks the entire ID against the configured scope, current
+grant and pinned reader. A second connection cannot evict the accepted one.
+A refused WELCOME ends the attempt. After acceptance, PING echoes the four
+token bytes in PONG. Data, version changes and illegal exchanges close the
+socket. There is no custody, command execution or fallback to Codec 8/8E.
+
+The process limits itself to eight concurrent connections, one active owner,
+two database connections and 1,280 buffered input bytes per session. Assembly
+expires 30 seconds from the first byte, even with subsequent fragments.
+Idle reads allow 180 seconds for a peer to send its 120-second probe.
+Authorization has ten seconds and a write has five, subject to assembly
+expiry. All deadlines use monotonic time.
+
+Run `cargo test --locked -p fleetiq-server --lib bench_tcp` for loopback
+checks against the [rc.3 vectors](../../contracts/fleetiq-tcp/v2/README.md).
+Stop with SIGINT or SIGTERM before changing grants or rolling back. Shutdown
+drops active sockets. Leave the mode off to disable it. The original
+`ingest-tcp` command and its configuration are independent.

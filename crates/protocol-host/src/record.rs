@@ -155,6 +155,33 @@ pub fn expected_packet(packet: &[u8]) -> Option<PacketProposal> {
     (cursor == end).then_some(PacketProposal { kind, items })
 }
 
+/// Only host-originated control replies in the isolated rc.3 profile.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ControlReply {
+    /// Accept (true) or refuse (false) the supported HELLO.
+    Welcome(bool),
+    /// Echo an opaque probe token.
+    Pong([u8; 4]),
+}
+
+impl ControlReply {
+    /// Encode one complete major-2 envelope with a zero-extended CRC.
+    #[must_use]
+    pub fn encode(self) -> Vec<u8> {
+        let (kind, body): (u8, &[u8]) = match &self {
+            Self::Welcome(true) => (2, &[0]),
+            Self::Welcome(false) => (2, &[1]),
+            Self::Pong(token) => (4, token),
+        };
+        let size = if kind == 2 { 1 } else { 4 };
+        let mut bytes = vec![0, 0, 0, 0, 0, 0, 0, 7 + size, 0xf1, 2, kind, 1, 0, size];
+        bytes.extend_from_slice(body);
+        bytes.push(1);
+        bytes.extend_from_slice(&crc_arc(bytes.split_at(8).1).to_be_bytes());
+        bytes
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::expected_packet;

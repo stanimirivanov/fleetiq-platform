@@ -214,6 +214,15 @@ impl Session {
         self.packets.front().map(Vec::as_slice)
     }
 
+    /// Exact preflighted device ID, only while this HELLO awaits authorization.
+    #[must_use]
+    pub fn hello(&self, ticket: Ticket) -> Option<&[u8]> {
+        if self.pending != Some(Effect::Authorize(ticket)) {
+            return None;
+        }
+        body(self.packet(ticket)?).ok()
+    }
+
     /// Advance once. Expiration takes precedence over input at the deadline.
     #[must_use]
     pub fn step(&mut self, now: u64, event: Event<'_>) -> Vec<Effect> {

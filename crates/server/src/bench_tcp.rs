@@ -1,0 +1,218 @@
+//! Plaintext loopback only. No live reader, custody writer or tenant discovery.
+#[cfg(test)]
+mod tests;
+
+use fleetiq_domain::{AssetId, TenantId};
+use fleetiq_ingestion::{
+    ProtocolChannelId,
+    record_routes::RecordRoute,
+    tcp_session::{Effect, Event, Profile, Reply, Session},
+};
+use fleetiq_protocol_host::record::ControlReply;
+use sqlx::postgres::PgPoolOptions;
+use std::{
+    io,
+    net::SocketAddr,
+    num::{NonZeroU32, NonZeroU64},
+    sync::Arc,
+    time::Duration,
+};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::{TcpListener, TcpStream},
+    sync::Semaphore,
+    task::JoinSet,
+    time::{Instant, timeout, timeout_at},
+};
+
+struct Config {
+    database: String,
+    bind: SocketAddr,
+    tenant: TenantId,
+    route: RecordRoute,
+    revision: NonZeroU32,
+}
+
+impl Config {
+    fn read(get: impl Fn(&str) -> Option<String>) -> Result<Self, &'static str> {
+        let invalid = "invalid isolated TCP configuration";
+        let required = |key| get(key).filter(|s| !s.trim().is_empty()).ok_or(invalid);
+        let bind = required("FLEETIQ_BENCH_BIND")?
+            .parse::<SocketAddr>()
+            .map_err(|_| invalid)?;
+        if required("FLEETIQ_BENCH_PROFILE")? != "isolated-test"
+            || !bind.ip().is_loopback()
+            || bind.port() == 0
+        {
+            return Err(invalid);
+        }
+        Ok(Self {
+            database: required("DATABASE_URL")?,
+            bind,
+            tenant: TenantId::new(required("FLEETIQ_BENCH_TENANT")?).map_err(|_| invalid)?,
+            route: RecordRoute {
+                device: AssetId::new(required("FLEETIQ_BENCH_DEVICE")?).map_err(|_| invalid)?,
+                channel: ProtocolChannelId::new(required("FLEETIQ_BENCH_CHANNEL")?)
+                    .map_err(|_| invalid)?,
+            },
+            revision: required("FLEETIQ_BENCH_REVISION")?
+                .parse()
+                .map_err(|_| invalid)?,
+        })
+    }
+}
+
+/// Run the synthetic `FleetIQ` TCP control endpoint until SIGINT or SIGTERM.
+///
+/// # Errors
+/// Returns a bounded category for platform, configuration, schema or listener errors.
+pub async fn run_bench_tcp() -> Result<(), &'static str> {
+    if !cfg!(target_os = "linux") {
+        return Err("isolated TCP requires Linux");
+    }
+    let config = Config::read(|key| std::env::var(key).ok())?;
+    let pool = PgPoolOptions::new()
+        .max_connections(2)
+        .acquire_timeout(Duration::from_secs(3))
+        .connect(&config.database)
+        .await
+        .map_err(|_| "bench database unavailable")?;
+    crate::SchemaMode::Check
+        .prepare(&pool)
+        .await
+        .map_err(|_| "bench schema unavailable")?;
+    let commissioning = crate::record_commissioning(pool.clone());
+    let listener = TcpListener::bind(config.bind)
+        .await
+        .map_err(|_| "bench bind failed")?;
+    let scope = Arc::new((commissioning, config));
+    let authorize = move |id: Vec<u8>| {
+        let scope = Arc::clone(&scope);
+        async move {
+            let (commissioning, config) = &*scope;
+            commissioning
+                .authorize(&config.tenant, &config.route, &id)
+                .await
+                .is_ok_and(|pin| pin.revision == config.revision)
+        }
+    };
+    let result = listen(listener, authorize, crate::runtime::shutdown_signal()).await;
+    pool.close().await;
+    result.map_err(|_| "bench listener failed")
+}
+
+const CONNECTIONS: usize = 8;
+
+async fn listen<A, F>(listener: TcpListener, authorize: A, shutdown: impl Future) -> io::Result<()>
+where
+    A: Fn(Vec<u8>) -> F + Send + Sync + 'static,
+    F: Future<Output = bool> + Send,
+{
+    let authorize = Arc::new(authorize);
+    // One commissioned device per process. A competing socket cannot evict it.
+    let owner = Arc::new(Semaphore::new(1));
+    let mut tasks = JoinSet::new();
+    let mut serial = NonZeroU64::MIN;
+    tokio::pin!(shutdown);
+    let result = loop {
+        tokio::select! {
+            biased;
+            _ = &mut shutdown => break Ok(()),
+            Some(done) = tasks.join_next(), if !tasks.is_empty() => {
+                if done.is_err() { break Err(io::Error::other("bench task failed")); }
+            }
+            accepted = listener.accept(), if tasks.len() < CONNECTIONS => {
+                let (socket, _) = match accepted {
+                    Ok(pair) => pair,
+                    Err(error) => break Err(error),
+                };
+                let id = serial;
+                let Some(next) = serial.checked_add(1) else {
+                    break Err(io::Error::other("bench socket limit"));
+                };
+                serial = next;
+                let auth = authorize.clone();
+                let permit = owner.clone();
+                tasks.spawn(async move { connection(socket, id, &permit, &*auth).await });
+            }
+        }
+    };
+    drop(listener);
+    tasks.shutdown().await;
+    result
+}
+
+async fn connection<F: Future<Output = bool>>(
+    mut socket: TcpStream,
+    id: NonZeroU64,
+    owner: &Semaphore,
+    authorize: &impl Fn(Vec<u8>) -> F,
+) {
+    let mut session = Session::new(id, Profile::Control);
+    let start = Instant::now();
+    let elapsed = || u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
+    let mut buffer = [0; 1280];
+    let mut permit = None;
+    let mut effects = Vec::new();
+    loop {
+        let event = match effects.pop() {
+            None => {
+                let deadline = session.deadline().map_or_else(
+                    || Instant::now() + Duration::from_secs(180),
+                    |ms| start + Duration::from_millis(ms),
+                );
+                let Some(input) = buffer.get_mut(..session.capacity()) else {
+                    return;
+                };
+                match timeout_at(deadline, socket.read(input)).await {
+                    Ok(Ok(0)) => Event::Eof,
+                    Ok(Ok(n)) => {
+                        let Some(bytes) = input.get(..n) else {
+                            return;
+                        };
+                        Event::Bytes(bytes)
+                    }
+                    Err(_) if session.deadline().is_some() => Event::Wake,
+                    _ => Event::Cancel,
+                }
+            }
+            Some(Effect::Authorize(ticket)) => {
+                let Some(hello) = session.hello(ticket) else {
+                    return;
+                };
+                if matches!(
+                    timeout(Duration::from_secs(10), authorize(hello.to_vec())).await,
+                    Ok(true)
+                ) {
+                    permit = owner.try_acquire().ok();
+                }
+                Event::Authorized(ticket, permit.as_ref().map(|_| id))
+            }
+            Some(Effect::Write(ticket, generation, reply)) => {
+                let control = match reply {
+                    Reply::Welcome(false) if generation.is_none() => ControlReply::Welcome(false),
+                    Reply::Welcome(true) if permit.is_some() && generation == Some(id) => {
+                        ControlReply::Welcome(true)
+                    }
+                    Reply::Pong(token) if permit.is_some() && generation == Some(id) => {
+                        ControlReply::Pong(token)
+                    }
+                    _ => return,
+                };
+                let limit = Instant::now() + Duration::from_secs(5);
+                let deadline = session
+                    .deadline()
+                    .map_or(limit, |ms| limit.min(start + Duration::from_millis(ms)));
+                if Instant::now() >= deadline {
+                    return;
+                }
+                match timeout_at(deadline, socket.write_all(&control.encode())).await {
+                    Ok(Ok(())) => Event::Written(ticket),
+                    _ => Event::Cancel,
+                }
+            }
+            Some(Effect::Cancel(_) | Effect::Close(_) | Effect::Settle(..)) => return,
+        };
+        effects = session.step(elapsed(), event);
+    }
+}

@@ -348,6 +348,8 @@ pub use mqtt_ingestion::{
     CanroverConsumer, CanroverCorrection, CanroverDeviceState, CanroverMetadata,
     CanroverStateReader, CanroverSubscriber, DeviceEvidence, run_mqtt_ingestion,
 };
+mod bench_tcp;
+pub use bench_tcp::run_bench_tcp;
 mod tcp_ingestion;
 pub use tcp_ingestion::{TcpIngestionConfig, TcpIngestionError, run_tcp_ingestion};
 
