@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { layoutFixture } from "./fixtures.mjs";
-import { summarize, advisory } from "../grype.mjs";
+import { summarize, advisory, combine } from "../grype.mjs";
 
 const image = { manifest: "sha256:" + "a".repeat(64), config: "sha256:" + "b".repeat(64) };
 const built = "2027-01-01T06:00:00Z";
@@ -47,6 +47,7 @@ test("reject incomplete, expired, wrong-tool and wrong-image reports", () => {
     r => { delete r.matches; },
     r => { r.ignoredMatches = [{}]; },
     (_, c) => { c.components = []; },
+    (_, c) => { c.components.push({ type: "library", purl: "pkg:npm/unexpected@1" }); },
   ]) {
     const { report, catalog } = sample();
     change(report, catalog);
@@ -70,4 +71,20 @@ test("database failure is visible, private and separate from qualification", asy
   assert.ok(!JSON.stringify(result).includes("private"));
   assert.deepEqual(readdirSync(reports), ["grype.json"]);
   assert.ok(!readdirSync(f.directory).some(name => name.startsWith("grype-")));
+});
+
+test("Cargo observations must use the identical verified database and cannot hide findings", () => {
+  const { report, catalog } = sample();
+  const result = summarize(report, catalog, image, now);
+  const rust = { ...report, source: { type: "directory", target: "/src" }, matches: [{
+    artifact: { name: "serde", version: "1.0.229", type: "rust-crate" },
+    vulnerability: { id: "GHSA-1234", severity: "Critical", fix: { state: "fixed" } },
+  }] };
+  const cargo = { bomFormat: "CycloneDX", components: [{ purl: "pkg:cargo/serde@1.0.229" }] };
+  const combined = combine(result, rust, cargo);
+  assert.equal(combined.blocking, 2);
+  assert.equal(combined.findings.at(-1).id, "GHSA-1234");
+  for (const change of [{ source: {} }, { ignoredMatches: [{}] }, { descriptor: {} }])
+    assert.throws(() => combine(result, { ...rust, ...change }, cargo));
+  assert.throws(() => combine({ ...result, built: "2027-01-01T04:00:00Z" }, rust, cargo));
 });

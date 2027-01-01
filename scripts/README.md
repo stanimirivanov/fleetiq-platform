@@ -123,6 +123,7 @@ context above.
 | [images/grype.mjs](images/grype.mjs) | Collect independent Grype evidence without granting release authority. |
 | [images/comparison.mjs](images/comparison.mjs) | Compare the two Debian inventories and vulnerability evidence without a fallback. |
 | [images/applicability.mjs](images/applicability.mjs) | Assess five Grype matches against reviewed OCI content without release authority. |
+| [images/coverage.mjs](images/coverage.mjs) | Check Debian and Cargo package coverage and run offline image secret detection. |
 | [images/scan.mjs](images/scan.mjs) | Image scan handling |
 | [images/source.mjs](images/source.mjs) | Source checks |
 | [images/transport.mjs](images/transport.mjs) | Image export and round trip |
@@ -152,6 +153,7 @@ shown below.
 | [images/tests/grype.test.mjs](images/tests/grype.test.mjs) | Verify advisory database and image binding and privacy with pnpm test:images. |
 | [images/tests/comparison.test.mjs](images/tests/comparison.test.mjs) | Check cross-scanner agreement, discrepancies and incomplete evidence with pnpm test:images. |
 | [images/tests/applicability.test.mjs](images/tests/applicability.test.mjs) | Verify advisory expiry, package identity and runtime drift with pnpm test:images. |
+| [images/tests/coverage.test.mjs](images/tests/coverage.test.mjs) | Reject incomplete package inventories and invalid image secret results with pnpm test:images. |
 | [images/tests/scan.test.mjs](images/tests/scan.test.mjs) | `pnpm test:images` |
 | [images/tests/vex.test.mjs](images/tests/vex.test.mjs) | Exercise VEX and runtime verification with `pnpm test:images` |
 | [tests/install-gitleaks.test.mjs](tests/install-gitleaks.test.mjs) | `node --test scripts/tests/install-gitleaks.test.mjs` on Linux with tar and gzip. See [bootstrap qualification](../docs/development/harness-protection.md#why-gitleaks-installation-stays-independent). |

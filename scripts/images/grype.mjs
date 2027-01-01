@@ -1,5 +1,5 @@
 /** Independent observations only. Never return a qualification decision. */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DIGEST, ensure, readJson } from "./policy.mjs";
 import { containerUser, docker } from "./process.mjs";
@@ -30,6 +30,8 @@ export function summarize(report, catalog, artifact, now = Date.now()) {
     report.distro?.name === "debian" && Array.isArray(matches) &&
     !report.ignoredMatches?.length && catalog.bomFormat === "CycloneDX", invalid);
   // Matches alone omit packages with no known vulnerabilities.
+  ensure(catalog.components.every(c => ["file", "operating-system"].includes(c.type) ||
+    c.purl?.startsWith("pkg:deb/debian/")), invalid);
   const packages = catalog.components.filter(c => c.purl?.startsWith("pkg:deb/debian/"))
     .map(c => {
       const arch = new URL(c.purl).searchParams.get("arch");
@@ -37,16 +39,36 @@ export function summarize(report, catalog, artifact, now = Date.now()) {
       return identity({ ...c, type: "deb", architecture: arch });
     });
   ensure(packages.length > 0, invalid);
-  const findings = matches.map(({ artifact: pkg, vulnerability: v }) => ({
-    ...identity(pkg), id: field(v.id), severity: field(v.severity).toUpperCase(),
-    fix: field(v.fix?.state ?? "unknown"),
-  }));
+  const findings = sanitize(matches);
   return {
     status: "observed", scanner, manifest: artifact.manifest, config: artifact.config,
     built: new Date(status.built).toISOString(), schema: status.schemaVersion,
     packages, findings,
     blocking: findings.filter(f => ["HIGH", "CRITICAL"].includes(f.severity)).length,
   };
+}
+
+function sanitize(matches) {
+  return matches.map(({ artifact: pkg, vulnerability: v }) => ({
+    ...identity(pkg), id: field(v.id), severity: field(v.severity).toUpperCase(),
+    fix: field(v.fix?.state ?? "unknown"),
+  }));
+}
+
+export function combine(runtime, rust, catalog) {
+  const db = rust.descriptor?.db?.status;
+  ensure(rust.descriptor?.name === "grype" && rust.descriptor.version === "0.124.0" &&
+    db?.valid === true && db.schemaVersion === runtime.schema &&
+    new Date(db.built).toISOString() === runtime.built && !rust.ignoredMatches?.length &&
+    rust.source?.type === "directory" && rust.source.target === "/src" &&
+    catalog.bomFormat === "CycloneDX", invalid);
+  const cargo = catalog.components.filter(c => c.purl?.startsWith("pkg:cargo/")).map(c => {
+    ensure(/^pkg:cargo\/[\w-]+@[\w.+%-]+$/.test(c.purl), invalid);
+    return c.purl;
+  });
+  const findings = [...runtime.findings, ...sanitize(rust.matches)];
+  return { ...runtime, cargo, findings,
+    blocking: findings.filter(f => ["HIGH", "CRITICAL"].includes(f.severity)).length };
 }
 
 export async function advisory(directory, view, artifact, execute = docker) {
@@ -78,7 +100,16 @@ export async function advisory(directory, view, artifact, execute = docker) {
       "-o", "json", "-o", "cyclonedx-json=/out/catalog.json",
     ], { timeout: 300000 });
     stage = "evidence";
-    result = summarize(JSON.parse(raw), readJson(join(out, "catalog.json")), artifact);
+    const runtime = summarize(JSON.parse(raw), readJson(join(out, "catalog.json")), artifact);
+    const src = join(scratch, "src");
+    mkdirSync(src);
+    copyFileSync("Cargo.lock", join(src, "Cargo.lock"));
+    const rust = await execute([
+      ...options, "--pull=never", "--network", "none", "-e", "GRYPE_DB_AUTO_UPDATE=false",
+      "-v", db + ":/db:ro", "-v", src + ":/src:ro", "-v", out + ":/out",
+      scanner, "dir:/src", "-o", "json", "-o", "cyclonedx-json=/out/rust.json",
+    ], { timeout: 300000 });
+    result = combine(runtime, JSON.parse(rust), readJson(join(out, "rust.json")));
   } catch {
     result = { status: "unavailable", stage, scanner,
       manifest: artifact.manifest, config: artifact.config };
