@@ -76,6 +76,8 @@ test("floating bases, wrong Rust, root user, unchecked default and unlocked buil
   const dockerfile = read("Dockerfile");
   validateDockerfile(dockerfile, rust);
   for (const changed of [
+    dockerfile.replace("ENV LANG=C", "ENV LANG=other"),
+    dockerfile + "\nENV NLSPATH=/tmp",
     dockerfile.replace(/@sha256:[a-f0-9]{64}/g, ""),
     dockerfile.replace(`rust:${rust}`, "rust:0.0.0"),
     dockerfile.replace("USER 10001:10001", "USER 0:0"),
