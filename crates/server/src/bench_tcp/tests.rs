@@ -5,7 +5,16 @@ impl Owner for TestOwner {
     fn generation(&self) -> NonZeroU64 {
         NonZeroU64::MIN
     }
-    async fn write(&self, socket: &TcpStream, bytes: &[u8], _: Instant) -> Option<()> {
+    fn reset(&self, _: Declaration) -> impl Future<Output = Option<Decision>> + Send {
+        std::future::ready(None)
+    }
+    async fn write(
+        &self,
+        socket: &TcpStream,
+        _: Option<(Declaration, Decision)>,
+        bytes: &[u8],
+        _: Instant,
+    ) -> Option<()> {
         socket.writable().await.ok()?;
         (socket.try_write(bytes).ok()? == bytes.len()).then_some(())
     }

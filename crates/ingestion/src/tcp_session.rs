@@ -3,6 +3,7 @@
 use crate::{
     record_routes::validate_id,
     tcp_custody::{Disposition, RecordCopy},
+    tcp_reset::{Decision, Declaration},
 };
 use fleetiq_protocol_host::record::{Phase, Preflight, expected_packet, preflight};
 use fleetiq_protocol_sdk::record_wire::RecordIdentity;
@@ -14,7 +15,7 @@ pub enum Profile {
     /// No connections enabled.
     #[default]
     Disabled,
-    /// HELLO and heartbeat only.
+    /// HELLO, heartbeat and queue numbering controls.
     Control,
     /// Also allow preflighted EVENT and TELEMETRY custody requests.
     Records,
@@ -49,6 +50,8 @@ pub enum Event<'a> {
     Authorized(Ticket, Option<NonZeroU64>),
     /// Result for the requested ordinal in the retained original packet.
     Stored(Ticket, Storage<'a>),
+    /// Exact decision after commit, or withheld on unavailable evidence.
+    Decided(Ticket, Option<Decision>),
     /// Complete write delivered under the required fence.
     Written(Ticket),
     /// End of stream, including truncated input.
@@ -95,6 +98,8 @@ pub enum Reply {
     Welcome(bool),
     /// Exact peer probe token.
     Pong([u8; 4]),
+    /// Echo only the declaration retained for this ticket.
+    Reset(Declaration, Decision),
     /// One proven outcome for the original item.
     Receipt {
         /// Full original identifier.
@@ -111,6 +116,8 @@ pub enum Reply {
 pub enum Effect {
     /// Check the exact HELLO against an authenticated registration.
     Authorize(Ticket),
+    /// Decide a reset under the current owner and custody lock.
+    Reset(Ticket, NonZeroU64, Declaration),
     /// Validate the complete packet and settle this zero-based item under the owner.
     Settle(Ticket, NonZeroU64, usize),
     /// A refusal alone can be written without an owner.
@@ -126,7 +133,10 @@ impl Effect {
     #[must_use]
     pub const fn ticket(self) -> Option<Ticket> {
         match self {
-            Self::Authorize(t) | Self::Settle(t, _, _) | Self::Write(t, _, _) => Some(t),
+            Self::Authorize(t)
+            | Self::Reset(t, ..)
+            | Self::Settle(t, _, _)
+            | Self::Write(t, _, _) => Some(t),
             Self::Cancel(_) | Self::Close(_) => None,
         }
     }
@@ -267,7 +277,10 @@ impl Session {
             Event::Cancel => return Err(End::Cancelled),
             Event::Wake => return Ok(()),
             Event::Bytes(bytes) => self.receive(bytes)?,
-            Event::Authorized(t, _) | Event::Stored(t, _) | Event::Written(t) => {
+            Event::Decided(t, _)
+            | Event::Authorized(t, _)
+            | Event::Stored(t, _)
+            | Event::Written(t) => {
                 if self.pending.and_then(Effect::ticket) != Some(t) {
                     return Ok(());
                 }
@@ -312,7 +325,7 @@ impl Session {
                         Some(1) => {
                             validate_id(body(packet)?).map_err(|_| End::Invalid)?;
                         }
-                        Some(3 | 4) => {}
+                        Some(3..=5) => {}
                         Some(0x10 | 0x11) if self.profile == Profile::Records => {}
                         _ => return Err(End::Invalid),
                     }
@@ -341,6 +354,14 @@ impl Session {
                 Some(3) => {
                     let token = body(packet)?.try_into().map_err(|_| End::Invalid)?;
                     Effect::Write(self.next_ticket()?, self.owner, Reply::Pong(token))
+                }
+                Some(5) => {
+                    let request = Declaration::parse(body(packet)?).ok_or(End::Invalid)?;
+                    Effect::Reset(
+                        self.next_ticket()?,
+                        self.owner.ok_or(End::Invalid)?,
+                        request,
+                    )
                 }
                 Some(4) => {
                     self.packets.pop_front();
@@ -373,6 +394,17 @@ impl Session {
                     Reply::Welcome(owner.is_some()),
                 ));
             }
+            (Some(Effect::Reset(_, owner, request)), Event::Decided(_, decision)) => {
+                if let Some(status) = decision {
+                    self.pending = Some(Effect::Write(
+                        self.next_ticket()?,
+                        Some(owner),
+                        Reply::Reset(request, status),
+                    ));
+                } else {
+                    self.packets.pop_front();
+                }
+            }
             (Some(Effect::Settle(_, owner, index)), Event::Stored(_, result)) => {
                 if let Storage::Proven(copy, proof) = result {
                     let reply = receipt(
@@ -389,7 +421,7 @@ impl Session {
                 match reply {
                     Reply::Welcome(false) => return Err(End::Refused),
                     Reply::Welcome(true) => self.owner = owner,
-                    Reply::Pong(_) => {}
+                    Reply::Pong(_) | Reply::Reset(..) => {}
                     Reply::Receipt { .. } => return Ok(()),
                 }
                 self.packets.pop_front();

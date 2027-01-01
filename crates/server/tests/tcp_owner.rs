@@ -1,7 +1,10 @@
 //! Two independent Linux listeners with separate pools and the same registration.
 #![cfg(test)]
 #![cfg(target_os = "linux")]
-use fleetiq_protocol_sdk::record_wire::RecordPins;
+#[path = "tcp_owner/fixture.rs"]
+mod fixture;
+#[path = "tcp_owner/reset.rs"]
+mod reset;
 use sqlx::{ConnectOptions, PgPool};
 use std::time::Duration;
 use tokio::{
@@ -63,26 +66,7 @@ async fn seed(pool: &PgPool) {
         .execute(pool)
         .await
         .unwrap();
-    let pin = RecordPins::reviewed("test.record".into(), "1".into(), b"fixture");
-    sqlx::query(include_str!(
-        "../../postgres/src/ingestion/protocol_routing/record/admit.sql"
-    ))
-    .bind("tenant-a")
-    .bind(pin.package_id)
-    .bind(pin.package_version)
-    .bind(pin.digest.as_slice())
-    .bind(pin.world)
-    .bind(1_i32)
-    .bind(pin.execution.as_slice())
-    .bind("operator-a")
-    .bind(1_i64)
-    .execute(pool)
-    .await
-    .unwrap();
-    sqlx::raw_sql(include_str!("tcp_owner/grant.sql"))
-        .execute(pool)
-        .await
-        .unwrap();
+    fixture::admit(pool).await;
 }
 
 #[path = "tcp_owner/wire.rs"]

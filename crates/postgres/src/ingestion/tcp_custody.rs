@@ -182,22 +182,15 @@ impl PostgresRecordCustody {
             .await
             .map_err(|_| Withheld)?;
         self.fence(&mut tx, packet).await?;
-        // ADR 0187: share the MQTT device lock. A separate statement after
-        // waiting sees the winner even when the previous snapshot was empty.
-        sqlx::query!(
-            "SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))",
-            tenant,
-            device
-        )
-        .execute(&mut *tx)
-        .await
-        .map_err(|_| Withheld)?;
-
+        super::tcp_owner::reset::lock_history(&mut tx, tenant, device).await?;
         if let Some(prior) = outcome(&mut tx, copy).await? {
             tx.rollback().await.map_err(|_| Withheld)?;
             return Ok(prior);
         }
         let period = verified_period(claim)?;
+        if let Some(owner) = &self.owner {
+            owner.check_periods(&mut tx, key.queue, packet).await?;
+        }
         let mut bodies = vec![copy.body().to_vec()];
         for item in packet {
             let other = item.copy.identity();

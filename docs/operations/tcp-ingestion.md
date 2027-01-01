@@ -118,7 +118,7 @@ private synthetic database. This separate process is off by default. It binds
 one loopback address and speaks plaintext. Anyone with local access can claim
 an identifier. Never forward the port or supply production credentials.
 
-Apply migrations through 0087 separately. Install the matching admission
+Apply migrations through 0088 separately. Install the matching admission
 worker. Use `record_commissioning` to admit the record-v1 release, select it
 for a synthetic communication device and channel, and grant the exact HELLO
 ID for that revision. Configure one registration per process. All competing listeners must share the same database.
@@ -179,8 +179,36 @@ A replacement cannot inherit either. Discard stale work. Only committed
 copy evidence can survive for exact replay. Check authority again before
 each outbound decision, including receipt and reset replies. Wait for
 socket readiness outside the transaction and recheck each partial write.
-The bench supports only WELCOME and heartbeat replies.
+The bench also handles queue reset controls after an accepting WELCOME.
 
 Run `cargo test --locked -p fleetiq-server --test tcp_owner` on Linux with
 a private test database. Two separate processes race on real loopback
 sockets. The test also checks revocation, stale traffic and bounded shutdown.
+
+### Queue numbering and recovery
+
+Stop old bench writers before 0088. The empty decision ledger adds a brief
+registration lock and a view over confirmed TCP and MQTT boundaries. No
+backfill runs. On rollback disable selection and retain all decisions,
+record copies, disputes and MQTT evidence. Restore consistent history before
+enabling writes. An empty replacement database cannot prove continuity.
+
+[The reset adapter](../../crates/postgres/src/ingestion/tcp_owner/reset.rs)
+serializes with custody and MQTT on the tenant and device. An exact repeat
+confirms the existing boundary, including the first compatible TCP binding
+of an MQTT reset. New periods must follow every attributed creating boot
+in the affected queue. A superseded or conflicting request leaves the
+period intact. Unknown commit or unavailable history yields no ACK.
+Reconnect and repeat the original ten bytes after an uncertain result.
+
+The peer holds only the affected queue until the active socket returns
+CONFIRMED for all ten pending bytes. Ignore retired attempts. Reconcile
+refusals before retrying. No reset releases a record. Reboot or upgrade
+alone never creates a period, even for an empty, previously numbered
+queue. Keep INITIALIZE for first use. A failed read requires recovery.
+
+The [reset tests](../../crates/server/tests/tcp_owner/reset.rs) cover
+the synthetic receiver side of the [rc.3 reset scenarios](../../contracts/fleetiq-tcp/v2/vendor/FleetIQ-TCP-v2.0.0-rc.3/vectors/reset.json).
+Run the server test target above and the server library test
+`mqtt_first_binds_original_boundary_on_tcp_upgrade`. Verify device-side
+hold persistence and physical storage separately.

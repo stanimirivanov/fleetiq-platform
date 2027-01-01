@@ -1,4 +1,5 @@
 //! Serialize replacement and effect decisions on one canonical device row.
+pub(super) mod reset;
 use super::PostgresRecordCustody;
 use fleetiq_domain::{AssetId, TenantId};
 use fleetiq_ingestion::{
@@ -139,6 +140,10 @@ impl PostgresTcpOwner {
     /// Stale, revoked or unverifiable generations receive no transaction.
     pub async fn guard(&self) -> Result<Transaction<'static, Postgres>, Withheld> {
         let mut tx = self.pool.begin().await.map_err(|_| Withheld)?;
+        sqlx::query!("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| Withheld)?;
         self.fence(&mut tx, &[]).await?;
         Ok(tx)
     }

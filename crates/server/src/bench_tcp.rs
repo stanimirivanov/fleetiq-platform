@@ -6,6 +6,7 @@ use fleetiq_domain::{AssetId, TenantId};
 use fleetiq_ingestion::{
     ProtocolChannelId,
     record_routes::RecordRoute,
+    tcp_reset::{Decision, Declaration},
     tcp_session::{Effect, Event, Profile, Reply, Session},
 };
 use fleetiq_postgres::PostgresTcpOwner;
@@ -161,9 +162,11 @@ where
 
 trait Owner: Send + Sync + 'static {
     fn generation(&self) -> NonZeroU64;
+    fn reset(&self, request: Declaration) -> impl Future<Output = Option<Decision>> + Send;
     fn write(
         &self,
         socket: &TcpStream,
+        reset: Option<(Declaration, Decision)>,
         bytes: &[u8],
         deadline: Instant,
     ) -> impl Future<Output = Option<()>> + Send;
@@ -175,12 +178,25 @@ impl Owner for PostgresTcpOwner {
         self.generation()
     }
 
-    async fn write(&self, socket: &TcpStream, mut bytes: &[u8], deadline: Instant) -> Option<()> {
+    async fn reset(&self, request: Declaration) -> Option<Decision> {
+        self.reset(request).await.ok()
+    }
+
+    async fn write(
+        &self,
+        socket: &TcpStream,
+        reset: Option<(Declaration, Decision)>,
+        mut bytes: &[u8],
+        deadline: Instant,
+    ) -> Option<()> {
         while !bytes.is_empty() {
             socket.writable().await.ok()?;
             // Only a nonblocking syscall while locked. Recheck even after a
             // partial write, never redirect the suffix to another socket.
-            let guard = self.guard().await.ok()?;
+            let guard = match reset {
+                Some((request, decision)) => self.reset_guard(request, decision).await.ok()?,
+                None => self.guard().await.ok()?,
+            };
             if Instant::now() >= deadline {
                 return None;
             }
@@ -261,12 +277,27 @@ async fn drive<O: Owner, F: Future<Output = Option<O>>>(
                     .flatten();
                 Event::Authorized(ticket, owner.as_ref().map(Owner::generation))
             }
+            Some(Effect::Reset(ticket, generation, request)) => {
+                let Some(active) = owner.as_ref().filter(|o| o.generation() == generation) else {
+                    return;
+                };
+                let decision = timeout(Duration::from_secs(5), active.reset(request))
+                    .await
+                    .ok()
+                    .flatten();
+                Event::Decided(ticket, decision)
+            }
             Some(Effect::Write(ticket, generation, reply)) => {
                 if generation != owner.as_ref().map(Owner::generation) {
                     return;
                 }
+                let mut reset = None;
                 let control = match reply {
                     Reply::Welcome(ok) if ok == generation.is_some() => ControlReply::Welcome(ok),
+                    Reply::Reset(request, decision) if generation.is_some() => {
+                        reset = Some((request, decision));
+                        ControlReply::Reset(request.acknowledgement(decision))
+                    }
                     Reply::Pong(token) if generation.is_some() => ControlReply::Pong(token),
                     _ => return,
                 };
@@ -280,7 +311,7 @@ async fn drive<O: Owner, F: Future<Output = Option<O>>>(
                 let bytes = control.encode();
                 let write = async {
                     match owner.as_ref() {
-                        Some(active) => active.write(&socket, &bytes, deadline).await,
+                        Some(active) => active.write(&socket, reset, &bytes, deadline).await,
                         None => tokio::io::AsyncWriteExt::write_all(&mut socket, &bytes)
                             .await
                             .ok(),

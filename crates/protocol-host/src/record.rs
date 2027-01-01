@@ -162,6 +162,8 @@ pub enum ControlReply {
     Welcome(bool),
     /// Echo an opaque probe token.
     Pong([u8; 4]),
+    /// Exact queue declaration and durable status.
+    Reset([u8; 11]),
 }
 
 impl ControlReply {
@@ -172,8 +174,13 @@ impl ControlReply {
             Self::Welcome(true) => (2, &[0]),
             Self::Welcome(false) => (2, &[1]),
             Self::Pong(token) => (4, token),
+            Self::Reset(body) => (6, body),
         };
-        let size = if kind == 2 { 1 } else { 4 };
+        let size = match self {
+            Self::Welcome(_) => 1,
+            Self::Pong(_) => 4,
+            Self::Reset(_) => 11,
+        };
         let mut bytes = vec![0, 0, 0, 0, 0, 0, 0, 7 + size, 0xf1, 2, kind, 1, 0, size];
         bytes.extend_from_slice(body);
         bytes.push(1);

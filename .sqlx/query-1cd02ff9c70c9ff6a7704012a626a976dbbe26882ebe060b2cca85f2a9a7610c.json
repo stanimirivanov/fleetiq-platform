@@ -1,0 +1,27 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (\n    SELECT 1 FROM unnest($4::bigint[], $5::bigint[]) AS claims(creating, proposed)\n    WHERE proposed IS DISTINCT FROM coalesce((\n        SELECT max(boot) FROM ingestion.queue_boundaries\n        WHERE tenant_id = $1 AND device_asset_id = $2 AND queue = $3 AND boot <= creating\n    ), 0)\n) AS \"stale!\";\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "stale!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int2",
+        "Int8Array",
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "1cd02ff9c70c9ff6a7704012a626a976dbbe26882ebe060b2cca85f2a9a7610c"
+}
