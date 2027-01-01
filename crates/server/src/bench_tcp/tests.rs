@@ -1,35 +1,28 @@
 use super::*;
+use tokio::io::AsyncWriteExt;
+struct TestOwner;
+impl Owner for TestOwner {
+    fn generation(&self) -> NonZeroU64 {
+        NonZeroU64::MIN
+    }
+    async fn write(&self, socket: &TcpStream, bytes: &[u8], _: Instant) -> Option<()> {
+        socket.writable().await.ok()?;
+        (socket.try_write(bytes).ok()? == bytes.len()).then_some(())
+    }
+    async fn release(&self) {}
+}
+async fn deny(_: Vec<u8>) -> Option<TestOwner> {
+    None
+}
+async fn unexpected(_: Vec<u8>) -> Option<TestOwner> {
+    panic!()
+}
+
 use tokio::sync::oneshot;
 
-// Independent rc.3 base vectors.
-fn vector(name: &str) -> Vec<u8> {
-    let suite: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../../contracts/fleetiq-tcp/v2/vendor/FleetIQ-TCP-v2.0.0-rc.3/vectors/base.json"
-    ))
-    .unwrap();
-    suite["cases"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|case| case["name"] == name)
-        .unwrap()["hex"]
-        .as_str()
-        .unwrap()
-        .split_whitespace()
-        .map(|byte| u8::from_str_radix(byte, 16).unwrap())
-        .collect()
-}
-
-async fn reply(peer: &mut TcpStream, name: &str) {
-    let expected = vector(name);
-    let mut actual = vec![0; expected.len()];
-    peer.read_exact(&mut actual).await.unwrap();
-    assert_eq!(actual, expected);
-}
-
-async fn closed(peer: &mut TcpStream) {
-    assert_eq!(peer.read(&mut [0]).await.unwrap(), 0);
-}
+#[path = "../../tests/tcp_owner/wire.rs"]
+mod wire;
+use wire::{closed, reply, vector};
 
 #[tokio::test]
 async fn fragmented_hello_idle_probe_and_shutdown() {
@@ -38,7 +31,7 @@ async fn fragmented_hello_idle_probe_and_shutdown() {
     let (stop, shutdown) = oneshot::channel();
     let task = tokio::spawn(listen(
         listener,
-        |id| async move { id == b"CR1-000017" },
+        |id| async move { (id == b"CR1-000017").then_some(TestOwner) },
         shutdown,
     ));
     let mut peer = TcpStream::connect(address).await.unwrap();
@@ -51,10 +44,6 @@ async fn fragmented_hello_idle_probe_and_shutdown() {
     tokio::time::resume();
     peer.write_all(&vector("ping")).await.unwrap();
     reply(&mut peer, "pong").await;
-    let mut second = TcpStream::connect(address).await.unwrap();
-    second.write_all(&hello).await.unwrap();
-    reply(&mut second, "refused").await;
-    closed(&mut second).await;
     stop.send(()).unwrap();
     task.await.unwrap().unwrap();
     closed(&mut peer).await;
@@ -72,10 +61,7 @@ async fn pair() -> (TcpStream, TcpStream) {
 async fn denied_registration_is_refused_then_closed() {
     let (mut peer, socket) = pair().await;
     peer.write_all(&vector("hello")).await.unwrap();
-    connection(socket, NonZeroU64::MIN, &Semaphore::new(1), &|_| async {
-        false
-    })
-    .await;
+    connection(socket, NonZeroU64::MIN, std::future::pending::<()>(), &deny).await;
     reply(&mut peer, "refused").await;
     closed(&mut peer).await;
 }
@@ -85,9 +71,12 @@ async fn illegal_phase_version_switch_and_records_never_get_success() {
     for name in ["ping", "hello", "two_buses", "welcome"] {
         let (mut peer, socket) = pair().await;
         let server = async {
-            connection(socket, NonZeroU64::MIN, &Semaphore::new(1), &|_| async {
-                true
-            })
+            connection(
+                socket,
+                NonZeroU64::MIN,
+                std::future::pending::<()>(),
+                &|_| async { Some(TestOwner) },
+            )
             .await;
         };
         let client = async {
@@ -112,9 +101,12 @@ async fn partial_eof_does_not_authorize() {
     let (mut peer, socket) = pair().await;
     peer.write_all(&vector("hello")[..4]).await.unwrap();
     peer.shutdown().await.unwrap();
-    connection(socket, NonZeroU64::MIN, &Semaphore::new(1), &|_| async {
-        panic!()
-    })
+    connection(
+        socket,
+        NonZeroU64::MIN,
+        std::future::pending::<()>(),
+        &unexpected,
+    )
     .await;
     closed(&mut peer).await;
 }
@@ -148,8 +140,12 @@ async fn fragments_cannot_move_the_first_byte_deadline() {
     peer.write_all(&hello[..1]).await.unwrap();
     socket.readable().await.unwrap();
     tokio::time::pause();
-    let owner = Semaphore::new(1);
-    let server = connection(socket, NonZeroU64::MIN, &owner, &|_| async { panic!() });
+    let server = connection(
+        socket,
+        NonZeroU64::MIN,
+        std::future::pending::<()>(),
+        &unexpected,
+    );
     tokio::pin!(server);
     // Poll the ready first byte before advancing the monotonic clock.
     tokio::select! {

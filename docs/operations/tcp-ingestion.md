@@ -118,10 +118,10 @@ private synthetic database. This separate process is off by default. It binds
 one loopback address and speaks plaintext. Anyone with local access can claim
 an identifier. Never forward the port or supply production credentials.
 
-Apply migrations through 0086 separately. Install the matching admission
+Apply migrations through 0087 separately. Install the matching admission
 worker. Use `record_commissioning` to admit the record-v1 release, select it
 for a synthetic communication device and channel, and grant the exact HELLO
-ID for that revision. Configure one process per registration.
+ID for that revision. Configure one registration per process. All competing listeners must share the same database.
 
 | Required variable | Value |
 |---|---|
@@ -134,12 +134,13 @@ ID for that revision. Configure one process per registration.
 | `FLEETIQ_BENCH_REVISION` | Positive granted selection revision |
 
 Each valid HELLO checks the entire ID against the configured scope, current
-grant and pinned reader. A second connection cannot evict the accepted one.
+grant and pinned reader. The last committed authorized HELLO replaces the active
+socket across processes and channels. Denied attempts leave the owner intact.
 A refused WELCOME ends the attempt. After acceptance, PING echoes the four
 token bytes in PONG. Data, version changes and illegal exchanges close the
 socket. There is no custody, command execution or fallback to Codec 8/8E.
 
-The process limits itself to eight concurrent connections, one active owner,
+The process limits itself to eight concurrent connections,
 two database connections and 1,280 buffered input bytes per session. Assembly
 expires 30 seconds from the first byte, even with subsequent fragments.
 Idle reads allow 180 seconds for a peer to send its 120-second probe.
@@ -151,3 +152,35 @@ checks against the [rc.3 vectors](../../contracts/fleetiq-tcp/v2/README.md).
 Stop with SIGINT or SIGTERM before changing grants or rolling back. Shutdown
 drops active sockets. Leave the mode off to disable it. The original
 `ingest-tcp` command and its configuration are independent.
+
+### Session ownership and recovery
+
+Stop all older bench processes before applying 0087. The migration adds
+one initially empty table and briefly locks the grants table for a foreign
+key. No backfill is needed. Never mix the earlier local-only owner check
+with the database-backed listener. To roll back, stop the listeners and
+keep the ownership rows and their generation counters.
+
+PostgreSQL serializes claims by tenant and canonical device. A successful
+claim increments that pair's generation even after a crash or ordinary
+disconnect. Only that generation can retire itself. A superseded socket
+loses authority immediately. Its next attempted reply fails closed, or the
+idle deadline reclaims it. Shutdown allows four seconds for cleanup.
+A crash or lost commit confirmation can leave an active row without a
+socket. Reconnect with a fresh HELLO. Never restore an earlier owner.
+
+The [owner adapter](../../crates/postgres/src/ingestion/tcp_owner.rs)
+rechecks registration, current revision, grant, admission and generation
+under shared locks. Use the owner's custody handle for record settlement.
+The offline constructor cannot write after a device's first claim. For
+other trusted effects, perform the mutation in the transaction returned by
+`guard`. Bind every pending attempt and temporary stage to that same owner.
+A replacement cannot inherit either. Discard stale work. Only committed
+copy evidence can survive for exact replay. Check authority again before
+each outbound decision, including receipt and reset replies. Wait for
+socket readiness outside the transaction and recheck each partial write.
+The bench supports only WELCOME and heartbeat replies.
+
+Run `cargo test --locked -p fleetiq-server --test tcp_owner` on Linux with
+a private test database. Two separate processes race on real loopback
+sockets. The test also checks revocation, stale traffic and bounded shutdown.

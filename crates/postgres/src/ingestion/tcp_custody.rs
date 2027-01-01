@@ -14,16 +14,47 @@ use sqlx::{PgConnection, PgPool};
 #[derive(Clone, Debug)]
 pub struct PostgresRecordCustody {
     pool: PgPool,
+    owner: Option<super::PostgresTcpOwner>,
 }
 
 impl PostgresRecordCustody {
-    /// Share the bounded application pool.
+    /// Offline recovery only. Socket handlers must use [`crate::PostgresTcpOwner::custody`].
     #[must_use]
     pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+        Self { pool, owner: None }
+    }
+
+    pub(super) fn fenced(pool: PgPool, owner: super::PostgresTcpOwner) -> Self {
+        Self {
+            pool,
+            owner: Some(owner),
+        }
+    }
+
+    async fn fence(&self, db: &mut PgConnection, packet: &[Claim<'_>]) -> Result<(), Withheld> {
+        if let Some(owner) = &self.owner {
+            return owner.fence(db, packet).await;
+        }
+        let copy = packet.first().ok_or(Withheld)?.copy;
+        let tenant = copy.tenant().as_str();
+        let device = copy.device().as_str();
+        // Serialize offline qualification against the first claim. Once a
+        // device has had a socket, even disconnect cannot reopen this path.
+        sqlx::query_file!("src/ingestion/tcp_owner/offline.sql", tenant, device)
+            .fetch_one(&mut *db)
+            .await
+            .map_err(|_| Withheld)?;
+        if sqlx::query_file!("src/ingestion/tcp_owner/unused.sql", tenant, device)
+            .fetch_optional(&mut *db)
+            .await
+            .map_err(|_| Withheld)?
+            .is_some()
+        {
+            return Err(Withheld);
+        }
+        Ok(())
     }
 }
-
 async fn exact(
     db: &mut PgConnection,
     copy: RecordCopy<'_>,
@@ -150,6 +181,7 @@ impl PostgresRecordCustody {
             .execute(&mut *tx)
             .await
             .map_err(|_| Withheld)?;
+        self.fence(&mut tx, packet).await?;
         // ADR 0187: share the MQTT device lock. A separate statement after
         // waiting sees the winner even when the previous snapshot was empty.
         sqlx::query!(

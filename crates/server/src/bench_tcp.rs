@@ -8,6 +8,7 @@ use fleetiq_ingestion::{
     record_routes::RecordRoute,
     tcp_session::{Effect, Event, Profile, Reply, Session},
 };
+use fleetiq_postgres::PostgresTcpOwner;
 use fleetiq_protocol_host::record::ControlReply;
 use sqlx::postgres::PgPoolOptions;
 use std::{
@@ -18,9 +19,9 @@ use std::{
     time::Duration,
 };
 use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
+    io::AsyncReadExt,
     net::{TcpListener, TcpStream},
-    sync::Semaphore,
+    sync::watch,
     task::JoinSet,
     time::{Instant, timeout, timeout_at},
 };
@@ -85,15 +86,19 @@ pub async fn run_bench_tcp() -> Result<(), &'static str> {
     let listener = TcpListener::bind(config.bind)
         .await
         .map_err(|_| "bench bind failed")?;
-    let scope = Arc::new((commissioning, config));
+    let scope = Arc::new((commissioning, config, pool.clone()));
     let authorize = move |id: Vec<u8>| {
         let scope = Arc::clone(&scope);
         async move {
-            let (commissioning, config) = &*scope;
-            commissioning
+            let (commissioning, config, pool) = &*scope;
+            let pin = commissioning
                 .authorize(&config.tenant, &config.route, &id)
                 .await
-                .is_ok_and(|pin| pin.revision == config.revision)
+                .ok()
+                .filter(|pin| pin.revision == config.revision)?;
+            PostgresTcpOwner::claim(pool, &config.tenant, &config.route, &id, &pin)
+                .await
+                .ok()
         }
     };
     let result = listen(listener, authorize, crate::runtime::shutdown_signal()).await;
@@ -103,14 +108,17 @@ pub async fn run_bench_tcp() -> Result<(), &'static str> {
 
 const CONNECTIONS: usize = 8;
 
-async fn listen<A, F>(listener: TcpListener, authorize: A, shutdown: impl Future) -> io::Result<()>
+async fn listen<A, F, O: Owner>(
+    listener: TcpListener,
+    authorize: A,
+    shutdown: impl Future,
+) -> io::Result<()>
 where
     A: Fn(Vec<u8>) -> F + Send + Sync + 'static,
-    F: Future<Output = bool> + Send,
+    F: Future<Output = Option<O>> + Send,
 {
     let authorize = Arc::new(authorize);
-    // One commissioned device per process. A competing socket cannot evict it.
-    let owner = Arc::new(Semaphore::new(1));
+    let (stop, _) = watch::channel(());
     let mut tasks = JoinSet::new();
     let mut serial = NonZeroU64::MIN;
     tokio::pin!(shutdown);
@@ -132,27 +140,94 @@ where
                 };
                 serial = next;
                 let auth = authorize.clone();
-                let permit = owner.clone();
-                tasks.spawn(async move { connection(socket, id, &permit, &*auth).await });
+                let mut cancel = stop.subscribe();
+                tasks.spawn(async move { connection(socket, id, cancel.changed(), &*auth).await });
             }
         }
     };
     drop(listener);
-    tasks.shutdown().await;
+    drop(stop);
+    let drain = async {
+        while let Some(done) = tasks.join_next().await {
+            done.map_err(|_| io::Error::other("bench task failed"))?;
+        }
+        Ok::<_, io::Error>(())
+    };
+    if !matches!(timeout(Duration::from_secs(4), drain).await, Ok(Ok(()))) {
+        return Err(io::Error::other("bench cleanup deadline"));
+    }
     result
 }
 
-async fn connection<F: Future<Output = bool>>(
+trait Owner: Send + Sync + 'static {
+    fn generation(&self) -> NonZeroU64;
+    fn write(
+        &self,
+        socket: &TcpStream,
+        bytes: &[u8],
+        deadline: Instant,
+    ) -> impl Future<Output = Option<()>> + Send;
+    fn release(&self) -> impl Future<Output = ()> + Send;
+}
+
+impl Owner for PostgresTcpOwner {
+    fn generation(&self) -> NonZeroU64 {
+        self.generation()
+    }
+
+    async fn write(&self, socket: &TcpStream, mut bytes: &[u8], deadline: Instant) -> Option<()> {
+        while !bytes.is_empty() {
+            socket.writable().await.ok()?;
+            // Only a nonblocking syscall while locked. Recheck even after a
+            // partial write, never redirect the suffix to another socket.
+            let guard = self.guard().await.ok()?;
+            if Instant::now() >= deadline {
+                return None;
+            }
+            let sent = socket.try_write(bytes);
+            guard.commit().await.ok()?;
+            match sent {
+                Ok(0) => return None,
+                Ok(n) => bytes = bytes.get(n..)?,
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {}
+                Err(_) => return None,
+            }
+        }
+        Some(())
+    }
+
+    async fn release(&self) {
+        self.release().await.ok();
+    }
+}
+
+async fn connection<O: Owner, F: Future<Output = Option<O>>>(
+    socket: TcpStream,
+    id: NonZeroU64,
+    cancel: impl Future,
+    authorize: &impl Fn(Vec<u8>) -> F,
+) {
+    let mut owner = None;
+    tokio::select! {
+        biased;
+        _ = cancel => {}
+        () = drive(socket,id,&mut owner,authorize) => {}
+    }
+    if let Some(owner) = owner {
+        timeout(Duration::from_secs(3), owner.release()).await.ok();
+    }
+}
+
+async fn drive<O: Owner, F: Future<Output = Option<O>>>(
     mut socket: TcpStream,
     id: NonZeroU64,
-    owner: &Semaphore,
+    owner: &mut Option<O>,
     authorize: &impl Fn(Vec<u8>) -> F,
 ) {
     let mut session = Session::new(id, Profile::Control);
     let start = Instant::now();
     let elapsed = || u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
     let mut buffer = [0; 1280];
-    let mut permit = None;
     let mut effects = Vec::new();
     loop {
         let event = match effects.pop() {
@@ -180,23 +255,19 @@ async fn connection<F: Future<Output = bool>>(
                 let Some(hello) = session.hello(ticket) else {
                     return;
                 };
-                if matches!(
-                    timeout(Duration::from_secs(10), authorize(hello.to_vec())).await,
-                    Ok(true)
-                ) {
-                    permit = owner.try_acquire().ok();
-                }
-                Event::Authorized(ticket, permit.as_ref().map(|_| id))
+                *owner = timeout(Duration::from_secs(10), authorize(hello.to_vec()))
+                    .await
+                    .ok()
+                    .flatten();
+                Event::Authorized(ticket, owner.as_ref().map(Owner::generation))
             }
             Some(Effect::Write(ticket, generation, reply)) => {
+                if generation != owner.as_ref().map(Owner::generation) {
+                    return;
+                }
                 let control = match reply {
-                    Reply::Welcome(false) if generation.is_none() => ControlReply::Welcome(false),
-                    Reply::Welcome(true) if permit.is_some() && generation == Some(id) => {
-                        ControlReply::Welcome(true)
-                    }
-                    Reply::Pong(token) if permit.is_some() && generation == Some(id) => {
-                        ControlReply::Pong(token)
-                    }
+                    Reply::Welcome(ok) if ok == generation.is_some() => ControlReply::Welcome(ok),
+                    Reply::Pong(token) if generation.is_some() => ControlReply::Pong(token),
                     _ => return,
                 };
                 let limit = Instant::now() + Duration::from_secs(5);
@@ -206,8 +277,17 @@ async fn connection<F: Future<Output = bool>>(
                 if Instant::now() >= deadline {
                     return;
                 }
-                match timeout_at(deadline, socket.write_all(&control.encode())).await {
-                    Ok(Ok(())) => Event::Written(ticket),
+                let bytes = control.encode();
+                let write = async {
+                    match owner.as_ref() {
+                        Some(active) => active.write(&socket, &bytes, deadline).await,
+                        None => tokio::io::AsyncWriteExt::write_all(&mut socket, &bytes)
+                            .await
+                            .ok(),
+                    }
+                };
+                match timeout_at(deadline, write).await {
+                    Ok(Some(())) => Event::Written(ticket),
                     _ => Event::Cancel,
                 }
             }

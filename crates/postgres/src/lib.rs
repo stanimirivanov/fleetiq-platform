@@ -11,6 +11,7 @@ mod history;
 mod identity;
 mod ingestion;
 pub use ingestion::PostgresRecordCustody;
+pub use ingestion::PostgresTcpOwner;
 mod metadata;
 mod observation_times;
 mod projection;
