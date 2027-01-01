@@ -2,7 +2,7 @@
 import { lstatSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { verifyLocaleAbsence } from "./locale-proof.mjs";
-import { IMAGE, ensure, hash, validateScan } from "./policy.mjs";
+import { IMAGE, ensure, hash, validateDatabase, validateFindings } from "./policy.mjs";
 
 const cve = "CVE-2026-146838";
 const version = "2.41-12+deb13u6";
@@ -58,9 +58,15 @@ export function localeStatement(artifact) {
 // Preserve the complete redacted scan. Only the exact object checked above
 // can be excluded from the temporary view passed to the original validator.
 export function assessScan(directory, artifact, scan, database, now) {
+  const bytes = assessFindings(directory, artifact, scan, now);
+  validateDatabase(database, now);
+  return bytes;
+}
+
+export function assessFindings(directory, artifact, scan, now) {
   const candidate = eligibleFinding(scan, now);
   if (!candidate) {
-    validateScan(scan, database, now, artifact.config);
+    validateFindings(scan, artifact.config);
     return;
   }
   verifyLocaleAbsence(directory, artifact);
@@ -68,7 +74,7 @@ export function assessScan(directory, artifact, scan, database, now) {
     ...result,
     Vulnerabilities: result.Vulnerabilities?.filter((v) => v !== candidate),
   }));
-  validateScan({ ...scan, Results }, database, now, artifact.config);
+  validateFindings({ ...scan, Results }, artifact.config);
   return JSON.stringify(localeStatement(artifact), null, 2) + "\n";
 }
 

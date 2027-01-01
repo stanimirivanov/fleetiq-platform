@@ -508,9 +508,9 @@ jobs:
       - name: Verify producer policy and negative fixtures
         run: node --test scripts/images/tests/*.test.mjs
 
-      - name: Qualify production bytes and development Compose
+      - name: Verify development image and Compose
         id: qualify
-        run: node scripts/images/qualify.mjs
+        run: node scripts/images/qualify.mjs --development
 
       - name: Retain image qualification and failure evidence
         if: always() && steps.qualify.outcome != 'skipped'

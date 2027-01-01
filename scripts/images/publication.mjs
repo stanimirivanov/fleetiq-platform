@@ -13,7 +13,7 @@ import { inspectLayout } from "./oci.mjs";
 import { Resources } from "./resources.mjs";
 import { cancellation } from "./process.mjs";
 import { transport } from "./transport.mjs";
-import { assessScan, verifyVex } from "./vex.mjs";
+import { replaySecurity } from "./decision.mjs";
 import { validateInventory } from "./inventory.mjs";
 import {
   ensure,
@@ -58,13 +58,7 @@ export function validateEvidence(
       "sha256:" + hash(artifact.provenance.bytes) === record.provenance.digest,
     "Detached attestations differ from the actual image.",
   );
-  const vex = assessScan(
-    directory, artifact,
-    readJson(join(reports, "scan.json")),
-    readJson(join(reports, "scanner.json")),
-    now,
-  );
-  verifyVex(reports, vex, record.scan.vex);
+  replaySecurity(directory, sourceRoot, artifact, record, false, now);
   validateInventory(readJson(join(reports, "migrations.json")), sourceRoot);
   return { record, artifact, reports };
 }
