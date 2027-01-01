@@ -24,12 +24,13 @@ impl PostgresTcpOwner {
     /// Settlement rechecks these proposals under the history lock.
     /// # Errors
     /// Withhold new custody on unavailable or inconsistent history.
-    pub async fn bench_telemetry_periods(&self, boots: &[i64]) -> Result<Vec<u32>, Withheld> {
+    pub async fn bench_periods(&self, queue: u8, boots: &[i64]) -> Result<Vec<u32>, Withheld> {
         let rows = sqlx::query_file!(
-            "src/ingestion/tcp_owner/telemetry.sql",
+            "src/ingestion/tcp_owner/queue.sql",
             self.tenant.as_str(),
             self.device.as_str(),
-            boots
+            boots,
+            i16::from(queue)
         )
         .fetch_all(&self.pool)
         .await

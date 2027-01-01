@@ -2,6 +2,7 @@
 use super::{CheckedPacket, PacketProposal, RecordIdentity};
 
 mod can;
+pub mod event;
 mod gps;
 mod io;
 pub use can::{FrameFormat, Sample};
@@ -29,9 +30,16 @@ impl<'a> CheckedPacket<'a> {
     /// Non-telemetry or any disagreement returns no items.
     #[must_use]
     pub fn telemetry(self, proposal: &PacketProposal) -> Option<Vec<Item<'a>>> {
+        let items = self.persistent(proposal)?;
+        (proposal.kind == 0x10).then_some(items)
+    }
+
+    /// Bind agreed EVENT or TELEMETRY spans to the original packet.
+    #[must_use]
+    pub fn persistent(self, proposal: &PacketProposal) -> Option<Vec<Item<'a>>> {
         let bytes = self.bytes();
         let agreed = self.agree(proposal)?;
-        if agreed.kind != 0x10 {
+        if !matches!(agreed.kind, 0x10 | 0x11) {
             return None;
         }
         agreed
@@ -51,6 +59,8 @@ impl<'a> CheckedPacket<'a> {
 /// Permanent content failures on a bounded identifiable record.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RecordError {
+    /// Invalid event value, reference or scope.
+    Event,
     /// Incomplete header, bad priority or inconsistent clock.
     Header,
     /// Length, multiplicity, placement or count mismatch.
@@ -116,28 +126,50 @@ impl<'a> Item<'a> {
         self.identity
     }
 
+    fn header(self, expected: u8) -> Result<(Cursor<'a>, Header), RecordError> {
+        use RecordError::Header as Invalid;
+        let mut input = Cursor(self.body);
+        let [queue, priority, source, count] = input.array().ok_or(Invalid)?;
+        if queue != expected || priority > 2 || count == 0 {
+            return Err(Invalid);
+        }
+        input.take(8).ok_or(Invalid)?;
+        let base_ms = u64::from_be_bytes(input.array().ok_or(Invalid)?);
+        let age = u32::from_be_bytes(input.array().ok_or(Invalid)?);
+        let clock = match source {
+            0 if age == u32::MAX => Clock::Uptime,
+            1 => Clock::Gnss,
+            2 => Clock::Ntp,
+            _ => return Err(Invalid),
+        };
+        Ok((
+            input,
+            Header {
+                priority,
+                count,
+                clock,
+                base_ms,
+                age,
+            },
+        ))
+    }
+
     /// Validate one new record after exact-copy arbitration.
     ///
     /// # Errors
     /// Returns a permanent record error without releasing partial observations.
     pub fn decode(self) -> Result<Evidence<'a>, RecordError> {
-        use RecordError::{Elements, Header};
-        let mut input = Cursor(self.body);
-        let [1, priority, source, count] = input.array().ok_or(Header)? else {
-            return Err(Header);
-        };
-        if priority > 2 || count == 0 {
-            return Err(Header);
-        }
-        input.take(8).ok_or(Header)?;
-        let base_ms = u64::from_be_bytes(input.array().ok_or(Header)?);
-        let age = u32::from_be_bytes(input.array().ok_or(Header)?);
-        let clock = match source {
-            0 if age == u32::MAX => Clock::Uptime,
-            1 => Clock::Gnss,
-            2 => Clock::Ntp,
-            _ => return Err(Header),
-        };
+        use RecordError::Elements;
+        let (
+            mut input,
+            Header {
+                priority,
+                count,
+                clock,
+                base_ms,
+                age,
+            },
+        ) = self.header(1)?;
         let mut record = Evidence {
             item: self,
             priority,
@@ -179,6 +211,14 @@ impl<'a> Item<'a> {
         }
         Ok(record)
     }
+}
+
+struct Header {
+    priority: u8,
+    count: u8,
+    clock: Clock,
+    base_ms: u64,
+    age: u32,
 }
 
 struct Cursor<'a>(&'a [u8]);

@@ -91,7 +91,7 @@ async fn receipt(peer: &mut TcpStream, body: &[u8], outcome: u8) {
     assert_eq!(&bytes[15..23], &body[4..12]);
     assert_eq!(bytes[23], outcome);
     let digest = Sha256::new()
-        .chain_update([0xf1, 2, 0x10])
+        .chain_update([0xf1, 2, if body[0] == 0 { 0x11 } else { 0x10 }])
         .chain_update(body)
         .finalize();
     assert_eq!(&bytes[24..40], &digest[..16]);
@@ -286,3 +286,6 @@ async fn exact_proof_survives_unavailable_reader_and_changed_semantics(pool: PgP
     .await
     .unwrap();
 }
+
+#[path = "events.rs"]
+mod events;

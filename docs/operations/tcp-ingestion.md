@@ -126,7 +126,7 @@ ID for that revision. Configure one registration per process. All competing list
 | Required variable | Value |
 |---|---|
 | `DATABASE_URL` | Private migrated test database |
-| `FLEETIQ_BENCH_PROFILE` | `isolated-test` for controls or `isolated-raw` for controls and TELEMETRY |
+| `FLEETIQ_BENCH_PROFILE` | `isolated-test` for controls or `isolated-raw` for controls and TELEMETRY, or `isolated-records` to add EVENT |
 | `FLEETIQ_BENCH_BIND` | Explicit loopback socket such as `127.0.0.1:55028` |
 | `FLEETIQ_BENCH_TENANT` | Registered tenant ID |
 | `FLEETIQ_BENCH_DEVICE` | Communication device asset ID |
@@ -140,7 +140,7 @@ A refused WELCOME ends the attempt. After acceptance, PING echoes the four
 token bytes in PONG. Unsupported data, version changes and illegal exchanges
 close the socket. Neither profile runs commands or falls back to Codec 8/8E.
 
-Use `isolated-raw` only with verified synthetic history from the original
+Use either data profile only with verified synthetic history from the original
 queue onward. A boot before the first confirmed boundary uses period zero.
 Never use a partial restore. Build the matching worker with
 `cargo build --locked -p fleetiq-protocol-wasm --bin fleetiq-protocol-record`
@@ -156,6 +156,20 @@ No catalogue is selected and alarm state stays unchanged. Permanent content
 errors require a quarantine alert. The receiver rechecks ownership before
 writing each single-item receipt. Disable selection before rollback and keep
 the ledger, pending work, alerts and queue history together.
+
+In `isolated-records`, queue 0 has independent reset history. The host checks
+all six event types and the six standard alarm scopes. An accepted event has
+one immutable body and one pinned pending interpretation, including when a
+clearance arrives before its activation. Pair by device and original activation
+boot and sequence. A reset can make a numerically larger sequence earlier.
+A quarantine has an alert and no interpretation work. The receipt covers
+`F1 02 11` followed by the exact event body and releases only that copy.
+
+Keep capture loss, prequeue loss and allocated drops separate. Retain the
+reported interval, count, source and clock. A zero count means unknown.
+A sparse range does not prove that every position was lost. Do not sum
+overlaps, count deliberate sampling as loss or treat a report as proof of
+custody for a referenced record. The test listener performs no projection.
 
 The process limits itself to eight concurrent connections,
 two database connections and 1,280 buffered input bytes per session. Assembly

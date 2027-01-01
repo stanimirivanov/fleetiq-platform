@@ -147,6 +147,8 @@ fn explicit_synthetic_profile_and_loopback_are_required() {
         })
     };
     assert!(config("isolated-test", "127.0.0.1:55028").is_ok());
+    assert!(config("isolated-records", "[::1]:55028").is_ok());
+    assert!(config("isolated-records", "0.0.0.0:55028").is_err());
     assert!(config("isolated-raw", "[::1]:55028").is_ok());
     assert!(config("isolated-raw", "0.0.0.0:55028").is_err());
     assert!(config("live", "127.0.0.1:55028").is_err());

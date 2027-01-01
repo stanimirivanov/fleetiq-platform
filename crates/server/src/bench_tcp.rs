@@ -47,6 +47,7 @@ impl Config {
             .map_err(|_| invalid)?;
         let profile = match required("FLEETIQ_BENCH_PROFILE")?.as_str() {
             "isolated-test" => Profile::Control,
+            "isolated-records" => Profile::Records,
             "isolated-raw" => Profile::Telemetry,
             _ => return Err(invalid),
         };
@@ -107,13 +108,14 @@ pub async fn run_bench_tcp() -> Result<(), &'static str> {
             let owner = PostgresTcpOwner::claim(pool, &config.tenant, &config.route, &id, &pin)
                 .await
                 .ok()?;
-            let raw = (config.profile == Profile::Telemetry).then(|| Raw {
-                owner: owner.clone(),
-                tenant: config.tenant.clone(),
-                device: config.route.device.clone(),
-                pin,
-                artifact,
-            });
+            let raw =
+                matches!(config.profile, Profile::Telemetry | Profile::Records).then(|| Raw {
+                    owner: owner.clone(),
+                    tenant: config.tenant.clone(),
+                    device: config.route.device.clone(),
+                    pin,
+                    artifact,
+                });
             Some(Commissioned { owner, raw })
         }
     };

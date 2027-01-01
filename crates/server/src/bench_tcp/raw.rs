@@ -65,7 +65,7 @@ pub(super) struct Batch {
 impl Batch {
     pub(super) fn new(packet: &[u8]) -> Option<Self> {
         let spans = expected_packet(packet)?;
-        if spans.kind != 0x10 {
+        if !matches!(spans.kind, 0x10 | 0x11) {
             return None;
         }
         let millis = SystemTime::now()
@@ -88,7 +88,11 @@ impl Batch {
             .iter()
             .map(|s| Some(i64::from(s.key?.boot)))
             .collect::<Option<Vec<_>>>()?;
-        let periods = raw.owner.bench_telemetry_periods(&boots).await.ok()?;
+        let periods = raw
+            .owner
+            .bench_periods(self.spans.items.first()?.key?.queue, &boots)
+            .await
+            .ok()?;
         let proposals = periods
             .into_iter()
             .map(|period| Proposal {
@@ -123,7 +127,7 @@ impl Batch {
         let Preflight::Ready(checked) = preflight(&self.bytes, Phase::Authorized) else {
             return None;
         };
-        let items = checked.telemetry(guest)?;
+        let items = checked.persistent(guest)?;
         if items.len() != proposals.len() {
             return None;
         }
@@ -134,7 +138,13 @@ impl Batch {
             .map(|(i, (item, proposal))| {
                 let member = RecordCopy::new(&raw.tenant, &raw.device, item.body())?;
                 // Siblings supply position claims only. Their own turn determines validity.
-                Some(if i == index && item.decode().is_ok() {
+                let valid = i == index
+                    && match self.spans.kind {
+                        0x10 => item.decode().is_ok(),
+                        0x11 => item.decode_event(proposal.period?).is_ok(),
+                        _ => return None,
+                    };
+                Some(if valid {
                     Claim::valid(member, proposal)
                 } else {
                     Claim::invalid(member, proposal)
