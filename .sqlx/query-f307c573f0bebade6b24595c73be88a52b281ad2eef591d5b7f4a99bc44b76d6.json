@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            UPDATE\n                identity.external_actor_identities\n            SET actor_id = 'alpha'\n            WHERE subject = 'Alpha'\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "f307c573f0bebade6b24595c73be88a52b281ad2eef591d5b7f4a99bc44b76d6"
+}

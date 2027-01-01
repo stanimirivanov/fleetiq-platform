@@ -35,6 +35,7 @@ mod mutation_guard;
 mod operator_tenants;
 mod platform_access_administration;
 mod property_history;
+pub use property_history::delegated as delegated_history;
 mod protected_asset;
 mod protected_definitions;
 mod protected_device;

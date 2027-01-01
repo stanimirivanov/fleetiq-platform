@@ -475,3 +475,16 @@ lose original pair boundaries. Removing the profile removes the member,
 server and test edges, precise policy entries and generated
 module allowance. Follow the [replay upgrade procedure](../operations/protocol-replay.md#upgrades-and-compatibility)
 on adoption and rollback because the application lockfile changes.
+
+## Private history listener
+
+The server owns normal edges to the existing crates.io versions of
+tokio-rustls 0.26.6 (MIT OR Apache-2.0, Rust 1.71) and ring 0.17.14
+(Apache-2.0 AND ISC, Rust 1.66). Use the existing workspace Rustls ring
+provider and restrict this listener to TLS 1.3 with client authentication.
+A shared browser listener would extend its trust surface. Ring's HMAC
+authenticates complete, scoped page positions without server-side cursor
+storage. The native public position alone can be edited. No new package
+version or inner dependency is introduced. Keep both under the advisory
+and license gates. Removing this listener removes the direct ring edge
+and restores tokio-rustls to server test use only.

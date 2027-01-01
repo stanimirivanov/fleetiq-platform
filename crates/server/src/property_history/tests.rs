@@ -1,4 +1,5 @@
 //! HTTP plus real PostgreSQL tests for policy, contract and immutable evidence.
+mod delegated;
 use super::*;
 use axum::{
     body::{Body, to_bytes},
