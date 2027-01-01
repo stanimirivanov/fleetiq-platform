@@ -208,16 +208,21 @@ export function validateFindings(scan, expectedConfig) {
 export function validateDatabase(database, now) {
   ensure(databaseFresh(database, now), "Vulnerability database is stale or unavailable.");
 }
+export function databaseTime(value) {
+  const ms = Date.parse(value);
+  ensure(typeof value === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/.test(value) &&
+    Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 19) === value.slice(0, 19),
+    "Vulnerability database is stale or unavailable.");
+  return ms;
+}
 export function databaseFresh(database, now) {
   ensure(
     database.Version === "0.76.0" && database.VulnerabilityDB?.Version === 2,
     "Unexpected vulnerability scanner/database.",
   );
-  const updated = Date.parse(database.VulnerabilityDB.UpdatedAt);
-  const next = Date.parse(database.VulnerabilityDB.NextUpdate);
-  const utc = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
-  ensure(utc.test(database.VulnerabilityDB.UpdatedAt) && utc.test(database.VulnerabilityDB.NextUpdate) &&
-    Number.isFinite(now) && updated <= now && next > updated,
+  const updated = databaseTime(database.VulnerabilityDB.UpdatedAt);
+  const next = databaseTime(database.VulnerabilityDB.NextUpdate);
+  ensure(Number.isFinite(now) && updated <= now && next > updated,
     "Vulnerability database is stale or unavailable.");
   return now - updated <= 86_400_000 && next > now;
 }

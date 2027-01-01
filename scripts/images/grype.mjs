@@ -1,7 +1,8 @@
 /** Independent observations only. Never return a qualification decision. */
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { DIGEST, ensure, readJson } from "./policy.mjs";
+import { ImageToolFailure } from "./failure.mjs";
+import { databaseTime, DIGEST, ensure, readJson } from "./policy.mjs";
 import { containerUser, docker } from "./process.mjs";
 
 export const scanner = "anchore/grype:v0.124.0@sha256:4a04a5aa499cf7b31034a7a64adc098d642ab35b76535db878503dfacf8e9a77";
@@ -22,7 +23,7 @@ export function summarize(report, catalog, artifact, now = Date.now()) {
   const status = descriptor?.db?.status;
   ensure(descriptor?.name === "grype" && descriptor.version === "0.124.0" &&
     status?.valid === true && /^v6\.\d+\.\d+$/.test(status.schemaVersion), invalid);
-  const age = now - Date.parse(status.built);
+  const age = now - databaseTime(status.built);
   ensure(age >= 0 && age <= 86400000, invalid);
   ensure(DIGEST.test(artifact.manifest) && DIGEST.test(artifact.config) &&
     source?.type === "image" && source.target?.manifestDigest === artifact.manifest &&
@@ -59,7 +60,7 @@ export function combine(runtime, rust, catalog) {
   const db = rust.descriptor?.db?.status;
   ensure(rust.descriptor?.name === "grype" && rust.descriptor.version === "0.124.0" &&
     db?.valid === true && db.schemaVersion === runtime.schema &&
-    new Date(db.built).toISOString() === runtime.built && !rust.ignoredMatches?.length &&
+    new Date(databaseTime(db.built)).toISOString() === runtime.built && !rust.ignoredMatches?.length &&
     rust.source?.type === "directory" && rust.source.target === "/src" &&
     catalog.bomFormat === "CycloneDX", invalid);
   const cargo = catalog.components.filter(c => c.purl?.startsWith("pkg:cargo/")).map(c => {
@@ -110,8 +111,12 @@ export async function advisory(directory, view, artifact, execute = docker) {
       scanner, "dir:/src", "-o", "json", "-o", "cyclonedx-json=/out/rust.json",
     ], { timeout: 300000 });
     result = combine(runtime, JSON.parse(rust), readJson(join(out, "rust.json")));
-  } catch {
+  } catch (error) {
+    const outage = stage === "database" && error instanceof ImageToolFailure &&
+      error.details.operation === "run" && error.details.exitCode === 1 &&
+      error.details.bounded === false && error.details.category === "network-or-timeout";
     result = { status: "unavailable", stage, scanner,
+      ...(outage ? { reason: "updater-network" } : {}),
       manifest: artifact.manifest, config: artifact.config };
   } finally {
     if (scratch) rmSync(scratch, { recursive: true });

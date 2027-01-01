@@ -26,15 +26,17 @@ const sbom = referenceLocator => ({ json: { predicate: { packages: [
   { externalRefs: [{ referenceType: "purl", referenceLocator }] },
 ] } } });
 const target = { ...image, sbom: sbom(deb), builder: sbom(crate) };
+const trivy = { Results: [{ Class: "os-pkgs", Type: "debian",
+  Packages: [{ Name: "libc6", Version: "2.41", Arch: "amd64" }] }] };
 const inventory = [{ name: "libc6", version: "2.41", architecture: "amd64", type: "deb" }];
 const lock = '[[package]]\nname = "serde"\nversion = "1.0.229"\nsource = "registry+https://github.com/rust-lang/crates.io-index"\n';
 test("runtime and application coverage require exact SBOM and Cargo.lock agreement", () => {
   const valid = { packages: inventory, cargo: [crate] };
-  assertCoverage(target, valid, lock);
+  assertCoverage(target, valid, lock, trivy);
   for (const change of [{ packages: [] }, { packages: inventory.concat(inventory) },
     { packages: [{ ...inventory[0], architecture: "arm64" }] },
     { cargo: [] }, { cargo: [crate, crate] }, { cargo: [crate + "0"] }])
-    assert.throws(() => assertCoverage(target, { ...valid, ...change }, lock));
-  assert.throws(() => assertCoverage({ ...target, builder: sbom(crate + "0") }, valid, lock));
-  assert.throws(() => assertCoverage(target, valid, lock + '[[package]]\nname = "extra"'));
+    assert.throws(() => assertCoverage(target, { ...valid, ...change }, lock, trivy));
+  assert.throws(() => assertCoverage({ ...target, builder: sbom(crate + "0") }, valid, lock, trivy));
+  assert.throws(() => assertCoverage(target, valid, lock + '[[package]]\nname = "extra"', trivy));
 });

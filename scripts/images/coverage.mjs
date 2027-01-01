@@ -1,3 +1,4 @@
+import { debian as trivyKey } from "./comparison.mjs";
 import { join } from "node:path";
 import { containerUser, docker } from "./process.mjs";
 import { DIGEST, ensure } from "./policy.mjs";
@@ -36,12 +37,15 @@ function identical(actual, expected) {
     "Incomplete scanner package coverage.");
 }
 
-export function assertCoverage(image, report, lock) {
+export function assertCoverage(image, report, lock, trivy) {
   const debian = purls(image.sbom, "pkg:deb/debian/").map(purl => {
     const url = new URL(purl);
     return decodeURIComponent(url.pathname.slice("deb/debian/".length)) + "/" + url.searchParams.get("arch");
   });
-  identical(report.packages.map(p => {
+  const os = trivy.Results.filter(r => r.Class === "os-pkgs");
+  ensure(os.length === 1 && os[0].Type === "debian", "Incomplete Trivy inventory.");
+  identical(os[0].Packages.map(p => trivyKey(p).replace("/", "@")), debian);
+  if (report) identical(report.packages.map(p => {
     ensure(p.type === "deb", "Unexpected package type.");
     return p.name + "@" + p.version + "/" + p.architecture;
   }), debian);
@@ -56,6 +60,6 @@ export function assertCoverage(image, report, lock) {
       "Unreviewed Cargo source.");
     expected.push("pkg:cargo/" + name + "@" + encodeURIComponent(version));
   }
-  identical(report.cargo, expected);
+  if (report) identical(report.cargo, expected);
   identical(purls(image.builder, "pkg:cargo/"), expected);
 }

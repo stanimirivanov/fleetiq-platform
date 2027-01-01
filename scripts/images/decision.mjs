@@ -46,11 +46,13 @@ export function decide({ directory, image, trivy, database, grype, lock, develop
     trivyDatabaseDigest: "sha256:" + hash(JSON.stringify(database)),
     grypeDigest: "sha256:" + hash(JSON.stringify(grype) + "\n") };
   if (grype.status === "unavailable") {
-    ensure(fresh && grype.stage === "database" && !grype.findings && !grype.packages, invalid);
+    ensure(fresh && grype.stage === "database" && grype.reason === "updater-network" &&
+      !grype.findings && !grype.packages && !grype.cargo, invalid);
+    assertCoverage(image, null, lock, trivy);
     return evidence;
   }
   ensure(/^v6\.\d+\.\d+$/.test(grype.schema), invalid);
-  assertCoverage(image, grype, lock);
+  assertCoverage(image, grype, lock, trivy);
   const comparison = compare(trivy, grype, image, now);
   ensure(comparison.sharedPackages === grype.packages.length &&
     !comparison.differences.some(d => d.trivyOnlyPackage || d.grypeOnlyPackage), invalid);

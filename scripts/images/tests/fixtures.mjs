@@ -63,7 +63,7 @@ export function layoutFixture(overrides = {}) {
           externalRefs: [
             {
               referenceType: "purl",
-              referenceLocator: "pkg:deb/debian/libc6@2.41",
+              referenceLocator: "pkg:deb/debian/libc6@2.41?arch=amd64",
             },
           ],
         },
@@ -147,9 +147,9 @@ export function evidenceFixture() {
     fingerprint: "sha256:" + "f".repeat(64),
   };
   const now = Date.parse("2026-10-18T12:00:00Z");
-  writeFileSync(join(fixture.directory, "Cargo.lock"), "");
+  writeFileSync(join(fixture.directory, "Cargo.lock"), '[[package]]\nname = "serde"\nversion = "1.0.229"\nsource = "registry+https://github.com/rust-lang/crates.io-index"\n');
   const values = {
-    grype: { status: "unavailable", stage: "database", scanner,
+    grype: { status: "unavailable", stage: "database", reason: "updater-network", scanner,
       manifest: artifact.manifest, config: artifact.config },
     migrations: {
       format: "fleetiq-migrations.v1",
@@ -165,7 +165,7 @@ export function evidenceFixture() {
     scan: {
       SchemaVersion: 2,
       Metadata: { ImageID: artifact.config, OS: { Family: "debian" } },
-      Results: [{ Class: "os-pkgs", Packages: [{ Name: "libc6" }] }],
+      Results: [{ Class: "os-pkgs", Type: "debian", Packages: [{ Name: "libc6", Version: "2.41", Arch: "amd64" }] }],
     },
     scanner: {
       Version: "0.76.0",

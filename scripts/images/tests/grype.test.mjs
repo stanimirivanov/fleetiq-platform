@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { ImageToolFailure } from "../failure.mjs";
 import { layoutFixture } from "./fixtures.mjs";
 import { summarize, advisory, combine } from "../grype.mjs";
 
@@ -68,6 +69,7 @@ test("database failure is visible, private and separate from qualification", asy
   const result = JSON.parse(readFileSync(join(reports, "grype.json")));
   assert.equal(result.status, "unavailable");
   assert.equal(result.stage, "database");
+  assert.equal(result.reason, undefined);
   assert.ok(!JSON.stringify(result).includes("private"));
   assert.deepEqual(readdirSync(reports), ["grype.json"]);
   assert.ok(!readdirSync(f.directory).some(name => name.startsWith("grype-")));
@@ -87,4 +89,26 @@ test("Cargo observations must use the identical verified database and cannot hid
   for (const change of [{ source: {} }, { ignoredMatches: [{}] }, { descriptor: {} }])
     assert.throws(() => combine(result, { ...rust, ...change }, cargo));
   assert.throws(() => combine({ ...result, built: "2027-01-01T04:00:00Z" }, rust, cargo));
+});
+
+test("only an updater network failure can permit independent Trivy qualification", async t => {
+  for (const [code, bounded, category, expected] of [
+    [1, false, "network-or-timeout", "updater-network"], [125, false, "network-or-timeout"],
+    [1, true, "network-or-timeout"], [1, false, "storage-exhausted"], [1, false, "command-failed"],
+  ]) {
+    const f = layoutFixture();
+    t.after(f.cleanup);
+    const reports = join(f.directory, "reports");
+    mkdirSync(reports);
+    await advisory(f.directory, "unused", image, async () => {
+      throw new ImageToolFailure("run", code, bounded, category);
+    });
+    assert.equal(JSON.parse(readFileSync(join(reports, "grype.json"))).reason, expected);
+  }
+});
+
+test("Grype cannot normalize calendar overflow into a fresh date", () => {
+  const { report, catalog } = sample();
+  report.descriptor.db.status.built = "2027-02-30T06:00:00Z";
+  assert.throws(() => summarize(report, catalog, image, Date.parse("2027-03-02T07:00:00Z")));
 });

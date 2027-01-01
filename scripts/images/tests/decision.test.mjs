@@ -20,7 +20,7 @@ const trivy = { SchemaVersion: 2, Metadata: { ImageID: image.config, OS: { Famil
 const pkg = { name: "libc6", version: "2.41", architecture: "amd64", type: "deb" };
 const grype = { scanner, status: "observed", config: image.config, manifest: image.manifest,
   built, schema: "v6.1.11", blocking: 0, packages: [pkg], cargo, findings: [] };
-const offline = { status: "unavailable", stage: "database", scanner, config: image.config, manifest: image.manifest };
+const offline = { status: "unavailable", stage: "database", reason: "updater-network", scanner, config: image.config, manifest: image.manifest };
 const check = changes => decide({ directory: "absent", image, trivy, database, grype, lock,
   development: true, now, ...changes });
 
@@ -51,4 +51,30 @@ test("incomplete or conflicting observations fail even with a healthy peer", () 
     for (const result of [{ Vulnerabilities: [{}] }, { Secrets: [{ RuleID: "test" }] }, { Vulnerabilities: [{ Severity: "HIGH" }] }])
       assert.throws(() => run({ trivy: { ...trivy, Results: [...trivy.Results, result] } }));
   }
+});
+
+test("fresh Trivy alone still requires complete runtime and builder inventories", () => {
+  for (const development of [true, false]) {
+    const run = changes => check({ development, grype: offline, ...changes });
+    assert.equal(run({}).primary, "trivy");
+    assert.throws(() => run({ grype: { ...offline, reason: undefined } }));
+    const incomplete = structuredClone(image);
+    incomplete.sbom.json.predicate.packages.push(...sbom("pkg:deb/debian/libgcc-s1@14?arch=amd64").json.predicate.packages);
+    assert.throws(() => run({ image: incomplete }));
+    assert.throws(() => run({ image: { ...image, builder: sbom("pkg:cargo/serde@0") } }));
+    for (const change of [{ Epoch: 1 }, { Arch: "all" }, { Release: "1" }]) {
+      const altered = structuredClone(trivy);
+      Object.assign(altered.Results[0].Packages[0], change);
+      assert.throws(() => run({ trivy: altered }));
+    }
+  }
+});
+
+test("calendar overflow cannot qualify a database or trigger fallback", () => {
+  const invalid = "2027-02-30T00:00:00Z";
+  const time = Date.parse("2027-03-02T03:00:00Z");
+  const db = { Version: database.Version, VulnerabilityDB: { Version: 2,
+    UpdatedAt: invalid, NextUpdate: "2027-03-03T00:00:00Z" } };
+  assert.throws(() => check({ database: db, now: time, grype: offline }));
+  assert.throws(() => check({ database: stale, now: time, grype: { ...grype, built: invalid } }));
 });

@@ -361,11 +361,16 @@ cancels another scanner's finding.
 | Trivy result | Grype result | Development | Release |
 |---|---|---|---|
 | Fresh | Complete and fresh | Require both | Require both |
-| Fresh | Database updater unavailable | Require Trivy | Require Trivy |
+| Fresh | Updater network outage | Require Trivy | Require Trivy |
 | Proven expired metadata, otherwise successful scan | Complete and fresh | Require Grype and retain all Trivy findings | Block |
 | Missing report, invalid metadata or operational failure | Any | Block | Block |
 | Any | Partial scan, invalid evidence or unresolved blocker | Block | Block |
 | Expired | Unavailable | Block | Block |
+
+Trivy alone requires updater exit 1 with a network error and no output
+limit violation. Unknown errors, storage failures and unsuccessful
+image pulls block verification. Trivy must always cover the runtime Debian
+inventory and the builder must match the locked external Rust packages.
 
 A verified expiry is the only supported Trivy outage. A failed download
 without a usable report cannot prove that condition. Do not retry with a

@@ -1,7 +1,7 @@
 /** Debian HIGH/CRITICAL diagnostics, never qualification or release evidence. */
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { DIGEST, ensure, readJson, validateDatabase } from "./policy.mjs";
+import { databaseTime, DIGEST, ensure, readJson, validateDatabase } from "./policy.mjs";
 import { scanner } from "./grype.mjs";
 
 const invalid = "Incomplete scanner comparison.";
@@ -15,7 +15,7 @@ function inventory(rows) {
   ensure(keys.size && keys.size === rows.length, invalid);
   return keys;
 }
-function debian(p) {
+export function debian(p) {
   const epoch = p.Epoch ?? 0;
   ensure(Number.isSafeInteger(epoch) && epoch >= 0, invalid);
   const version = (epoch ? epoch + ":" : "") + field(p.Version) +
@@ -34,7 +34,7 @@ function findings(rows, packages) {
 }
 
 export function compare(trivy, grype, image, now = Date.now()) {
-  const age = now - Date.parse(grype.built);
+  const age = now - databaseTime(grype.built);
   ensure(DIGEST.test(image.config) && DIGEST.test(image.manifest) &&
     grype.status === "observed" && grype.scanner === scanner &&
     grype.config === image.config && grype.manifest === image.manifest &&
