@@ -85,60 +85,7 @@ async fn counts(pool: &PgPool) -> (i64, i64) {
 
 #[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
 async fn identities_positions_and_registration_are_independent(pool: PgPool) {
-    seed_device(&pool).await.unwrap();
-    sqlx::raw_sql(indoc::indoc! { r"
-        INSERT INTO metadata.tenants (
-            tenant_id)
-        VALUES (
-            'tenant-b');
-
-        INSERT INTO metadata.asset_type_definitions (
-            tenant_id,
-            type_id,
-            version,
-            display_name,
-            property_count)
-        VALUES (
-            'tenant-b',
-            'gateway',
-            1,
-            'Gateway',
-            0);
-
-        INSERT INTO metadata.assets (
-            tenant_id,
-            asset_id,
-            type_id,
-            type_version,
-            display_name)
-        VALUES
-            (
-                'tenant-b',
-                'device-a',
-                'gateway',
-                1,
-                'A'),
-            (
-                'tenant-a',
-                'device-b',
-                'gateway',
-                1,
-                'B');
-
-        INSERT INTO metadata.communication_devices (
-            tenant_id,
-            device_asset_id)
-        VALUES
-            (
-                'tenant-b',
-                'device-a'),
-            (
-                'tenant-a',
-                'device-b');
-        " })
-    .execute(&pool)
-    .await
-    .unwrap();
+    seed_scopes(&pool).await;
     let a = TenantId::new("tenant-a").unwrap();
     let b = TenantId::new("tenant-b").unwrap();
     let first = AssetId::new("device-a").unwrap();
@@ -366,4 +313,64 @@ async fn cancellation_during_commit_requires_fresh_proof(pool: PgPool) {
     let recovered = store.accept(copy, &proposal(2)).await.unwrap();
     assert_eq!(recovered.pin, writer.pin);
     assert_eq!(counts(&pool).await, (1, 1));
+}
+
+#[path = "quarantine.rs"]
+mod quarantine;
+
+async fn seed_scopes(pool: &PgPool) {
+    seed_device(pool).await.unwrap();
+    sqlx::raw_sql(indoc::indoc! { r"
+        INSERT INTO metadata.tenants (
+            tenant_id)
+        VALUES (
+            'tenant-b');
+
+        INSERT INTO metadata.asset_type_definitions (
+            tenant_id,
+            type_id,
+            version,
+            display_name,
+            property_count)
+        VALUES (
+            'tenant-b',
+            'gateway',
+            1,
+            'Gateway',
+            0);
+
+        INSERT INTO metadata.assets (
+            tenant_id,
+            asset_id,
+            type_id,
+            type_version,
+            display_name)
+        VALUES
+            (
+                'tenant-b',
+                'device-a',
+                'gateway',
+                1,
+                'A'),
+            (
+                'tenant-a',
+                'device-b',
+                'gateway',
+                1,
+                'B');
+
+        INSERT INTO metadata.communication_devices (
+            tenant_id,
+            device_asset_id)
+        VALUES
+            (
+                'tenant-b',
+                'device-a'),
+            (
+                'tenant-a',
+                'device-b');
+        " })
+    .execute(pool)
+    .await
+    .unwrap();
 }

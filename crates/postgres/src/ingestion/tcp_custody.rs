@@ -2,7 +2,10 @@
 use fleetiq_domain::UnixTimeMillis;
 use fleetiq_ingestion::{
     ProtocolChannelId,
-    tcp_custody::{Acceptance, Proposal, RecordCopy, RecordCustody, RoutePin, Withheld},
+    tcp_custody::{
+        Acceptance, Claim, Disposition, Proposal, Reason, RecordCopy, RecordCustody, RoutePin,
+        Withheld,
+    },
 };
 use fleetiq_protocol_sdk::record_wire::RecordPins;
 use sqlx::{PgConnection, PgPool};
@@ -55,10 +58,56 @@ async fn exact(
     .transpose()
 }
 
+async fn outcome(
+    db: &mut PgConnection,
+    copy: RecordCopy<'_>,
+) -> Result<Option<Disposition>, Withheld> {
+    let digest = copy.digest();
+    if let Some(work) = exact(db, copy).await? {
+        return Ok(Some(Disposition::Accepted {
+            digest,
+            work: Box::new(work),
+        }));
+    }
+    let row = sqlx::query_file!(
+        "src/ingestion/tcp_custody/alert.sql",
+        copy.tenant().as_str(),
+        copy.device().as_str(),
+        i16::from(copy.packet_type()),
+        digest.as_slice(),
+        copy.body()
+    )
+    .fetch_optional(db)
+    .await
+    .map_err(|_| Withheld)?;
+    row.map(|r| {
+        Ok(Disposition::Quarantined {
+            digest,
+            alert_id: r.copy_id,
+            period: r.period_boot.try_into().map_err(|_| Withheld)?,
+            reason: match r.reason.as_str() {
+                "invalid_content" => Reason::InvalidContent,
+                "changed_body" => Reason::ChangedBody,
+                "sequence_collision" => Reason::SequenceCollision,
+                _ => return Err(Withheld),
+            },
+        })
+    })
+    .transpose()
+}
+
 impl RecordCustody for PostgresRecordCustody {
-    async fn lookup(&self, copy: RecordCopy<'_>) -> Result<Option<Acceptance>, Withheld> {
+    async fn outcome(&self, copy: RecordCopy<'_>) -> Result<Option<Disposition>, Withheld> {
         let mut db = self.pool.acquire().await.map_err(|_| Withheld)?;
-        exact(&mut db, copy).await
+        outcome(&mut db, copy).await
+    }
+
+    async fn lookup(&self, copy: RecordCopy<'_>) -> Result<Option<Acceptance>, Withheld> {
+        match self.outcome(copy).await? {
+            Some(Disposition::Accepted { work, .. }) => Ok(Some(*work)),
+            Some(Disposition::Quarantined { .. }) => Err(Withheld),
+            None => Ok(None),
+        }
     }
 
     async fn accept(
@@ -66,6 +115,30 @@ impl RecordCustody for PostgresRecordCustody {
         copy: RecordCopy<'_>,
         proposal: &Proposal,
     ) -> Result<Acceptance, Withheld> {
+        match self
+            .commit_item(&[Claim::valid(copy, proposal)], 0, false)
+            .await?
+        {
+            Disposition::Accepted { work, .. } => Ok(*work),
+            Disposition::Quarantined { .. } => Err(Withheld),
+        }
+    }
+
+    async fn settle(&self, packet: &[Claim<'_>], index: usize) -> Result<Disposition, Withheld> {
+        self.commit_item(packet, index, true).await
+    }
+}
+
+impl PostgresRecordCustody {
+    async fn commit_item(
+        &self,
+        packet: &[Claim<'_>],
+        index: usize,
+        allow_quarantine: bool,
+    ) -> Result<Disposition, Withheld> {
+        let claim = Claim::packet_member(packet, index)?;
+        let copy = claim.copy;
+        let key = copy.identity();
         let tenant = copy.tenant().as_str();
         let device = copy.device().as_str();
         let mut tx = self.pool.begin().await.map_err(|_| Withheld)?;
@@ -87,37 +160,160 @@ impl RecordCustody for PostgresRecordCustody {
         .execute(&mut *tx)
         .await
         .map_err(|_| Withheld)?;
-        if let Some(prior) = exact(&mut tx, copy).await? {
+
+        if let Some(prior) = outcome(&mut tx, copy).await? {
             tx.rollback().await.map_err(|_| Withheld)?;
             return Ok(prior);
         }
-        let key = copy.identity();
-        let period = proposal.period.filter(|p| *p <= key.boot).ok_or(Withheld)?;
-        let reader = serde_json::to_value(&proposal.pin.reader).map_err(|_| Withheld)?;
-        let row = sqlx::query_file!(
-            "src/ingestion/tcp_custody/accept.sql",
+        let period = verified_period(claim)?;
+        let mut bodies = vec![copy.body().to_vec()];
+        for item in packet {
+            let other = item.copy.identity();
+            if other.sequence != key.sequence || other.boot == key.boot {
+                continue;
+            }
+            let boundary = match outcome(&mut tx, item.copy).await? {
+                Some(Disposition::Accepted { work, .. }) => work.period,
+                Some(Disposition::Quarantined { period, .. }) => period,
+                None => verified_period(*item)?,
+            };
+            if boundary == period {
+                bodies.push(item.copy.body().to_vec());
+            }
+        }
+        let rivals = sqlx::query_file!(
+            "src/ingestion/tcp_custody/rivals.sql",
             tenant,
             device,
-            i16::from(copy.packet_type()),
             i16::from(key.queue),
-            i64::from(key.boot),
-            i64::from(key.sequence),
             i64::from(period),
-            copy.body(),
-            proposal.received_at.get(),
-            proposal.pin.channel.as_str(),
-            i64::from(proposal.pin.revision.get()),
-            reader,
+            i64::from(key.sequence),
+            i64::from(key.boot)
         )
         .fetch_one(&mut *tx)
         .await
         .map_err(|_| Withheld)?;
+        if rivals.stale {
+            return Err(Withheld);
+        }
+        let reason = if rivals.changed {
+            Some(Reason::ChangedBody)
+        } else if rivals.occupied || bodies.len() > 1 {
+            Some(Reason::SequenceCollision)
+        } else if claim.invalid_content() {
+            Some(Reason::InvalidContent)
+        } else {
+            None
+        };
+        let result = if let Some(reason) = reason {
+            if !allow_quarantine {
+                return Err(Withheld);
+            }
+            if reason != Reason::InvalidContent {
+                sqlx::query_file!(
+                    "src/ingestion/tcp_custody/dispute.sql",
+                    tenant,
+                    device,
+                    i16::from(key.queue),
+                    i64::from(period),
+                    i64::from(key.sequence),
+                    &bodies
+                )
+                .execute(&mut *tx)
+                .await
+                .map_err(|_| Withheld)?;
+            }
+            quarantine(&mut tx, claim, period, reason).await?
+        } else {
+            let work = accept(&mut tx, copy, claim.proposal, period).await?;
+            Disposition::Accepted {
+                digest: copy.digest(),
+                work: Box::new(work),
+            }
+        };
         tx.commit().await.map_err(|_| Withheld)?;
-        Ok(Acceptance {
-            work_id: row.copy_id,
-            period,
-            received_at: proposal.received_at,
-            pin: proposal.pin.clone(),
-        })
+        Ok(result)
     }
+}
+
+fn verified_period(claim: Claim<'_>) -> Result<u32, Withheld> {
+    claim
+        .proposal
+        .period
+        .filter(|p| *p <= claim.copy.identity().boot)
+        .ok_or(Withheld)
+}
+
+async fn quarantine(
+    db: &mut PgConnection,
+    claim: Claim<'_>,
+    period: u32,
+    reason: Reason,
+) -> Result<Disposition, Withheld> {
+    let copy = claim.copy;
+    let key = copy.identity();
+    let code = match reason {
+        Reason::ChangedBody => "changed_body",
+        Reason::SequenceCollision => "sequence_collision",
+        Reason::InvalidContent => "invalid_content",
+    };
+    let row = sqlx::query_file!(
+        "src/ingestion/tcp_custody/quarantine.sql",
+        copy.tenant().as_str(),
+        copy.device().as_str(),
+        i16::from(copy.packet_type()),
+        i16::from(key.queue),
+        i64::from(key.boot),
+        i64::from(key.sequence),
+        i64::from(period),
+        copy.body(),
+        claim.proposal.received_at.get(),
+        code
+    )
+    .fetch_one(db)
+    .await
+    .map_err(|_| Withheld)?;
+    Ok(Disposition::Quarantined {
+        digest: copy.digest(),
+        alert_id: row.copy_id,
+        period,
+        reason,
+    })
+}
+
+async fn accept(
+    db: &mut PgConnection,
+    copy: RecordCopy<'_>,
+    proposal: &Proposal,
+    period: u32,
+) -> Result<Acceptance, Withheld> {
+    let key = copy.identity();
+    let tenant = copy.tenant().as_str();
+    let device = copy.device().as_str();
+    let reader = serde_json::to_value(&proposal.pin.reader).map_err(|_| Withheld)?;
+    let row = sqlx::query_file!(
+        "src/ingestion/tcp_custody/accept.sql",
+        tenant,
+        device,
+        i16::from(copy.packet_type()),
+        i16::from(key.queue),
+        i64::from(key.boot),
+        i64::from(key.sequence),
+        i64::from(period),
+        copy.body(),
+        proposal.received_at.get(),
+        proposal.pin.channel.as_str(),
+        i64::from(proposal.pin.revision.get()),
+        reader,
+    )
+    .fetch_one(&mut *db)
+    .await
+    .map_err(|_| Withheld)?;
+
+    Ok(Acceptance {
+        work_id: row.copy_id,
+        period,
+        received_at: proposal.received_at,
+        pin: proposal.pin.clone(),
+    })
 }

@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO ingestion.tcp_disputed_claims\n    (tenant_id, device_asset_id, queue, period_boot, sequence_number, body)\nSELECT $1, $2, $3, $4, $5, unnest($6::bytea[])\nUNION ALL\nSELECT tenant_id, device_asset_id, queue, period_boot, sequence_number, body\nFROM ingestion.tcp_record_copies\nWHERE tenant_id = $1 AND device_asset_id = $2 AND queue = $3\n    AND period_boot = $4 AND sequence_number = $5\nON CONFLICT DO NOTHING;\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int2",
+        "Int8",
+        "Int8",
+        "ByteaArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "08acdc095e6a0655e44ddb9e6cfbfac5ac93635a55b6f9217bc3c4f7e500e328"
+}
