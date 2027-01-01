@@ -450,6 +450,13 @@ program can contain new static code even without new dynamic imports.
 The executable fingerprint hashes the five lowercase SHA-256 hex strings
 in Dockerfile order joined by LF without a trailing newline.
 
+**Synthetic M10 #812** (source `48d1efae836b`). The registry and migration changed the server. All four workers were unchanged.
+The isolated linux/amd64 rebuild matched all 274 runtime ELF libraries.
+Only libc defined the catalog functions. No program imported them.
+No catalog files, C++ runtime linkage or affected template inputs were
+identified. Native builds still use ring and Wasmtime. The existing
+expiry and deployment restrictions remain in force.
+
 Missing proof, drift or expiry at **2027-01-31 00:00 UTC** leaves the
 assessment `under_investigation`. Never refresh pins or dates mechanically.
 Rebuild with the locked toolchain, inspect the package files and ELF

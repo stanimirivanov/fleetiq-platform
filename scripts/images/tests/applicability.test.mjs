@@ -61,7 +61,7 @@ test("the OCI runtime excludes locale overrides and injected volumes", () => {
 
 // Digests from the independently inspected January 1 release build, in OCI copy order.
 const binaries = [
-  "fe06abf9b2428ffe79031401a40948f378500c96fc00cab0902bc1da4a8234ba",
+  "fa320ef55a46abbab16e0150e90e9c7cbb2dd22d7120d5ed09b06e16bb619a30",
   "b8a850e857ed96321fa1a4ea576703faad2d9433ad644219f626c49ab61c5371",
   "a63e2fc5eb0773acc3c7f0b9abb0a8d0e3870f21b27244c34aee43ee967832c3",
   "63027b00814ee0da33e3dff426c5fae1644be4dc26d7ba75d4ec47c7ecccee35",
