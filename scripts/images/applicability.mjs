@@ -38,7 +38,7 @@ export function reviewedFindings(report, image, now) {
 
 // Hash of newline-separated SHA-256 digests in Dockerfile order. This also covers
 // static and inlined code that cannot be excluded from a symbol list alone.
-const programs = "c3da8805ce7f1517493ce511eec366fb1eb1a7a988c5739c2333adc2cccf3c60";
+const programs = "71f1e6dd6df2d384ab7b074c7db1d14f3758a8b9a49759b4603b46feec6649ae";
 
 export function applicability(report, image, binaries, now) {
   ensure(binaries.length === 5 && hash(binaries.join("\n")) === programs, invalid);

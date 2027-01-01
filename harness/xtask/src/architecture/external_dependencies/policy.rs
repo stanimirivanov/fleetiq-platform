@@ -191,6 +191,7 @@ pub(super) const PACKAGE_POLICIES: &[ExternalPackagePolicy] = &[
             "getrandom",
             "openidconnect",
             "reqwest",
+            "ring",
             "serde",
             "serde_json",
             "sha2",
@@ -198,6 +199,7 @@ pub(super) const PACKAGE_POLICIES: &[ExternalPackagePolicy] = &[
             "subtle",
             "time",
             "tokio",
+            "tokio-rustls",
             "url",
         ],
         development: &[
@@ -206,7 +208,6 @@ pub(super) const PACKAGE_POLICIES: &[ExternalPackagePolicy] = &[
             "object_store",
             "rcgen",
             "tokio",
-            "tokio-rustls",
             "tower",
         ],
         build: NONE,
