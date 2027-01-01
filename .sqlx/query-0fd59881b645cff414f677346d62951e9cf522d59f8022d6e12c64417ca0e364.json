@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT h.revision\nFROM ingestion.record_route_heads h\nJOIN ingestion.record_route_revisions r USING (tenant_id, device_asset_id, channel_id, revision)\nWHERE h.tenant_id = $1 AND h.device_asset_id = $2 AND h.channel_id = $3\n    AND h.revision = $4 AND r.admission_id IS NOT NULL\nFOR UPDATE OF h;\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "revision",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.record_route_heads",
+            "name": "revision"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "0fd59881b645cff414f677346d62951e9cf522d59f8022d6e12c64417ca0e364"
+}

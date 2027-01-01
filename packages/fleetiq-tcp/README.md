@@ -33,6 +33,34 @@ with `Sample::matches_layout` before interpretation. Retain mismatches,
 opaque extensions and unusable measurements as evidence. This step does
 not select a catalogue, apply a configuration or issue a receipt.
 
+## Commission a record reader
+
+Apply migration 0086 before using the internal
+`fleetiq_server::record_commissioning` service. Keep one instance per host.
+The server must have the matching `fleetiq-protocol-admission` worker installed
+beside its executable. The existing HTTP package upload can store the release.
+The record management API is a Rust interface. Legacy HTTP requests, route
+heads and world enums remain unchanged.
+
+1. With fresh tenant `protocol.manage` authorization, use `load` to check the
+   catalogue and stored bytes. Inspect the returned release and pins.
+2. Use `admit` for the reviewed release. The worker checks the exact import-free
+   record world. A different execution fingerprint needs fresh admission.
+3. For the registered device and dedicated listener, read `current` and pass
+   that revision to `change` with the selected release. Zero means no head.
+   On conflict read again and review the selection before retrying.
+4. Use `grant` with the returned revision and exact HELLO device ID. This
+   reserves the ID to that registration. A replacement needs its own grant.
+5. The host supplies the independently authenticated tenant and device to
+   `authorize` with the dedicated listener and unmodified HELLO bytes. The
+   returned pin describes a snapshot. Session ownership and fencing must
+   still be checked before receiving data or replying.
+
+To disable selection, pass `None` to `change` at the current revision. Do
+this before rolling back the host. Preserve route history, admission evidence,
+device ID reservations, original artifacts and pending work. Disabling a route
+does not transfer its ID or reactivate any older revision.
+
 ## PostgreSQL custody
 
 After authorization and host preflight, call `RecordCustody::outcome` before
