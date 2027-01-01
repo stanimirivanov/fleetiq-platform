@@ -126,7 +126,7 @@ ID for that revision. Configure one registration per process. All competing list
 | Required variable | Value |
 |---|---|
 | `DATABASE_URL` | Private migrated test database |
-| `FLEETIQ_BENCH_PROFILE` | `isolated-test` |
+| `FLEETIQ_BENCH_PROFILE` | `isolated-test` for controls or `isolated-raw` for controls and TELEMETRY |
 | `FLEETIQ_BENCH_BIND` | Explicit loopback socket such as `127.0.0.1:55028` |
 | `FLEETIQ_BENCH_TENANT` | Registered tenant ID |
 | `FLEETIQ_BENCH_DEVICE` | Communication device asset ID |
@@ -137,8 +137,25 @@ Each valid HELLO checks the entire ID against the configured scope, current
 grant and pinned reader. The last committed authorized HELLO replaces the active
 socket across processes and channels. Denied attempts leave the owner intact.
 A refused WELCOME ends the attempt. After acceptance, PING echoes the four
-token bytes in PONG. Data, version changes and illegal exchanges close the
-socket. There is no custody, command execution or fallback to Codec 8/8E.
+token bytes in PONG. Unsupported data, version changes and illegal exchanges
+close the socket. Neither profile runs commands or falls back to Codec 8/8E.
+
+Use `isolated-raw` only with verified synthetic history from the original
+queue onward. A boot before the first confirmed boundary uses period zero.
+Never use a partial restore. Build the matching worker with
+`cargo build --locked -p fleetiq-protocol-wasm --bin fleetiq-protocol-record`
+and place it beside the server before running the socket tests.
+
+The host preflights every identity. Exact repeats use stored dispositions.
+New copies require agreement with the isolated record-v1 worker. One worker
+slot per process bounds execution. Busy or failed execution withholds new
+receipts. Each item has a 20-second settlement limit. A successful commit
+preserves the original body, including every unknown CAN sample, with the
+route revision and reader execution pin in the required pending interpretation.
+No catalogue is selected and alarm state stays unchanged. Permanent content
+errors require a quarantine alert. The receiver rechecks ownership before
+writing each single-item receipt. Disable selection before rollback and keep
+the ledger, pending work, alerts and queue history together.
 
 The process limits itself to eight concurrent connections,
 two database connections and 1,280 buffered input bytes per session. Assembly

@@ -20,6 +20,25 @@ pub(in crate::ingestion) async fn lock_history(
 }
 
 impl PostgresTcpOwner {
+    /// Resolve boots for an isolated fixture with verified original continuity.
+    /// Settlement rechecks these proposals under the history lock.
+    /// # Errors
+    /// Withhold new custody on unavailable or inconsistent history.
+    pub async fn bench_telemetry_periods(&self, boots: &[i64]) -> Result<Vec<u32>, Withheld> {
+        let rows = sqlx::query_file!(
+            "src/ingestion/tcp_owner/telemetry.sql",
+            self.tenant.as_str(),
+            self.device.as_str(),
+            boots
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|_| Withheld)?;
+        rows.into_iter()
+            .map(|row| u32::try_from(row.period).map_err(|_| Withheld))
+            .collect()
+    }
+
     pub(in crate::ingestion) async fn check_periods(
         &self,
         db: &mut PgConnection,

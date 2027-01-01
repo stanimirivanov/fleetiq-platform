@@ -3,6 +3,8 @@
 #![cfg(target_os = "linux")]
 #[path = "tcp_owner/fixture.rs"]
 mod fixture;
+#[path = "tcp_owner/raw.rs"]
+mod raw;
 #[path = "tcp_owner/reset.rs"]
 mod reset;
 use sqlx::{ConnectOptions, PgPool};
@@ -15,6 +17,10 @@ use tokio::{
 };
 
 async fn start(pool: &PgPool) -> (Child, TcpStream) {
+    start_profile(pool, "isolated-test").await
+}
+
+async fn start_profile(pool: &PgPool, profile: &str) -> (Child, TcpStream) {
     let reservation = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = reservation.local_addr().unwrap();
     drop(reservation);
@@ -26,7 +32,7 @@ async fn start(pool: &PgPool) -> (Child, TcpStream) {
             pool.connect_options().to_url_lossy().as_str(),
         )
         .env("FLEETIQ_BENCH_BIND", address.to_string())
-        .env("FLEETIQ_BENCH_PROFILE", "isolated-test")
+        .env("FLEETIQ_BENCH_PROFILE", profile)
         .env("FLEETIQ_BENCH_TENANT", "tenant-a")
         .env("FLEETIQ_BENCH_DEVICE", "device-a")
         .env("FLEETIQ_BENCH_CHANNEL", "bench")

@@ -1,4 +1,6 @@
-//! Plaintext loopback only. No live reader, custody writer or tenant discovery.
+//! Plaintext loopback only. Synthetic control and opt-in raw custody.
+mod raw;
+use raw::{Batch, Raw};
 #[cfg(test)]
 mod tests;
 
@@ -7,7 +9,7 @@ use fleetiq_ingestion::{
     ProtocolChannelId,
     record_routes::RecordRoute,
     tcp_reset::{Decision, Declaration},
-    tcp_session::{Effect, Event, Profile, Reply, Session},
+    tcp_session::{Effect, Event, Profile, Reply, Session, Storage},
 };
 use fleetiq_postgres::PostgresTcpOwner;
 use fleetiq_protocol_host::record::ControlReply;
@@ -28,6 +30,7 @@ use tokio::{
 };
 
 struct Config {
+    profile: Profile,
     database: String,
     bind: SocketAddr,
     tenant: TenantId,
@@ -42,13 +45,16 @@ impl Config {
         let bind = required("FLEETIQ_BENCH_BIND")?
             .parse::<SocketAddr>()
             .map_err(|_| invalid)?;
-        if required("FLEETIQ_BENCH_PROFILE")? != "isolated-test"
-            || !bind.ip().is_loopback()
-            || bind.port() == 0
-        {
+        let profile = match required("FLEETIQ_BENCH_PROFILE")?.as_str() {
+            "isolated-test" => Profile::Control,
+            "isolated-raw" => Profile::Telemetry,
+            _ => return Err(invalid),
+        };
+        if !bind.ip().is_loopback() || bind.port() == 0 {
             return Err(invalid);
         }
         Ok(Self {
+            profile,
             database: required("DATABASE_URL")?,
             bind,
             tenant: TenantId::new(required("FLEETIQ_BENCH_TENANT")?).map_err(|_| invalid)?,
@@ -87,22 +93,37 @@ pub async fn run_bench_tcp() -> Result<(), &'static str> {
     let listener = TcpListener::bind(config.bind)
         .await
         .map_err(|_| "bench bind failed")?;
+    let profile = config.profile;
     let scope = Arc::new((commissioning, config, pool.clone()));
     let authorize = move |id: Vec<u8>| {
         let scope = Arc::clone(&scope);
         async move {
             let (commissioning, config, pool) = &*scope;
-            let pin = commissioning
-                .authorize(&config.tenant, &config.route, &id)
+            let (pin, artifact) = commissioning
+                .authorize_reader(&config.tenant, &config.route, &id)
                 .await
                 .ok()
-                .filter(|pin| pin.revision == config.revision)?;
-            PostgresTcpOwner::claim(pool, &config.tenant, &config.route, &id, &pin)
+                .filter(|(pin, _)| pin.revision == config.revision)?;
+            let owner = PostgresTcpOwner::claim(pool, &config.tenant, &config.route, &id, &pin)
                 .await
-                .ok()
+                .ok()?;
+            let raw = (config.profile == Profile::Telemetry).then(|| Raw {
+                owner: owner.clone(),
+                tenant: config.tenant.clone(),
+                device: config.route.device.clone(),
+                pin,
+                artifact,
+            });
+            Some(Commissioned { owner, raw })
         }
     };
-    let result = listen(listener, authorize, crate::runtime::shutdown_signal()).await;
+    let result = listen(
+        profile,
+        listener,
+        authorize,
+        crate::runtime::shutdown_signal(),
+    )
+    .await;
     pool.close().await;
     result.map_err(|_| "bench listener failed")
 }
@@ -110,6 +131,7 @@ pub async fn run_bench_tcp() -> Result<(), &'static str> {
 const CONNECTIONS: usize = 8;
 
 async fn listen<A, F, O: Owner>(
+    profile: Profile,
     listener: TcpListener,
     authorize: A,
     shutdown: impl Future,
@@ -142,7 +164,7 @@ where
                 serial = next;
                 let auth = authorize.clone();
                 let mut cancel = stop.subscribe();
-                tasks.spawn(async move { connection(socket, id, cancel.changed(), &*auth).await });
+                tasks.spawn(async move { connection(profile, socket, id, cancel.changed(), &*auth).await });
             }
         }
     };
@@ -161,6 +183,9 @@ where
 }
 
 trait Owner: Send + Sync + 'static {
+    fn raw(&self) -> Option<&Raw> {
+        None
+    }
     fn generation(&self) -> NonZeroU64;
     fn reset(&self, request: Declaration) -> impl Future<Output = Option<Decision>> + Send;
     fn write(
@@ -173,13 +198,21 @@ trait Owner: Send + Sync + 'static {
     fn release(&self) -> impl Future<Output = ()> + Send;
 }
 
-impl Owner for PostgresTcpOwner {
+struct Commissioned {
+    owner: PostgresTcpOwner,
+    raw: Option<Raw>,
+}
+
+impl Owner for Commissioned {
+    fn raw(&self) -> Option<&Raw> {
+        self.raw.as_ref()
+    }
     fn generation(&self) -> NonZeroU64 {
-        self.generation()
+        self.owner.generation()
     }
 
     async fn reset(&self, request: Declaration) -> Option<Decision> {
-        self.reset(request).await.ok()
+        self.owner.reset(request).await.ok()
     }
 
     async fn write(
@@ -194,8 +227,10 @@ impl Owner for PostgresTcpOwner {
             // Only a nonblocking syscall while locked. Recheck even after a
             // partial write, never redirect the suffix to another socket.
             let guard = match reset {
-                Some((request, decision)) => self.reset_guard(request, decision).await.ok()?,
-                None => self.guard().await.ok()?,
+                Some((request, decision)) => {
+                    self.owner.reset_guard(request, decision).await.ok()?
+                }
+                None => self.owner.guard().await.ok()?,
             };
             if Instant::now() >= deadline {
                 return None;
@@ -213,11 +248,12 @@ impl Owner for PostgresTcpOwner {
     }
 
     async fn release(&self) {
-        self.release().await.ok();
+        self.owner.release().await.ok();
     }
 }
 
 async fn connection<O: Owner, F: Future<Output = Option<O>>>(
+    profile: Profile,
     socket: TcpStream,
     id: NonZeroU64,
     cancel: impl Future,
@@ -227,7 +263,7 @@ async fn connection<O: Owner, F: Future<Output = Option<O>>>(
     tokio::select! {
         biased;
         _ = cancel => {}
-        () = drive(socket,id,&mut owner,authorize) => {}
+        () = drive(profile,socket,id,&mut owner,authorize) => {}
     }
     if let Some(owner) = owner {
         timeout(Duration::from_secs(3), owner.release()).await.ok();
@@ -235,17 +271,20 @@ async fn connection<O: Owner, F: Future<Output = Option<O>>>(
 }
 
 async fn drive<O: Owner, F: Future<Output = Option<O>>>(
+    profile: Profile,
     mut socket: TcpStream,
     id: NonZeroU64,
     owner: &mut Option<O>,
     authorize: &impl Fn(Vec<u8>) -> F,
 ) {
-    let mut session = Session::new(id, Profile::Control);
+    let mut session = Session::new(id, profile);
+    let mut batch = None;
     let start = Instant::now();
     let elapsed = || u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
     let mut buffer = [0; 1280];
     let mut effects = Vec::new();
     loop {
+        let settled;
         let event = match effects.pop() {
             None => {
                 let deadline = session.deadline().map_or_else(
@@ -287,43 +326,84 @@ async fn drive<O: Owner, F: Future<Output = Option<O>>>(
                     .flatten();
                 Event::Decided(ticket, decision)
             }
+            Some(Effect::Settle(ticket, generation, index)) => {
+                let Some(raw) = owner
+                    .as_ref()
+                    .filter(|o| o.generation() == generation)
+                    .and_then(Owner::raw)
+                else {
+                    return;
+                };
+                if index == 0 {
+                    batch = session.packet(ticket).and_then(Batch::new);
+                }
+                let Some(current) = batch.as_ref() else {
+                    return;
+                };
+                settled = timeout(Duration::from_secs(20), current.settle(raw, index))
+                    .await
+                    .ok()
+                    .flatten();
+                let storage = match &settled {
+                    Some((copy, disposition)) => Storage::Proven(*copy, disposition),
+                    None => Storage::Unknown,
+                };
+                Event::Stored(ticket, storage)
+            }
             Some(Effect::Write(ticket, generation, reply)) => {
                 if generation != owner.as_ref().map(Owner::generation) {
                     return;
                 }
-                let mut reset = None;
-                let control = match reply {
-                    Reply::Welcome(ok) if ok == generation.is_some() => ControlReply::Welcome(ok),
-                    Reply::Reset(request, decision) if generation.is_some() => {
-                        reset = Some((request, decision));
-                        ControlReply::Reset(request.acknowledgement(decision))
-                    }
-                    Reply::Pong(token) if generation.is_some() => ControlReply::Pong(token),
-                    _ => return,
-                };
-                let limit = Instant::now() + Duration::from_secs(5);
-                let deadline = session
-                    .deadline()
-                    .map_or(limit, |ms| limit.min(start + Duration::from_millis(ms)));
-                if Instant::now() >= deadline {
-                    return;
-                }
-                let bytes = control.encode();
-                let write = async {
-                    match owner.as_ref() {
-                        Some(active) => active.write(&socket, reset, &bytes, deadline).await,
-                        None => tokio::io::AsyncWriteExt::write_all(&mut socket, &bytes)
-                            .await
-                            .ok(),
-                    }
-                };
-                match timeout_at(deadline, write).await {
-                    Ok(Some(())) => Event::Written(ticket),
-                    _ => Event::Cancel,
+                if send_reply(&mut socket, owner.as_ref(), reply, start, &session).await {
+                    Event::Written(ticket)
+                } else {
+                    Event::Cancel
                 }
             }
-            Some(Effect::Cancel(_) | Effect::Close(_) | Effect::Settle(..)) => return,
+            Some(Effect::Cancel(_) | Effect::Close(_)) => return,
         };
         effects = session.step(elapsed(), event);
     }
+}
+
+async fn send_reply(
+    socket: &mut TcpStream,
+    owner: Option<&impl Owner>,
+    reply: Reply,
+    start: Instant,
+    session: &Session,
+) -> bool {
+    let generation = owner.map(Owner::generation);
+    let mut reset = None;
+    let control = match reply {
+        Reply::Welcome(ok) if ok == generation.is_some() => ControlReply::Welcome(ok),
+        Reply::Reset(request, decision) if generation.is_some() => {
+            reset = Some((request, decision));
+            ControlReply::Reset(request.acknowledgement(decision))
+        }
+        Reply::Pong(token) if generation.is_some() => ControlReply::Pong(token),
+        Reply::Receipt {
+            key,
+            digest,
+            quarantined,
+        } if generation.is_some() => ControlReply::receipt(key, digest, quarantined),
+        _ => return false,
+    };
+    let limit = Instant::now() + Duration::from_secs(5);
+    let deadline = session
+        .deadline()
+        .map_or(limit, |ms| limit.min(start + Duration::from_millis(ms)));
+    if Instant::now() >= deadline {
+        return false;
+    }
+    let bytes = control.encode();
+    let write = async {
+        match owner {
+            Some(active) => active.write(socket, reset, &bytes, deadline).await,
+            None => tokio::io::AsyncWriteExt::write_all(socket, &bytes)
+                .await
+                .ok(),
+        }
+    };
+    matches!(timeout_at(deadline, write).await, Ok(Some(())))
 }

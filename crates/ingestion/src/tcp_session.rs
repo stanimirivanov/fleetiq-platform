@@ -17,6 +17,8 @@ pub enum Profile {
     Disabled,
     /// HELLO, heartbeat and queue numbering controls.
     Control,
+    /// Controls and raw TELEMETRY only.
+    Telemetry,
     /// Also allow preflighted EVENT and TELEMETRY custody requests.
     Records,
 }
@@ -326,6 +328,7 @@ impl Session {
                             validate_id(body(packet)?).map_err(|_| End::Invalid)?;
                         }
                         Some(3..=5) => {}
+                        Some(0x10) if self.profile == Profile::Telemetry => {}
                         Some(0x10 | 0x11) if self.profile == Profile::Records => {}
                         _ => return Err(End::Invalid),
                     }

@@ -164,9 +164,23 @@ pub enum ControlReply {
     Pong([u8; 4]),
     /// Exact queue declaration and durable status.
     Reset([u8; 11]),
+    /// One exact terminal disposition.
+    Receipt([u8; 26]),
 }
 
 impl ControlReply {
+    /// Build a single-item receipt after custody proof.
+    #[must_use]
+    pub fn receipt(key: RecordIdentity, digest: [u8; 16], quarantined: bool) -> Self {
+        let mut item = [0; 26];
+        item[0] = key.queue;
+        item[1..5].copy_from_slice(&key.boot.to_be_bytes());
+        item[5..9].copy_from_slice(&key.sequence.to_be_bytes());
+        item[9] = u8::from(quarantined);
+        item[10..].copy_from_slice(&digest);
+        Self::Receipt(item)
+    }
+
     /// Encode one complete major-2 envelope with a zero-extended CRC.
     #[must_use]
     pub fn encode(self) -> Vec<u8> {
@@ -174,12 +188,14 @@ impl ControlReply {
             Self::Welcome(true) => (2, &[0]),
             Self::Welcome(false) => (2, &[1]),
             Self::Pong(token) => (4, token),
+            Self::Receipt(body) => (0x20, body),
             Self::Reset(body) => (6, body),
         };
         let size = match self {
             Self::Welcome(_) => 1,
             Self::Pong(_) => 4,
             Self::Reset(_) => 11,
+            Self::Receipt(_) => 26,
         };
         let mut bytes = vec![0, 0, 0, 0, 0, 0, 0, 7 + size, 0xf1, 2, kind, 1, 0, size];
         bytes.extend_from_slice(body);

@@ -39,6 +39,7 @@ async fn fragmented_hello_idle_probe_and_shutdown() {
     let address = listener.local_addr().unwrap();
     let (stop, shutdown) = oneshot::channel();
     let task = tokio::spawn(listen(
+        Profile::Control,
         listener,
         |id| async move { (id == b"CR1-000017").then_some(TestOwner) },
         shutdown,
@@ -70,7 +71,14 @@ async fn pair() -> (TcpStream, TcpStream) {
 async fn denied_registration_is_refused_then_closed() {
     let (mut peer, socket) = pair().await;
     peer.write_all(&vector("hello")).await.unwrap();
-    connection(socket, NonZeroU64::MIN, std::future::pending::<()>(), &deny).await;
+    connection(
+        Profile::Control,
+        socket,
+        NonZeroU64::MIN,
+        std::future::pending::<()>(),
+        &deny,
+    )
+    .await;
     reply(&mut peer, "refused").await;
     closed(&mut peer).await;
 }
@@ -81,6 +89,7 @@ async fn illegal_phase_version_switch_and_records_never_get_success() {
         let (mut peer, socket) = pair().await;
         let server = async {
             connection(
+                Profile::Control,
                 socket,
                 NonZeroU64::MIN,
                 std::future::pending::<()>(),
@@ -111,6 +120,7 @@ async fn partial_eof_does_not_authorize() {
     peer.write_all(&vector("hello")[..4]).await.unwrap();
     peer.shutdown().await.unwrap();
     connection(
+        Profile::Control,
         socket,
         NonZeroU64::MIN,
         std::future::pending::<()>(),
@@ -137,6 +147,8 @@ fn explicit_synthetic_profile_and_loopback_are_required() {
         })
     };
     assert!(config("isolated-test", "127.0.0.1:55028").is_ok());
+    assert!(config("isolated-raw", "[::1]:55028").is_ok());
+    assert!(config("isolated-raw", "0.0.0.0:55028").is_err());
     assert!(config("live", "127.0.0.1:55028").is_err());
     assert!(config("isolated-test", "0.0.0.0:55028").is_err());
     assert!(config("isolated-test", "[::1]:0").is_err());
@@ -150,6 +162,7 @@ async fn fragments_cannot_move_the_first_byte_deadline() {
     socket.readable().await.unwrap();
     tokio::time::pause();
     let server = connection(
+        Profile::Control,
         socket,
         NonZeroU64::MIN,
         std::future::pending::<()>(),

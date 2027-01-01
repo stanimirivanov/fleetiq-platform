@@ -9,7 +9,10 @@ pub(super) async fn admit(pool: &PgPool) {
         .execute(pool)
         .await
         .unwrap();
-    let pin = pin().reader;
+    grant(pool, pin().reader).await;
+}
+
+pub(super) async fn grant(pool: &PgPool, pin: RecordPins) {
     sqlx::query(include_str!(
         "../../../postgres/src/ingestion/protocol_routing/record/admit.sql"
     ))

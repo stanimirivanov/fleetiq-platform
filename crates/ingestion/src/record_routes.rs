@@ -239,6 +239,18 @@ impl<R: RecordRoutes, C: RecordCompiler> RecordCommissioning<R, C> {
         route: &RecordRoute,
         hello: &[u8],
     ) -> Result<RoutePin, RouteError> {
+        Ok(self.authorize_reader(tenant, route, hello).await?.0)
+    }
+
+    /// Retain the exact verified component for a commissioned connection.
+    /// # Errors
+    /// Same authorization and content checks as [`Self::authorize`].
+    pub async fn authorize_reader(
+        &self,
+        tenant: &TenantId,
+        route: &RecordRoute,
+        hello: &[u8],
+    ) -> Result<(RoutePin, ProtocolArtifact), RouteError> {
         let id = validate_id(hello)?;
         let pin = self.routes.resolve(tenant, route, id).await?;
         let package = ProtocolPackageRef::new(
@@ -247,10 +259,11 @@ impl<R: RecordRoutes, C: RecordCompiler> RecordCommissioning<R, C> {
             ProtocolPackageVersion::new(pin.reader.package_version.clone())
                 .map_err(|_| RouteError::Denied)?,
         );
-        if pin.channel != route.channel || pin.reader != self.read(tenant, &package).await?.0.pins {
+        let (release, artifact) = self.read(tenant, &package).await?;
+        if pin.channel != route.channel || pin.reader != release.pins {
             return Err(RouteError::Denied);
         }
-        Ok(pin)
+        Ok((pin, artifact))
     }
 }
 
