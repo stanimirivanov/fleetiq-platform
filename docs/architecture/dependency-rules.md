@@ -235,7 +235,7 @@ keeps the SQLx test lifecycle in one place without importing the harness or
 linking database support into property tests. The two integration suites supply
 their own migrator and scenarios. The helper reuses locked SQLx 0.9.1
 (MIT or Apache-2.0) with the workspace PostgreSQL, migration, macros,
-BigDecimal, Tokio runtime and Rustls features, and Tokio 1.54.2 (MIT) with
+BigDecimal, Tokio runtime and Rustls features, and Tokio 1.55.1 (MIT) with
 `rt` and `time`. Both follow the existing workspace update and supply-chain
 checks. Review SQLx test internals on upgrades. Retiring both
 [measurement commands](../development/postgres-fixture-costs.md#fixture-phases)
