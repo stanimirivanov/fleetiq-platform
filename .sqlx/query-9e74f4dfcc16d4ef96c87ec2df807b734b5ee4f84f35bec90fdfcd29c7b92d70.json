@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT admission_id\nFROM ingestion.record_admissions\nWHERE tenant_id = $1 AND protocol_package_id = $2 AND protocol_package_version = $3\n    AND artifact_sha256 = $4 AND wit_world = $5 AND policy_version = $6 AND execution = $7;\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "admission_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.record_admissions",
+            "name": "admission_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Bytea",
+        "Text",
+        "Int4",
+        "Bytea"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "9e74f4dfcc16d4ef96c87ec2df807b734b5ee4f84f35bec90fdfcd29c7b92d70"
+}

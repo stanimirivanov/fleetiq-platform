@@ -45,3 +45,13 @@ oneOf:
       generation: {type: integer, minimum: 0, maximum: 4294967295}
       digest: {oneOf: [{type: string, pattern: '^[0-9a-f]{64}$'}, {type: 'null'}]}
       manifest: {oneOf: [{$ref: ./DashboardManifest.yaml}, {type: 'null'}]}
+  - type: object
+    additionalProperties: false
+    required: [layer, revision, generation, digest, manifest, edits]
+    properties:
+      layer: {type: string, enum: [customer, personal]}
+      revision: {type: integer, minimum: 0, maximum: 4294967295}
+      generation: {type: integer, minimum: 0, maximum: 4294967295}
+      digest: {oneOf: [{type: string, pattern: '^[0-9a-f]{64}$'}, {type: 'null'}]}
+      manifest: {oneOf: [{$ref: ./DashboardManifest.yaml}, {type: 'null'}]}
+      edits: {type: array, maxItems: 40, items: {$ref: ./DashboardLayoutEdit.yaml}}

@@ -1,0 +1,286 @@
+{
+  "protocol": "FleetIQ TCP",
+  "version": "2.0.0-rc.3",
+  "suite": "compatibility",
+  "assumptions": "Each row is independent. Use an authorized v2 connection unless testing HELLO. Prior input files are relative to this file. Values under new are synthetic complete packets. Existing references select a named case or packet. Command rows assume normal validation and proper correlation. Exact retry handling across a reader upgrade follows §5.2.",
+  "files": {
+    "base": "base.json",
+    "acq": "acquisition.json",
+    "pressure": "backpressure.json",
+    "event": "event.json",
+    "alarm": "alarm.json",
+    "diag": "diagnostic.json",
+    "snap": "snapshot.json",
+    "cmd": "command.json"
+  },
+  "cases": [
+    {
+      "name": "hello",
+      "inputs": [
+        "base:hello",
+        "base:welcome"
+      ],
+      "expected": "Use F1 02 for HELLO and WELCOME. No minor negotiation."
+    },
+    {
+      "name": "major_zero",
+      "inputs": [
+        "new:zero"
+      ],
+      "expected": "Close without WELCOME. Zero has no wildcard meaning."
+    },
+    {
+      "name": "future_major",
+      "inputs": [
+        "new:future"
+      ],
+      "expected": "Close without WELCOME for unassigned major 3."
+    },
+    {
+      "name": "packed_minor",
+      "inputs": [
+        "new:packed"
+      ],
+      "expected": "0x21 at offset 9 is not revision 2.1. Close."
+    },
+    {
+      "name": "mid_session",
+      "inputs": [
+        "base:hello",
+        "base:welcome",
+        "new:mixed"
+      ],
+      "expected": "Close on a nonmatching version before processing data."
+    },
+    {
+      "name": "packet_type",
+      "inputs": [
+        "new:unknown_type"
+      ],
+      "expected": "Close on an unassigned packet type even when bit 7 is set."
+    },
+    {
+      "name": "bad_receipt",
+      "inputs": [
+        "base:two_buses",
+        "new:outcome"
+      ],
+      "expected": "An unassigned receipt outcome invalidates the whole receipt. Close and release nothing."
+    },
+    {
+      "name": "new_can_flag",
+      "inputs": [
+        "new:can_flag"
+      ],
+      "expected": "Reserved CAN bit 0x08 is set. Quarantine this record and send the matching receipt after durable storage."
+    },
+    {
+      "name": "legacy_telemetry",
+      "inputs": [
+        "base:two_buses",
+        "base:two_buses_receipt",
+        "acq:legacy",
+        "acq:legacy_receipt"
+      ],
+      "expected": "New reader handles old CAN data and produces the same digest and outcome. References remain absent."
+    },
+    {
+      "name": "optional_record",
+      "inputs": [
+        "acq:before_change",
+        "acq:before_receipt",
+        "acq:unknown_optional"
+      ],
+      "expected": "A reader without tag 0x81 skips interpretation. Both readers keep all bytes and recover identical raw samples."
+    },
+    {
+      "name": "critical_record",
+      "inputs": [
+        "base:unknown_required",
+        "base:quarantine_receipt"
+      ],
+      "expected": "Tag 0x40 on a structurally identifiable record requires durable quarantine."
+    },
+    {
+      "name": "future_event",
+      "inputs": [
+        "pressure:slot_loss",
+        "pressure:slot_accepted"
+      ],
+      "expected": "Older dictionary preserves 0x0106 and tag 0x86. Current dictionary decodes seven rejections. Receipt is identical."
+    },
+    {
+      "name": "closed_enum",
+      "inputs": [
+        "pressure:old_category_3"
+      ],
+      "expected": "Category 3 of 0x0103 is undefined. Quarantine this record."
+    },
+    {
+      "name": "opaque_event",
+      "inputs": [
+        "event:unknown_standard"
+      ],
+      "expected": "A nonzero unfamiliar event code remains opaque and receiptable."
+    },
+    {
+      "name": "generic_alarm",
+      "inputs": [
+        "alarm:unknown_code"
+      ],
+      "expected": "Transition 0x0105 with unfamiliar alarm 0x1FFE retains generic lifecycle."
+    },
+    {
+      "name": "unknown_io",
+      "inputs": [
+        "diag:unknown_id",
+        "diag:wrong_width"
+      ],
+      "expected": "Keep unfamiliar I/O opaque. Mark a known bounded entry with wrong width unusable. Other observations survive."
+    },
+    {
+      "name": "bad_io",
+      "inputs": [
+        "diag:duplicate_opaque"
+      ],
+      "expected": "A duplicate I/O ID breaks structure even if the ID is unknown. Quarantine this record."
+    },
+    {
+      "name": "optional_snapshot",
+      "inputs": [
+        "snap:unknown_optional"
+      ],
+      "expected": "Skip tag 0x91 and ignore the high capability bit. Apply the rest. No operation enabled by the new bit."
+    },
+    {
+      "name": "critical_snapshot",
+      "inputs": [
+        "snap:unknown_required"
+      ],
+      "expected": "Discard the candidate with tag 0x70. Prior state remains. Continue parsing."
+    },
+    {
+      "name": "known_snapshot",
+      "inputs": [
+        "pressure:future_extension",
+        "pressure:bad_bus_bit"
+      ],
+      "expected": "An unrecognized optional field is skipped. A reserved flag inside recognized 0x85 invalidates the snapshot."
+    },
+    {
+      "name": "capabilities",
+      "inputs": [
+        "cmd:metadata_legacy",
+        "cmd:metadata_ready"
+      ],
+      "expected": "Treat as separate sessions. Suppress CAN_CONFIG_GET on the legacy socket. The later current mask includes all 0xD0 bits."
+    },
+    {
+      "name": "unknown_operation",
+      "inputs": [
+        "cmd:unsupported_operation",
+        "cmd:rc_unsupported"
+      ],
+      "expected": "Given a validated signed request, unsupported operation 0x4567 returns status 0x02 and no payload."
+    },
+    {
+      "name": "opaque_format",
+      "inputs": [
+        "cmd:unknown_format_max"
+      ],
+      "expected": "An otherwise valid matching CAN_CONFIG_GET can return format 0xFFFE. Retain 1,005 bytes without interpreting them."
+    },
+    {
+      "name": "unknown_result",
+      "inputs": [
+        "cmd:unknown_status",
+        "new:failure_data"
+      ],
+      "expected": "Unknown 0xBF with an empty body after status is failure. Additional failure data invalidates the matched reply."
+    },
+    {
+      "name": "retry_upgrade",
+      "inputs": [
+        "acq:wrong_slot",
+        "new:old_receipt"
+      ],
+      "expected": "For an exact earlier acceptance under this major, honor the original outcome on retry. For an independent first submission to a reader that understands 0x81, quarantine the mismatch."
+    },
+    {
+      "name": "changed_retry",
+      "inputs": [
+        "acq:before_change",
+        "acq:before_receipt",
+        "acq:reordered",
+        "acq:reordered_receipt"
+      ],
+      "expected": "A reordered reference map changes the exact bytes under the same identity. Preserve original and quarantine the valid conflict."
+    },
+    {
+      "name": "mixed_retry",
+      "inputs": [
+        "acq:before_change",
+        "acq:bad_second"
+      ],
+      "expected": "Return the original acceptance for the proven first item and a quarantine receipt for the malformed second item after durable custody."
+    },
+    {
+      "name": "maximum_packet",
+      "inputs": [
+        "base:max_packet"
+      ],
+      "expected": "The existing maximum packet still fits exactly 1,280 bytes. Adding any byte requires space to be made before queueing."
+    },
+    {
+      "name": "withdrawn_hello",
+      "inputs": [
+        "new:withdrawn"
+      ],
+      "expected": "v2-only endpoint closes without WELCOME. No downgrade."
+    }
+  ],
+  "new": {
+    "zero": {
+      "bytes": 29,
+      "hex": "00 00 00 00 00 00 00 11 F1 00 01 01 00 0A 43 52 31 2D 30 30 30 30 31 37 01 00 00 AC 52"
+    },
+    "future": {
+      "bytes": 29,
+      "hex": "00 00 00 00 00 00 00 11 F1 03 01 01 00 0A 43 52 31 2D 30 30 30 30 31 37 01 00 00 5D 12"
+    },
+    "packed": {
+      "bytes": 29,
+      "hex": "00 00 00 00 00 00 00 11 F1 21 01 01 00 0A 43 52 31 2D 30 30 30 30 31 37 01 00 00 E4 8A"
+    },
+    "mixed": {
+      "bytes": 99,
+      "hex": "00 00 00 00 00 00 00 57 F1 01 10 01 00 50 01 00 01 02 00 00 00 07 00 00 00 2A 00 00 01 8B CF E5 68 00 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 01 F4 00 08 13 F8 FE 57 A2 43 00 FF 03 00 1B 01 02 01 00 00 03 01 00 00 00 05 00 01 53 0C 00 01 02 03 04 05 06 07 08 09 0A 0B 01 00 00 7A D4"
+    },
+    "unknown_type": {
+      "bytes": 23,
+      "hex": "00 00 00 00 00 00 00 0B F1 02 F0 01 00 04 01 23 45 67 01 00 00 18 AE"
+    },
+    "outcome": {
+      "bytes": 45,
+      "hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 01 00 00 00 07 00 00 00 2A 02 FA C9 1A C5 75 DE 74 32 9B 83 BE 14 B9 A0 31 05 01 00 00 D7 F2"
+    },
+    "can_flag": {
+      "bytes": 99,
+      "hex": "00 00 00 00 00 00 00 57 F1 02 10 01 00 50 01 00 01 02 00 00 00 07 00 00 00 2A 00 00 01 8B CF E5 68 00 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 01 F4 08 08 13 F8 FE 57 A2 43 00 FF 03 00 1B 01 02 01 00 00 03 01 00 00 00 05 00 01 53 0C 00 01 02 03 04 05 06 07 08 09 0A 0B 01 00 00 22 E8",
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 01 00 00 00 07 00 00 00 2A 01 63 3D 37 9E D0 2A 80 A7 3D EA FF 3C B8 DE 1E 0D 01 00 00 F1 26",
+      "receipt_bytes": 45
+    },
+    "failure_data": {
+      "bytes": 31,
+      "hex": "00 00 00 00 00 00 00 13 F1 02 31 01 00 0C 00 00 00 00 00 00 01 F5 00 01 BF 01 01 00 00 7F 93"
+    },
+    "old_receipt": {
+      "bytes": 45,
+      "hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 01 00 00 00 29 00 00 03 98 00 63 D0 02 5C 84 A2 DC 4E 14 9D 00 09 EB 10 B1 AA 01 00 00 30 49"
+    },
+    "withdrawn": {
+      "bytes": 29,
+      "hex": "00 00 00 00 00 00 00 11 F1 01 01 01 00 0A 43 52 31 2D 30 30 30 30 31 37 01 00 00 3C 93"
+    }
+  }
+}

@@ -1,0 +1,1301 @@
+{
+  "protocol": "FleetIQ TCP",
+  "version": "2.0.0-rc.3",
+  "suite": "alarm",
+  "assumptions": "Independent cases unless prior is specified. Authorized device. No TCP or TLS headers. Accepted examples assume confirmed durable storage. Combined receipts use one possible grouping. Scenarios start empty. Keys are activation boot/sequence for one device. Pair counts require both persistent transitions. An unmatched clearance can still remove a matching snapshot entry. Active keys track positive evidence until a matching clearance or an ordered complete snapshot. A partial omission never establishes clearance.",
+  "registry": [
+    {
+      "code": "0x1001",
+      "name": "CAN_BUS_OFF",
+      "default_severity": 3,
+      "scope": "bus",
+      "canrover_key": "can.bus_off"
+    },
+    {
+      "code": "0x1002",
+      "name": "CAN_ERROR_PASSIVE",
+      "default_severity": 2,
+      "scope": "bus",
+      "canrover_key": "can.error_passive"
+    },
+    {
+      "code": "0x1003",
+      "name": "CAN_NO_FRAMES",
+      "default_severity": 2,
+      "scope": "bus",
+      "canrover_key": "can.no_frames"
+    },
+    {
+      "code": "0x1004",
+      "name": "CAN_OPEN_FAILED",
+      "default_severity": 3,
+      "scope": "bus",
+      "canrover_key": "can.open_failed"
+    },
+    {
+      "code": "0x1101",
+      "name": "STORAGE_FAULT",
+      "default_severity": 3,
+      "scope": "device",
+      "canrover_key": null
+    },
+    {
+      "code": "0x1102",
+      "name": "EXTERNAL_POWER_LOSS",
+      "default_severity": 2,
+      "scope": "device",
+      "canrover_key": null
+    }
+  ],
+  "packets": {
+    "passive_on": {
+      "description": "Board row 9, CAN1 enters error-passive.",
+      "expected": "accepted",
+      "bytes": 62,
+      "hex": "00 00 00 00 00 00 00 32 F1 02 11 01 00 2B 00 01 02 01 00 00 00 29 00 00 5D F1 00 00 01 A2 AE 87 43 F3 00 00 00 0F 04 00 10 01 05 01 10 02 02 01 00 00 00 00 29 00 00 5D F1 01 00 00 D7 25",
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 29 00 00 5D F1 00 8B 7B F2 5B 20 0B BC F7 91 52 1D 2A CC AD 7B 89 01 00 00 DC 9D",
+      "events": [
+        {
+          "boot": 41,
+          "sequence": 24049,
+          "state": "ACTIVE",
+          "alarm_code": "0x1002",
+          "severity": 2,
+          "bus": 1,
+          "slot": 0,
+          "activation_boot": 41,
+          "activation_sequence": 24049,
+          "tlv": "04 00 10 01 05 01 10 02 02 01 00 00 00 00 29 00 00 5D F1",
+          "digest": "8B 7B F2 5B 20 0B BC F7 91 52 1D 2A CC AD 7B 89"
+        }
+      ]
+    },
+    "silence_on": {
+      "description": "Board row 10, CAN1 has no matching frames.",
+      "expected": "accepted",
+      "bytes": 62,
+      "hex": "00 00 00 00 00 00 00 32 F1 02 11 01 00 2B 00 01 02 01 00 00 00 29 00 00 5D F2 00 00 01 A2 AE 87 B9 22 00 00 00 2D 04 00 10 01 05 01 10 03 02 01 00 00 00 00 29 00 00 5D F2 01 00 00 B7 17",
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 29 00 00 5D F2 00 DA 62 C0 7E 05 A4 C7 E1 F8 0D F8 7C 02 BF A1 49 01 00 00 29 41",
+      "events": [
+        {
+          "boot": 41,
+          "sequence": 24050,
+          "state": "ACTIVE",
+          "alarm_code": "0x1003",
+          "severity": 2,
+          "bus": 1,
+          "slot": 0,
+          "activation_boot": 41,
+          "activation_sequence": 24050,
+          "tlv": "04 00 10 01 05 01 10 03 02 01 00 00 00 00 29 00 00 5D F2",
+          "digest": "DA 62 C0 7E 05 A4 C7 E1 F8 0D F8 7C 02 BF A1 49"
+        }
+      ]
+    },
+    "passive_off": {
+      "description": "Board row 11, CAN1 recovers from error-passive.",
+      "expected": "accepted",
+      "bytes": 62,
+      "hex": "00 00 00 00 00 00 00 32 F1 02 11 01 00 2B 00 01 02 01 00 00 00 29 00 00 5D F3 00 00 01 A2 AE 87 F4 C5 00 00 00 3C 04 00 10 01 05 00 10 02 02 01 00 00 00 00 29 00 00 5D F1 01 00 00 FC C1",
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 29 00 00 5D F3 00 3E 83 18 D8 F3 60 1A 11 A0 FE AF 10 79 A5 3F CD 01 00 00 D4 B6",
+      "events": [
+        {
+          "boot": 41,
+          "sequence": 24051,
+          "state": "CLEARED",
+          "alarm_code": "0x1002",
+          "severity": 2,
+          "bus": 1,
+          "slot": 0,
+          "activation_boot": 41,
+          "activation_sequence": 24049,
+          "tlv": "04 00 10 01 05 00 10 02 02 01 00 00 00 00 29 00 00 5D F1",
+          "digest": "3E 83 18 D8 F3 60 1A 11 A0 FE AF 10 79 A5 3F CD"
+        }
+      ]
+    },
+    "silence_off": {
+      "description": "Board row 12, CAN1 recovers from no matching frames.",
+      "expected": "accepted",
+      "bytes": 62,
+      "hex": "00 00 00 00 00 00 00 32 F1 02 11 01 00 2B 00 01 02 01 00 00 00 29 00 00 5D F4 00 00 01 A2 AE 87 F4 C7 00 00 00 3C 04 00 10 01 05 00 10 03 02 01 00 00 00 00 29 00 00 5D F2 01 00 00 FE 6D",
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 29 00 00 5D F4 00 5F 4B 1B DA 66 DC 20 DF AC 13 F1 9A 74 AD 76 45 01 00 00 19 EA",
+      "events": [
+        {
+          "boot": 41,
+          "sequence": 24052,
+          "state": "CLEARED",
+          "alarm_code": "0x1003",
+          "severity": 2,
+          "bus": 1,
+          "slot": 0,
+          "activation_boot": 41,
+          "activation_sequence": 24050,
+          "tlv": "04 00 10 01 05 00 10 03 02 01 00 00 00 00 29 00 00 5D F2",
+          "digest": "5F 4B 1B DA 66 DC 20 DF AC 13 F1 9A 74 AD 76 45"
+        }
+      ]
+    },
+    "board_batch": {
+      "description": "All four transitions in sequence order.",
+      "expected": "accepted",
+      "bytes": 197,
+      "hex": "00 00 00 00 00 00 00 B9 F1 02 11 04 00 2B 00 01 02 01 00 00 00 29 00 00 5D F1 00 00 01 A2 AE 87 43 F3 00 00 00 0F 04 00 10 01 05 01 10 02 02 01 00 00 00 00 29 00 00 5D F1 00 2B 00 01 02 01 00 00 00 29 00 00 5D F2 00 00 01 A2 AE 87 B9 22 00 00 00 2D 04 00 10 01 05 01 10 03 02 01 00 00 00 00 29 00 00 5D F2 00 2B 00 01 02 01 00 00 00 29 00 00 5D F3 00 00 01 A2 AE 87 F4 C5 00 00 00 3C 04 00 10 01 05 00 10 02 02 01 00 00 00 00 29 00 00 5D F1 00 2B 00 01 02 01 00 00 00 29 00 00 5D F4 00 00 01 A2 AE 87 F4 C7 00 00 00 3C 04 00 10 01 05 00 10 03 02 01 00 00 00 00 29 00 00 5D F2 04 00 00 AE B5",
+      "receipt_bytes": 129,
+      "receipt_hex": "00 00 00 00 00 00 00 75 F1 02 20 04 00 1A 00 00 00 00 29 00 00 5D F1 00 8B 7B F2 5B 20 0B BC F7 91 52 1D 2A CC AD 7B 89 00 1A 00 00 00 00 29 00 00 5D F2 00 DA 62 C0 7E 05 A4 C7 E1 F8 0D F8 7C 02 BF A1 49 00 1A 00 00 00 00 29 00 00 5D F3 00 3E 83 18 D8 F3 60 1A 11 A0 FE AF 10 79 A5 3F CD 00 1A 00 00 00 00 29 00 00 5D F4 00 5F 4B 1B DA 66 DC 20 DF AC 13 F1 9A 74 AD 76 45 04 00 00 2E AE",
+      "events": [
+        {
+          "boot": 41,
+          "sequence": 24049,
+          "state": "ACTIVE",
+          "alarm_code": "0x1002",
+          "severity": 2,
+          "bus": 1,
+          "slot": 0,
+          "activation_boot": 41,
+          "activation_sequence": 24049,
+          "tlv": "04 00 10 01 05 01 10 02 02 01 00 00 00 00 29 00 00 5D F1",
+          "digest": "8B 7B F2 5B 20 0B BC F7 91 52 1D 2A CC AD 7B 89"
+        },
+        {
+          "boot": 41,
+          "sequence": 24050,
+          "state": "ACTIVE",
+          "alarm_code": "0x1003",
+          "severity": 2,
+          "bus": 1,
+          "slot": 0,
+          "activation_boot": 41,
+          "activation_sequence": 24050,
+          "tlv": "04 00 10 01 05 01 10 03 02 01 00 00 00 00 29 00 00 5D F2",
+          "digest": "DA 62 C0 7E 05 A4 C7 E1 F8 0D F8 7C 02 BF A1 49"
+        },
+        {
+          "boot": 41,
+          "sequence": 24051,
+          "state": "CLEARED",
+          "alarm_code": "0x1002",
+          "severity": 2,
+          "bus": 1,
+          "slot": 0,
+          "activation_boot": 41,
+          "activation_sequence": 24049,
+          "tlv": "04 00 10 01 05 00 10 02 02 01 00 00 00 00 29 00 00 5D F1",
+          "digest": "3E 83 18 D8 F3 60 1A 11 A0 FE AF 10 79 A5 3F CD"
+        },
+        {
+          "boot": 41,
+          "sequence": 24052,
+          "state": "CLEARED",
+          "alarm_code": "0x1003",
+          "severity": 2,
+          "bus": 1,
+          "slot": 0,
+          "activation_boot": 41,
+          "activation_sequence": 24050,
+          "tlv": "04 00 10 01 05 00 10 03 02 01 00 00 00 00 29 00 00 5D F2",
+          "digest": "5F 4B 1B DA 66 DC 20 DF AC 13 F1 9A 74 AD 76 45"
+        }
+      ]
+    },
+    "reverse_retry": {
+      "description": "Two pending records repacked in reverse order. Their receipt digests must match the originals.",
+      "expected": "accepted",
+      "bytes": 107,
+      "hex": "00 00 00 00 00 00 00 5F F1 02 11 02 00 2B 00 01 02 01 00 00 00 29 00 00 5D F4 00 00 01 A2 AE 87 F4 C7 00 00 00 3C 04 00 10 01 05 00 10 03 02 01 00 00 00 00 29 00 00 5D F2 00 2B 00 01 02 01 00 00 00 29 00 00 5D F1 00 00 01 A2 AE 87 43 F3 00 00 00 0F 04 00 10 01 05 01 10 02 02 01 00 00 00 00 29 00 00 5D F1 02 00 00 68 41",
+      "receipt_bytes": 73,
+      "receipt_hex": "00 00 00 00 00 00 00 3D F1 02 20 02 00 1A 00 00 00 00 29 00 00 5D F4 00 5F 4B 1B DA 66 DC 20 DF AC 13 F1 9A 74 AD 76 45 00 1A 00 00 00 00 29 00 00 5D F1 00 8B 7B F2 5B 20 0B BC F7 91 52 1D 2A CC AD 7B 89 02 00 00 6B 47",
+      "events": [
+        {
+          "boot": 41,
+          "sequence": 24052,
+          "state": "CLEARED",
+          "alarm_code": "0x1003",
+          "severity": 2,
+          "bus": 1,
+          "slot": 0,
+          "activation_boot": 41,
+          "activation_sequence": 24050,
+          "tlv": "04 00 10 01 05 00 10 03 02 01 00 00 00 00 29 00 00 5D F2",
+          "digest": "5F 4B 1B DA 66 DC 20 DF AC 13 F1 9A 74 AD 76 45"
+        },
+        {
+          "boot": 41,
+          "sequence": 24049,
+          "state": "ACTIVE",
+          "alarm_code": "0x1002",
+          "severity": 2,
+          "bus": 1,
+          "slot": 0,
+          "activation_boot": 41,
+          "activation_sequence": 24049,
+          "tlv": "04 00 10 01 05 01 10 02 02 01 00 00 00 00 29 00 00 5D F1",
+          "digest": "8B 7B F2 5B 20 0B BC F7 91 52 1D 2A CC AD 7B 89"
+        }
+      ]
+    },
+    "cross_boot_clear": {
+      "description": "A sender that retained the activation identity reports clearance after reboot.",
+      "expected": "accepted",
+      "bytes": 62,
+      "hex": "00 00 00 00 00 00 00 32 F1 02 11 01 00 2B 00 01 02 01 00 00 00 2A 00 00 5D FC 00 00 01 A2 AE 88 55 20 00 00 00 0F 04 00 10 01 05 00 10 02 02 01 00 00 00 00 29 00 00 5D F1 01 00 00 60 AE",
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 2A 00 00 5D FC 00 52 2B 5D DE CE FC F5 D2 83 91 F6 A5 49 87 B3 F0 01 00 00 44 34",
+      "events": [
+        {
+          "boot": 42,
+          "sequence": 24060,
+          "state": "CLEARED",
+          "alarm_code": "0x1002",
+          "severity": 2,
+          "bus": 1,
+          "slot": 0,
+          "activation_boot": 41,
+          "activation_sequence": 24049,
+          "tlv": "04 00 10 01 05 00 10 02 02 01 00 00 00 00 29 00 00 5D F1",
+          "digest": "52 2B 5D DE CE FC F5 D2 83 91 F6 A5 49 87 B3 F0"
+        }
+      ]
+    },
+    "new_passive": {
+      "description": "New occurrence of CAN1 error-passive, sequence 24053.",
+      "expected": "accepted",
+      "bytes": 62,
+      "hex": "00 00 00 00 00 00 00 32 F1 02 11 01 00 2B 00 01 02 01 00 00 00 29 00 00 5D F5 00 00 01 A2 AE 88 55 20 00 00 00 0F 04 00 10 01 05 01 10 02 02 01 00 00 00 00 29 00 00 5D F5 01 00 00 53 46",
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 29 00 00 5D F5 00 4E 5D 5C EF 9B 6F DC 23 38 48 24 05 0D 3B 62 73 01 00 00 3D 7F",
+      "events": [
+        {
+          "boot": 41,
+          "sequence": 24053,
+          "state": "ACTIVE",
+          "alarm_code": "0x1002",
+          "severity": 2,
+          "bus": 1,
+          "slot": 0,
+          "activation_boot": 41,
+          "activation_sequence": 24053,
+          "tlv": "04 00 10 01 05 01 10 02 02 01 00 00 00 00 29 00 00 5D F5",
+          "digest": "4E 5D 5C EF 9B 6F DC 23 38 48 24 05 0D 3B 62 73"
+        }
+      ]
+    },
+    "passive_bus0": {
+      "description": "Simultaneous CAN0 activation, distinct from CAN1.",
+      "expected": "accepted",
+      "bytes": 62,
+      "hex": "00 00 00 00 00 00 00 32 F1 02 11 01 00 2B 00 01 02 01 00 00 00 29 00 00 5D F6 00 00 01 A2 AE 88 55 21 00 00 00 0F 04 00 10 01 05 01 10 02 02 00 00 00 00 00 29 00 00 5D F6 01 00 00 A6 A2",
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 29 00 00 5D F6 00 83 8D 5F 11 5D 33 CE 2D BE 75 CF 1B 4F 7E 69 F9 01 00 00 15 53",
+      "events": [
+        {
+          "boot": 41,
+          "sequence": 24054,
+          "state": "ACTIVE",
+          "alarm_code": "0x1002",
+          "severity": 2,
+          "bus": 0,
+          "slot": 0,
+          "activation_boot": 41,
+          "activation_sequence": 24054,
+          "tlv": "04 00 10 01 05 01 10 02 02 00 00 00 00 00 29 00 00 5D F6",
+          "digest": "83 8D 5F 11 5D 33 CE 2D BE 75 CF 1B 4F 7E 69 F9"
+        }
+      ]
+    },
+    "bus_off": {
+      "description": "CAN0 bus off, sequence 0 is legal. No UTC.",
+      "expected": "accepted",
+      "bytes": 62,
+      "hex": "00 00 00 00 00 00 00 32 F1 02 11 01 00 2B 00 01 00 01 00 00 00 29 00 00 00 00 00 00 00 00 00 00 01 C2 FF FF FF FF 04 00 10 01 05 01 10 01 03 00 00 00 00 00 29 00 00 00 00 01 00 00 D6 AD",
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 29 00 00 00 00 00 CD 53 C1 07 1B 45 5C 30 D9 AC F8 36 E5 CC 85 39 01 00 00 B2 B9",
+      "events": [
+        {
+          "boot": 41,
+          "sequence": 0,
+          "state": "ACTIVE",
+          "alarm_code": "0x1001",
+          "severity": 3,
+          "bus": 0,
+          "slot": 0,
+          "activation_boot": 41,
+          "activation_sequence": 0,
+          "tlv": "04 00 10 01 05 01 10 01 03 00 00 00 00 00 29 00 00 00 00",
+          "digest": "CD 53 C1 07 1B 45 5C 30 D9 AC F8 36 E5 CC 85 39"
+        }
+      ]
+    },
+    "open_failed": {
+      "description": "CAN1 open failed.",
+      "expected": "accepted",
+      "bytes": 62,
+      "hex": "00 00 00 00 00 00 00 32 F1 02 11 01 00 2B 00 01 02 01 00 00 00 29 00 00 00 3D 00 00 01 A2 AE 87 43 F3 00 00 00 0F 04 00 10 01 05 01 10 04 03 01 00 00 00 00 29 00 00 00 3D 01 00 00 0E DA",
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 29 00 00 00 3D 00 C8 BD F8 92 C5 E4 49 D1 56 B4 6B 7D 3E F2 BE 7F 01 00 00 DB 8B",
+      "events": [
+        {
+          "boot": 41,
+          "sequence": 61,
+          "state": "ACTIVE",
+          "alarm_code": "0x1004",
+          "severity": 3,
+          "bus": 1,
+          "slot": 0,
+          "activation_boot": 41,
+          "activation_sequence": 61,
+          "tlv": "04 00 10 01 05 01 10 04 03 01 00 00 00 00 29 00 00 00 3D",
+          "digest": "C8 BD F8 92 C5 E4 49 D1 56 B4 6B 7D 3E F2 BE 7F"
+        }
+      ]
+    },
+    "storage": {
+      "description": "Device-wide storage fault.",
+      "expected": "accepted",
+      "bytes": 62,
+      "hex": "00 00 00 00 00 00 00 32 F1 02 11 01 00 2B 00 01 02 01 00 00 00 29 00 00 00 3E 00 00 01 A2 AE 87 43 F3 00 00 00 0F 04 00 10 01 05 01 11 01 03 FF 00 00 00 00 29 00 00 00 3E 01 00 00 D1 55",
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 29 00 00 00 3E 00 22 3E 11 76 F4 23 A2 D5 37 30 F5 9C D4 E9 6F A3 01 00 00 4A 19",
+      "events": [
+        {
+          "boot": 41,
+          "sequence": 62,
+          "state": "ACTIVE",
+          "alarm_code": "0x1101",
+          "severity": 3,
+          "bus": 255,
+          "slot": 0,
+          "activation_boot": 41,
+          "activation_sequence": 62,
+          "tlv": "04 00 10 01 05 01 11 01 03 FF 00 00 00 00 29 00 00 00 3E",
+          "digest": "22 3E 11 76 F4 23 A2 D5 37 30 F5 9C D4 E9 6F A3"
+        }
+      ]
+    },
+    "power": {
+      "description": "Device-wide loss of external power.",
+      "expected": "accepted",
+      "bytes": 62,
+      "hex": "00 00 00 00 00 00 00 32 F1 02 11 01 00 2B 00 01 02 01 00 00 00 29 00 00 00 3F 00 00 01 A2 AE 87 43 F3 00 00 00 0F 04 00 10 01 05 01 11 02 02 FF 00 00 00 00 29 00 00 00 3F 01 00 00 81 C1",
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 29 00 00 00 3F 00 07 E2 B1 89 37 5A 95 A8 6B CA B8 9E C8 29 BA CF 01 00 00 D3 6D",
+      "events": [
+        {
+          "boot": 41,
+          "sequence": 63,
+          "state": "ACTIVE",
+          "alarm_code": "0x1102",
+          "severity": 2,
+          "bus": 255,
+          "slot": 0,
+          "activation_boot": 41,
+          "activation_sequence": 63,
+          "tlv": "04 00 10 01 05 01 11 02 02 FF 00 00 00 00 29 00 00 00 3F",
+          "digest": "07 E2 B1 89 37 5A 95 A8 6B CA B8 9E C8 29 BA CF"
+        }
+      ]
+    },
+    "unknown_code": {
+      "description": "Preserve an unknown common alarm code and handle its lifecycle generically.",
+      "expected": "accepted",
+      "bytes": 62,
+      "hex": "00 00 00 00 00 00 00 32 F1 02 11 01 00 2B 00 01 02 01 00 00 00 29 00 00 00 40 00 00 01 A2 AE 87 43 F3 00 00 00 0F 04 00 10 01 05 01 1F FE 01 FF 00 00 00 00 29 00 00 00 40 01 00 00 94 9E",
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 29 00 00 00 40 00 DD 74 30 9A 1E 68 3F 85 2C FC 32 B1 55 0A 29 C0 01 00 00 50 64",
+      "events": [
+        {
+          "boot": 41,
+          "sequence": 64,
+          "state": "ACTIVE",
+          "alarm_code": "0x1FFE",
+          "severity": 1,
+          "bus": 255,
+          "slot": 0,
+          "activation_boot": 41,
+          "activation_sequence": 64,
+          "tlv": "04 00 10 01 05 01 1F FE 01 FF 00 00 00 00 29 00 00 00 40",
+          "digest": "DD 74 30 9A 1E 68 3F 85 2C FC 32 B1 55 0A 29 C0"
+        }
+      ]
+    },
+    "profile_detail": {
+      "description": "Device profile code on CAN0, equipment slot 1. Binary detail includes a final zero.",
+      "expected": "accepted",
+      "bytes": 68,
+      "hex": "00 00 00 00 00 00 00 38 F1 02 11 01 00 31 00 01 02 02 00 00 00 29 00 00 00 41 00 00 01 A2 AE 87 43 F3 00 00 00 0F 04 00 10 01 05 01 80 01 01 00 01 00 00 00 29 00 00 00 41 82 00 03 AA BB 00 01 00 00 49 A1",
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 29 00 00 00 41 00 3A DE 63 25 55 97 27 01 27 B0 1B 2C D4 AF 7D E0 01 00 00 2D EF",
+      "events": [
+        {
+          "boot": 41,
+          "sequence": 65,
+          "state": "ACTIVE",
+          "alarm_code": "0x8001",
+          "severity": 1,
+          "bus": 0,
+          "slot": 1,
+          "activation_boot": 41,
+          "activation_sequence": 65,
+          "tlv": "04 00 10 01 05 01 80 01 01 00 01 00 00 00 29 00 00 00 41",
+          "digest": "3A DE 63 25 55 97 27 01 27 B0 1B 2C D4 AF 7D E0"
+        }
+      ]
+    },
+    "profile_clear": {
+      "description": "Clear the same instance without repeating optional detail.",
+      "expected": "accepted",
+      "bytes": 62,
+      "hex": "00 00 00 00 00 00 00 32 F1 02 11 01 00 2B 00 01 02 01 00 00 00 29 00 00 00 42 00 00 01 A2 AE 88 55 20 00 00 00 0F 04 00 10 01 05 00 80 01 01 00 01 00 00 00 29 00 00 00 41 01 00 00 F2 FE",
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 29 00 00 00 42 00 8A C7 EF F5 C4 7F 21 C8 26 C9 45 EC C5 4D 1B F1 01 00 00 24 61",
+      "events": [
+        {
+          "boot": 41,
+          "sequence": 66,
+          "state": "CLEARED",
+          "alarm_code": "0x8001",
+          "severity": 1,
+          "bus": 0,
+          "slot": 1,
+          "activation_boot": 41,
+          "activation_sequence": 65,
+          "tlv": "04 00 10 01 05 00 80 01 01 00 01 00 00 00 29 00 00 00 41",
+          "digest": "8A C7 EF F5 C4 7F 21 C8 26 C9 45 EC C5 4D 1B F1"
+        }
+      ]
+    },
+    "profile_limit": {
+      "description": "Maximum profile code, source slot and event queue sequence. The activation is from an earlier boot.",
+      "expected": "accepted",
+      "bytes": 62,
+      "hex": "00 00 00 00 00 00 00 32 F1 02 11 01 00 2B 00 01 02 01 00 00 00 29 FF FF FF FF 00 00 01 A2 AE 87 43 F3 00 00 00 0F 04 00 10 01 05 00 FF FF 00 FF FF 00 00 00 28 FF FF FF FE 01 00 00 B0 51",
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 29 FF FF FF FF 00 7E 93 8D 08 FE 10 FD 6C 15 23 0B 39 68 9A 56 07 01 00 00 2C 79",
+      "events": [
+        {
+          "boot": 41,
+          "sequence": 4294967295,
+          "state": "CLEARED",
+          "alarm_code": "0xFFFF",
+          "severity": 0,
+          "bus": 255,
+          "slot": 255,
+          "activation_boot": 40,
+          "activation_sequence": 4294967294,
+          "tlv": "04 00 10 01 05 00 FF FF 00 FF FF 00 00 00 28 FF FF FF FE",
+          "digest": "7E 93 8D 08 FE 10 FD 6C 15 23 0B 39 68 9A 56 07"
+        }
+      ]
+    },
+    "severity_override": {
+      "description": "The reported severity can differ from the default at activation.",
+      "expected": "accepted",
+      "bytes": 62,
+      "hex": "00 00 00 00 00 00 00 32 F1 02 11 01 00 2B 00 01 02 01 00 00 00 29 00 00 00 43 00 00 01 A2 AE 87 43 F3 00 00 00 0F 04 00 10 01 05 01 10 02 03 01 00 00 00 00 29 00 00 00 43 01 00 00 7A BA",
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 29 00 00 00 43 00 A1 11 D3 23 CB C4 9F 2D 27 BB 10 63 6F 06 64 7E 01 00 00 DC 09",
+      "events": [
+        {
+          "boot": 41,
+          "sequence": 67,
+          "state": "ACTIVE",
+          "alarm_code": "0x1002",
+          "severity": 3,
+          "bus": 1,
+          "slot": 0,
+          "activation_boot": 41,
+          "activation_sequence": 67,
+          "tlv": "04 00 10 01 05 01 10 02 03 01 00 00 00 00 29 00 00 00 43",
+          "digest": "A1 11 D3 23 CB C4 9F 2D 27 BB 10 63 6F 06 64 7E"
+        }
+      ]
+    },
+    "max_item": {
+      "description": "Exactly 1024 record bytes including a 978-byte optional detail.",
+      "expected": "accepted",
+      "bytes": 1043,
+      "hex": "00 00 00 00 00 00 04 07 F1 02 11 01 04 00 00 01 02 02 00 00 00 29 00 00 00 44 00 00 01 A2 AE 87 43 F3 00 00 00 0F 04 00 10 01 05 01 10 02 02 01 00 00 00 00 29 00 00 00 44 82 03 D2 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 00 00 82 D7",
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 29 00 00 00 44 00 8C 8D EE 1C E1 EE 20 6F FB 65 BA A4 47 48 4C DD 01 00 00 CD 70",
+      "events": [
+        {
+          "boot": 41,
+          "sequence": 68,
+          "state": "ACTIVE",
+          "alarm_code": "0x1002",
+          "severity": 2,
+          "bus": 1,
+          "slot": 0,
+          "activation_boot": 41,
+          "activation_sequence": 68,
+          "tlv": "04 00 10 01 05 01 10 02 02 01 00 00 00 00 29 00 00 00 44",
+          "digest": "8C 8D EE 1C E1 EE 20 6F FB 65 BA A4 47 48 4C DD"
+        }
+      ]
+    },
+    "max_items": {
+      "description": "Sixteen distinct profile conditions.",
+      "expected": "accepted",
+      "bytes": 737,
+      "hex": "00 00 00 00 00 00 02 D5 F1 02 11 10 00 2B 00 01 02 01 00 00 00 29 00 00 00 64 00 00 01 A2 AE 87 43 F3 00 00 00 0F 04 00 10 01 05 01 80 00 02 01 00 00 00 00 29 00 00 00 64 00 2B 00 01 02 01 00 00 00 29 00 00 00 65 00 00 01 A2 AE 87 43 F3 00 00 00 0F 04 00 10 01 05 01 80 01 02 01 00 00 00 00 29 00 00 00 65 00 2B 00 01 02 01 00 00 00 29 00 00 00 66 00 00 01 A2 AE 87 43 F3 00 00 00 0F 04 00 10 01 05 01 80 02 02 01 00 00 00 00 29 00 00 00 66 00 2B 00 01 02 01 00 00 00 29 00 00 00 67 00 00 01 A2 AE 87 43 F3 00 00 00 0F 04 00 10 01 05 01 80 03 02 01 00 00 00 00 29 00 00 00 67 00 2B 00 01 02 01 00 00 00 29 00 00 00 68 00 00 01 A2 AE 87 43 F3 00 00 00 0F 04 00 10 01 05 01 80 04 02 01 00 00 00 00 29 00 00 00 68 00 2B 00 01 02 01 00 00 00 29 00 00 00 69 00 00 01 A2 AE 87 43 F3 00 00 00 0F 04 00 10 01 05 01 80 05 02 01 00 00 00 00 29 00 00 00 69 00 2B 00 01 02 01 00 00 00 29 00 00 00 6A 00 00 01 A2 AE 87 43 F3 00 00 00 0F 04 00 10 01 05 01 80 06 02 01 00 00 00 00 29 00 00 00 6A 00 2B 00 01 02 01 00 00 00 29 00 00 00 6B 00 00 01 A2 AE 87 43 F3 00 00 00 0F 04 00 10 01 05 01 80 07 02 01 00 00 00 00 29 00 00 00 6B 00 2B 00 01 02 01 00 00 00 29 00 00 00 6C 00 00 01 A2 AE 87 43 F3 00 00 00 0F 04 00 10 01 05 01 80 08 02 01 00 00 00 00 29 00 00 00 6C 00 2B 00 01 02 01 00 00 00 29 00 00 00 6D 00 00 01 A2 AE 87 43 F3 00 00 00 0F 04 00 10 01 05 01 80 09 02 01 00 00 00 00 29 00 00 00 6D 00 2B 00 01 02 01 00 00 00 29 00 00 00 6E 00 00 01 A2 AE 87 43 F3 00 00 00 0F 04 00 10 01 05 01 80 0A 02 01 00 00 00 00 29 00 00 00 6E 00 2B 00 01 02 01 00 00 00 29 00 00 00 6F 00 00 01 A2 AE 87 43 F3 00 00 00 0F 04 00 10 01 05 01 80 0B 02 01 00 00 00 00 29 00 00 00 6F 00 2B 00 01 02 01 00 00 00 29 00 00 00 70 00 00 01 A2 AE 87 43 F3 00 00 00 0F 04 00 10 01 05 01 80 0C 02 01 00 00 00 00 29 00 00 00 70 00 2B 00 01 02 01 00 00 00 29 00 00 00 71 00 00 01 A2 AE 87 43 F3 00 00 00 0F 04 00 10 01 05 01 80 0D 02 01 00 00 00 00 29 00 00 00 71 00 2B 00 01 02 01 00 00 00 29 00 00 00 72 00 00 01 A2 AE 87 43 F3 00 00 00 0F 04 00 10 01 05 01 80 0E 02 01 00 00 00 00 29 00 00 00 72 00 2B 00 01 02 01 00 00 00 29 00 00 00 73 00 00 01 A2 AE 87 43 F3 00 00 00 0F 04 00 10 01 05 01 80 0F 02 01 00 00 00 00 29 00 00 00 73 10 00 00 D0 0B",
+      "receipt_bytes": 465,
+      "receipt_hex": "00 00 00 00 00 00 01 C5 F1 02 20 10 00 1A 00 00 00 00 29 00 00 00 64 00 32 E6 41 95 9C 1B A6 F9 79 D9 42 F9 B7 87 49 AF 00 1A 00 00 00 00 29 00 00 00 65 00 08 49 64 08 8C A8 80 13 6A 2C 20 B4 73 F6 D3 4A 00 1A 00 00 00 00 29 00 00 00 66 00 F8 B7 AA D1 41 6A 2A 8C F0 EC A3 09 DA 90 D8 2E 00 1A 00 00 00 00 29 00 00 00 67 00 7F E5 6F 7D 54 3C B7 1A 2A 9E D2 5E 64 64 B1 86 00 1A 00 00 00 00 29 00 00 00 68 00 E3 07 A6 B3 0B D7 8B A0 B0 2B 9D 66 0B 53 72 3F 00 1A 00 00 00 00 29 00 00 00 69 00 FC 0E 2E DF 0C A9 86 5B EC D3 9D 98 00 76 25 AE 00 1A 00 00 00 00 29 00 00 00 6A 00 91 72 D4 96 D9 9D 20 BA BB 0F 99 CA 1E C0 5F 14 00 1A 00 00 00 00 29 00 00 00 6B 00 83 17 4C CA F6 AA AA E0 63 66 13 3A 8B 69 B8 A0 00 1A 00 00 00 00 29 00 00 00 6C 00 89 78 26 F9 77 27 90 69 9C E6 27 3F FF 3D 15 B2 00 1A 00 00 00 00 29 00 00 00 6D 00 B3 A2 FB D3 D3 EF AA 47 B5 C1 35 92 C5 39 C6 95 00 1A 00 00 00 00 29 00 00 00 6E 00 3D 6F EA F8 C2 3D 09 F0 6E 22 28 3C 06 74 FA 10 00 1A 00 00 00 00 29 00 00 00 6F 00 04 C3 7B 78 9B 13 52 23 D9 63 05 7A 63 0F 11 58 00 1A 00 00 00 00 29 00 00 00 70 00 AD AF 7B 43 56 CC 56 75 DD FE 3D 3C 92 95 42 63 00 1A 00 00 00 00 29 00 00 00 71 00 2C EB 6D 32 E3 A4 53 4F E0 AA 58 5E A3 B7 EA ED 00 1A 00 00 00 00 29 00 00 00 72 00 D9 69 EB A6 4F D7 5C 51 0F 6E C5 41 1C E7 23 45 00 1A 00 00 00 00 29 00 00 00 73 00 BF FA 5E C9 11 38 3F DC 61 97 0A CC 18 E0 0F 22 10 00 00 EB A0",
+      "events": [
+        {
+          "boot": 41,
+          "sequence": 100,
+          "state": "ACTIVE",
+          "alarm_code": "0x8000",
+          "severity": 2,
+          "bus": 1,
+          "slot": 0,
+          "activation_boot": 41,
+          "activation_sequence": 100,
+          "tlv": "04 00 10 01 05 01 80 00 02 01 00 00 00 00 29 00 00 00 64",
+          "digest": "32 E6 41 95 9C 1B A6 F9 79 D9 42 F9 B7 87 49 AF"
+        },
+        {
+          "boot": 41,
+          "sequence": 101,
+          "state": "ACTIVE",
+          "alarm_code": "0x8001",
+          "severity": 2,
+          "bus": 1,
+          "slot": 0,
+          "activation_boot": 41,
+          "activation_sequence": 101,
+          "tlv": "04 00 10 01 05 01 80 01 02 01 00 00 00 00 29 00 00 00 65",
+          "digest": "08 49 64 08 8C A8 80 13 6A 2C 20 B4 73 F6 D3 4A"
+        },
+        {
+          "boot": 41,
+          "sequence": 102,
+          "state": "ACTIVE",
+          "alarm_code": "0x8002",
+          "severity": 2,
+          "bus": 1,
+          "slot": 0,
+          "activation_boot": 41,
+          "activation_sequence": 102,
+          "tlv": "04 00 10 01 05 01 80 02 02 01 00 00 00 00 29 00 00 00 66",
+          "digest": "F8 B7 AA D1 41 6A 2A 8C F0 EC A3 09 DA 90 D8 2E"
+        },
+        {
+          "boot": 41,
+          "sequence": 103,
+          "state": "ACTIVE",
+          "alarm_code": "0x8003",
+          "severity": 2,
+          "bus": 1,
+          "slot": 0,
+          "activation_boot": 41,
+          "activation_sequence": 103,
+          "tlv": "04 00 10 01 05 01 80 03 02 01 00 00 00 00 29 00 00 00 67",
+          "digest": "7F E5 6F 7D 54 3C B7 1A 2A 9E D2 5E 64 64 B1 86"
+        },
+        {
+          "boot": 41,
+          "sequence": 104,
+          "state": "ACTIVE",
+          "alarm_code": "0x8004",
+          "severity": 2,
+          "bus": 1,
+          "slot": 0,
+          "activation_boot": 41,
+          "activation_sequence": 104,
+          "tlv": "04 00 10 01 05 01 80 04 02 01 00 00 00 00 29 00 00 00 68",
+          "digest": "E3 07 A6 B3 0B D7 8B A0 B0 2B 9D 66 0B 53 72 3F"
+        },
+        {
+          "boot": 41,
+          "sequence": 105,
+          "state": "ACTIVE",
+          "alarm_code": "0x8005",
+          "severity": 2,
+          "bus": 1,
+          "slot": 0,
+          "activation_boot": 41,
+          "activation_sequence": 105,
+          "tlv": "04 00 10 01 05 01 80 05 02 01 00 00 00 00 29 00 00 00 69",
+          "digest": "FC 0E 2E DF 0C A9 86 5B EC D3 9D 98 00 76 25 AE"
+        },
+        {
+          "boot": 41,
+          "sequence": 106,
+          "state": "ACTIVE",
+          "alarm_code": "0x8006",
+          "severity": 2,
+          "bus": 1,
+          "slot": 0,
+          "activation_boot": 41,
+          "activation_sequence": 106,
+          "tlv": "04 00 10 01 05 01 80 06 02 01 00 00 00 00 29 00 00 00 6A",
+          "digest": "91 72 D4 96 D9 9D 20 BA BB 0F 99 CA 1E C0 5F 14"
+        },
+        {
+          "boot": 41,
+          "sequence": 107,
+          "state": "ACTIVE",
+          "alarm_code": "0x8007",
+          "severity": 2,
+          "bus": 1,
+          "slot": 0,
+          "activation_boot": 41,
+          "activation_sequence": 107,
+          "tlv": "04 00 10 01 05 01 80 07 02 01 00 00 00 00 29 00 00 00 6B",
+          "digest": "83 17 4C CA F6 AA AA E0 63 66 13 3A 8B 69 B8 A0"
+        },
+        {
+          "boot": 41,
+          "sequence": 108,
+          "state": "ACTIVE",
+          "alarm_code": "0x8008",
+          "severity": 2,
+          "bus": 1,
+          "slot": 0,
+          "activation_boot": 41,
+          "activation_sequence": 108,
+          "tlv": "04 00 10 01 05 01 80 08 02 01 00 00 00 00 29 00 00 00 6C",
+          "digest": "89 78 26 F9 77 27 90 69 9C E6 27 3F FF 3D 15 B2"
+        },
+        {
+          "boot": 41,
+          "sequence": 109,
+          "state": "ACTIVE",
+          "alarm_code": "0x8009",
+          "severity": 2,
+          "bus": 1,
+          "slot": 0,
+          "activation_boot": 41,
+          "activation_sequence": 109,
+          "tlv": "04 00 10 01 05 01 80 09 02 01 00 00 00 00 29 00 00 00 6D",
+          "digest": "B3 A2 FB D3 D3 EF AA 47 B5 C1 35 92 C5 39 C6 95"
+        },
+        {
+          "boot": 41,
+          "sequence": 110,
+          "state": "ACTIVE",
+          "alarm_code": "0x800A",
+          "severity": 2,
+          "bus": 1,
+          "slot": 0,
+          "activation_boot": 41,
+          "activation_sequence": 110,
+          "tlv": "04 00 10 01 05 01 80 0A 02 01 00 00 00 00 29 00 00 00 6E",
+          "digest": "3D 6F EA F8 C2 3D 09 F0 6E 22 28 3C 06 74 FA 10"
+        },
+        {
+          "boot": 41,
+          "sequence": 111,
+          "state": "ACTIVE",
+          "alarm_code": "0x800B",
+          "severity": 2,
+          "bus": 1,
+          "slot": 0,
+          "activation_boot": 41,
+          "activation_sequence": 111,
+          "tlv": "04 00 10 01 05 01 80 0B 02 01 00 00 00 00 29 00 00 00 6F",
+          "digest": "04 C3 7B 78 9B 13 52 23 D9 63 05 7A 63 0F 11 58"
+        },
+        {
+          "boot": 41,
+          "sequence": 112,
+          "state": "ACTIVE",
+          "alarm_code": "0x800C",
+          "severity": 2,
+          "bus": 1,
+          "slot": 0,
+          "activation_boot": 41,
+          "activation_sequence": 112,
+          "tlv": "04 00 10 01 05 01 80 0C 02 01 00 00 00 00 29 00 00 00 70",
+          "digest": "AD AF 7B 43 56 CC 56 75 DD FE 3D 3C 92 95 42 63"
+        },
+        {
+          "boot": 41,
+          "sequence": 113,
+          "state": "ACTIVE",
+          "alarm_code": "0x800D",
+          "severity": 2,
+          "bus": 1,
+          "slot": 0,
+          "activation_boot": 41,
+          "activation_sequence": 113,
+          "tlv": "04 00 10 01 05 01 80 0D 02 01 00 00 00 00 29 00 00 00 71",
+          "digest": "2C EB 6D 32 E3 A4 53 4F E0 AA 58 5E A3 B7 EA ED"
+        },
+        {
+          "boot": 41,
+          "sequence": 114,
+          "state": "ACTIVE",
+          "alarm_code": "0x800E",
+          "severity": 2,
+          "bus": 1,
+          "slot": 0,
+          "activation_boot": 41,
+          "activation_sequence": 114,
+          "tlv": "04 00 10 01 05 01 80 0E 02 01 00 00 00 00 29 00 00 00 72",
+          "digest": "D9 69 EB A6 4F D7 5C 51 0F 6E C5 41 1C E7 23 45"
+        },
+        {
+          "boot": 41,
+          "sequence": 115,
+          "state": "ACTIVE",
+          "alarm_code": "0x800F",
+          "severity": 2,
+          "bus": 1,
+          "slot": 0,
+          "activation_boot": 41,
+          "activation_sequence": 115,
+          "tlv": "04 00 10 01 05 01 80 0F 02 01 00 00 00 00 29 00 00 00 73",
+          "digest": "BF FA 5E C9 11 38 3F DC 61 97 0A CC 18 E0 0F 22"
+        }
+      ]
+    },
+    "mismatch": {
+      "description": "Different record identity. Target matches passive_on by boot and sequence, but the wrong bus prevents pairing.",
+      "expected": "accepted",
+      "bytes": 62,
+      "hex": "00 00 00 00 00 00 00 32 F1 02 11 01 00 2B 00 01 02 01 00 00 00 29 00 00 5D F7 00 00 01 A2 AE 88 55 21 00 00 00 0F 04 00 10 01 05 00 10 02 02 00 00 00 00 00 29 00 00 5D F1 01 00 00 56 0C",
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 29 00 00 5D F7 00 B6 E5 3A D5 7B 25 D9 EB 28 2D DD 7A 10 C6 44 B0 01 00 00 C8 9C",
+      "events": [
+        {
+          "boot": 41,
+          "sequence": 24055,
+          "state": "CLEARED",
+          "alarm_code": "0x1002",
+          "severity": 2,
+          "bus": 0,
+          "slot": 0,
+          "activation_boot": 41,
+          "activation_sequence": 24049,
+          "tlv": "04 00 10 01 05 00 10 02 02 00 00 00 00 00 29 00 00 5D F1",
+          "digest": "B6 E5 3A D5 7B 25 D9 EB 28 2D DD 7A 10 C6 44 B0"
+        }
+      ]
+    },
+    "identity_conflict": {
+      "description": "Reuse of the stored passive_on record identity with changed bytes. Preserve the first record and quarantine the conflict.",
+      "expected": "quarantined",
+      "bytes": 62,
+      "hex": "00 00 00 00 00 00 00 32 F1 02 11 01 00 2B 00 01 02 01 00 00 00 29 00 00 5D F1 00 00 01 A2 AE 87 43 F3 00 00 00 0F 04 00 10 01 05 01 10 02 02 00 00 00 00 00 29 00 00 5D F1 01 00 00 2B 21",
+      "prior": "passive_on",
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 29 00 00 5D F1 01 4A A4 FB F1 9C D1 58 89 62 39 96 CC 24 4C F3 C1 01 00 00 5E 78",
+      "events": [
+        {
+          "boot": 41,
+          "sequence": 24049,
+          "state": "ACTIVE",
+          "alarm_code": "0x1002",
+          "severity": 2,
+          "bus": 0,
+          "slot": 0,
+          "activation_boot": 41,
+          "activation_sequence": 24049,
+          "tlv": "04 00 10 01 05 01 10 02 02 00 00 00 00 00 29 00 00 5D F1",
+          "digest": "4A A4 FB F1 9C D1 58 89 62 39 96 CC 24 4C F3 C1"
+        }
+      ]
+    },
+    "both_active": {
+      "description": "Complete inventory, next E sequence 24051. Two exact activation descriptors.",
+      "expected": "apply_snapshot_without_receipt",
+      "bytes": 88,
+      "hex": "00 00 00 00 00 00 00 4C F1 02 13 01 00 45 00 00 00 29 00 00 00 03 00 00 00 01 00 00 00 00 00 01 86 A1 02 02 00 00 00 35 21 00 0A 00 FF 00 00 5D F1 00 00 5D F3 22 00 1B 01 10 02 02 01 00 00 00 00 29 00 00 5D F1 10 03 02 01 00 00 00 00 29 00 00 5D F2 01 00 00 14 FC"
+    },
+    "none_active": {
+      "description": "Complete empty inventory, next E sequence 24053.",
+      "expected": "apply_snapshot_without_receipt",
+      "bytes": 62,
+      "hex": "00 00 00 00 00 00 00 32 F1 02 13 01 00 2B 00 00 00 29 00 00 00 03 00 00 00 02 00 00 00 00 00 01 86 A2 01 02 00 00 00 35 21 00 0A 00 FF 00 00 5D F1 00 00 5D F5 22 00 01 01 01 00 00 1C 09"
+    },
+    "partial": {
+      "description": "Partial inventory names the second activation only. Omission does not clear the first.",
+      "expected": "apply_snapshot_without_receipt",
+      "bytes": 75,
+      "hex": "00 00 00 00 00 00 00 3F F1 02 13 01 00 38 00 00 00 29 00 00 00 03 00 00 00 02 00 00 00 00 00 01 86 A2 02 02 00 00 00 35 21 00 0A 00 FF 00 00 5D F1 00 00 5D F3 22 00 0E 00 10 03 02 01 00 00 00 00 29 00 00 5D F2 01 00 00 B8 2A"
+    },
+    "absent": {
+      "description": "No alarm TLV. No clear can be inferred.",
+      "expected": "apply_snapshot_without_receipt",
+      "bytes": 58,
+      "hex": "00 00 00 00 00 00 00 2E F1 02 13 01 00 27 00 00 00 29 00 00 00 03 00 00 00 02 00 00 00 00 00 01 86 A2 01 02 00 00 00 35 21 00 0A 00 FF 00 00 5D F1 00 00 5D F3 01 00 00 32 EB"
+    },
+    "no_boundary": {
+      "description": "Complete empty snapshot with no E.next. It cannot order a delayed transition.",
+      "expected": "apply_snapshot_without_receipt",
+      "bytes": 49,
+      "hex": "00 00 00 00 00 00 00 25 F1 02 13 01 00 1E 00 00 00 29 00 00 00 03 00 00 00 02 00 00 00 00 00 01 86 A2 01 02 00 00 00 35 22 00 01 01 01 00 00 9E 52"
+    },
+    "after_reset": {
+      "description": "Authoritative complete empty inventory in boot 42. No manufactured clearance.",
+      "expected": "apply_snapshot_without_receipt",
+      "bytes": 62,
+      "hex": "00 00 00 00 00 00 00 32 F1 02 13 01 00 2B 00 00 00 2A 00 00 00 03 00 00 00 01 00 00 00 00 00 01 86 A1 01 02 00 00 00 35 21 00 0A 00 FF 00 00 5D F1 00 00 5D FC 22 00 01 01 01 00 00 49 48"
+    },
+    "bad_state": {
+      "description": "State 2 is reserved.",
+      "expected": "quarantined",
+      "bytes": 62,
+      "hex": "00 00 00 00 00 00 00 32 F1 02 11 01 00 2B 00 01 02 01 00 00 00 29 00 00 00 37 00 00 01 A2 AE 87 43 F3 00 00 00 0F 04 00 10 01 05 02 10 02 02 01 00 00 00 00 29 00 00 00 37 01 00 00 A9 D3",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 29 00 00 00 37 01 D3 B3 93 AA 25 5A 8C 6A 19 8C B4 F7 D3 CA 2C 70 01 00 00 43 A5"
+    },
+    "zero_code": {
+      "description": "Code zero.",
+      "expected": "quarantined",
+      "bytes": 62,
+      "hex": "00 00 00 00 00 00 00 32 F1 02 11 01 00 2B 00 01 02 01 00 00 00 29 00 00 00 37 00 00 01 A2 AE 87 43 F3 00 00 00 0F 04 00 10 01 05 01 00 00 02 01 00 00 00 00 29 00 00 00 37 01 00 00 3A 86",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 29 00 00 00 37 01 C1 18 38 F1 BE B0 F8 5F 4F 40 F2 39 0D E4 AC 4B 01 00 00 C0 36"
+    },
+    "severity_four": {
+      "description": "Severity 4 is reserved.",
+      "expected": "quarantined",
+      "bytes": 62,
+      "hex": "00 00 00 00 00 00 00 32 F1 02 11 01 00 2B 00 01 02 01 00 00 00 29 00 00 00 37 00 00 01 A2 AE 87 43 F3 00 00 00 0F 04 00 10 01 05 01 10 02 04 01 00 00 00 00 29 00 00 00 37 01 00 00 A0 98",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 29 00 00 00 37 01 59 91 42 6A 1A 6D 5D 6F AC 70 80 87 3E 83 6B E2 01 00 00 3C EB"
+    },
+    "bus_two": {
+      "description": "Bus 2 is undefined in v2.",
+      "expected": "quarantined",
+      "bytes": 62,
+      "hex": "00 00 00 00 00 00 00 32 F1 02 11 01 00 2B 00 01 02 01 00 00 00 29 00 00 00 37 00 00 01 A2 AE 87 43 F3 00 00 00 0F 04 00 10 01 05 01 10 02 02 02 00 00 00 00 29 00 00 00 37 01 00 00 EC 9F",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 29 00 00 00 37 01 0B 0D CB 7B 16 B8 86 41 67 47 8E D1 E9 49 04 53 01 00 00 E3 F8"
+    },
+    "can_without_bus": {
+      "description": "Controller alarm without a CAN bus.",
+      "expected": "quarantined",
+      "bytes": 62,
+      "hex": "00 00 00 00 00 00 00 32 F1 02 11 01 00 2B 00 01 02 01 00 00 00 29 00 00 00 37 00 00 01 A2 AE 87 43 F3 00 00 00 0F 04 00 10 01 05 01 10 02 02 FF 00 00 00 00 29 00 00 00 37 01 00 00 43 A7",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 29 00 00 00 37 01 1C 1E 89 91 C4 28 CB 07 0A A7 C5 2B D9 E6 CF 9E 01 00 00 3F 01"
+    },
+    "can_equipment_slot": {
+      "description": "Controller alarm with an equipment slot.",
+      "expected": "quarantined",
+      "bytes": 62,
+      "hex": "00 00 00 00 00 00 00 32 F1 02 11 01 00 2B 00 01 02 01 00 00 00 29 00 00 00 37 00 00 01 A2 AE 87 43 F3 00 00 00 0F 04 00 10 01 05 01 10 02 02 01 02 00 00 00 29 00 00 00 37 01 00 00 62 31",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 29 00 00 00 37 01 6E 8A 73 48 41 EF B1 33 9E 5A FD 17 79 45 56 B7 01 00 00 0A 07"
+    },
+    "power_on_bus": {
+      "description": "Device-wide alarm with a CAN bus.",
+      "expected": "quarantined",
+      "bytes": 62,
+      "hex": "00 00 00 00 00 00 00 32 F1 02 11 01 00 2B 00 01 02 01 00 00 00 29 00 00 00 37 00 00 01 A2 AE 87 43 F3 00 00 00 0F 04 00 10 01 05 01 11 02 02 00 00 00 00 00 29 00 00 00 37 01 00 00 95 94",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 29 00 00 00 37 01 02 91 D5 D1 F7 E4 EC 79 48 B9 E0 6A 1A F5 A7 43 01 00 00 95 9F"
+    },
+    "device_with_slot": {
+      "description": "Device-wide alarm with an equipment slot.",
+      "expected": "quarantined",
+      "bytes": 62,
+      "hex": "00 00 00 00 00 00 00 32 F1 02 11 01 00 2B 00 01 02 01 00 00 00 29 00 00 00 37 00 00 01 A2 AE 87 43 F3 00 00 00 0F 04 00 10 01 05 01 11 01 02 FF 02 00 00 00 29 00 00 00 37 01 00 00 8B 03",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 29 00 00 00 37 01 68 C9 28 19 96 BB 46 ED 46 4C 84 5D AE 44 03 92 01 00 00 12 45"
+    },
+    "unknown_boot": {
+      "description": "Activation boot 0.",
+      "expected": "quarantined",
+      "bytes": 62,
+      "hex": "00 00 00 00 00 00 00 32 F1 02 11 01 00 2B 00 01 02 01 00 00 00 29 00 00 00 37 00 00 01 A2 AE 87 43 F3 00 00 00 0F 04 00 10 01 05 01 10 02 02 01 00 00 00 00 00 00 00 00 37 01 00 00 51 97",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 29 00 00 00 37 01 83 02 B3 E4 71 C6 DE 9E 60 FB 24 AB EA 21 76 98 01 00 00 FD 02"
+    },
+    "active_wrong_boot": {
+      "description": "ACTIVE must self-reference the originating boot.",
+      "expected": "quarantined",
+      "bytes": 62,
+      "hex": "00 00 00 00 00 00 00 32 F1 02 11 01 00 2B 00 01 02 01 00 00 00 29 00 00 00 37 00 00 01 A2 AE 87 43 F3 00 00 00 0F 04 00 10 01 05 01 10 02 02 01 00 00 00 00 28 00 00 00 37 01 00 00 79 91",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 29 00 00 00 37 01 2A 3D B6 DC 49 D1 D1 D4 DD BF AF DF B2 47 A7 C8 01 00 00 AE 73"
+    },
+    "active_wrong_sequence": {
+      "description": "ACTIVE must self-reference the reporting sequence.",
+      "expected": "quarantined",
+      "bytes": 62,
+      "hex": "00 00 00 00 00 00 00 32 F1 02 11 01 00 2B 00 01 02 01 00 00 00 29 00 00 00 37 00 00 01 A2 AE 87 43 F3 00 00 00 0F 04 00 10 01 05 01 10 02 02 01 00 00 00 00 29 00 00 00 36 01 00 00 38 91",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 29 00 00 00 37 01 3B 39 6F 1F 34 3A FF 98 2F EB 90 73 61 ED B6 CA 01 00 00 91 5A"
+    },
+    "future_boot": {
+      "description": "CLEARED references a future boot.",
+      "expected": "quarantined",
+      "bytes": 62,
+      "hex": "00 00 00 00 00 00 00 32 F1 02 11 01 00 2B 00 01 02 01 00 00 00 29 00 00 00 37 00 00 01 A2 AE 87 43 F3 00 00 00 0F 04 00 10 01 05 00 10 02 02 01 00 00 00 00 2A 00 00 00 36 01 00 00 0B 50",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 29 00 00 00 37 01 62 EC B7 1B E7 D0 38 2C 67 07 5A 3F 1E C7 F6 13 01 00 00 0A 88"
+    },
+    "clear_self": {
+      "description": "A clearance cannot reference its own sequence.",
+      "expected": "quarantined",
+      "bytes": 62,
+      "hex": "00 00 00 00 00 00 00 32 F1 02 11 01 00 2B 00 01 02 01 00 00 00 29 00 00 00 37 00 00 01 A2 AE 87 43 F3 00 00 00 0F 04 00 10 01 05 00 10 02 02 01 00 00 00 00 29 00 00 00 37 01 00 00 A8 51",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 29 00 00 00 37 01 5C 4F 9D BB 14 28 50 93 78 66 33 7E 63 00 76 25 01 00 00 0F 34"
+    },
+    "clear_future": {
+      "description": "Target sequence exceeds reporting sequence even across boots.",
+      "expected": "quarantined",
+      "bytes": 62,
+      "hex": "00 00 00 00 00 00 00 32 F1 02 11 01 00 2B 00 01 02 01 00 00 00 29 00 00 00 37 00 00 01 A2 AE 87 43 F3 00 00 00 0F 04 00 10 01 05 00 10 02 02 01 00 00 00 00 28 00 00 00 38 01 00 00 89 55",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 29 00 00 00 37 01 79 57 91 70 9F FD 7C 1E FB 13 9D DA 03 7D 7F 1F 01 00 00 EF 65"
+    },
+    "trailing_field": {
+      "description": "An extra byte inside the event TLV.",
+      "expected": "quarantined",
+      "bytes": 63,
+      "hex": "00 00 00 00 00 00 00 33 F1 02 11 01 00 2C 00 01 02 01 00 00 00 29 00 00 00 37 00 00 01 A2 AE 87 43 F3 00 00 00 0F 04 00 11 01 05 01 10 02 02 01 00 00 00 00 29 00 00 00 37 00 01 00 00 47 A7",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 29 00 00 00 37 01 90 DC AE E1 14 F4 82 71 BF D0 7B 85 72 3C 19 AE 01 00 00 F1 F6"
+    },
+    "short_field": {
+      "description": "A correctly framed event with only 15 value bytes.",
+      "expected": "quarantined",
+      "bytes": 61,
+      "hex": "00 00 00 00 00 00 00 31 F1 02 11 01 00 2A 00 01 02 01 00 00 00 29 00 00 5D F1 00 00 01 A2 AE 87 43 F3 00 00 00 0F 04 00 0F 01 05 01 10 02 02 01 00 00 00 00 29 00 00 5D 01 00 00 C7 CD",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 29 00 00 5D F1 01 E2 63 9E F6 3D 4F 6D 68 95 6B E3 FE 25 10 6E 15 01 00 00 63 42"
+    },
+    "detail_twice": {
+      "description": "Two alarm detail TLVs.",
+      "expected": "quarantined",
+      "bytes": 70,
+      "hex": "00 00 00 00 00 00 00 3A F1 02 11 01 00 33 00 01 02 03 00 00 00 29 00 00 00 37 00 00 01 A2 AE 87 43 F3 00 00 00 0F 04 00 10 01 05 01 10 02 02 01 00 00 00 00 29 00 00 00 37 82 00 01 41 82 00 01 42 01 00 00 10 9D",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 29 00 00 00 37 01 90 2D E8 30 2F 13 BB B0 8E 8D 4E 26 AA 43 88 F3 01 00 00 F3 7D"
+    },
+    "empty_detail": {
+      "description": "Zero-length extension.",
+      "expected": "quarantined",
+      "bytes": 65,
+      "hex": "00 00 00 00 00 00 00 35 F1 02 11 01 00 2E 00 01 02 02 00 00 00 29 00 00 00 37 00 00 01 A2 AE 87 43 F3 00 00 00 0F 04 00 10 01 05 01 10 02 02 01 00 00 00 00 29 00 00 00 37 82 00 00 01 00 00 C3 08",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 29 00 00 00 37 01 D6 87 93 29 3B 73 0C F7 3B 42 FA A3 1E C1 D6 3E 01 00 00 B6 3D"
+    },
+    "wrong_queue": {
+      "description": "Event carried in telemetry queue.",
+      "expected": "close_without_receipt",
+      "bytes": 62,
+      "hex": "00 00 00 00 00 00 00 32 F1 02 11 01 00 2B 01 01 02 01 00 00 00 29 00 00 00 37 00 00 01 A2 AE 87 43 F3 00 00 00 0F 04 00 10 01 05 01 10 02 02 01 00 00 00 00 29 00 00 00 37 01 00 00 39 50"
+    },
+    "reused_id_in_packet": {
+      "description": "Duplicate transition identity in one packet.",
+      "expected": "close_without_receipt",
+      "bytes": 107,
+      "hex": "00 00 00 00 00 00 00 5F F1 02 11 02 00 2B 00 01 02 01 00 00 00 29 00 00 5D F1 00 00 01 A2 AE 87 43 F3 00 00 00 0F 04 00 10 01 05 01 10 02 02 01 00 00 00 00 29 00 00 5D F1 00 2B 00 01 02 01 00 00 00 29 00 00 5D F1 00 00 01 A2 AE 87 43 F3 00 00 00 0F 04 00 10 01 05 01 10 02 02 01 00 00 00 00 29 00 00 5D F1 02 00 00 EF 49"
+    },
+    "malformed_second": {
+      "description": "Commit or replay the valid first item. Durably quarantine the second item without applying its contents. Return both outcomes.",
+      "expected": "mixed",
+      "bytes": 107,
+      "hex": "00 00 00 00 00 00 00 5F F1 02 11 02 00 2B 00 01 02 01 00 00 00 29 00 00 5D F1 00 00 01 A2 AE 87 43 F3 00 00 00 0F 04 00 10 01 05 01 10 02 02 01 00 00 00 00 29 00 00 5D F1 00 2B 00 01 02 01 00 00 00 29 00 00 00 37 00 00 01 A2 AE 87 43 F3 00 00 00 0F 04 00 10 01 05 01 10 02 02 01 00 00 00 00 29 00 00 00 36 02 00 00 00 FD",
+      "item_outcomes": [
+        "ACCEPTED",
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 73,
+      "receipt_hex": "00 00 00 00 00 00 00 3D F1 02 20 02 00 1A 00 00 00 00 29 00 00 5D F1 00 8B 7B F2 5B 20 0B BC F7 91 52 1D 2A CC AD 7B 89 00 1A 00 00 00 00 29 00 00 00 37 01 3B 39 6F 1F 34 3A FF 98 2F EB 90 73 61 ED B6 CA 02 00 00 6F 41"
+    },
+    "bad_crc": {
+      "description": "Low CRC bit flipped.",
+      "expected": "close_without_receipt",
+      "bytes": 62,
+      "hex": "00 00 00 00 00 00 00 32 F1 02 11 01 00 2B 00 01 02 01 00 00 00 29 00 00 5D F1 00 00 01 A2 AE 87 43 F3 00 00 00 0F 04 00 10 01 05 01 10 02 02 01 00 00 00 00 29 00 00 5D F1 01 00 00 D7 24"
+    }
+  },
+  "scenarios": [
+    {
+      "name": "in_order",
+      "deliver": [
+        "passive_on",
+        "silence_on",
+        "passive_off",
+        "silence_off"
+      ],
+      "active_instance_keys": [],
+      "matched_pairs": 2,
+      "unmatched_clears": 0,
+      "descriptor_conflicts": 0
+    },
+    {
+      "name": "out_of_order",
+      "deliver": [
+        "silence_off",
+        "passive_off",
+        "silence_on",
+        "passive_on"
+      ],
+      "active_instance_keys": [],
+      "matched_pairs": 2,
+      "unmatched_clears": 0,
+      "descriptor_conflicts": 0
+    },
+    {
+      "name": "clear_only",
+      "deliver": [
+        "passive_off"
+      ],
+      "active_instance_keys": [],
+      "matched_pairs": 0,
+      "unmatched_clears": 1,
+      "descriptor_conflicts": 0
+    },
+    {
+      "name": "mixed_retry",
+      "deliver": [
+        "board_batch",
+        "reverse_retry",
+        "board_batch"
+      ],
+      "active_instance_keys": [],
+      "matched_pairs": 2,
+      "unmatched_clears": 0,
+      "descriptor_conflicts": 0
+    },
+    {
+      "name": "late_clear_old_instance",
+      "deliver": [
+        "passive_on",
+        "new_passive",
+        "passive_off"
+      ],
+      "active_instance_keys": [
+        "41/24053"
+      ],
+      "matched_pairs": 1,
+      "unmatched_clears": 0,
+      "descriptor_conflicts": 0
+    },
+    {
+      "name": "two_buses",
+      "deliver": [
+        "passive_on",
+        "passive_bus0",
+        "passive_off"
+      ],
+      "active_instance_keys": [
+        "41/24054"
+      ],
+      "matched_pairs": 1,
+      "unmatched_clears": 0,
+      "descriptor_conflicts": 0
+    },
+    {
+      "name": "retained_across_boot",
+      "deliver": [
+        "passive_on",
+        "cross_boot_clear"
+      ],
+      "active_instance_keys": [],
+      "matched_pairs": 1,
+      "unmatched_clears": 0,
+      "descriptor_conflicts": 0
+    },
+    {
+      "name": "new_snapshot_beats_replay",
+      "deliver": [
+        "none_active",
+        "passive_on",
+        "silence_on"
+      ],
+      "active_instance_keys": [],
+      "matched_pairs": 0,
+      "unmatched_clears": 0,
+      "descriptor_conflicts": 0
+    },
+    {
+      "name": "snapshot_then_clear",
+      "deliver": [
+        "both_active",
+        "passive_off"
+      ],
+      "active_instance_keys": [
+        "41/24050"
+      ],
+      "matched_pairs": 0,
+      "unmatched_clears": 1,
+      "descriptor_conflicts": 0
+    },
+    {
+      "name": "late_snapshot",
+      "deliver": [
+        "passive_off",
+        "both_active",
+        "passive_on"
+      ],
+      "active_instance_keys": [
+        "41/24050"
+      ],
+      "matched_pairs": 1,
+      "unmatched_clears": 0,
+      "descriptor_conflicts": 0
+    },
+    {
+      "name": "incomplete_inventory",
+      "deliver": [
+        "passive_on",
+        "silence_on",
+        "partial"
+      ],
+      "active_instance_keys": [
+        "41/24049",
+        "41/24050"
+      ],
+      "matched_pairs": 0,
+      "unmatched_clears": 0,
+      "descriptor_conflicts": 0
+    },
+    {
+      "name": "missing_inventory",
+      "deliver": [
+        "passive_on",
+        "absent"
+      ],
+      "active_instance_keys": [
+        "41/24049"
+      ],
+      "matched_pairs": 0,
+      "unmatched_clears": 0,
+      "descriptor_conflicts": 0
+    },
+    {
+      "name": "reboot_without_clear",
+      "deliver": [
+        "passive_on",
+        "after_reset",
+        "passive_on"
+      ],
+      "active_instance_keys": [],
+      "matched_pairs": 0,
+      "unmatched_clears": 0,
+      "descriptor_conflicts": 0
+    },
+    {
+      "name": "bad_reference",
+      "deliver": [
+        "passive_on",
+        "mismatch"
+      ],
+      "active_instance_keys": [
+        "41/24049"
+      ],
+      "matched_pairs": 0,
+      "unmatched_clears": 0,
+      "descriptor_conflicts": 1
+    },
+    {
+      "name": "bad_reference_reversed",
+      "deliver": [
+        "mismatch",
+        "passive_on"
+      ],
+      "active_instance_keys": [
+        "41/24049"
+      ],
+      "matched_pairs": 0,
+      "unmatched_clears": 0,
+      "descriptor_conflicts": 1
+    },
+    {
+      "name": "changed_replay",
+      "deliver": [
+        "passive_on",
+        "identity_conflict"
+      ],
+      "active_instance_keys": [
+        "41/24049"
+      ],
+      "matched_pairs": 0,
+      "unmatched_clears": 0,
+      "descriptor_conflicts": 0
+    },
+    {
+      "name": "new_then_delayed_snapshot",
+      "deliver": [
+        "new_passive",
+        "none_active"
+      ],
+      "active_instance_keys": [
+        "41/24053"
+      ],
+      "matched_pairs": 0,
+      "unmatched_clears": 0,
+      "descriptor_conflicts": 0
+    },
+    {
+      "name": "profile_pair",
+      "deliver": [
+        "profile_clear",
+        "profile_detail"
+      ],
+      "active_instance_keys": [],
+      "matched_pairs": 1,
+      "unmatched_clears": 0,
+      "descriptor_conflicts": 0
+    }
+  ]
+}

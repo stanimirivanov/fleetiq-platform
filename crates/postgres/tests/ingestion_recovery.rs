@@ -153,3 +153,6 @@ async fn repeated_processed_delivery_preserves_ids_and_does_not_duplicate_rows(
     assert_eq!(counts(&pool).await?, (1, 1, 2));
     Ok(())
 }
+
+#[path = "ingestion_recovery/tcp.rs"]
+mod tcp;

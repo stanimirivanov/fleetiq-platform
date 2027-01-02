@@ -17,3 +17,4 @@ pub use processing_gate::{
 };
 pub use reply_gate::{DeferredReply, OutboundReply, ReplyStagingError, StagedReply};
 pub use session_state::{SessionState, SessionStateUpdateError};
+pub mod record;

@@ -1,0 +1,1005 @@
+{
+  "protocol": "FleetIQ TCP",
+  "version": "2.0.0-rc.3",
+  "suite": "backpressure",
+  "assumptions": "Synthetic independent authorized connections unless a prior or scenario is given. Packets exclude TLS and TCP. Uppercase steps are local conditions without a wire packet. A complete packet in an eviction scenario illustrates queued bytes and does not imply server receipt. Known event validation is evaluated under the event dictionary. Receipt examples assume durable custody.",
+  "cases": [
+    {
+      "name": "occupied",
+      "type": "0x13",
+      "expected": "apply",
+      "description": "Pool full. No observed block or loss.",
+      "bytes": 59,
+      "hex": "00 00 00 00 00 00 00 2F F1 02 13 01 00 28 00 00 00 07 00 00 00 01 00 00 00 01 00 00 00 00 00 01 63 78 01 01 00 00 00 02 84 00 05 00 00 40 00 40 85 00 03 00 07 00 01 00 00 06 36"
+    },
+    {
+      "name": "delayed",
+      "type": "0x13",
+      "expected": "apply",
+      "description": "Due work stays in the sampler. No loss established.",
+      "prior": "occupied",
+      "bytes": 78,
+      "hex": "00 00 00 00 00 00 00 42 F1 02 13 01 00 3B 00 00 00 07 00 00 00 01 00 00 00 02 00 00 00 00 00 01 67 60 01 01 00 00 00 02 84 00 05 00 00 40 00 40 85 00 03 00 07 04 85 00 03 FF 1F 06 21 00 0A 01 62 00 00 00 64 00 00 00 6A 01 00 00 9A A3"
+    },
+    {
+      "name": "blocked",
+      "type": "0x13",
+      "expected": "apply",
+      "description": "CAN0 sampler and sample handoff blocked. Telemetry queue, uplink and loss reporting pending.",
+      "prior": "occupied",
+      "bytes": 78,
+      "hex": "00 00 00 00 00 00 00 42 F1 02 13 01 00 3B 00 00 00 07 00 00 00 01 00 00 00 02 00 00 00 00 00 01 67 60 01 01 00 00 00 02 84 00 05 00 00 40 00 40 85 00 03 00 07 06 85 00 03 FF 1F 0E 21 00 0A 01 62 00 00 00 64 00 00 00 6A 01 00 00 7E 88"
+    },
+    {
+      "name": "partial",
+      "type": "0x13",
+      "expected": "apply",
+      "description": "Handoff recovered. Other conditions unknown.",
+      "prior": "blocked",
+      "bytes": 51,
+      "hex": "00 00 00 00 00 00 00 27 F1 02 13 01 00 20 00 00 00 07 00 00 00 01 00 00 00 03 00 00 00 00 00 01 6B 48 01 01 00 00 00 02 85 00 03 00 04 00 01 00 00 4B 5B"
+    },
+    {
+      "name": "recovered",
+      "type": "0x13",
+      "expected": "apply",
+      "description": "Current flags clear. Earlier evidence still stands.",
+      "prior": "partial",
+      "bytes": 57,
+      "hex": "00 00 00 00 00 00 00 2D F1 02 13 01 00 26 00 00 00 07 00 00 00 01 00 00 00 04 00 00 00 00 00 01 6F 30 01 01 00 00 00 02 85 00 03 00 07 00 85 00 03 FF 1F 00 01 00 00 6E F6"
+    },
+    {
+      "name": "stale_block",
+      "type": "0x13",
+      "expected": "ignore_stale",
+      "description": "Delayed older snapshot.",
+      "prior": "recovered",
+      "bytes": 51,
+      "hex": "00 00 00 00 00 00 00 27 F1 02 13 01 00 20 00 00 00 07 00 00 00 01 00 00 00 02 00 00 00 00 00 01 67 60 01 01 00 00 00 02 85 00 03 00 07 06 01 00 00 0A 5C"
+    },
+    {
+      "name": "duplicate_status",
+      "type": "0x13",
+      "expected": "ignore_duplicate",
+      "description": "Duplicate status does not advance reconciliation.",
+      "prior": "recovered",
+      "bytes": 57,
+      "hex": "00 00 00 00 00 00 00 2D F1 02 13 01 00 26 00 00 00 07 00 00 00 01 00 00 00 04 00 00 00 00 00 01 6F 30 01 01 00 00 00 02 85 00 03 00 07 00 85 00 03 FF 1F 00 01 00 00 6E F6"
+    },
+    {
+      "name": "report_waiting",
+      "type": "0x13",
+      "expected": "apply",
+      "description": "Event queue blocked with pending evidence.",
+      "bytes": 72,
+      "hex": "00 00 00 00 00 00 00 3C F1 02 13 01 00 35 00 00 00 07 00 00 00 01 00 00 00 05 00 00 00 00 00 01 73 18 01 01 00 00 00 02 85 00 03 FF 1F 09 21 00 12 00 64 00 00 00 E6 00 00 01 30 00 00 00 EB 00 00 00 F1 01 00 00 7F 2F"
+    },
+    {
+      "name": "evicted_pending",
+      "type": "0x13",
+      "expected": "apply",
+      "description": "The evicted report and its subject are independently unresolved.",
+      "bytes": 93,
+      "hex": "00 00 00 00 00 00 00 51 F1 02 13 01 00 4A 00 00 00 07 00 00 00 01 00 00 00 05 00 00 00 00 00 01 73 18 01 01 00 00 00 02 85 00 03 FF 1F 09 21 00 12 00 64 00 00 01 30 00 00 01 32 00 00 01 2F 00 00 01 2F 21 00 12 01 00 00 00 00 67 00 00 00 67 00 00 00 64 00 00 00 66 01 00 00 35 CB"
+    },
+    {
+      "name": "coverage_gap",
+      "type": "0x13",
+      "expected": "apply",
+      "description": "Report detail was lost. Count cannot be reconstructed.",
+      "prior": "report_waiting",
+      "bytes": 51,
+      "hex": "00 00 00 00 00 00 00 27 F1 02 13 01 00 20 00 00 00 07 00 00 00 01 00 00 00 06 00 00 00 00 00 01 77 00 01 01 00 00 00 02 85 00 03 FF 1F 10 01 00 00 E6 D7"
+    },
+    {
+      "name": "both_buses",
+      "type": "0x13",
+      "expected": "apply",
+      "description": "Different conditions on both buses, plus uplink stall.",
+      "bytes": 63,
+      "hex": "00 00 00 00 00 00 00 33 F1 02 13 01 00 2C 00 00 00 07 00 00 00 01 00 00 00 01 00 00 00 00 00 01 63 78 01 01 00 00 00 02 85 00 03 00 01 01 85 00 03 01 07 02 85 00 03 FF 04 04 01 00 00 D7 3D"
+    },
+    {
+      "name": "old_sender",
+      "type": "0x13",
+      "expected": "apply",
+      "description": "No pressure fields means unknown.",
+      "bytes": 58,
+      "hex": "00 00 00 00 00 00 00 2E F1 02 13 01 00 27 00 00 00 07 00 00 00 01 00 00 00 01 00 00 00 00 00 01 63 78 01 01 00 00 00 02 84 00 05 00 00 0B 00 40 20 00 02 00 02 01 00 00 87 B5"
+    },
+    {
+      "name": "future_extension",
+      "type": "0x13",
+      "expected": "apply",
+      "description": "Unrecognized optional TLV after pressure.",
+      "bytes": 60,
+      "hex": "00 00 00 00 00 00 00 30 F1 02 13 01 00 29 00 00 00 07 00 00 00 01 00 00 00 01 00 00 00 00 00 01 63 78 01 01 00 00 00 02 85 00 03 01 07 00 90 00 06 66 75 74 75 72 65 01 00 00 B9 B3"
+    },
+    {
+      "name": "full_core",
+      "type": "0x13",
+      "expected": "apply",
+      "description": "914-byte core plus 16 bytes occupancy and 18 bytes pressure.",
+      "bytes": 967,
+      "hex": "00 00 00 00 00 00 03 BB F1 02 13 01 03 B4 00 00 00 07 00 00 00 01 00 00 00 01 00 00 00 00 00 01 63 78 01 01 00 00 00 02 20 00 02 00 02 20 00 02 01 02 21 00 12 00 50 00 00 00 28 00 00 00 82 00 00 00 14 00 00 00 19 21 00 12 01 5A 00 00 00 6E 00 00 00 96 00 00 00 64 00 00 00 66 22 03 41 01 21 00 01 FF 00 00 00 00 07 00 00 00 28 21 01 01 FF 00 00 00 00 07 00 00 00 29 21 02 01 FF 00 00 00 00 07 00 00 00 2A 21 03 01 FF 00 00 00 00 07 00 00 00 2B 21 04 01 FF 00 00 00 00 07 00 00 00 2C 21 05 01 FF 00 00 00 00 07 00 00 00 2D 21 06 01 FF 00 00 00 00 07 00 00 00 2E 21 07 01 FF 00 00 00 00 07 00 00 00 2F 21 08 01 FF 00 00 00 00 07 00 00 00 30 21 09 01 FF 00 00 00 00 07 00 00 00 31 21 0A 01 FF 00 00 00 00 07 00 00 00 32 21 0B 01 FF 00 00 00 00 07 00 00 00 33 21 0C 01 FF 00 00 00 00 07 00 00 00 34 21 0D 01 FF 00 00 00 00 07 00 00 00 35 21 0E 01 FF 00 00 00 00 07 00 00 00 36 21 0F 01 FF 00 00 00 00 07 00 00 00 37 21 10 01 FF 00 00 00 00 07 00 00 00 38 21 11 01 FF 00 00 00 00 07 00 00 00 39 21 12 01 FF 00 00 00 00 07 00 00 00 3A 21 13 01 FF 00 00 00 00 07 00 00 00 3B 21 14 01 FF 00 00 00 00 07 00 00 00 3C 21 15 01 FF 00 00 00 00 07 00 00 00 3D 21 16 01 FF 00 00 00 00 07 00 00 00 3E 21 17 01 FF 00 00 00 00 07 00 00 00 3F 21 18 01 FF 00 00 00 00 07 00 00 00 40 21 19 01 FF 00 00 00 00 07 00 00 00 41 21 1A 01 FF 00 00 00 00 07 00 00 00 42 21 1B 01 FF 00 00 00 00 07 00 00 00 43 21 1C 01 FF 00 00 00 00 07 00 00 00 44 21 1D 01 FF 00 00 00 00 07 00 00 00 45 21 1E 01 FF 00 00 00 00 07 00 00 00 46 21 1F 01 FF 00 00 00 00 07 00 00 00 47 21 20 01 FF 00 00 00 00 07 00 00 00 48 21 21 01 FF 00 00 00 00 07 00 00 00 49 21 22 01 FF 00 00 00 00 07 00 00 00 4A 21 23 01 FF 00 00 00 00 07 00 00 00 4B 21 24 01 FF 00 00 00 00 07 00 00 00 4C 21 25 01 FF 00 00 00 00 07 00 00 00 4D 21 26 01 FF 00 00 00 00 07 00 00 00 4E 21 27 01 FF 00 00 00 00 07 00 00 00 4F 21 28 01 FF 00 00 00 00 07 00 00 00 50 21 29 01 FF 00 00 00 00 07 00 00 00 51 21 2A 01 FF 00 00 00 00 07 00 00 00 52 21 2B 01 FF 00 00 00 00 07 00 00 00 53 21 2C 01 FF 00 00 00 00 07 00 00 00 54 21 2D 01 FF 00 00 00 00 07 00 00 00 55 21 2E 01 FF 00 00 00 00 07 00 00 00 56 21 2F 01 FF 00 00 00 00 07 00 00 00 57 21 30 01 FF 00 00 00 00 07 00 00 00 58 21 31 01 FF 00 00 00 00 07 00 00 00 59 21 32 01 FF 00 00 00 00 07 00 00 00 5A 21 33 01 FF 00 00 00 00 07 00 00 00 5B 21 34 01 FF 00 00 00 00 07 00 00 00 5C 21 35 01 FF 00 00 00 00 07 00 00 00 5D 21 36 01 FF 00 00 00 00 07 00 00 00 5E 21 37 01 FF 00 00 00 00 07 00 00 00 5F 21 38 01 FF 00 00 00 00 07 00 00 00 60 21 39 01 FF 00 00 00 00 07 00 00 00 61 21 3A 01 FF 00 00 00 00 07 00 00 00 62 21 3B 01 FF 00 00 00 00 07 00 00 00 63 21 3C 01 FF 00 00 00 00 07 00 00 00 64 21 3D 01 FF 00 00 00 00 07 00 00 00 65 21 3E 01 FF 00 00 00 00 07 00 00 00 66 21 3F 01 FF 00 00 00 00 07 00 00 00 67 84 00 05 00 00 0A 00 40 84 00 05 01 00 04 00 40 85 00 03 00 07 04 85 00 03 01 07 00 85 00 03 FF 1F 04 01 00 00 FA DF"
+    },
+    {
+      "name": "bad_scope",
+      "type": "0x13",
+      "expected": "discard_snapshot",
+      "description": "Malformed pressure descriptor. Keep prior valid snapshot.",
+      "prior": "blocked",
+      "bytes": 51,
+      "hex": "00 00 00 00 00 00 00 27 F1 02 13 01 00 20 00 00 00 07 00 00 00 01 00 00 00 03 00 00 00 00 00 01 6B 48 01 01 00 00 00 02 85 00 03 02 07 00 01 00 00 F3 AA"
+    },
+    {
+      "name": "empty_known",
+      "type": "0x13",
+      "expected": "discard_snapshot",
+      "description": "Malformed pressure descriptor. Keep prior valid snapshot.",
+      "prior": "blocked",
+      "bytes": 51,
+      "hex": "00 00 00 00 00 00 00 27 F1 02 13 01 00 20 00 00 00 07 00 00 00 01 00 00 00 03 00 00 00 00 00 01 6B 48 01 01 00 00 00 02 85 00 03 00 00 00 01 00 00 8A 1A"
+    },
+    {
+      "name": "active_unknown",
+      "type": "0x13",
+      "expected": "discard_snapshot",
+      "description": "Malformed pressure descriptor. Keep prior valid snapshot.",
+      "prior": "blocked",
+      "bytes": 51,
+      "hex": "00 00 00 00 00 00 00 27 F1 02 13 01 00 20 00 00 00 07 00 00 00 01 00 00 00 03 00 00 00 00 00 01 6B 48 01 01 00 00 00 02 85 00 03 00 01 02 01 00 00 2A 4A"
+    },
+    {
+      "name": "bad_bus_bit",
+      "type": "0x13",
+      "expected": "discard_snapshot",
+      "description": "Malformed pressure descriptor. Keep prior valid snapshot.",
+      "prior": "blocked",
+      "bytes": 51,
+      "hex": "00 00 00 00 00 00 00 27 F1 02 13 01 00 20 00 00 00 07 00 00 00 01 00 00 00 03 00 00 00 00 00 01 6B 48 01 01 00 00 00 02 85 00 03 00 08 08 01 00 00 88 9C"
+    },
+    {
+      "name": "bad_device_bit",
+      "type": "0x13",
+      "expected": "discard_snapshot",
+      "description": "Malformed pressure descriptor. Keep prior valid snapshot.",
+      "prior": "blocked",
+      "bytes": 51,
+      "hex": "00 00 00 00 00 00 00 27 F1 02 13 01 00 20 00 00 00 07 00 00 00 01 00 00 00 03 00 00 00 00 00 01 6B 48 01 01 00 00 00 02 85 00 03 FF 20 00 01 00 00 54 2B"
+    },
+    {
+      "name": "duplicate_scope",
+      "type": "0x13",
+      "expected": "discard_snapshot",
+      "description": "Malformed pressure descriptor. Keep prior valid snapshot.",
+      "prior": "blocked",
+      "bytes": 57,
+      "hex": "00 00 00 00 00 00 00 2D F1 02 13 01 00 26 00 00 00 07 00 00 00 01 00 00 00 03 00 00 00 00 00 01 6B 48 01 01 00 00 00 02 85 00 03 01 07 02 85 00 03 01 01 00 01 00 00 2A 94"
+    },
+    {
+      "name": "short_status",
+      "type": "0x13",
+      "expected": "discard_snapshot",
+      "description": "Malformed pressure descriptor. Keep prior valid snapshot.",
+      "prior": "blocked",
+      "bytes": 50,
+      "hex": "00 00 00 00 00 00 00 26 F1 02 13 01 00 1F 00 00 00 07 00 00 00 01 00 00 00 03 00 00 00 00 00 01 6B 48 01 01 00 00 00 02 85 00 02 00 01 01 00 00 3E 02"
+    },
+    {
+      "name": "long_status",
+      "type": "0x13",
+      "expected": "discard_snapshot",
+      "description": "Malformed pressure descriptor. Keep prior valid snapshot.",
+      "prior": "blocked",
+      "bytes": 52,
+      "hex": "00 00 00 00 00 00 00 28 F1 02 13 01 00 21 00 00 00 07 00 00 00 01 00 00 00 03 00 00 00 00 00 01 6B 48 01 01 00 00 00 02 85 00 04 00 01 00 00 01 00 00 10 E7"
+    },
+    {
+      "name": "slot_loss",
+      "type": "0x11",
+      "expected": "durable",
+      "description": "Seven CAN0 frame rejections over 1 s under slot 1 reference 17.",
+      "bytes": 66,
+      "hex": "00 00 00 00 00 00 00 36 F1 02 11 01 00 2F 00 01 01 02 00 00 00 07 00 00 01 2C 00 00 01 8B CF E5 68 00 00 00 00 02 04 00 0C 01 06 00 01 00 00 00 07 00 00 03 E8 86 00 05 01 00 00 00 11 01 00 00 1E 8A"
+    },
+    {
+      "name": "rx_unknown",
+      "type": "0x11",
+      "expected": "durable",
+      "description": "CAN1 hardware overrun, count and start unknown.",
+      "bytes": 58,
+      "hex": "00 00 00 00 00 00 00 2E F1 02 11 01 00 27 00 01 01 01 00 00 00 07 00 00 01 2D 00 00 01 8B CF E5 68 00 00 00 00 02 04 00 0C 01 03 01 01 00 00 00 00 FF FF FF FF 01 00 00 E4 C7"
+    },
+    {
+      "name": "sample_overflow",
+      "type": "0x11",
+      "expected": "durable",
+      "description": "Three selected samples lost on CAN1. Existing 0x0103 category 2.",
+      "bytes": 66,
+      "hex": "00 00 00 00 00 00 00 36 F1 02 11 01 00 2F 00 01 01 02 00 00 00 07 00 00 01 2E 00 00 01 8B CF E5 68 00 00 00 00 02 04 00 0C 01 03 01 02 00 00 00 03 00 00 03 E8 86 00 05 02 00 00 00 17 01 00 00 C4 B6"
+    },
+    {
+      "name": "loss_batch",
+      "type": "0x11",
+      "expected": "durable",
+      "description": "Two buses and three different observations in one packet.",
+      "bytes": 156,
+      "hex": "00 00 00 00 00 00 00 90 F1 02 11 03 00 2F 00 01 01 02 00 00 00 07 00 00 01 2C 00 00 01 8B CF E5 68 00 00 00 00 02 04 00 0C 01 06 00 01 00 00 00 07 00 00 03 E8 86 00 05 01 00 00 00 11 00 27 00 01 01 01 00 00 00 07 00 00 01 2D 00 00 01 8B CF E5 68 00 00 00 00 02 04 00 0C 01 03 01 01 00 00 00 00 FF FF FF FF 00 2F 00 01 01 02 00 00 00 07 00 00 01 2E 00 00 01 8B CF E5 68 00 00 00 00 02 04 00 0C 01 03 01 02 00 00 00 03 00 00 03 E8 86 00 05 02 00 00 00 17 03 00 00 24 2E"
+    },
+    {
+      "name": "all_accepted",
+      "type": "0x20",
+      "expected": "match",
+      "description": "Apply only the named outcomes.",
+      "target": "loss_batch",
+      "indices": [
+        0,
+        1,
+        2
+      ],
+      "outcomes": [
+        0,
+        0,
+        0
+      ],
+      "bytes": 101,
+      "hex": "00 00 00 00 00 00 00 59 F1 02 20 03 00 1A 00 00 00 00 07 00 00 01 2C 00 EE DB 3C 33 0F A7 34 71 86 85 EA 46 03 6F AB AA 00 1A 00 00 00 00 07 00 00 01 2D 00 AD 7B 30 F0 72 0C B4 26 42 8A 0F DB 0F F3 2C F4 00 1A 00 00 00 00 07 00 00 01 2E 00 FF 65 3C 16 A1 81 C4 A4 48 6E C0 B8 05 7B 4D 41 03 00 00 C6 C3"
+    },
+    {
+      "name": "partial_receipt",
+      "type": "0x20",
+      "expected": "match",
+      "description": "Apply only the named outcomes.",
+      "target": "loss_batch",
+      "indices": [
+        2,
+        0
+      ],
+      "outcomes": [
+        0,
+        0
+      ],
+      "bytes": 73,
+      "hex": "00 00 00 00 00 00 00 3D F1 02 20 02 00 1A 00 00 00 00 07 00 00 01 2E 00 FF 65 3C 16 A1 81 C4 A4 48 6E C0 B8 05 7B 4D 41 00 1A 00 00 00 00 07 00 00 01 2C 00 EE DB 3C 33 0F A7 34 71 86 85 EA 46 03 6F AB AA 02 00 00 FC F5"
+    },
+    {
+      "name": "retry_remaining",
+      "type": "0x11",
+      "expected": "durable",
+      "description": "Retry only unresolved event 301 after reconnect. Original body unchanged.",
+      "bytes": 58,
+      "hex": "00 00 00 00 00 00 00 2E F1 02 11 01 00 27 00 01 01 01 00 00 00 07 00 00 01 2D 00 00 01 8B CF E5 68 00 00 00 00 02 04 00 0C 01 03 01 01 00 00 00 00 FF FF FF FF 01 00 00 E4 C7"
+    },
+    {
+      "name": "retry_receipt",
+      "type": "0x20",
+      "expected": "match",
+      "description": "Apply only the named outcomes.",
+      "target": "retry_remaining",
+      "indices": [
+        0
+      ],
+      "outcomes": [
+        0
+      ],
+      "bytes": 45,
+      "hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 07 00 00 01 2D 00 AD 7B 30 F0 72 0C B4 26 42 8A 0F DB 0F F3 2C F4 01 00 00 E9 C6"
+    },
+    {
+      "name": "slot_accepted",
+      "type": "0x20",
+      "expected": "match",
+      "description": "Apply only the named outcomes.",
+      "target": "slot_loss",
+      "indices": [
+        0
+      ],
+      "outcomes": [
+        0
+      ],
+      "bytes": 45,
+      "hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 07 00 00 01 2C 00 EE DB 3C 33 0F A7 34 71 86 85 EA 46 03 6F AB AA 01 00 00 AF 60"
+    },
+    {
+      "name": "slot_quarantined",
+      "type": "0x20",
+      "expected": "match",
+      "description": "Apply only the named outcomes.",
+      "target": "slot_loss",
+      "indices": [
+        0
+      ],
+      "outcomes": [
+        1
+      ],
+      "bytes": 45,
+      "hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 07 00 00 01 2C 01 EE DB 3C 33 0F A7 34 71 86 85 EA 46 03 6F AB AA 01 00 00 53 31"
+    },
+    {
+      "name": "lost_reply_retry",
+      "type": "0x11",
+      "expected": "durable",
+      "description": "Exact duplicate after receipt loss.",
+      "prior": "slot_loss",
+      "bytes": 66,
+      "hex": "00 00 00 00 00 00 00 36 F1 02 11 01 00 2F 00 01 01 02 00 00 00 07 00 00 01 2C 00 00 01 8B CF E5 68 00 00 00 00 02 04 00 0C 01 06 00 01 00 00 00 07 00 00 03 E8 86 00 05 01 00 00 00 11 01 00 00 1E 8A"
+    },
+    {
+      "name": "mutated_retry",
+      "type": "0x11",
+      "expected": "quarantine_conflict",
+      "description": "Changed count under an existing identity. Original survives.",
+      "prior": "slot_loss",
+      "bytes": 66,
+      "hex": "00 00 00 00 00 00 00 36 F1 02 11 01 00 2F 00 01 01 02 00 00 00 07 00 00 01 2C 00 00 01 8B CF E5 68 00 00 00 00 02 04 00 0C 01 06 00 01 00 00 00 08 00 00 03 E8 86 00 05 01 00 00 00 11 01 00 00 11 85"
+    },
+    {
+      "name": "conflict_receipt",
+      "type": "0x20",
+      "expected": "match",
+      "description": "Apply only the named outcomes.",
+      "target": "mutated_retry",
+      "indices": [
+        0
+      ],
+      "outcomes": [
+        1
+      ],
+      "bytes": 45,
+      "hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 07 00 00 01 2C 01 B8 1B 45 87 45 4C 6E 13 FE 8C FF B7 FA 93 1B 8D 01 00 00 BC 95"
+    },
+    {
+      "name": "wrong_digest",
+      "type": "0x20",
+      "expected": "ignore_receipt",
+      "description": "Matching identity but different digest. No release.",
+      "target": "slot_loss",
+      "bytes": 45,
+      "hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 07 00 00 01 2C 00 B8 1B 45 87 45 4C 6E 13 FE 8C FF B7 FA 93 1B 8D 01 00 00 40 C4"
+    },
+    {
+      "name": "slot_no_reference",
+      "type": "0x11",
+      "expected": "durable",
+      "description": "Independent case for slot no reference.",
+      "bytes": 58,
+      "hex": "00 00 00 00 00 00 00 2E F1 02 11 01 00 27 00 01 01 01 00 00 00 07 00 00 01 36 00 00 01 8B CF E5 68 00 00 00 00 02 04 00 0C 01 06 00 01 00 00 00 07 00 00 03 E8 01 00 00 73 65"
+    },
+    {
+      "name": "failed_capture",
+      "type": "0x11",
+      "expected": "durable",
+      "description": "Independent case for failed capture.",
+      "bytes": 58,
+      "hex": "00 00 00 00 00 00 00 2E F1 02 11 01 00 27 00 01 01 01 00 00 00 07 00 00 01 36 00 00 01 8B CF E5 68 00 00 00 00 02 04 00 0C 01 06 01 02 00 00 00 01 00 00 00 00 01 00 00 E6 2F"
+    },
+    {
+      "name": "discard_before_record",
+      "type": "0x11",
+      "expected": "durable",
+      "description": "Independent case for discard before record.",
+      "bytes": 58,
+      "hex": "00 00 00 00 00 00 00 2E F1 02 11 01 00 27 00 01 01 01 00 00 00 07 00 00 01 36 00 00 01 8B CF E5 68 00 00 00 00 02 04 00 0C 01 06 00 03 00 00 00 0C 00 00 00 64 01 00 00 02 51"
+    },
+    {
+      "name": "event_refused",
+      "type": "0x11",
+      "expected": "durable",
+      "description": "Independent case for event refused.",
+      "bytes": 58,
+      "hex": "00 00 00 00 00 00 00 2E F1 02 11 01 00 27 00 01 01 01 00 00 00 07 00 00 01 36 00 00 01 8B CF E5 68 00 00 00 00 02 04 00 0C 01 06 FF 04 00 00 00 01 00 00 00 00 01 00 00 12 F8"
+    },
+    {
+      "name": "telemetry_refused",
+      "type": "0x11",
+      "expected": "durable",
+      "description": "Independent case for telemetry refused.",
+      "bytes": 58,
+      "hex": "00 00 00 00 00 00 00 2E F1 02 11 01 00 27 00 01 01 01 00 00 00 07 00 00 01 36 00 00 01 8B CF E5 68 00 00 00 00 02 04 00 0C 01 06 FF 05 00 00 00 03 00 00 02 58 01 00 00 35 32"
+    },
+    {
+      "name": "unknown_count",
+      "type": "0x11",
+      "expected": "durable",
+      "description": "Independent case for unknown count.",
+      "bytes": 58,
+      "hex": "00 00 00 00 00 00 00 2E F1 02 11 01 00 27 00 01 01 01 00 00 00 07 00 00 01 36 00 00 01 8B CF E5 68 00 00 00 00 02 04 00 0C 01 06 00 01 00 00 00 00 00 00 03 E8 01 00 00 C4 64"
+    },
+    {
+      "name": "unknown_start",
+      "type": "0x11",
+      "expected": "durable",
+      "description": "Independent case for unknown start.",
+      "bytes": 58,
+      "hex": "00 00 00 00 00 00 00 2E F1 02 11 01 00 27 00 01 01 01 00 00 00 07 00 00 01 36 00 00 01 8B CF E5 68 00 00 00 00 02 04 00 0C 01 06 00 01 00 00 00 0C FF FF FF FF 01 00 00 C8 8F"
+    },
+    {
+      "name": "max_count",
+      "type": "0x11",
+      "expected": "durable",
+      "description": "Independent case for max count.",
+      "bytes": 58,
+      "hex": "00 00 00 00 00 00 00 2E F1 02 11 01 00 27 00 01 01 01 00 00 00 07 00 00 01 36 00 00 01 8B CF E5 68 00 00 00 00 02 04 00 0C 01 06 00 01 FF FF FF FF FF FF FF FE 01 00 00 64 9F"
+    },
+    {
+      "name": "rx_exact",
+      "type": "0x11",
+      "expected": "durable",
+      "description": "Independent case for rx exact.",
+      "bytes": 58,
+      "hex": "00 00 00 00 00 00 00 2E F1 02 11 01 00 27 00 01 01 01 00 00 00 07 00 00 01 36 00 00 01 8B CF E5 68 00 00 00 00 02 04 00 0C 01 03 00 01 00 00 00 12 00 00 01 2C 01 00 00 BA 98"
+    },
+    {
+      "name": "uptime_loss",
+      "type": "0x11",
+      "expected": "durable",
+      "description": "Uptime observation covers (0, 500] ms.",
+      "bytes": 58,
+      "hex": "00 00 00 00 00 00 00 2E F1 02 11 01 00 27 00 01 00 01 00 00 00 07 00 00 01 37 00 00 00 00 00 00 01 F4 FF FF FF FF 04 00 0C 01 06 00 01 00 00 00 07 00 00 01 F4 01 00 00 D5 E8"
+    },
+    {
+      "name": "two_contexts",
+      "type": "0x11",
+      "expected": "durable",
+      "description": "Separate counts on either side of configuration activation.",
+      "bytes": 115,
+      "hex": "00 00 00 00 00 00 00 67 F1 02 11 02 00 2F 00 01 01 02 00 00 00 07 00 00 01 38 00 00 01 8B CF E5 68 00 00 00 00 02 04 00 0C 01 06 00 01 00 00 00 02 00 00 03 E8 86 00 05 01 00 00 00 11 00 2F 00 01 01 02 00 00 00 07 00 00 01 39 00 00 01 8B CF E5 6B E8 00 00 00 02 04 00 0C 01 06 00 01 00 00 00 05 00 00 03 E8 86 00 05 01 00 00 00 12 02 00 00 10 19"
+    },
+    {
+      "name": "unrecognized_event",
+      "type": "0x11",
+      "expected": "durable",
+      "description": "Opaque future code must remain receiptable.",
+      "bytes": 49,
+      "hex": "00 00 00 00 00 00 00 25 F1 02 11 01 00 1E 00 01 01 01 00 00 00 07 00 00 01 3A 00 00 01 8B CF E5 68 00 00 00 00 02 04 00 03 01 FF AB 01 00 00 C9 8E"
+    },
+    {
+      "name": "old_category_3",
+      "type": "0x11",
+      "expected": "quarantined",
+      "description": "Invalid known field, shape or scope.",
+      "bytes": 58,
+      "hex": "00 00 00 00 00 00 00 2E F1 02 11 01 00 27 00 01 01 01 00 00 00 07 00 00 01 40 00 00 01 8B CF E5 68 00 00 00 00 02 04 00 0C 01 03 00 03 00 00 00 07 00 00 03 E8 01 00 00 E5 48",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 07 00 00 01 40 01 36 9B C5 91 77 A0 78 DA 8D B1 13 DB DD 47 E9 F6 01 00 00 96 B9"
+    },
+    {
+      "name": "no_reason",
+      "type": "0x11",
+      "expected": "quarantined",
+      "description": "Invalid known field, shape or scope.",
+      "bytes": 58,
+      "hex": "00 00 00 00 00 00 00 2E F1 02 11 01 00 27 00 01 01 01 00 00 00 07 00 00 01 40 00 00 01 8B CF E5 68 00 00 00 00 02 04 00 0C 01 06 00 00 00 00 00 07 00 00 03 E8 01 00 00 E6 B4",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 07 00 00 01 40 01 86 62 CD 90 5E 5F 92 4A 6F 5B 27 9D 23 DF 29 15 01 00 00 30 69"
+    },
+    {
+      "name": "reason_6",
+      "type": "0x11",
+      "expected": "quarantined",
+      "description": "Invalid known field, shape or scope.",
+      "bytes": 58,
+      "hex": "00 00 00 00 00 00 00 2E F1 02 11 01 00 27 00 01 01 01 00 00 00 07 00 00 01 40 00 00 01 8B CF E5 68 00 00 00 00 02 04 00 0C 01 06 00 06 00 00 00 07 00 00 03 E8 01 00 00 F9 54",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 07 00 00 01 40 01 A9 A4 30 3A AA 3D 78 13 27 E8 8F 5C D6 00 B4 C0 01 00 00 91 CF"
+    },
+    {
+      "name": "bad_bus",
+      "type": "0x11",
+      "expected": "quarantined",
+      "description": "Invalid known field, shape or scope.",
+      "bytes": 58,
+      "hex": "00 00 00 00 00 00 00 2E F1 02 11 01 00 27 00 01 01 01 00 00 00 07 00 00 01 40 00 00 01 8B CF E5 68 00 00 00 00 02 04 00 0C 01 06 02 01 00 00 00 07 00 00 03 E8 01 00 00 9B EE",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 07 00 00 01 40 01 1E 40 88 3A E0 7C 51 5A E9 F4 D9 80 26 D7 48 12 01 00 00 BB 6B"
+    },
+    {
+      "name": "absent_bus",
+      "type": "0x11",
+      "expected": "quarantined",
+      "description": "Invalid known field, shape or scope.",
+      "bytes": 58,
+      "hex": "00 00 00 00 00 00 00 2E F1 02 11 01 00 27 00 01 01 01 00 00 00 07 00 00 01 40 00 00 01 8B CF E5 68 00 00 00 00 02 04 00 0C 01 06 FF 02 00 00 00 07 00 00 03 E8 01 00 00 3B 26",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 07 00 00 01 40 01 4A B0 0D 03 FC EE 07 57 E7 9A DD BF F9 E7 E7 CE 01 00 00 25 CF"
+    },
+    {
+      "name": "record_with_bus",
+      "type": "0x11",
+      "expected": "quarantined",
+      "description": "Invalid known field, shape or scope.",
+      "bytes": 58,
+      "hex": "00 00 00 00 00 00 00 2E F1 02 11 01 00 27 00 01 01 01 00 00 00 07 00 00 01 40 00 00 01 8B CF E5 68 00 00 00 00 02 04 00 0C 01 06 00 05 00 00 00 07 00 00 03 E8 01 00 00 F6 A4",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 07 00 00 01 40 01 A7 1D 81 C1 BF 5B 8D C5 21 A9 F4 69 BF 8C 9B AA 01 00 00 35 96"
+    },
+    {
+      "name": "short_loss",
+      "type": "0x11",
+      "expected": "quarantined",
+      "description": "Invalid known field, shape or scope.",
+      "bytes": 57,
+      "hex": "00 00 00 00 00 00 00 2D F1 02 11 01 00 26 00 01 01 01 00 00 00 07 00 00 01 40 00 00 01 8B CF E5 68 00 00 00 00 02 04 00 0B 01 06 00 01 00 00 00 07 00 00 03 01 00 00 AA 1D",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 07 00 00 01 40 01 BE CC 7C 45 35 8B 71 D0 8A E1 50 55 F6 24 C7 AD 01 00 00 13 31"
+    },
+    {
+      "name": "long_loss",
+      "type": "0x11",
+      "expected": "quarantined",
+      "description": "Invalid known field, shape or scope.",
+      "bytes": 59,
+      "hex": "00 00 00 00 00 00 00 2F F1 02 11 01 00 28 00 01 01 01 00 00 00 07 00 00 01 40 00 00 01 8B CF E5 68 00 00 00 00 02 04 00 0D 01 06 00 01 00 00 00 07 00 00 03 E8 00 01 00 00 C0 F8",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 07 00 00 01 40 01 27 3B 63 D0 85 AF C1 A7 15 BD C3 3D 74 33 59 8D 01 00 00 0F 2A"
+    },
+    {
+      "name": "zero_slot",
+      "type": "0x11",
+      "expected": "quarantined",
+      "description": "Invalid known field, shape or scope.",
+      "bytes": 66,
+      "hex": "00 00 00 00 00 00 00 36 F1 02 11 01 00 2F 00 01 01 02 00 00 00 07 00 00 01 40 00 00 01 8B CF E5 68 00 00 00 00 02 04 00 0C 01 06 00 01 00 00 00 07 00 00 03 E8 86 00 05 00 00 00 00 11 01 00 00 CB DA",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 07 00 00 01 40 01 9F 45 23 1F 19 63 35 F5 7A 19 56 67 2D 9F 27 C0 01 00 00 BE C2"
+    },
+    {
+      "name": "zero_ref",
+      "type": "0x11",
+      "expected": "quarantined",
+      "description": "Invalid known field, shape or scope.",
+      "bytes": 66,
+      "hex": "00 00 00 00 00 00 00 36 F1 02 11 01 00 2F 00 01 01 02 00 00 00 07 00 00 01 40 00 00 01 8B CF E5 68 00 00 00 00 02 04 00 0C 01 06 00 01 00 00 00 07 00 00 03 E8 86 00 05 01 00 00 00 00 01 00 00 4A D7",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 07 00 00 01 40 01 78 D6 B8 FF FF A6 FC E4 E8 CD 8A 49 75 D2 61 C7 01 00 00 84 A2"
+    },
+    {
+      "name": "short_context",
+      "type": "0x11",
+      "expected": "quarantined",
+      "description": "Invalid known field, shape or scope.",
+      "bytes": 65,
+      "hex": "00 00 00 00 00 00 00 35 F1 02 11 01 00 2E 00 01 01 02 00 00 00 07 00 00 01 40 00 00 01 8B CF E5 68 00 00 00 00 02 04 00 0C 01 06 00 01 00 00 00 07 00 00 03 E8 86 00 04 00 00 00 00 01 00 00 AB 76",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 07 00 00 01 40 01 81 A9 89 FD 46 A5 C8 10 06 0E F8 E7 1A 5F 6D 22 01 00 00 67 5C"
+    },
+    {
+      "name": "duplicate_context",
+      "type": "0x11",
+      "expected": "quarantined",
+      "description": "Invalid known field, shape or scope.",
+      "bytes": 74,
+      "hex": "00 00 00 00 00 00 00 3E F1 02 11 01 00 37 00 01 01 03 00 00 00 07 00 00 01 40 00 00 01 8B CF E5 68 00 00 00 00 02 04 00 0C 01 06 00 01 00 00 00 07 00 00 03 E8 86 00 05 01 00 00 00 11 86 00 05 01 00 00 00 11 01 00 00 D6 B0",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 07 00 00 01 40 01 81 35 82 28 76 09 5D A7 77 22 05 3D 53 08 F4 A4 01 00 00 21 08"
+    },
+    {
+      "name": "rx_with_context",
+      "type": "0x11",
+      "expected": "quarantined",
+      "description": "Invalid known field, shape or scope.",
+      "bytes": 66,
+      "hex": "00 00 00 00 00 00 00 36 F1 02 11 01 00 2F 00 01 01 02 00 00 00 07 00 00 01 40 00 00 01 8B CF E5 68 00 00 00 00 02 04 00 0C 01 03 00 01 00 00 00 07 00 00 03 E8 86 00 05 01 00 00 00 11 01 00 00 4F 17",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 07 00 00 01 40 01 B5 FA ED 09 7B 22 03 B2 1C FD 5A BE 7A 2A 5E 44 01 00 00 85 0E"
+    },
+    {
+      "name": "record_with_context",
+      "type": "0x11",
+      "expected": "quarantined",
+      "description": "Invalid known field, shape or scope.",
+      "bytes": 66,
+      "hex": "00 00 00 00 00 00 00 36 F1 02 11 01 00 2F 00 01 01 02 00 00 00 07 00 00 01 40 00 00 01 8B CF E5 68 00 00 00 00 02 04 00 0C 01 06 FF 05 00 00 00 07 00 00 03 E8 86 00 05 01 00 00 00 11 01 00 00 2B BE",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 07 00 00 01 40 01 A5 1F 87 E8 C3 09 F3 8B BC E5 4A 05 22 C5 79 32 01 00 00 CE E5"
+    },
+    {
+      "name": "queue_with_context",
+      "type": "0x11",
+      "expected": "quarantined",
+      "description": "Invalid known field, shape or scope.",
+      "bytes": 70,
+      "hex": "00 00 00 00 00 00 00 3A F1 02 11 01 00 33 00 01 01 02 00 00 00 07 00 00 01 40 00 00 01 8B CF E5 68 00 00 00 00 02 04 00 10 01 02 01 01 00 00 00 64 00 00 00 66 00 00 00 03 86 00 05 01 00 00 00 11 01 00 00 C4 A5",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 07 00 00 01 40 01 81 F2 D3 C6 F0 97 94 D0 35 CE 78 DC BF 25 7B 17 01 00 00 C6 98"
+    },
+    {
+      "name": "duration_underflow",
+      "type": "0x11",
+      "expected": "quarantined",
+      "description": "Interval extends before boot.",
+      "bytes": 58,
+      "hex": "00 00 00 00 00 00 00 2E F1 02 11 01 00 27 00 01 00 01 00 00 00 07 00 00 01 40 00 00 00 00 00 00 01 F4 FF FF FF FF 04 00 0C 01 06 00 01 00 00 00 07 00 00 01 F5 01 00 00 14 A9",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 07 00 00 01 40 01 C9 1D A7 13 B5 40 52 85 35 3B 6A 39 7A 25 F0 4D 01 00 00 20 DB"
+    },
+    {
+      "name": "bad_second_item",
+      "type": "0x11",
+      "expected": "mixed",
+      "description": "Commit or replay the valid first item. Durably quarantine the second item without applying its contents. Return both outcomes.",
+      "bytes": 107,
+      "hex": "00 00 00 00 00 00 00 5F F1 02 11 02 00 2F 00 01 01 02 00 00 00 07 00 00 01 2C 00 00 01 8B CF E5 68 00 00 00 00 02 04 00 0C 01 06 00 01 00 00 00 07 00 00 03 E8 86 00 05 01 00 00 00 11 00 27 00 01 01 01 00 00 00 07 00 00 01 40 00 00 01 8B CF E5 68 00 00 00 00 02 04 00 0C 01 06 00 00 00 00 00 07 00 00 03 E8 02 00 00 98 B5",
+      "item_outcomes": [
+        "ACCEPTED",
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 73,
+      "receipt_hex": "00 00 00 00 00 00 00 3D F1 02 20 02 00 1A 00 00 00 00 07 00 00 01 2C 00 EE DB 3C 33 0F A7 34 71 86 85 EA 46 03 6F AB AA 00 1A 00 00 00 00 07 00 00 01 40 01 86 62 CD 90 5E 5F 92 4A 6F 5B 27 9D 23 DF 29 15 02 00 00 C7 22"
+    },
+    {
+      "name": "report_includes_itself",
+      "type": "0x11",
+      "expected": "quarantined",
+      "description": "An event queue drop range must precede its own report.",
+      "bytes": 62,
+      "hex": "00 00 00 00 00 00 00 32 F1 02 11 01 00 2B 00 01 01 01 00 00 00 07 00 00 01 40 00 00 01 8B CF E5 68 00 00 00 00 02 04 00 10 01 02 00 01 00 00 01 36 00 00 01 40 00 00 00 0B 01 00 00 4B 5E",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 07 00 00 01 40 01 4B B7 9F DF 6B 7F FA 72 1B 13 CD A9 70 45 2D E9 01 00 00 E7 81"
+    },
+    {
+      "name": "count_exceeds_range",
+      "type": "0x11",
+      "expected": "quarantined",
+      "description": "Cannot lose five records in four positions.",
+      "bytes": 62,
+      "hex": "00 00 00 00 00 00 00 32 F1 02 11 01 00 2B 00 01 01 01 00 00 00 07 00 00 01 40 00 00 01 8B CF E5 68 00 00 00 00 02 04 00 10 01 02 01 01 00 00 00 32 00 00 00 35 00 00 00 05 01 00 00 A7 C5",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 07 00 00 01 40 01 3A E0 55 8D AD 27 52 58 C9 DA 9E 60 79 7B C8 59 01 00 00 4A 3D"
+    },
+    {
+      "name": "bad_crc",
+      "type": "0x11",
+      "expected": "close_without_receipt",
+      "description": "CRC differs by one bit.",
+      "bytes": 66,
+      "hex": "00 00 00 00 00 00 00 36 F1 02 11 01 00 2F 00 01 01 02 00 00 00 07 00 00 01 2C 00 00 01 8B CF E5 68 00 00 00 00 02 04 00 0C 01 06 00 01 00 00 00 07 00 00 03 E8 86 00 05 01 00 00 00 11 01 00 00 1E 8B"
+    },
+    {
+      "name": "frozen_report",
+      "type": "0x11",
+      "expected": "durable",
+      "description": "Three local telemetry drops, report frozen.",
+      "bytes": 62,
+      "hex": "00 00 00 00 00 00 00 32 F1 02 11 01 00 2B 00 01 01 01 00 00 00 07 00 00 01 2F 00 00 01 8B CF E5 68 00 00 00 00 02 04 00 10 01 02 01 01 00 00 00 64 00 00 00 66 00 00 00 03 01 00 00 2E CD"
+    },
+    {
+      "name": "report_accepted",
+      "type": "0x20",
+      "expected": "match",
+      "description": "Apply only the named outcomes.",
+      "target": "frozen_report",
+      "indices": [
+        0
+      ],
+      "outcomes": [
+        0
+      ],
+      "bytes": 45,
+      "hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 07 00 00 01 2F 00 81 34 08 E3 C5 7E E2 78 8D 86 D5 42 1E 5C 46 B3 01 00 00 F1 F4"
+    },
+    {
+      "name": "report_quarantined",
+      "type": "0x20",
+      "expected": "match",
+      "description": "Apply only the named outcomes.",
+      "target": "frozen_report",
+      "indices": [
+        0
+      ],
+      "outcomes": [
+        1
+      ],
+      "bytes": 45,
+      "hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 07 00 00 01 2F 01 81 34 08 E3 C5 7E E2 78 8D 86 D5 42 1E 5C 46 B3 01 00 00 0D A5"
+    },
+    {
+      "name": "new_losses",
+      "type": "0x11",
+      "expected": "durable",
+      "description": "Subsequent independent loss interval.",
+      "bytes": 62,
+      "hex": "00 00 00 00 00 00 00 32 F1 02 11 01 00 2B 00 01 01 01 00 00 00 07 00 00 01 30 00 00 01 8B CF E5 68 00 00 00 00 02 04 00 10 01 02 01 01 00 00 00 67 00 00 00 69 00 00 00 03 01 00 00 1A 98"
+    },
+    {
+      "name": "new_accepted",
+      "type": "0x20",
+      "expected": "match",
+      "description": "Apply only the named outcomes.",
+      "target": "new_losses",
+      "indices": [
+        0
+      ],
+      "outcomes": [
+        0
+      ],
+      "bytes": 45,
+      "hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 07 00 00 01 30 00 BC 6E 37 80 C2 25 33 4F 4B 72 74 4E CE CF 7B F5 01 00 00 3B F8"
+    },
+    {
+      "name": "sparse",
+      "type": "0x11",
+      "expected": "durable",
+      "description": "Two exact drops somewhere within six sequence positions.",
+      "bytes": 62,
+      "hex": "00 00 00 00 00 00 00 32 F1 02 11 01 00 2B 00 01 01 01 00 00 00 07 00 00 01 31 00 00 01 8B CF E5 68 00 00 00 00 02 04 00 10 01 02 01 01 00 00 00 64 00 00 00 69 00 00 00 02 01 00 00 45 04"
+    },
+    {
+      "name": "unknown_drop_count",
+      "type": "0x11",
+      "expected": "durable",
+      "description": "At least one drop. Unknown exact count and membership.",
+      "bytes": 62,
+      "hex": "00 00 00 00 00 00 00 32 F1 02 11 01 00 2B 00 01 01 01 00 00 00 07 00 00 01 32 00 00 01 8B CF E5 68 00 00 00 00 02 04 00 10 01 02 01 01 00 00 00 64 00 00 00 69 00 00 00 00 01 00 00 25 B1"
+    },
+    {
+      "name": "lost_report",
+      "type": "0x11",
+      "expected": "durable",
+      "description": "An event queue eviction, reported later without recursion.",
+      "bytes": 62,
+      "hex": "00 00 00 00 00 00 00 32 F1 02 11 01 00 2B 00 01 01 01 00 00 00 07 00 00 01 33 00 00 01 8B CF E5 68 00 00 00 00 02 04 00 10 01 02 00 01 00 00 01 2F 00 00 01 2F 00 00 00 01 01 00 00 DE 75"
+    },
+    {
+      "name": "persist_failure",
+      "type": "0x11",
+      "expected": "durable",
+      "description": "Failed write consumed telemetry sequence 109.",
+      "bytes": 62,
+      "hex": "00 00 00 00 00 00 00 32 F1 02 11 01 00 2B 00 01 01 01 00 00 00 07 00 00 01 34 00 00 01 8B CF E5 68 00 00 00 00 02 04 00 10 01 02 01 02 00 00 00 6D 00 00 00 6D 00 00 00 01 01 00 00 1C 0A"
+    },
+    {
+      "name": "record_error",
+      "type": "0x11",
+      "expected": "durable",
+      "description": "Known unreadable record identity. No admission of release.",
+      "bytes": 58,
+      "hex": "00 00 00 00 00 00 00 2E F1 02 11 01 00 27 00 01 01 01 00 00 00 07 00 00 01 35 00 00 01 8B CF E5 68 00 00 00 00 02 04 00 0C 01 04 01 01 00 00 00 07 00 00 00 6E 01 00 00 2A 4A"
+    },
+    {
+      "name": "baseline",
+      "type": "0x13",
+      "expected": "apply",
+      "description": "First lower bound of 100. No inference below 100.",
+      "bytes": 58,
+      "hex": "00 00 00 00 00 00 00 2E F1 02 13 01 00 27 00 00 00 07 00 00 00 01 00 00 00 01 00 00 00 00 00 01 63 78 01 01 00 00 00 02 21 00 0A 01 1E 00 00 00 64 00 00 00 6A 01 00 00 62 73"
+    },
+    {
+      "name": "past_gap",
+      "type": "0x13",
+      "expected": "apply",
+      "description": "First observation beyond 100–105.",
+      "prior": "baseline",
+      "bytes": 58,
+      "hex": "00 00 00 00 00 00 00 2E F1 02 13 01 00 27 00 00 00 07 00 00 00 01 00 00 00 02 00 00 00 00 00 01 67 60 01 01 00 00 00 02 21 00 0A 01 00 00 00 00 6A 00 00 00 6A 01 00 00 04 8C"
+    },
+    {
+      "name": "past_duplicate",
+      "type": "0x13",
+      "expected": "ignore_duplicate",
+      "description": "Same revision cannot confirm a gap.",
+      "prior": "past_gap",
+      "bytes": 58,
+      "hex": "00 00 00 00 00 00 00 2E F1 02 13 01 00 27 00 00 00 07 00 00 00 01 00 00 00 02 00 00 00 00 00 01 67 60 01 01 00 00 00 02 21 00 0A 01 00 00 00 00 6A 00 00 00 6A 01 00 00 04 8C"
+    },
+    {
+      "name": "past_omitted",
+      "type": "0x13",
+      "expected": "apply",
+      "description": "No telemetry boundary.",
+      "prior": "past_gap",
+      "bytes": 50,
+      "hex": "00 00 00 00 00 00 00 26 F1 02 13 01 00 1F 00 00 00 07 00 00 00 01 00 00 00 03 00 00 00 00 00 01 6B 48 01 01 00 00 00 02 20 00 02 00 02 01 00 00 3B 1A"
+    },
+    {
+      "name": "past_again",
+      "type": "0x13",
+      "expected": "apply",
+      "description": "Second eligible snapshot past 100–105.",
+      "prior": "past_omitted",
+      "bytes": 58,
+      "hex": "00 00 00 00 00 00 00 2E F1 02 13 01 00 27 00 00 00 07 00 00 00 01 00 00 00 04 00 00 00 00 00 01 6F 30 01 01 00 00 00 02 21 00 0A 01 00 00 00 00 6A 00 00 00 6A 01 00 00 F3 D9"
+    },
+    {
+      "name": "range_open",
+      "type": "0x13",
+      "expected": "apply",
+      "description": "An open range suggests possible local drops.",
+      "prior": "baseline",
+      "bytes": 66,
+      "hex": "00 00 00 00 00 00 00 36 F1 02 13 01 00 2F 00 00 00 07 00 00 00 01 00 00 00 02 00 00 00 00 00 01 67 60 01 01 00 00 00 02 21 00 12 01 00 00 00 00 6A 00 00 00 6A 00 00 00 64 00 00 00 69 01 00 00 E2 EE"
+    },
+    {
+      "name": "arrived",
+      "type": "0x10",
+      "expected": "durable",
+      "description": "Two records reached FleetIQ despite local uncertainty.",
+      "bytes": 107,
+      "hex": "00 00 00 00 00 00 00 5F F1 02 10 02 00 2B 01 00 01 01 00 00 00 07 00 00 00 65 00 00 01 8B CF E5 68 00 00 00 00 02 03 00 10 00 01 01 00 00 03 01 00 00 00 00 00 01 00 01 65 00 2B 01 00 01 01 00 00 00 07 00 00 00 68 00 00 01 8B CF E5 68 00 00 00 00 02 03 00 10 00 01 01 00 00 03 01 00 00 00 00 00 01 00 01 68 02 00 00 DF 5C"
+    },
+    {
+      "name": "mixed_outcomes",
+      "type": "0x20",
+      "expected": "match",
+      "description": "Apply only the named outcomes.",
+      "target": "arrived",
+      "indices": [
+        0,
+        1
+      ],
+      "outcomes": [
+        0,
+        1
+      ],
+      "bytes": 73,
+      "hex": "00 00 00 00 00 00 00 3D F1 02 20 02 00 1A 01 00 00 00 07 00 00 00 65 00 B7 A0 EC ED CE AD 35 C4 6D A9 2E C6 20 75 66 05 00 1A 01 00 00 00 07 00 00 00 68 01 F3 BF E8 52 20 CF FE F1 E0 C6 F1 01 5A 8C 20 0A 02 00 00 7D 5A"
+    },
+    {
+      "name": "late_record",
+      "type": "0x10",
+      "expected": "durable",
+      "description": "Late data reconciles a provisional gap.",
+      "bytes": 62,
+      "hex": "00 00 00 00 00 00 00 32 F1 02 10 01 00 2B 01 00 01 01 00 00 00 07 00 00 00 66 00 00 01 8B CF E5 68 00 00 00 00 02 03 00 10 00 01 01 00 00 03 01 00 00 00 00 00 01 00 01 66 01 00 00 34 06"
+    }
+  ],
+  "scenarios": [
+    {
+      "name": "delay_without_loss",
+      "steps": [
+        "occupied",
+        "delayed",
+        "partial",
+        "recovered"
+      ],
+      "expected": "Pressure descriptors alone contribute zero confirmed losses. Omitted flags are unknown. Retain the prior history."
+    },
+    {
+      "name": "partial_delivery",
+      "steps": [
+        "loss_batch",
+        "partial_receipt",
+        "DISCONNECT",
+        "retry_remaining",
+        "retry_receipt"
+      ],
+      "expected": "Receive and commit events 300–302 once each. First receipt releases 302 and 300. Only 301 is retried."
+    },
+    {
+      "name": "lost_receipt",
+      "steps": [
+        "slot_loss",
+        "DISCONNECT",
+        "lost_reply_retry",
+        "slot_accepted"
+      ],
+      "expected": "One contribution of seven lost frames despite two deliveries."
+    },
+    {
+      "name": "digest_conflict",
+      "steps": [
+        "slot_loss",
+        "wrong_digest",
+        "mutated_retry",
+        "conflict_receipt"
+      ],
+      "expected": "Original seven remains authoritative. No receipt for the conflicting body releases the original."
+    },
+    {
+      "name": "growing_range",
+      "steps": [
+        "frozen_report",
+        "MORE_DROPS_103_105",
+        "report_accepted",
+        "new_losses",
+        "new_accepted"
+      ],
+      "expected": "Acceptance of report 303 covers only 100–102. Later losses need separate coverage."
+    },
+    {
+      "name": "quarantined",
+      "steps": [
+        "frozen_report",
+        "report_quarantined"
+      ],
+      "expected": "Release report 303. Evidence for 100–102 remains unresolved."
+    },
+    {
+      "name": "report_overwritten",
+      "steps": [
+        "frozen_report",
+        "REPORT_303_EVICTED",
+        "evicted_pending",
+        "lost_report"
+      ],
+      "expected": "Do not infer acceptance of the original report. Preserve original evidence when possible."
+    },
+    {
+      "name": "reconcile",
+      "steps": [
+        "baseline",
+        "arrived",
+        "mixed_outcomes",
+        "past_gap",
+        "past_duplicate",
+        "past_omitted",
+        "past_again",
+        "late_record",
+        "frozen_report"
+      ],
+      "expected": "101 received, 104 quarantined. After two eligible snapshots gaps are 100, 102, 103 and 105. Late 102 fills one. Local drops 100–102 explain 100. 103 and 105 remain unexplained."
+    },
+    {
+      "name": "range_uncertainty",
+      "steps": [
+        "baseline",
+        "range_open",
+        "sparse",
+        "past_again"
+      ],
+      "expected": "Range overlap is possible local loss. No individual sequence is proven dropped by this count."
+    },
+    {
+      "name": "no_sequence",
+      "steps": [
+        "telemetry_refused"
+      ],
+      "expected": "Three unsequenced records have no assignable sequence interval."
+    }
+  ]
+}

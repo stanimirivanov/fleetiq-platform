@@ -1,0 +1,33 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT status FROM ingestion.tcp_queue_resets\nWHERE tenant_id = $1 AND device_asset_id = $2 AND queue = $3\n  AND boot = $4 AND reason = $5 AND status = $6\n  AND (status = 1 OR NOT EXISTS (\n      SELECT 1 FROM ingestion.queue_boundaries\n      WHERE tenant_id = $1 AND device_asset_id = $2 AND queue = $3 AND boot > $4\n  ));\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "status",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "ingestion.tcp_queue_resets",
+            "name": "status"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int2",
+        "Int8",
+        "Int2",
+        "Int2"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "a5fe79c0493880863e25d7afa696705078ad0990e4f1483dc30fbf79a033aaee"
+}

@@ -30,6 +30,8 @@ cookie.workspace = true
 getrandom.workspace = true
 openidconnect.workspace = true
 sha2.workspace = true
+ring.workspace = true
+tokio-rustls.workspace = true
 url.workspace = true
 fleetiq-access = { path = "../access" }
 fleetiq-protocol-sdk = { path = "../protocol-sdk" }
@@ -53,9 +55,8 @@ indoc.workspace = true
 object_store.workspace = true
 jsonschema = { version = "0.67.0", default-features = false }
 tower.workspace = true
-# Real TLS fixtures generate ephemeral keys; neither dependency enters runtime.
+# Real TLS fixtures generate ephemeral keys; rcgen stays test-only.
 rcgen.workspace = true
-tokio-rustls.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 
 [lints]

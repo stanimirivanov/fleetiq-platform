@@ -27,6 +27,7 @@ export async function run(
   args,
   {
     capture = true,
+    classifyFailure,
     timeout = 120_000,
     env = process.env,
     output,
@@ -119,6 +120,10 @@ export async function run(
           fstatSync(descriptor).size > maxOutputBytes
         )
           exceeded = true;
+        if (classifyFailure && code !== 0) {
+          const complete = !exceeded && !output && bytes === Buffer.byteLength(diagnosticTail);
+          category = complete ? classifyFailure(diagnosticTail) : "command-failed";
+        }
         if (code !== 0 || exceeded)
           reject(
             new ImageToolFailure(args[0], code, exceeded, category),

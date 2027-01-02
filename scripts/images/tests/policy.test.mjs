@@ -76,6 +76,8 @@ test("floating bases, wrong Rust, root user, unchecked default and unlocked buil
   const dockerfile = read("Dockerfile");
   validateDockerfile(dockerfile, rust);
   for (const changed of [
+    dockerfile.replace("ENV LANG=C", "ENV LANG=other"),
+    dockerfile + "\nENV NLSPATH=/tmp",
     dockerfile.replace(/@sha256:[a-f0-9]{64}/g, ""),
     dockerfile.replace(`rust:${rust}`, "rust:0.0.0"),
     dockerfile.replace("USER 10001:10001", "USER 0:0"),
@@ -91,7 +93,9 @@ test("floating bases, wrong Rust, root user, unchecked default and unlocked buil
     dockerfile.replace("cargo build --locked", "cargo build"),
     dockerfile.replace("-p fleetiq-protocol-wasm --bins", ""),
     dockerfile.replace("cp target/release/fleetiq-protocol-decode /tmp/fleetiq-protocol-decode", ""),
+    dockerfile.replace("cp target/release/fleetiq-protocol-record /tmp/fleetiq-protocol-record", ""),
     dockerfile.replace("cp target/release/fleetiq-protocol-live /tmp/fleetiq-protocol-live", ""),
+    dockerfile.replace("COPY --from=builder /tmp/fleetiq-protocol-record /usr/local/bin/fleetiq-protocol-record", ""),
     dockerfile.replace("COPY --from=builder /tmp/fleetiq-protocol-live /usr/local/bin/fleetiq-protocol-live", ""),
     dockerfile.replace("COPY --from=builder /tmp/fleetiq-protocol-decode /usr/local/bin/fleetiq-protocol-decode", ""),
     dockerfile.replace("COPY --from=builder /tmp/fleetiq-protocol-admission /usr/local/bin/fleetiq-protocol-admission", ""),

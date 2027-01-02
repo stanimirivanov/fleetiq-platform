@@ -1,0 +1,27 @@
+{
+  "model": "1.0.0",
+  "wire": "2.0.0-rc.3",
+  "platform_commit": "c6892992bd5b009af1d6fc7c85fa38cb03b1cf58",
+  "profile": "telemetry-only-single-admin",
+  "peer": "simulated",
+  "physical_trust": false,
+  "exporters": false,
+  "commands": false,
+  "verdict": "unqualified",
+  "controls": [
+    {"id":"D1","review":"Registration mismatch must stop session establishment. Full mutual TLS exercise pending."},
+    {"id":"D2","review":"Malformed observations must remain untrusted. No physical queue or build was inspected."},
+    {"id":"G1","review":"A host import must block admission. Release scan is a separate gate.","test":"component_requesting_host_imports_is_rejected"},
+    {"id":"G2","review":"An invalid effect must stop the turn. Full resource exhaustion exercise pending.","test":"revocation_and_invalid_effects_expose_no_partial_reply_or_persistence"},
+    {"id":"S1","review":"Excess connections must shed load without starving a second tenant. No capacity claim."},
+    {"id":"S2","review":"A revoked owner must lose authority. Live generation race still needs qualification.","test":"revocation_and_invalid_effects_expose_no_partial_reply_or_persistence"},
+    {"id":"P1","review":"Uncertain commit requires a fresh proof. End-to-end receipt exercise pending.","test":"cancellation_during_commit_requires_fresh_proof"},
+    {"id":"P2","review":"Foreign reads must fail. Backup and encryption evidence require an installation."},
+    {"id":"C1","review":"Selection must recheck authority under contention. No live activation granted.","test":"selection_serializes_and_rechecks_registration_and_authority"},
+    {"id":"C2","review":"Restore must preserve old-key denial. No CA or live secrets involved."},
+    {"id":"A1","review":"A stale privileged session must fail. IdP step-up needs integration evidence."},
+    {"id":"A2","review":"History access must exclude raw observations. Redaction alone covers only local output.","test":"raw_bounds_hash_and_redaction_are_enforced"},
+    {"id":"A3","review":"No command or write path authorized. Future enablement requires a new profile."},
+    {"id":"A4","review":"Revocation evidence must survive restart without exports. Recovery drill pending."}
+  ]
+}

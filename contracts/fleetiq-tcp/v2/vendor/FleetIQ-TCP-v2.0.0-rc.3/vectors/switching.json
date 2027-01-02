@@ -1,0 +1,232 @@
+{
+  "protocol": "FleetIQ TCP",
+  "version": "2.0.0-rc.3",
+  "suite": "switching",
+  "assumptions": "All ranges are inclusive. Start with one authorized device. Each scenario is independent. A missing candidate is a position without terminal custody, subject to §8.4. The local discard set is device ground truth for the test only.",
+  "packets": {
+    "forced_t": {
+      "bytes": 62,
+      "hex": "00 00 00 00 00 00 00 32 F1 02 11 01 00 2B 00 01 01 01 00 00 00 34 00 00 02 BC 00 00 01 8B CF E5 6A BC 00 00 00 02 04 00 10 01 02 01 04 00 00 13 88 00 00 13 8C 00 00 00 03 01 00 00 BD 08",
+      "expected": "accepted",
+      "description": "MQTT to TCP, local discards at T 5000, 5002, 5004. Two other positions were known confirmed. The report has its own E sequence 700.",
+      "item_outcomes": [
+        "ACCEPTED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 34 00 00 02 BC 00 64 E2 87 CC 6D 0F A0 06 DA 02 1E C3 D1 91 E6 FA 01 00 00 F8 8B"
+    },
+    "forced_e": {
+      "bytes": 62,
+      "hex": "00 00 00 00 00 00 00 32 F1 02 11 01 00 2B 00 01 01 01 00 00 00 34 00 00 02 BD 00 00 01 8B CF E5 6A BD 00 00 00 02 04 00 10 01 02 00 04 00 00 02 B2 00 00 02 B3 00 00 00 02 01 00 00 F9 85",
+      "expected": "accepted",
+      "description": "Operator discarded two event records. The report sequence is strictly higher.",
+      "item_outcomes": [
+        "ACCEPTED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 34 00 00 02 BD 00 FB 47 CF C3 03 6F 50 43 A6 E8 3A E1 D9 81 AC AF 01 00 00 53 32"
+    },
+    "quarantined_report": {
+      "bytes": 45,
+      "hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 34 00 00 02 BC 01 64 E2 87 CC 6D 0F A0 06 DA 02 1E C3 D1 91 E6 FA 01 00 00 04 DA",
+      "expected": "release_item_keep_evidence",
+      "description": "Independent conflict scenario. Same identity and digest, QUARANTINED disposition. Do not mix with the ACCEPTED run."
+    },
+    "overwrite_unknown": {
+      "bytes": 62,
+      "hex": "00 00 00 00 00 00 00 32 F1 02 11 01 00 2B 00 01 01 01 00 00 00 34 00 00 02 BE 00 00 01 8B CF E5 6A BE 00 00 00 02 04 00 10 01 02 01 01 00 00 13 EC 00 00 13 F6 00 00 00 00 01 00 00 CB 36",
+      "expected": "accepted",
+      "description": "Verified overwrite, uncertain membership and count. Raw count zero, no assumed total of eleven.",
+      "item_outcomes": [
+        "ACCEPTED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 34 00 00 02 BE 00 48 BC B9 EE C8 2B B1 2B 6C C1 0A 9E 76 3B 2E CB 01 00 00 9A BD"
+    },
+    "ordinary_t": {
+      "bytes": 69,
+      "hex": "00 00 00 00 00 00 00 39 F1 02 10 01 00 32 01 00 01 01 00 00 00 34 00 00 23 29 00 00 01 8B CF E5 8B 29 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 00 01 00 08 00 01 02 03 04 05 06 07 01 00 00 06 E9",
+      "expected": "accepted",
+      "description": "Normal switch back to TCP after MQTT terminal positions through 9000.",
+      "item_outcomes": [
+        "ACCEPTED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 01 00 00 00 34 00 00 23 29 00 E3 38 65 7B E7 43 BC FA 78 04 A5 87 EC 56 96 D4 01 00 00 41 42"
+    }
+  },
+  "scenarios": [
+    {
+      "name": "forced_switch",
+      "direction": "MQTT to TCP",
+      "operator": true,
+      "queue": 1,
+      "reset_boot": 42,
+      "boundary": 5005,
+      "stored": [
+        5000,
+        5001,
+        5002,
+        5003,
+        5004
+      ],
+      "known_terminal": [
+        5001,
+        5003
+      ],
+      "local_discard": [
+        5000,
+        5002,
+        5004
+      ],
+      "fleet_terminal": [
+        5000,
+        5001,
+        5002,
+        5003
+      ],
+      "missing_candidates": [
+        5004
+      ],
+      "report": "forced_t",
+      "expected": "Three local discards. Only position 5004 lacks a terminal outcome. The interval alone cannot identify individual drops. Preserve previously received records."
+    },
+    {
+      "name": "interrupted_discard",
+      "use": "forced_switch",
+      "cut": "after storing evidence and releasing 5000, before releasing 5002",
+      "actions": [
+        "restart",
+        "resume prior discard",
+        "queue forced_t",
+        "lose reply",
+        "restart",
+        "resend forced_t",
+        "match accepted"
+      ],
+      "expected": "No recount. The report has one stable identity. Keep evidence through both restarts and clear it only on its matching ACCEPTED receipt."
+    },
+    {
+      "name": "quarantine_preserves_evidence",
+      "report": "forced_t",
+      "response": "quarantined_report",
+      "expected": "Release event 700 on a matching quarantine receipt. Retain the pending evidence for operator reconciliation."
+    },
+    {
+      "name": "switch_blocked",
+      "operator": false,
+      "pending": [
+        5000
+      ],
+      "expected": "The old route is unavailable. Switch remains pending. No automatic discard, cross-encoding or drop report."
+    },
+    {
+      "name": "switch_without_gap",
+      "queue": 1,
+      "reset_boot": 42,
+      "mqtt_terminal": [
+        [
+          5000,
+          9000
+        ]
+      ],
+      "tcp_terminal": [
+        [
+          1,
+          4999
+        ],
+        [
+          9001,
+          9001
+        ]
+      ],
+      "missing_candidates": [],
+      "expected": "All 4001 positions in the MQTT interval count as received. No TCP receipt is issued for them."
+    },
+    {
+      "name": "one_real_gap",
+      "queue": 1,
+      "reset_boot": 42,
+      "mqtt_terminal": [
+        [
+          5000,
+          7299
+        ],
+        [
+          7301,
+          9000
+        ]
+      ],
+      "tcp_terminal": [
+        [
+          1,
+          4999
+        ],
+        [
+          9001,
+          9001
+        ]
+      ],
+      "missing_candidates": [
+        7300
+      ],
+      "expected": "After the two qualifying queue observations only 7300 is a provisional gap. A late terminal outcome resolves it."
+    },
+    {
+      "name": "number_reuse",
+      "queue": 1,
+      "old_reset_boot": 42,
+      "new_reset_boot": 52,
+      "old_terminal": [
+        0,
+        1
+      ],
+      "new_terminal": [
+        1
+      ],
+      "missing_candidates": [
+        0
+      ],
+      "expected": "Old outcomes do not cover the new position zero. A reset on the other queue changes nothing here."
+    },
+    {
+      "name": "to_mqtt",
+      "direction": "TCP to MQTT",
+      "operator": true,
+      "local_discard": [
+        601,
+        603
+      ],
+      "expected": "Use MQTT queue.dropped with the exact local count of two for the new forced-switch implementation. The legacy range-width convention must never inflate a server loss total. No new MQTT field is assigned here."
+    },
+    {
+      "name": "legacy_width",
+      "source": "legacy CANRover MQTT",
+      "first": 10,
+      "last": 14,
+      "recs": 5,
+      "expected": "Five is the upper bound. Do not infer five missing positions or use this as a TCP exact count."
+    },
+    {
+      "name": "unknown_overwrite",
+      "report": "overwrite_unknown",
+      "expected": "At least one local loss. Count remains unknown. Preserve the reported span and reconcile late arrivals."
+    },
+    {
+      "name": "ordinary_cutover",
+      "direction": "MQTT to TCP",
+      "terminal_before_boundary": [
+        8999,
+        9000
+      ],
+      "first_new": "ordinary_t",
+      "expected": "Retain immutable old representations until the old prefix is settled. Only then activate TCP and send 9001. No reset."
+    },
+    {
+      "name": "reset_preserved",
+      "direction": "TCP to MQTT to TCP",
+      "reset_boot": 42,
+      "expected": "Retain the same boundary across protocols. A repeated TCP request for 42 confirms the existing period without opening a new one."
+    }
+  ]
+}

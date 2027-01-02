@@ -1,0 +1,39 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "-- A deferred reverse FK also rejects any copy without its required work.\nWITH original AS (\n    INSERT INTO ingestion.tcp_record_copies (\n        tenant_id, device_asset_id, major, packet_type, queue, boot,\n        sequence_number, period_boot, body, outcome\n    )\n    VALUES ($1, $2, 2, $3, $4, $5, $6, $7, $8, 'accepted')\n    RETURNING tenant_id, device_asset_id, copy_id\n)\nINSERT INTO ingestion.tcp_pending_interpretations (\n    tenant_id, device_asset_id, copy_id, received_at_ms, channel_id, route_revision, reader\n)\nSELECT tenant_id, device_asset_id, copy_id, $9, $10, $11, $12\nFROM original\nRETURNING copy_id;\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "copy_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.tcp_pending_interpretations",
+            "name": "copy_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int2",
+        "Int2",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Bytea",
+        "Int8",
+        "Text",
+        "Int8",
+        "Jsonb"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "d4691269a2209da4b8757f5e31431fc85836092995dacfc09ebbe67ad0852219"
+}

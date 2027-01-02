@@ -3,16 +3,22 @@
 use crate::verification::Group;
 
 #[derive(Debug, PartialEq, Eq)]
+pub(super) struct ReportArgs {
+    pub(super) directory: std::path::PathBuf,
+    pub(super) plan: String,
+    pub(super) pin: Option<String>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
 pub(super) enum Command {
     Architecture,
     #[cfg(target_os = "linux")]
     NightlyModels(String),
     Repository,
-    MqttReport {
-        directory: String,
-        plan: String,
-        authorization: Option<String>,
-    },
+    ExecutionPins,
+    ExecutionPreflight(ReportArgs),
+    TcpReport(ReportArgs),
+    MqttReport(ReportArgs),
     Executables {
         base: String,
     },
@@ -55,12 +61,23 @@ pub(super) fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Comma
         ["architecture"] => Ok(Command::Architecture),
         #[cfg(target_os = "linux")]
         ["nightly-models", seed] => Ok(Command::NightlyModels((*seed).to_owned())),
+        ["execution-pins"] => Ok(Command::ExecutionPins),
         ["repository"] => Ok(Command::Repository),
-        ["mqtt-report", directory, plan, authorization @ ..] if authorization.len() <= 1 => {
-            Ok(Command::MqttReport {
-                directory: (*directory).to_owned(),
+        [
+            command @ ("tcp-report" | "mqtt-report" | "execution-preflight"),
+            directory,
+            plan,
+            pin @ ..,
+        ] if pin.len() <= 1 => {
+            let args = ReportArgs {
+                directory: std::path::PathBuf::from(directory),
                 plan: (*plan).to_owned(),
-                authorization: authorization.first().map(|value| (*value).to_owned()),
+                pin: pin.first().map(|value| (*value).to_owned()),
+            };
+            Ok(match *command {
+                "execution-preflight" => Command::ExecutionPreflight(args),
+                "tcp-report" => Command::TcpReport(args),
+                _ => Command::MqttReport(args),
             })
         }
         ["executables", "--base", base] if valid_base(base) => Ok(Command::Executables {
