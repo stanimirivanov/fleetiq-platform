@@ -1,0 +1,23 @@
+{
+  "contract": "fleetiq-tcp-evidence-v1",
+  "plan_sha256": "6c9c125ca6007ed884ec5199f45df4dd5caac1a8cc7f6436fb72ae6c28efa722",
+  "run": "synthetic-01",
+  "scope": "synthetic",
+  "started_at": 210,
+  "finished_at": 250,
+  "cases": [
+    {
+      "test": "R1",
+      "case": "delivery.short_identity",
+      "expected": "close-without-effects",
+      "observed": "close-without-effects",
+      "pending": [
+        "synthetic-copy-1"
+      ],
+      "result": "passed"
+    }
+  ],
+  "cleanup": "passed",
+  "result": "passed",
+  "evidence_sha256": "b05988da79a77e68ef5eb9f8d679d3a50a80d268a3f2676d115892621bbdb002"
+}

@@ -1,0 +1,19 @@
+{
+  "scope": "synthetic",
+  "run": "synthetic-01",
+  "started_at": 210,
+  "finished_at": 250,
+  "cases": [
+    {
+      "test": "R1",
+      "case": "delivery.short_identity",
+      "expected": "close-without-effects",
+      "observed": "close-without-effects",
+      "pending": [
+        "synthetic-copy-1"
+      ],
+      "result": "passed"
+    }
+  ],
+  "cleanup": "passed"
+}

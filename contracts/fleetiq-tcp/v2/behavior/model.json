@@ -1,0 +1,215 @@
+{
+  "version": "1.0.0",
+  "actors": [
+    "peer",
+    "receiver",
+    "network"
+  ],
+  "faults": [
+    "lose_write",
+    "lose_confirmation",
+    "restart"
+  ],
+  "assertions": {
+    "SAFE-001": "Every issued terminal receipt corresponds to confirmed durable custody.",
+    "SAFE-002": "An exact record retry cannot duplicate application effects.",
+    "SAFE-003": "An unconfirmed record cannot be silently discarded.",
+    "SAFE-006": "A partial receipt cannot extend the remaining receipt deadline.",
+    "SAFE-007": "At most one persistent data packet is outstanding per active device session.",
+    "SAFE-008": "A durable release checkpoint cannot advance across an unresolved position."
+  },
+  "transitions": {
+    "commit": {
+      "actor": "receiver",
+      "choice": "confirmed",
+      "guards": [
+        "outstanding",
+        "unseen",
+        "before_deadline"
+      ],
+      "volatile": [
+        "eligible.add"
+      ],
+      "durable": [
+        "accepted.add"
+      ],
+      "reply": "eligible",
+      "preserve": [
+        "released",
+        "deadline_ms"
+      ],
+      "requirement": "FIQ-CUSTODY-001",
+      "assertions": [
+        "SAFE-001",
+        "SAFE-002"
+      ]
+    },
+    "lose_write": {
+      "actor": "receiver",
+      "choice": "rolled_back",
+      "guards": [
+        "outstanding",
+        "unseen",
+        "before_deadline"
+      ],
+      "volatile": [
+        "uncertain.add"
+      ],
+      "durable": [],
+      "reply": "withhold",
+      "preserve": [
+        "accepted",
+        "released"
+      ],
+      "requirement": "FIQ-CUSTODY-001",
+      "assertions": [
+        "SAFE-001",
+        "SAFE-003"
+      ]
+    },
+    "lose_confirmation": {
+      "actor": "receiver",
+      "choice": "committed_unobserved",
+      "guards": [
+        "outstanding",
+        "unseen",
+        "before_deadline"
+      ],
+      "volatile": [
+        "uncertain.add"
+      ],
+      "durable": [
+        "accepted.add"
+      ],
+      "reply": "withhold",
+      "preserve": [
+        "released",
+        "deadline_ms"
+      ],
+      "requirement": "FIQ-CUSTODY-001",
+      "assertions": [
+        "SAFE-001",
+        "SAFE-003"
+      ]
+    },
+    "recover": {
+      "actor": "receiver",
+      "choice": "exact_copy",
+      "guards": [
+        "outstanding",
+        "stored",
+        "unresolved",
+        "before_deadline"
+      ],
+      "volatile": [
+        "eligible.add"
+      ],
+      "durable": [],
+      "reply": "eligible",
+      "preserve": [
+        "accepted",
+        "released"
+      ],
+      "requirement": "FIQ-CUSTODY-003",
+      "assertions": [
+        "SAFE-001",
+        "SAFE-002"
+      ]
+    },
+    "send": {
+      "actor": "receiver",
+      "choice": "matching_digest",
+      "guards": [
+        "eligible",
+        "wire_empty",
+        "before_deadline"
+      ],
+      "volatile": [
+        "eligible.remove",
+        "wire.set"
+      ],
+      "durable": [],
+      "reply": "emit",
+      "preserve": [
+        "accepted",
+        "released"
+      ],
+      "requirement": "FIQ-CUSTODY-001",
+      "assertions": [
+        "SAFE-001"
+      ]
+    },
+    "receive": {
+      "actor": "peer",
+      "choice": "whole_valid",
+      "guards": [
+        "in_wire",
+        "outstanding",
+        "before_deadline"
+      ],
+      "volatile": [
+        "wire.clear",
+        "outstanding.remove",
+        "clear_deadline_if_idle"
+      ],
+      "durable": [
+        "released.add",
+        "advance_prefix"
+      ],
+      "reply": "none",
+      "preserve": [
+        "accepted",
+        "remaining_deadline"
+      ],
+      "requirement": "FIQ-RECEIPT-001",
+      "assertions": [
+        "SAFE-006",
+        "SAFE-008"
+      ]
+    },
+    "restart": {
+      "actor": "network",
+      "choice": "both_processes_restart",
+      "guards": [
+        "session_open"
+      ],
+      "volatile": [
+        "clear_session"
+      ],
+      "durable": [],
+      "reply": "withhold",
+      "preserve": [
+        "accepted",
+        "released"
+      ],
+      "requirement": "FIQ-RECOVERY-001",
+      "assertions": [
+        "SAFE-003",
+        "SAFE-008"
+      ]
+    },
+    "retry": {
+      "actor": "peer",
+      "choice": "authorized_isolated",
+      "guards": [
+        "closed",
+        "pending"
+      ],
+      "volatile": [
+        "outstanding.add",
+        "arm_deadline"
+      ],
+      "durable": [],
+      "reply": "none",
+      "preserve": [
+        "accepted",
+        "released"
+      ],
+      "requirement": "FIQ-RECOVERY-001",
+      "assertions": [
+        "SAFE-007",
+        "SAFE-003"
+      ]
+    }
+  }
+}

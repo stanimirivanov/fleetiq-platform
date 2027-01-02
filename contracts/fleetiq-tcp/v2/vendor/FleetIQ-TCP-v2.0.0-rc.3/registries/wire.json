@@ -1,0 +1,771 @@
+{
+  "protocol": "FleetIQ TCP",
+  "version": "2.0.0-rc.3",
+  "framing": {
+    "prefix": {
+      "bytes": 12,
+      "fields": [
+        {
+          "offset": 0,
+          "name": "preamble",
+          "type": "u32"
+        },
+        {
+          "offset": 4,
+          "name": "length",
+          "type": "u32"
+        },
+        {
+          "offset": 8,
+          "name": "marker",
+          "type": "u8"
+        },
+        {
+          "offset": 9,
+          "name": "major",
+          "type": "u8"
+        },
+        {
+          "offset": 10,
+          "name": "type",
+          "type": "u8"
+        },
+        {
+          "offset": 11,
+          "name": "count",
+          "type": "u8"
+        }
+      ]
+    },
+    "preamble": 0,
+    "item_prefix": {
+      "bytes": 2,
+      "fields": [
+        {
+          "offset": 0,
+          "name": "size",
+          "type": "u16"
+        }
+      ]
+    },
+    "suffix": {
+      "bytes": 5,
+      "fields": [
+        {
+          "offset": 0,
+          "name": "repeated_count",
+          "type": "u8"
+        },
+        {
+          "offset": 1,
+          "name": "crc",
+          "type": "u32"
+        }
+      ]
+    },
+    "length_range": [
+      8,
+      1268
+    ],
+    "length_equation": "5 + sum(2 + size)",
+    "packet_bytes": "12 + length",
+    "crc": {
+      "algorithm": "CRC-16/ARC",
+      "poly": "0x8005",
+      "init": "0x0000",
+      "refin": true,
+      "refout": true,
+      "xorout": "0x0000",
+      "check": "0xBB3D",
+      "first_offset": 8,
+      "covered_bytes": "length",
+      "upper_16_bits": 0
+    }
+  },
+  "packets": {
+    "0x01": {
+      "name": "HELLO",
+      "from_peer": "device",
+      "max_items": 1,
+      "body": "ASCII identifier"
+    },
+    "0x02": {
+      "name": "WELCOME",
+      "from_peer": "FleetIQ",
+      "max_items": 1,
+      "body": "one disposition byte"
+    },
+    "0x03": {
+      "name": "PING",
+      "from_peer": "either",
+      "max_items": 1,
+      "body": "4 octets"
+    },
+    "0x04": {
+      "name": "PONG",
+      "from_peer": "either",
+      "max_items": 1,
+      "body": "4 octets"
+    },
+    "0x05": {
+      "name": "QUEUE_RESET",
+      "from_peer": "device",
+      "max_items": 1,
+      "body": "10 octets, one affected queue"
+    },
+    "0x06": {
+      "name": "QUEUE_RESET_ACK",
+      "from_peer": "FleetIQ",
+      "max_items": 1,
+      "body": "11 octets, echoed request followed by status"
+    },
+    "0x10": {
+      "name": "TELEMETRY",
+      "from_peer": "device",
+      "max_items": 16,
+      "body": "telemetry record"
+    },
+    "0x11": {
+      "name": "EVENT",
+      "from_peer": "device",
+      "max_items": 16,
+      "body": "event record"
+    },
+    "0x12": {
+      "name": "METADATA",
+      "from_peer": "device",
+      "max_items": 1,
+      "body": "metadata prefix and TLVs"
+    },
+    "0x13": {
+      "name": "STATUS",
+      "from_peer": "device",
+      "max_items": 1,
+      "body": "status prefix and TLVs"
+    },
+    "0x20": {
+      "name": "RECEIPT",
+      "from_peer": "FleetIQ",
+      "max_items": 16,
+      "body": "receipt"
+    },
+    "0x30": {
+      "name": "COMMAND",
+      "from_peer": "FleetIQ",
+      "max_items": 1,
+      "body": "COSE_Sign1"
+    },
+    "0x31": {
+      "name": "RESULT",
+      "from_peer": "device",
+      "max_items": 1,
+      "body": "result prefix and data"
+    }
+  },
+  "hello": {
+    "match": "full",
+    "pattern": "[A-Z0-9][A-Z0-9-]{2,31}",
+    "encoding": "ASCII"
+  },
+  "welcome": {
+    "0": "ACCEPT",
+    "1": "REFUSE"
+  },
+  "record": {
+    "header": {
+      "bytes": 24,
+      "fields": [
+        {
+          "offset": 0,
+          "name": "queue",
+          "type": "u8"
+        },
+        {
+          "offset": 1,
+          "name": "priority",
+          "type": "u8"
+        },
+        {
+          "offset": 2,
+          "name": "clock",
+          "type": "u8"
+        },
+        {
+          "offset": 3,
+          "name": "element_count",
+          "type": "u8"
+        },
+        {
+          "offset": 4,
+          "name": "boot",
+          "type": "u32"
+        },
+        {
+          "offset": 8,
+          "name": "sequence",
+          "type": "u32"
+        },
+        {
+          "offset": 12,
+          "name": "base_ms",
+          "type": "u64"
+        },
+        {
+          "offset": 20,
+          "name": "age_s",
+          "type": "u32"
+        }
+      ]
+    },
+    "queue": [
+      "EVENT",
+      "TELEMETRY"
+    ],
+    "priority": [
+      "NORMAL",
+      "HIGH",
+      "URGENT"
+    ],
+    "clock": [
+      "UPTIME",
+      "GNSS_UTC",
+      "NTP_UTC"
+    ],
+    "unknown_age_s": 4294967295,
+    "identity": [
+      "tenant",
+      "device",
+      "queue",
+      "boot",
+      "sequence"
+    ],
+    "position": [
+      "tenant",
+      "device",
+      "queue",
+      "reset_boot",
+      "sequence"
+    ],
+    "element_count": [
+      1,
+      255
+    ],
+    "position_rule": "Use the latest confirmed reset boot at or before original boot for this queue. Zero represents the original period if no reset applies. This field is derived, never added to record or receipt bytes."
+  },
+  "tlv_prefix": {
+    "bytes": 3,
+    "fields": [
+      {
+        "offset": 0,
+        "name": "tag",
+        "type": "u8"
+      },
+      {
+        "offset": 1,
+        "name": "length",
+        "type": "u16"
+      }
+    ]
+  },
+  "record_tags": {
+    "0x01": "GPS",
+    "0x02": "IO",
+    "0x03": "CAN_GROUP",
+    "0x04": "EVENT"
+  },
+  "gps": {
+    "bytes": 28,
+    "fields": [
+      {
+        "offset": 0,
+        "name": "fix_ms",
+        "type": "u64"
+      },
+      {
+        "offset": 8,
+        "name": "longitude_e7",
+        "type": "i32"
+      },
+      {
+        "offset": 12,
+        "name": "latitude_e7",
+        "type": "i32"
+      },
+      {
+        "offset": 16,
+        "name": "altitude_mm",
+        "type": "i32"
+      },
+      {
+        "offset": 20,
+        "name": "speed_cm_s",
+        "type": "u16"
+      },
+      {
+        "offset": 22,
+        "name": "course_cdeg",
+        "type": "u16"
+      },
+      {
+        "offset": 24,
+        "name": "dimension",
+        "type": "u8"
+      },
+      {
+        "offset": 25,
+        "name": "satellites",
+        "type": "u8"
+      },
+      {
+        "offset": 26,
+        "name": "hdop_centi",
+        "type": "u16"
+      }
+    ]
+  },
+  "gps_unknown": {
+    "altitude_mm": -2147483648,
+    "speed_cm_s": 65535,
+    "course_cdeg": 65535,
+    "satellites": 255,
+    "hdop_centi": 65535
+  },
+  "io_entry_prefix": {
+    "bytes": 4,
+    "fields": [
+      {
+        "offset": 0,
+        "name": "id",
+        "type": "u16"
+      },
+      {
+        "offset": 2,
+        "name": "size",
+        "type": "u16"
+      }
+    ]
+  },
+  "can": {
+    "bus": {
+      "0": "CAN0",
+      "1": "CAN1"
+    },
+    "group_prefix": {
+      "bytes": 3,
+      "fields": [
+        {
+          "offset": 0,
+          "name": "bus",
+          "type": "u8"
+        },
+        {
+          "offset": 1,
+          "name": "slot",
+          "type": "u8"
+        },
+        {
+          "offset": 2,
+          "name": "samples",
+          "type": "u8"
+        }
+      ]
+    },
+    "sample_prefix": {
+      "bytes": 12,
+      "fields": [
+        {
+          "offset": 0,
+          "name": "can_id",
+          "type": "u32"
+        },
+        {
+          "offset": 4,
+          "name": "offset_ms",
+          "type": "u32"
+        },
+        {
+          "offset": 8,
+          "name": "observed",
+          "type": "u16"
+        },
+        {
+          "offset": 10,
+          "name": "flags",
+          "type": "u8"
+        },
+        {
+          "offset": 11,
+          "name": "data_bytes",
+          "type": "u8"
+        }
+      ]
+    },
+    "flags": {
+      "0x01": "EXTENDED_ID",
+      "0x02": "FD",
+      "0x04": "CHANGE",
+      "0x10": "BRS",
+      "0x20": "ESI",
+      "0x40": "BRS_ESI_KNOWN"
+    },
+    "reserved_mask": "0x88",
+    "identifier_max": {
+      "11": "0x7FF",
+      "29": "0x1FFFFFFF"
+    },
+    "data_bytes": {
+      "classical": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ],
+      "fd": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        12,
+        16,
+        20,
+        24,
+        32,
+        48,
+        64
+      ]
+    },
+    "observed_range": [
+      1,
+      65535
+    ],
+    "observed_saturation": 65535,
+    "slot_range": [
+      1,
+      255
+    ],
+    "config_reference_entry": {
+      "bytes": 6,
+      "fields": [
+        {
+          "offset": 0,
+          "name": "bus",
+          "type": "u8"
+        },
+        {
+          "offset": 1,
+          "name": "slot",
+          "type": "u8"
+        },
+        {
+          "offset": 2,
+          "name": "reference",
+          "type": "u32"
+        }
+      ]
+    }
+  },
+  "receipt": {
+    "layout": {
+      "bytes": 26,
+      "fields": [
+        {
+          "offset": 0,
+          "name": "queue",
+          "type": "u8"
+        },
+        {
+          "offset": 1,
+          "name": "boot",
+          "type": "u32"
+        },
+        {
+          "offset": 5,
+          "name": "sequence",
+          "type": "u32"
+        },
+        {
+          "offset": 9,
+          "name": "outcome",
+          "type": "u8"
+        },
+        {
+          "offset": 10,
+          "name": "digest",
+          "type": "16"
+        }
+      ]
+    },
+    "outcomes": {
+      "0x00": "ACCEPTED",
+      "0x01": "QUARANTINED"
+    },
+    "hash": "SHA-256",
+    "digest_start": 0,
+    "digest_bytes": 16,
+    "input": [
+      "marker",
+      "major",
+      "original_type",
+      "original_item_body"
+    ],
+    "prefix_hex": {
+      "TELEMETRY": "F10210",
+      "EVENT": "F10211"
+    },
+    "reconnect_policy": "recovery.json#/reconnect"
+  },
+  "metadata": {
+    "prefix": {
+      "bytes": 17,
+      "fields": [
+        {
+          "offset": 0,
+          "name": "boot",
+          "type": "u32"
+        },
+        {
+          "offset": 4,
+          "name": "connection",
+          "type": "u32"
+        },
+        {
+          "offset": 8,
+          "name": "revision",
+          "type": "u32"
+        },
+        {
+          "offset": 12,
+          "name": "capabilities",
+          "type": "u32"
+        },
+        {
+          "offset": 16,
+          "name": "bus_count",
+          "type": "u8"
+        }
+      ]
+    },
+    "tags": {
+      "0x01": "MANUFACTURER",
+      "0x02": "MODEL",
+      "0x03": "HARDWARE_REVISION",
+      "0x04": "FIRMWARE_VERSION",
+      "0x05": "BOOTLOADER_VERSION",
+      "0x06": "PROFILE",
+      "0x10": "CAN_DESCRIPTOR"
+    },
+    "required_singleton": [
+      "0x02",
+      "0x04"
+    ],
+    "text_utf8_bytes": [
+      1,
+      64
+    ],
+    "can_descriptor": {
+      "bytes": 7,
+      "fields": [
+        {
+          "offset": 0,
+          "name": "bus",
+          "type": "u8"
+        },
+        {
+          "offset": 1,
+          "name": "slot",
+          "type": "u8"
+        },
+        {
+          "offset": 2,
+          "name": "formats",
+          "type": "u8"
+        },
+        {
+          "offset": 3,
+          "name": "current_ref",
+          "type": "u32"
+        }
+      ]
+    },
+    "formats": {
+      "0x01": "CLASSICAL",
+      "0x02": "FD"
+    }
+  },
+  "status": {
+    "prefix": {
+      "bytes": 26,
+      "fields": [
+        {
+          "offset": 0,
+          "name": "boot",
+          "type": "u32"
+        },
+        {
+          "offset": 4,
+          "name": "connection",
+          "type": "u32"
+        },
+        {
+          "offset": 8,
+          "name": "revision",
+          "type": "u32"
+        },
+        {
+          "offset": 12,
+          "name": "uptime_ms",
+          "type": "u64"
+        },
+        {
+          "offset": 20,
+          "name": "health",
+          "type": "u8"
+        },
+        {
+          "offset": 21,
+          "name": "clock",
+          "type": "u8"
+        },
+        {
+          "offset": 22,
+          "name": "age_s",
+          "type": "u32"
+        }
+      ]
+    },
+    "tags": {
+      "0x20": "CAN_STATE",
+      "0x21": "QUEUE",
+      "0x22": "ACTIVE_ALARMS"
+    },
+    "health": [
+      "UNKNOWN",
+      "OPERATIONAL",
+      "DEGRADED",
+      "FAULT",
+      "MAINTENANCE"
+    ],
+    "bus_state": [
+      "UNKNOWN",
+      "CLOSED",
+      "ACTIVE",
+      "ERROR_PASSIVE",
+      "BUS_OFF",
+      "OPEN_FAILED"
+    ],
+    "can_state": {
+      "bytes": 2,
+      "fields": [
+        {
+          "offset": 0,
+          "name": "bus",
+          "type": "u8"
+        },
+        {
+          "offset": 1,
+          "name": "state",
+          "type": "u8"
+        }
+      ]
+    },
+    "queue": {
+      "bytes": 10,
+      "fields": [
+        {
+          "offset": 0,
+          "name": "queue",
+          "type": "u8"
+        },
+        {
+          "offset": 1,
+          "name": "fill_percent",
+          "type": "u8"
+        },
+        {
+          "offset": 2,
+          "name": "oldest",
+          "type": "u32"
+        },
+        {
+          "offset": 6,
+          "name": "next",
+          "type": "u32"
+        }
+      ],
+      "gap_baseline": "See recovery.json#/gaps. The first valid oldest is a baseline only for original or explicitly late history under §8.4."
+    },
+    "optional_queue_suffix": {
+      "bytes": 8,
+      "fields": [
+        {
+          "offset": 0,
+          "name": "first_dropped",
+          "type": "u32"
+        },
+        {
+          "offset": 4,
+          "name": "last_dropped",
+          "type": "u32"
+        }
+      ]
+    },
+    "inventory": {
+      "prefix": {
+        "bytes": 1,
+        "fields": [
+          {
+            "offset": 0,
+            "name": "complete",
+            "type": "u8"
+          }
+        ]
+      },
+      "max_entries": 64,
+      "entry": {
+        "bytes": 13,
+        "fields": [
+          {
+            "offset": 0,
+            "name": "alarm_code",
+            "type": "u16"
+          },
+          {
+            "offset": 2,
+            "name": "severity",
+            "type": "u8"
+          },
+          {
+            "offset": 3,
+            "name": "bus",
+            "type": "u8"
+          },
+          {
+            "offset": 4,
+            "name": "slot",
+            "type": "u8"
+          },
+          {
+            "offset": 5,
+            "name": "activation_boot",
+            "type": "u32"
+          },
+          {
+            "offset": 9,
+            "name": "activation_sequence",
+            "type": "u32"
+          }
+        ]
+      }
+    }
+  }
+}

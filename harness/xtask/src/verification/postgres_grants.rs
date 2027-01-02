@@ -6,7 +6,7 @@ use std::{collections::BTreeMap, fmt::Write as _, io::Write as _, path::Path};
 use serde::Deserialize;
 use sha2::{Digest, Sha256, Sha384};
 
-use super::read_regular;
+use super::{hex, read_regular};
 
 const MANIFEST: &str = "contracts/postgresql/runtime-grants.v1.json";
 // Freeze the reviewed v1 bytes, including all nine command names, checked flags,
@@ -159,14 +159,6 @@ fn transaction(root: &Path) -> Result<String, String> {
         );
     }
     Ok(sql)
-}
-
-fn hex(bytes: &[u8]) -> Result<String, String> {
-    let mut digest = String::new();
-    for byte in bytes {
-        write!(digest, "{byte:02x}").map_err(|_| "cannot format checksum")?;
-    }
-    Ok(digest)
 }
 
 impl Grants {

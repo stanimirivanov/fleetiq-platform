@@ -1,0 +1,92 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.copy_id, c.period_boot, w.received_at_ms, w.channel_id, w.route_revision,\n    w.reader AS \"reader!: sqlx::types::Json<RecordPins>\"\nFROM ingestion.tcp_record_copies AS c\nJOIN ingestion.tcp_pending_interpretations AS w USING (tenant_id, device_asset_id, copy_id)\nWHERE c.tenant_id = $1 AND c.device_asset_id = $2\n    AND c.major = 2 AND c.packet_type = $3\n    AND c.receipt_digest = $4 AND c.body = $5 AND c.outcome = 'accepted';\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "copy_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.tcp_record_copies",
+            "name": "copy_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "period_boot",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.tcp_record_copies",
+            "name": "period_boot"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "received_at_ms",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.tcp_pending_interpretations",
+            "name": "received_at_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "channel_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ingestion.tcp_pending_interpretations",
+            "name": "channel_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "route_revision",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.tcp_pending_interpretations",
+            "name": "route_revision"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "reader!: sqlx::types::Json<RecordPins>",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "ingestion.tcp_pending_interpretations",
+            "name": "reader"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int2",
+        "Bytea",
+        "Bytea"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "baf1e2e550b53cc30ab7a08dd543226bb7464f7c4df69fa3b11c1a54c3e01a42"
+}

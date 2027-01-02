@@ -418,3 +418,8 @@ async fn stored_content_and_another_policy_receipt_do_not_imply_current_admissio
         );
     }
 }
+
+#[path = "support/mod.rs"]
+mod auth;
+#[path = "protocol_routing/record.rs"]
+mod record;

@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "-- The route head is locked. Exact retries retain first actor and time.\nWITH granted AS (\n    INSERT INTO ingestion.record_device_grants (\n        tenant_id, device_asset_id, channel_id, revision, device_id, actor_id, granted_at_ms\n    )\n    SELECT tenant_id, device_asset_id, $3, $4, device_id, $6, $7\n    FROM ingestion.record_device_ids\n    WHERE tenant_id = $1 AND device_asset_id = $2 AND device_id = $5\n    ON CONFLICT DO NOTHING\n    RETURNING revision\n)\nSELECT revision FROM granted\nUNION ALL\nSELECT revision FROM ingestion.record_device_grants\nWHERE tenant_id = $1 AND device_asset_id = $2 AND channel_id = $3\n    AND revision = $4 AND device_id = $5;\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "revision",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Int8",
+        "Text",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "56fded7a26aa7de3d234965ad4ec2b5cfc83c62c310bdae9a2d5ceb056ac6609"
+}

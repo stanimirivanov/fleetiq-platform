@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE ingestion.tcp_session_owners SET active = FALSE\nWHERE tenant_id = $1 AND device_asset_id = $2 AND generation = $3 AND active;\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "cc9a894d976da0aab7a47b22deec1850cbb21a87680814baf4a4b6cbf6100d63"
+}

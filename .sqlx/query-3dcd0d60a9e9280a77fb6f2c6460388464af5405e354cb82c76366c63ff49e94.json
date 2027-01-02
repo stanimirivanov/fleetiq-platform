@@ -1,0 +1,37 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH original AS (\n    INSERT INTO ingestion.tcp_record_copies (\n        tenant_id, device_asset_id, major, packet_type, queue, boot,\n        sequence_number, period_boot, body, outcome\n    )\n    VALUES ($1, $2, 2, $3, $4, $5, $6, $7, $8, 'quarantined')\n    RETURNING tenant_id, device_asset_id, copy_id\n)\nINSERT INTO ingestion.tcp_quarantine_alerts (\n    tenant_id, device_asset_id, copy_id, received_at_ms, reason\n)\nSELECT tenant_id, device_asset_id, copy_id, $9, $10 FROM original\nRETURNING copy_id;\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "copy_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.tcp_quarantine_alerts",
+            "name": "copy_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int2",
+        "Int2",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Bytea",
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "3dcd0d60a9e9280a77fb6f2c6460388464af5405e354cb82c76366c63ff49e94"
+}

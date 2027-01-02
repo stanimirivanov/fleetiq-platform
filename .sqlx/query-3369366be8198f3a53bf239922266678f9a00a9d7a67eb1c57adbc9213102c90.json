@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH latest AS (\n    SELECT generation, boot, connection\n    FROM ingestion.tcp_snapshots\n    WHERE tenant_id = $1 AND device_asset_id = $2\n    ORDER BY boot DESC, connection DESC LIMIT 1\n)\nINSERT INTO ingestion.tcp_snapshots (\n    tenant_id, device_asset_id, generation, boot, connection, kind, revision, body, facts\n)\nSELECT $1, $2, $3, $4, $5, $6, $7, $8, $9\nWHERE NOT EXISTS (\n    SELECT 1 FROM latest\n    WHERE CASE WHEN generation = $3 THEN (boot, connection) <> ($4, $5)\n               ELSE (boot, connection) >= ($4, $5) END\n) AND NOT EXISTS (\n    SELECT 1 FROM ingestion.tcp_snapshots\n    WHERE tenant_id = $1 AND device_asset_id = $2 AND kind = $6\n        AND boot = $4 AND connection = $5 AND revision >= $7\n);\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int2",
+        "Int8",
+        "Bytea",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3369366be8198f3a53bf239922266678f9a00a9d7a67eb1c57adbc9213102c90"
+}

@@ -1,6 +1,8 @@
 //! PostgreSQL adapters for the access capability.
 
 mod actor_identity_resolver;
+mod delegation;
+pub use delegation::PostgresLoginRegistry;
 mod platform_access_policy;
 mod tenant_access_policy;
 mod tenant_discovery;

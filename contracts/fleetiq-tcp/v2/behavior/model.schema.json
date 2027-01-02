@@ -1,0 +1,213 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fleetiq:tcp:behavior:1:model",
+  "$defs": {
+    "transition": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "actor": {
+          "enum": [
+            "peer",
+            "receiver",
+            "network"
+          ]
+        },
+        "choice": {
+          "enum": [
+            "confirmed",
+            "rolled_back",
+            "committed_unobserved",
+            "exact_copy",
+            "matching_digest",
+            "whole_valid",
+            "both_processes_restart",
+            "authorized_isolated"
+          ]
+        },
+        "guards": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "before_deadline",
+              "closed",
+              "eligible",
+              "in_wire",
+              "outstanding",
+              "pending",
+              "session_open",
+              "stored",
+              "unresolved",
+              "unseen",
+              "wire_empty"
+            ]
+          },
+          "minItems": 1
+        },
+        "volatile": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "arm_deadline",
+              "clear_deadline_if_idle",
+              "clear_session",
+              "eligible.add",
+              "eligible.remove",
+              "outstanding.add",
+              "outstanding.remove",
+              "uncertain.add",
+              "wire.clear",
+              "wire.set"
+            ]
+          }
+        },
+        "durable": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "accepted.add",
+              "advance_prefix",
+              "released.add"
+            ]
+          }
+        },
+        "reply": {
+          "enum": [
+            "eligible",
+            "withhold",
+            "emit",
+            "none"
+          ]
+        },
+        "preserve": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "accepted",
+              "deadline_ms",
+              "released",
+              "remaining_deadline"
+            ]
+          },
+          "minItems": 1
+        },
+        "requirement": {
+          "enum": [
+            "FIQ-CUSTODY-001",
+            "FIQ-CUSTODY-003",
+            "FIQ-RECEIPT-001",
+            "FIQ-RECOVERY-001"
+          ]
+        },
+        "assertions": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "SAFE-001",
+              "SAFE-002",
+              "SAFE-003",
+              "SAFE-006",
+              "SAFE-007",
+              "SAFE-008"
+            ]
+          },
+          "minItems": 1
+        }
+      },
+      "required": [
+        "actor",
+        "choice",
+        "guards",
+        "volatile",
+        "durable",
+        "reply",
+        "preserve",
+        "requirement",
+        "assertions"
+      ]
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "const": "1.0.0"
+    },
+    "actors": {
+      "const": [
+        "peer",
+        "receiver",
+        "network"
+      ]
+    },
+    "faults": {
+      "const": [
+        "lose_write",
+        "lose_confirmation",
+        "restart"
+      ]
+    },
+    "assertions": {
+      "const": {
+        "SAFE-001": "Every issued terminal receipt corresponds to confirmed durable custody.",
+        "SAFE-002": "An exact record retry cannot duplicate application effects.",
+        "SAFE-003": "An unconfirmed record cannot be silently discarded.",
+        "SAFE-006": "A partial receipt cannot extend the remaining receipt deadline.",
+        "SAFE-007": "At most one persistent data packet is outstanding per active device session.",
+        "SAFE-008": "A durable release checkpoint cannot advance across an unresolved position."
+      }
+    },
+    "transitions": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "commit": {
+          "$ref": "#/$defs/transition"
+        },
+        "lose_write": {
+          "$ref": "#/$defs/transition"
+        },
+        "lose_confirmation": {
+          "$ref": "#/$defs/transition"
+        },
+        "recover": {
+          "$ref": "#/$defs/transition"
+        },
+        "send": {
+          "$ref": "#/$defs/transition"
+        },
+        "receive": {
+          "$ref": "#/$defs/transition"
+        },
+        "restart": {
+          "$ref": "#/$defs/transition"
+        },
+        "retry": {
+          "$ref": "#/$defs/transition"
+        }
+      },
+      "required": [
+        "commit",
+        "lose_write",
+        "lose_confirmation",
+        "recover",
+        "send",
+        "receive",
+        "restart",
+        "retry"
+      ]
+    }
+  },
+  "required": [
+    "version",
+    "actors",
+    "faults",
+    "assertions",
+    "transitions"
+  ]
+}

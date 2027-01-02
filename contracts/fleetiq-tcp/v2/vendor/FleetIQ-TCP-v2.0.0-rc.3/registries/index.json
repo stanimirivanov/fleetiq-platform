@@ -1,0 +1,276 @@
+{
+  "protocol": "FleetIQ TCP",
+  "version": "2.0.0-rc.3",
+  "specification": "2.0.0-rc.3",
+  "wire": {
+    "marker": "0xF1",
+    "major": "0x02",
+    "version_offset": 9,
+    "version_width": 1,
+    "minor_on_wire": false,
+    "patch_on_wire": false,
+    "maximum_packet_bytes": 1280,
+    "maximum_item_bytes": 1024,
+    "maximum_item_count": 16
+  },
+  "types": {
+    "0x01": "HELLO",
+    "0x02": "WELCOME",
+    "0x03": "PING",
+    "0x04": "PONG",
+    "0x05": "QUEUE_RESET",
+    "0x06": "QUEUE_RESET_ACK",
+    "0x10": "TELEMETRY",
+    "0x11": "EVENT",
+    "0x12": "METADATA",
+    "0x13": "STATUS",
+    "0x20": "RECEIPT",
+    "0x30": "COMMAND",
+    "0x31": "RESULT"
+  },
+  "optional_tlv": {
+    "tag_min": "0x80",
+    "tag_max": "0xFF",
+    "length": "u16",
+    "allow_empty": false,
+    "assignments": [
+      {
+        "tag": "0x81",
+        "parent": "TELEMETRY",
+        "name": "CAN_CONFIG_REF",
+        "value_bytes": [
+          6,
+          12
+        ],
+        "restriction": "At most one per record"
+      },
+      {
+        "tag": "0x82",
+        "parent": "EVENT",
+        "name": "Alarm details",
+        "value_bytes": {
+          "min": 1,
+          "max": 978
+        },
+        "restriction": "At most one on 0x0105"
+      },
+      {
+        "tag": "0x83",
+        "parent": "METADATA",
+        "name": "CAN_ACQUISITION_LIMITS",
+        "value_bytes": [
+          26
+        ],
+        "restriction": "At most one per bus and format. Complete inventory bit 19"
+      },
+      {
+        "tag": "0x84",
+        "parent": "STATUS",
+        "name": "CAN_SAMPLER_USAGE",
+        "value_bytes": [
+          5
+        ],
+        "restriction": "At most one per bus"
+      },
+      {
+        "tag": "0x85",
+        "parent": "STATUS",
+        "name": "BACKPRESSURE",
+        "value_bytes": [
+          3
+        ],
+        "restriction": "At most one per scope"
+      },
+      {
+        "tag": "0x86",
+        "parent": "EVENT",
+        "name": "LOSS_SOURCE",
+        "value_bytes": [
+          5
+        ],
+        "restriction": "At most one on 0x0103 category 2 or 0x0106 reasons 1 through 3"
+      }
+    ]
+  },
+  "capabilities": {
+    "parent": "METADATA",
+    "field_width": 4,
+    "known_mask": "0x000FFFFF",
+    "unassigned_mask": "0xFFF00000",
+    "bits": [
+      {
+        "bit": 0,
+        "mask": "0x00000001",
+        "name": "GNSS position"
+      },
+      {
+        "bit": 1,
+        "mask": "0x00000002",
+        "name": "Raw I/O"
+      },
+      {
+        "bit": 2,
+        "mask": "0x00000004",
+        "name": "Device alarm transitions"
+      },
+      {
+        "bit": 3,
+        "mask": "0x00000008",
+        "name": "Diagnostic measurements"
+      },
+      {
+        "bit": 4,
+        "mask": "0x00000010",
+        "name": "Acquisition configuration references"
+      },
+      {
+        "bit": 5,
+        "mask": "0x00000020",
+        "name": "STATUS snapshots"
+      },
+      {
+        "bit": 6,
+        "mask": "0x00000040",
+        "name": "Signed commands and results"
+      },
+      {
+        "bit": 7,
+        "mask": "0x00000080",
+        "name": "Exact CAN configuration read"
+      },
+      {
+        "bit": 8,
+        "mask": "0x00000100",
+        "name": "DIAG_GET"
+      },
+      {
+        "bit": 9,
+        "mask": "0x00000200",
+        "name": "SNAPSHOT_GET"
+      },
+      {
+        "bit": 10,
+        "mask": "0x00000400",
+        "name": "Native CAN configuration writes"
+      },
+      {
+        "bit": 11,
+        "mask": "0x00000800",
+        "name": "SETTING_GET"
+      },
+      {
+        "bit": 12,
+        "mask": "0x00001000",
+        "name": "SETTING_SET"
+      },
+      {
+        "bit": 13,
+        "mask": "0x00002000",
+        "name": "FOTA_POLL"
+      },
+      {
+        "bit": 14,
+        "mask": "0x00004000",
+        "name": "DEVICE_REBOOT"
+      },
+      {
+        "bit": 15,
+        "mask": "0x00008000",
+        "name": "Portable CAN read"
+      },
+      {
+        "bit": 16,
+        "mask": "0x00010000",
+        "name": "Portable CAN write"
+      },
+      {
+        "bit": 17,
+        "mask": "0x00020000",
+        "name": "EVERY_FRAME writes"
+      },
+      {
+        "bit": 18,
+        "mask": "0x00040000",
+        "name": "Independent format sampling writes"
+      },
+      {
+        "bit": 19,
+        "mask": "0x00080000",
+        "name": "Complete CAN acquisition limits inventory"
+      }
+    ],
+    "note": "These are individual advertised features. All required dependencies and authorization checks still apply."
+  },
+  "independent_registries": {
+    "event_codes": {
+      "common": "0x0100–0x01FF",
+      "assigned": [
+        "0x0101",
+        "0x0102",
+        "0x0103",
+        "0x0104",
+        "0x0105",
+        "0x0106"
+      ]
+    },
+    "alarm_codes": {
+      "common": "0x1000–0x1FFF",
+      "assigned": [
+        "0x1001",
+        "0x1002",
+        "0x1003",
+        "0x1004",
+        "0x1101",
+        "0x1102"
+      ]
+    },
+    "diagnostic_io": {
+      "common": "0xD000–0xDFFF",
+      "dictionary": "diagnostics.json"
+    },
+    "configuration_formats": {
+      "0x0001": "CANRover native",
+      "0x0002": "Portable CAN"
+    },
+    "commands": {
+      "dictionary": "operations.json"
+    },
+    "receipt_outcomes": {
+      "0x00": "ACCEPTED",
+      "0x01": "QUARANTINED"
+    },
+    "result_statuses": {
+      "0x00": "OK",
+      "0x01": "MALFORMED",
+      "0x02": "UNSUPPORTED",
+      "0x04": "INVALID_ARGUMENT",
+      "0x05": "TIME_INVALID",
+      "0x06": "UNAVAILABLE",
+      "0x07": "REPLAY",
+      "0x08": "BUSY",
+      "0x0A": "INTERNAL_ERROR",
+      "0x0B": "NOT_FOUND",
+      "0x0C": "TOO_LARGE",
+      "0x0D": "CONFLICT"
+    },
+    "reset_control": {
+      "dictionary": "recovery.json"
+    }
+  },
+  "rule": "Scope each allocation by registry and parent. Unassigned examples allocate no codes. Retired codes remain reserved. No private use of unallocated standard TLVs.",
+  "files": {
+    "wire.json": "Framing, items, record elements, snapshots, receipts",
+    "events.json": "Event codes, alarms, loss and pressure",
+    "diagnostics.json": "Diagnostic I/O assignments",
+    "operations.json": "Signed commands, results, operations, settings and feature gates",
+    "acquisition.json": "Configuration formats, acquisition limits and sampler usage",
+    "recovery.json": "Queue continuity, reset service, retry rotation, backoff, switch boundaries and gap history"
+  },
+  "conventions": {
+    "offset_origin": 0,
+    "byte_order": "big-endian unless overridden",
+    "fields": "Offsets relative to each named structure. uN and iN denote N-bit integers. Decimal type strings denote opaque byte counts. A prefix excludes the variable payload that follows it.",
+    "mask_format": "0x-prefixed hexadecimal strings",
+    "normative_text": "../SPECIFICATION.md"
+  }
+}

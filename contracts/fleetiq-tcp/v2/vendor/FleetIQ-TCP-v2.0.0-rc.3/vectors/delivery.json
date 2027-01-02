@@ -1,0 +1,373 @@
+{
+  "protocol": "FleetIQ TCP",
+  "version": "2.0.0-rc.3",
+  "suite": "delivery",
+  "assumptions": "Independent scenarios. Unless specified, start after authorization. Receipt bytes are reference outputs after durable custody. An isolated attempt is sent alone and receives no matching answer. Each proof is a different outstanding record on a subsequent authorized socket. Reuse an existing connection for successive completed exchanges.",
+  "packets": {
+    "urgent": {
+      "bytes": 62,
+      "hex": "00 00 00 00 00 00 00 32 F1 02 11 01 00 2B 00 02 01 01 00 00 00 2A 00 00 01 2D 00 00 01 8B CF E5 69 2D 00 00 00 02 04 00 10 01 05 01 10 01 03 00 00 00 00 00 2A 00 00 01 2D 01 00 00 DD C3",
+      "expected": "accepted",
+      "description": "Urgent ACTIVE for event 301, bus 0. Eligible while telemetry 800 is isolated.",
+      "item_outcomes": [
+        "ACCEPTED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 2A 00 00 01 2D 00 72 7E 67 6E 25 A2 1A 69 09 E5 36 18 61 44 A3 13 01 00 00 C2 4A"
+    },
+    "t800": {
+      "bytes": 69,
+      "hex": "00 00 00 00 00 00 00 39 F1 02 10 01 00 32 01 00 01 01 00 00 00 2A 00 00 03 20 00 00 01 8B CF E5 6B 20 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 00 01 00 08 00 01 02 03 04 05 06 07 01 00 00 CF E3",
+      "expected": "accepted",
+      "description": "A receipt is delivered only when specified by the scenario.",
+      "item_outcomes": [
+        "ACCEPTED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 01 00 00 00 2A 00 00 03 20 00 F8 DA 26 CD 4F D0 90 EB F4 A0 44 4C 50 49 15 EC 01 00 00 71 EB"
+    },
+    "t801": {
+      "bytes": 69,
+      "hex": "00 00 00 00 00 00 00 39 F1 02 10 01 00 32 01 00 01 01 00 00 00 2A 00 00 03 21 00 00 01 8B CF E5 6B 21 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 00 01 00 08 00 01 02 03 04 05 06 07 01 00 00 A5 4F",
+      "expected": "accepted",
+      "description": "A receipt is delivered only when specified by the scenario.",
+      "item_outcomes": [
+        "ACCEPTED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 01 00 00 00 2A 00 00 03 21 00 E3 4E C3 83 B4 9F 71 F2 DA 80 E9 01 E4 1A 3B 7B 01 00 00 CD 6F"
+    },
+    "t802": {
+      "bytes": 69,
+      "hex": "00 00 00 00 00 00 00 39 F1 02 10 01 00 32 01 00 01 01 00 00 00 2A 00 00 03 22 00 00 01 8B CF E5 6B 22 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 00 01 00 08 00 01 02 03 04 05 06 07 01 00 00 1A BB",
+      "expected": "accepted",
+      "description": "A receipt is delivered only when specified by the scenario.",
+      "item_outcomes": [
+        "ACCEPTED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 01 00 00 00 2A 00 00 03 22 00 C1 6B 39 9C 5B F7 BF 0A D3 B6 DB 21 BB EE 5A C2 01 00 00 79 13"
+    },
+    "t803": {
+      "bytes": 69,
+      "hex": "00 00 00 00 00 00 00 39 F1 02 10 01 00 32 01 00 01 01 00 00 00 2A 00 00 03 23 00 00 01 8B CF E5 6B 23 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 00 01 00 08 00 01 02 03 04 05 06 07 01 00 00 70 17",
+      "expected": "accepted",
+      "description": "A receipt is delivered only when specified by the scenario.",
+      "item_outcomes": [
+        "ACCEPTED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 01 00 00 00 2A 00 00 03 23 00 05 E2 33 3B 1B 3F 8E E8 27 C0 87 F3 49 9C FF 86 01 00 00 E3 CB"
+    },
+    "t804": {
+      "bytes": 69,
+      "hex": "00 00 00 00 00 00 00 39 F1 02 10 01 00 32 01 00 01 01 00 00 00 2A 00 00 03 24 00 00 01 8B CF E5 6B 24 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 00 01 00 08 00 01 02 03 04 05 06 07 01 00 00 25 50",
+      "expected": "accepted",
+      "description": "A receipt is delivered only when specified by the scenario.",
+      "item_outcomes": [
+        "ACCEPTED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 01 00 00 00 2A 00 00 03 24 00 A1 68 DD 22 FC 95 E6 2E 8F DE FA 31 69 F4 16 53 01 00 00 3A BA"
+    },
+    "t805": {
+      "bytes": 69,
+      "hex": "00 00 00 00 00 00 00 39 F1 02 10 01 00 32 01 00 01 01 00 00 00 2A 00 00 03 25 00 00 01 8B CF E5 6B 25 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 00 01 00 08 00 01 02 03 04 05 06 07 01 00 00 4F FC",
+      "expected": "accepted",
+      "description": "A receipt is delivered only when specified by the scenario.",
+      "item_outcomes": [
+        "ACCEPTED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 01 00 00 00 2A 00 00 03 25 00 B2 6C AF 6D 3E 2C 4D 92 77 CD 8F E5 16 93 13 97 01 00 00 84 20"
+    },
+    "t806": {
+      "bytes": 69,
+      "hex": "00 00 00 00 00 00 00 39 F1 02 10 01 00 32 01 00 01 01 00 00 00 2A 00 00 03 26 00 00 01 8B CF E5 6B 26 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 00 01 00 08 00 01 02 03 04 05 06 07 01 00 00 F0 08",
+      "expected": "accepted",
+      "description": "A receipt is delivered only when specified by the scenario.",
+      "item_outcomes": [
+        "ACCEPTED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 01 00 00 00 2A 00 00 03 26 00 E1 9E 46 82 DD D7 26 4E 30 C7 59 11 EA 48 09 9B 01 00 00 AC 13"
+    },
+    "stuck_gauge": {
+      "bytes": 54,
+      "hex": "00 00 00 00 00 00 00 2A F1 02 10 01 00 23 01 00 01 01 00 00 00 2A 00 00 03 27 00 00 01 8B CF E5 6B 27 00 00 00 02 02 00 08 D6 03 00 04 00 00 00 01 01 00 00 3F 76",
+      "expected": "accepted",
+      "description": "One stuck identity in the two queues combined. Receiving this diagnostic does not settle it.",
+      "item_outcomes": [
+        "ACCEPTED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 01 00 00 00 2A 00 00 03 27 00 F6 47 65 52 0A 56 E0 F1 0D 2D 4E 7A 46 BB FB 90 01 00 00 43 4E"
+    },
+    "all_clear": {
+      "bytes": 54,
+      "hex": "00 00 00 00 00 00 00 2A F1 02 10 01 00 23 01 00 01 01 00 00 00 2A 00 00 03 28 00 00 01 8B CF E5 6B 28 00 00 00 02 02 00 08 D6 03 00 04 00 00 00 00 01 00 00 78 42",
+      "expected": "accepted",
+      "description": "After a matching retry receipt. Zero stuck identities.",
+      "item_outcomes": [
+        "ACCEPTED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 01 00 00 00 2A 00 00 03 28 00 2E D6 50 52 37 F5 17 A8 D2 0D DF A6 5A E2 21 06 01 00 00 5A 44"
+    },
+    "batch": {
+      "bytes": 121,
+      "hex": "00 00 00 00 00 00 00 6D F1 02 10 02 00 32 01 00 01 01 00 00 00 2A 00 00 03 20 00 00 01 8B CF E5 6B 20 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 00 01 00 08 00 01 02 03 04 05 06 07 00 32 01 00 01 01 00 00 00 2A 00 00 03 21 00 00 01 8B CF E5 6B 21 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 00 01 00 08 00 01 02 03 04 05 06 07 02 00 00 D2 13",
+      "expected": "accepted",
+      "description": "If no receipt arrives, isolate each unresolved member after reconnect.",
+      "item_outcomes": [
+        "ACCEPTED",
+        "ACCEPTED"
+      ],
+      "receipt_bytes": 73,
+      "receipt_hex": "00 00 00 00 00 00 00 3D F1 02 20 02 00 1A 01 00 00 00 2A 00 00 03 20 00 F8 DA 26 CD 4F D0 90 EB F4 A0 44 4C 50 49 15 EC 00 1A 01 00 00 00 2A 00 00 03 21 00 E3 4E C3 83 B4 9F 71 F2 DA 80 E9 01 E4 1A 3B 7B 02 00 00 8D 48"
+    },
+    "bad_boot": {
+      "bytes": 121,
+      "hex": "00 00 00 00 00 00 00 6D F1 02 10 02 00 32 01 00 01 01 00 00 00 2A 00 00 03 20 00 00 01 8B CF E5 6B 20 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 00 01 00 08 00 01 02 03 04 05 06 07 00 32 01 00 01 01 00 00 00 00 00 00 03 21 00 00 01 8B CF E5 6B 21 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 00 01 00 08 00 01 02 03 04 05 06 07 02 00 00 87 A6",
+      "expected": "close_without_receipt",
+      "description": "Second item has boot zero. No effects for either."
+    },
+    "short_identity": {
+      "bytes": 82,
+      "hex": "00 00 00 00 00 00 00 46 F1 02 10 02 00 32 01 00 01 01 00 00 00 2A 00 00 03 20 00 00 01 8B CF E5 6B 20 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 00 01 00 08 00 01 02 03 04 05 06 07 00 0B 01 00 01 01 00 00 00 2A 00 00 03 02 00 00 98 73",
+      "expected": "close_without_receipt",
+      "description": "Second body ends within the sequence. No commitments."
+    },
+    "identity_only": {
+      "bytes": 31,
+      "hex": "00 00 00 00 00 00 00 13 F1 02 10 01 00 0C 01 00 01 01 00 00 00 2A 00 00 03 21 01 00 00 EA 56",
+      "expected": "quarantined",
+      "description": "A complete identity but no timestamp or elements. Quarantine the exact twelve bytes.",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 01 00 00 00 2A 00 00 03 21 01 D1 B3 09 BB 79 C5 36 41 89 15 D5 B3 60 D3 3A 6C 01 00 00 DA 5D"
+    },
+    "duplicate_identity": {
+      "bytes": 121,
+      "hex": "00 00 00 00 00 00 00 6D F1 02 10 02 00 32 01 00 01 01 00 00 00 2A 00 00 03 20 00 00 01 8B CF E5 6B 20 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 00 01 00 08 00 01 02 03 04 05 06 07 00 32 01 00 01 01 00 00 00 2A 00 00 03 20 00 00 01 8B CF E5 6B 20 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 00 01 00 08 00 01 02 03 04 05 06 07 02 00 00 B8 BF",
+      "expected": "close_without_receipt",
+      "description": "Two copies of the same identity in one packet. No effects."
+    },
+    "mixed_three": {
+      "bytes": 135,
+      "hex": "00 00 00 00 00 00 00 7B F1 02 10 03 00 32 01 00 01 01 00 00 00 2A 00 00 03 20 00 00 01 8B CF E5 6B 20 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 00 01 00 08 00 01 02 03 04 05 06 07 00 0C 01 00 01 01 00 00 00 2A 00 00 03 21 00 32 01 00 01 01 00 00 00 2A 00 00 03 22 00 00 01 8B CF E5 6B 22 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 00 01 00 08 00 01 02 03 04 05 06 07 03 00 00 49 EE",
+      "expected": "mixed",
+      "description": "Only the middle record is truncated inside its bounded body. Both neighbors can be accepted.",
+      "item_outcomes": [
+        "ACCEPTED",
+        "QUARANTINED",
+        "ACCEPTED"
+      ],
+      "receipt_bytes": 101,
+      "receipt_hex": "00 00 00 00 00 00 00 59 F1 02 20 03 00 1A 01 00 00 00 2A 00 00 03 20 00 F8 DA 26 CD 4F D0 90 EB F4 A0 44 4C 50 49 15 EC 00 1A 01 00 00 00 2A 00 00 03 21 01 D1 B3 09 BB 79 C5 36 41 89 15 D5 B3 60 D3 3A 6C 00 1A 01 00 00 00 2A 00 00 03 22 00 C1 6B 39 9C 5B F7 BF 0A D3 B6 DB 21 BB EE 5A C2 03 00 00 2A 19"
+    },
+    "changed_same_id": {
+      "bytes": 69,
+      "hex": "00 00 00 00 00 00 00 39 F1 02 10 01 00 32 01 00 01 01 00 00 00 2A 00 00 03 20 00 00 01 8B CF E5 6B 20 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 00 01 00 08 00 01 02 03 04 05 06 22 01 00 00 5F F9",
+      "expected": "quarantined",
+      "description": "Only after acceptance of t800. Preserve that outcome and quarantine the changed copy under its own digest.",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 01 00 00 00 2A 00 00 03 20 01 62 6B 2F 27 FC 87 6A 80 66 89 1F A0 5A 6F 25 BC 01 00 00 48 9C"
+    },
+    "operator_skip": {
+      "bytes": 62,
+      "hex": "00 00 00 00 00 00 00 32 F1 02 11 01 00 2B 00 01 01 01 00 00 00 2A 00 00 01 2E 00 00 01 8B CF E5 69 2E 00 00 00 02 04 00 10 01 02 01 04 00 00 03 20 00 00 03 20 00 00 00 01 01 00 00 73 EE",
+      "expected": "accepted",
+      "description": "Only after a deliberate local skip. The report can coexist with earlier custody of 800.",
+      "item_outcomes": [
+        "ACCEPTED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 2A 00 00 01 2E 00 40 21 EF 85 3E 41 D3 E7 CB 09 01 C2 8B 88 3D 0E 01 00 00 77 EB"
+    }
+  },
+  "scenarios": [
+    {
+      "name": "five_qualifying_failures",
+      "trials": [
+        {
+          "failed_connection": 1,
+          "isolated": "t800",
+          "proof_connection": 2,
+          "other": "urgent",
+          "matching_terminal": true
+        },
+        {
+          "failed_connection": 2,
+          "isolated": "t800",
+          "proof_connection": 3,
+          "other": "t801",
+          "matching_terminal": true
+        },
+        {
+          "failed_connection": 3,
+          "isolated": "t800",
+          "proof_connection": 4,
+          "other": "t802",
+          "matching_terminal": true
+        },
+        {
+          "failed_connection": 4,
+          "isolated": "t800",
+          "proof_connection": 5,
+          "other": "t803",
+          "matching_terminal": true
+        },
+        {
+          "failed_connection": 5,
+          "isolated": "t800",
+          "proof_connection": 6,
+          "other": "t804",
+          "matching_terminal": true
+        }
+      ],
+      "after": [
+        "stuck_gauge",
+        "t805",
+        "t806",
+        "t800",
+        "all_clear"
+      ],
+      "retry_after_s": 3600,
+      "expected": "After the first isolated failure send urgent on the new connection. Only after proof five is 800 stuck. Retry 800 intact at the hourly deadline and apply its receipt. The oldest position advances across the terminal prefix."
+    },
+    {
+      "name": "all_receipts_off",
+      "trials": [
+        {
+          "failed_connection": 1,
+          "isolated": "t800",
+          "proof_connection": 2,
+          "other": "urgent",
+          "matching_terminal": false
+        },
+        {
+          "failed_connection": 3,
+          "isolated": "t800",
+          "proof_connection": 4,
+          "other": "t801",
+          "matching_terminal": false
+        },
+        {
+          "failed_connection": 5,
+          "isolated": "t800",
+          "proof_connection": 6,
+          "other": "t802",
+          "matching_terminal": false
+        },
+        {
+          "failed_connection": 7,
+          "isolated": "t800",
+          "proof_connection": 8,
+          "other": "t803",
+          "matching_terminal": false
+        },
+        {
+          "failed_connection": 9,
+          "isolated": "t800",
+          "proof_connection": 10,
+          "other": "t804",
+          "matching_terminal": false
+        }
+      ],
+      "outage_s": 600,
+      "expected": "No other record gets a terminal receipt. HELLO, WELCOME and heartbeat traffic are insufficient. Qualifying failures and STUCK_RECORDS remain zero. Resume original records when service returns."
+    },
+    {
+      "name": "progress_once",
+      "failed_connection": 1,
+      "proofs": [
+        "t801",
+        "t802",
+        "t803"
+      ],
+      "expected": "After one isolated failure on connection 1, all three matches on connection 2 together count once."
+    },
+    {
+      "name": "restart_behind_stuck",
+      "pending": "t800",
+      "terminal_before_restart": [
+        "t801",
+        "t802",
+        "t803",
+        "t804"
+      ],
+      "after_restart": [
+        "t801",
+        "t802",
+        "t803",
+        "t804",
+        "t800"
+      ],
+      "expected": "The only durable release position is 800. Lost per-item knowledge permits exact replays on the new socket. Return the prior four outcomes with no repeated effects. Advance through 804 only after 800 resolves."
+    },
+    {
+      "name": "operator_skip",
+      "stuck": "t800",
+      "action": "operator_skip",
+      "expected": "Persist evidence before release. Send operator_skip. No timeout or restart creates this discard."
+    },
+    {
+      "name": "mixed_replay",
+      "first": "mixed_three",
+      "replay": "mixed_three",
+      "expected": "Reproduce ACCEPTED, QUARANTINED, ACCEPTED. Quarantine alert and both valid effects happen only once."
+    },
+    {
+      "name": "independent_commit_failure",
+      "packet": "mixed_three",
+      "committed_indices": [
+        0,
+        2
+      ],
+      "expected": "Withhold the receipt for item 1 if quarantine storage fails. Only unresolved item 1 needs retry. No successful custody is inferred for it."
+    },
+    {
+      "name": "no_alternative",
+      "packet": "t800",
+      "failed_connections": 8,
+      "expected": "Without proof from a different record, keep the record pending and back off. The threshold is never reached."
+    },
+    {
+      "name": "receipt_timer",
+      "complete_send_s": 10,
+      "partial_receipt_s": 19,
+      "pong_s": 35,
+      "expires_s": 40,
+      "expected": "Reconnect with only unresolved members. No timer extension."
+    },
+    {
+      "name": "assembly_timer",
+      "first_byte_s": 2,
+      "additional_bytes_s": [
+        5,
+        20,
+        31
+      ],
+      "expires_s": 32,
+      "expected": "Close without processing the incomplete packet."
+    },
+    {
+      "name": "idle_probe",
+      "last_traffic_s": 20,
+      "probe_s": 140,
+      "expected": "PING with four-byte token followed by matching PONG. Activity before the deadline restarts idle measurement only."
+    },
+    {
+      "name": "backoff_cap",
+      "proposed_delay_s": 1200,
+      "maximum_delay_s": 900,
+      "expected": "Limit elapsed reconnect wait to 900 seconds under the recommended settings."
+    }
+  ]
+}

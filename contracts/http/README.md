@@ -2,6 +2,11 @@
 
 ## TL;DR
 
+Baseline.53 adds [digest-pinned export](../../docs/operations/saved-dashboards.md#digest-pinned-export)
+of published dashboard packages. Existing export clients remain compatible.
+
+Baseline.52 adds [assigned layouts](../../docs/operations/saved-dashboards.md#assigned-layouts) and dashboards.personalize. Upgrade closed action readers before granting it.
+
 Baseline.51 adds [portable dashboard packages](../../docs/operations/saved-dashboards.md#portable-packages) and five independent dashboard grants. Upgrade closed action readers before granting them.
 
 Baseline.50 adds [dashboard presentation settings](../../docs/operations/saved-dashboards.md#presentation-settings) to the definition union. Upgrade readers before saving schema 4.

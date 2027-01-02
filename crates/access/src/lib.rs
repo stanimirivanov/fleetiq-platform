@@ -13,6 +13,7 @@ extern crate self as fleetiq_access;
 mod actor_identity_resolver;
 mod authorization;
 mod caller_authentication;
+pub mod delegation;
 mod platform_authorization;
 mod tenant_discovery;
 #[cfg(test)]
@@ -27,9 +28,9 @@ pub use actor_identity_resolver::ActorIdentityResolver;
 pub use authorization::{
     AccessDecision, AcknowledgeAlerts, AssignDashboards, AuthorizedTenant, CreateDashboards,
     DistributeDashboards, EditDashboards, InstallDashboards, ManageAccess, ManageAlerts,
-    ManageAnalytics, ManageMetadata, ManageOperations, ManageProtocols, PublishDashboards,
-    ReadAlerts, ReadDashboards, ReadMetadata, ReadOperations, ReadTelemetry, ReviewDashboards,
-    TenantAccessPolicy, TenantAccessRequest, TenantAction, TenantActionMarker,
+    ManageAnalytics, ManageMetadata, ManageOperations, ManageProtocols, PersonalizeDashboards,
+    PublishDashboards, ReadAlerts, ReadDashboards, ReadMetadata, ReadOperations, ReadTelemetry,
+    ReviewDashboards, TenantAccessPolicy, TenantAccessRequest, TenantAction, TenantActionMarker,
     TenantAuthorizationError, TenantAuthorizationService,
 };
 pub use caller_authentication::{

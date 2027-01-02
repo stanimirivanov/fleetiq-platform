@@ -10,6 +10,7 @@ test("context cannot add operator files, admit Git metadata or omit secret exclu
     text.replace("!examples/custom-protocol/**", "!examples/**"),
     text.replace("!packages/teltonika/**", "!packages/**"),
     text.replace("!packages/teltonika/**", ""),
+    text.replace("!packages/fleetiq-tcp/**", ""),
     text.replace("packages/mqtt-gateway/**", ""),
     text.replace(
       "!packages/mqtt-gateway/Cargo.toml",

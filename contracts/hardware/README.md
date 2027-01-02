@@ -5,6 +5,8 @@
 M07 starts with one owner-selected Teltonika target. A support claim needs
 matching laboratory and field results with retrievable original evidence.
 Synthetic fixtures exercise the software and carry their own evidence class.
+See the separate [FleetIQ TCP rc.3 evidence profile](fleetiq-tcp/v1/README.md)
+for CANRover TCP runs and their offline checker.
 
 ## Scope and ownership
 

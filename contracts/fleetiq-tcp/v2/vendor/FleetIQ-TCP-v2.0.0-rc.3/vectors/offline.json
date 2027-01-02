@@ -1,0 +1,134 @@
+{
+  "protocol": "FleetIQ TCP",
+  "version": "2.0.0-rc.3",
+  "suite": "offline",
+  "files": {
+    "base": "base.json",
+    "pressure": "backpressure.json",
+    "acq": "acquisition.json",
+    "alarm": "alarm.json",
+    "event": "event.json"
+  },
+  "usage": "Each scenario is independent. Fixture names refer to existing cases or packets. Lists identify inputs and expected responses, not a full stream. Successful reconnects assume an authorized session. The last two scenarios use lengths or local state only.",
+  "scenarios": [
+    {
+      "name": "offline_write",
+      "fixtures": [
+        "base:hello",
+        "base:refused",
+        "base:welcome",
+        "base:two_buses",
+        "base:two_buses_receipt"
+      ],
+      "condition": "Store telemetry 42 before attempting upload. First login is refused. Reconnect with HELLO and obtain an accepting WELCOME.",
+      "expected": "Refusal releases nothing. Only a later authorized send and matching receipt release 42."
+    },
+    {
+      "name": "partial_disconnect",
+      "fixtures": [
+        "pressure:loss_batch",
+        "pressure:partial_receipt",
+        "pressure:retry_remaining",
+        "pressure:retry_receipt"
+      ],
+      "condition": "Events 300–302 are sent, with outcomes for 302 and 300 only. The socket closes.",
+      "expected": "After reconnect only 301 is retried in that exchange. The digest is unchanged."
+    },
+    {
+      "name": "queue_rebuild",
+      "fixtures": [
+        "acq:before_change",
+        "acq:before_receipt",
+        "acq:after_change",
+        "acq:metadata_after",
+        "acq:repacked_retry",
+        "acq:combined_receipt"
+      ],
+      "condition": "The receipt for 900 is lost. During the outage 901 is stored. The device restarts without a recoverable in-flight list, with both records safely retained.",
+      "expected": "900 and 901 can share one packet. Two distinct commits in total. Original boot 41 and capture references 17, 18 stay intact under boot 42."
+    },
+    {
+      "name": "stale_checkpoint",
+      "fixtures": [
+        "pressure:loss_batch",
+        "pressure:partial_receipt",
+        "pressure:all_accepted"
+      ],
+      "condition": "FleetIQ durably accepted all three. Two outcomes arrived. Power failed before the device saved the new receipt state.",
+      "expected": "A conservative scan can send all three again. The same outcomes resolve all three without repeating any committed effect."
+    },
+    {
+      "name": "quarantine",
+      "fixtures": [
+        "base:unknown_required",
+        "base:quarantine_receipt"
+      ],
+      "condition": "Power fails after durable quarantine and before device checkpoint.",
+      "expected": "An exact duplicate can receive the same terminal quarantine outcome. Zero accepted records and one quarantine."
+    },
+    {
+      "name": "changed_body",
+      "fixtures": [
+        "acq:before_change",
+        "acq:before_receipt",
+        "acq:changed",
+        "acq:changed_receipt"
+      ],
+      "condition": "A firmware change mistakenly attaches the current CAN0 configuration to pending record 900.",
+      "expected": "A conflict receipt for the altered body cannot release the original 900."
+    },
+    {
+      "name": "ambiguous_timeout",
+      "fixtures": [
+        "pressure:slot_loss",
+        "pressure:wrong_digest",
+        "pressure:lost_reply_retry",
+        "pressure:slot_accepted"
+      ],
+      "condition": "Only a receipt with the wrong digest reaches the device before timeout.",
+      "expected": "The event remains pending. Retry the original bytes after reconnect. Do not book a local drop or double the seven rejected frames."
+    },
+    {
+      "name": "damaged_record",
+      "fixtures": [
+        "event:record_error"
+      ],
+      "condition": "The device can identify an unsupported stored record, telemetry boot 6 sequence 999.",
+      "expected": "The report has its own identity, event boot 7 sequence 53. Its receipt releases only the report."
+    },
+    {
+      "name": "delayed_clock",
+      "fixtures": [
+        "base:full_fd",
+        "event:clock_anchor"
+      ],
+      "condition": "The two samples have uptime 6,000 ms and 76,000 ms in boot 7. A matching anchor arrives later.",
+      "expected": "Derived UTC milliseconds are 1699999986000 and 1700000056000. Do not rewrite the record."
+    },
+    {
+      "name": "reordered_alarm",
+      "fixtures": [
+        "alarm:passive_off",
+        "alarm:passive_on"
+      ],
+      "condition": "The clearance arrives before the corresponding activation.",
+      "expected": "The same occurrence stays cleared when the earlier event arrives. Keep both records."
+    },
+    {
+      "name": "bounded_freshness",
+      "fixtures": [
+        "acq:before_change",
+        "acq:after_change",
+        "base:max_record"
+      ],
+      "condition": "Model a gap of pending records. Reuse 91-byte body lengths for the oldest and newest, and a 1,024-byte length for a second size test.",
+      "expected": "A packet can hold both 91-byte records for 203 bytes. Two maximum bodies would need 2,069 bytes. Send the oldest alone if the newest does not fit or its separate receipt cannot be tracked."
+    },
+    {
+      "name": "sequence_continuity",
+      "fixtures": [],
+      "condition": "Telemetry sequence 109 was consumed, a write was torn, and only 108 is readable. Event queue and boot state are provably intact.",
+      "expected": "With durable evidence that 109 was the last consumed, next is 110. Without a trustworthy upper bound, suspend new telemetry identities. Independent event identities remain usable if session and exchange rules permit."
+    }
+  ]
+}

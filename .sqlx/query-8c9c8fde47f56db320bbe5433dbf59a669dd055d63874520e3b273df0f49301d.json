@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT device_asset_id\nFROM metadata.communication_devices\nWHERE tenant_id = $1 AND device_asset_id = $2\nFOR NO KEY UPDATE;\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "device_asset_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "metadata.communication_devices",
+            "name": "device_asset_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "8c9c8fde47f56db320bbe5433dbf59a669dd055d63874520e3b273df0f49301d"
+}

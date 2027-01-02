@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO ingestion.tcp_queue_resets (tenant_id, device_asset_id, queue, boot, reason, status)\nVALUES ($1, $2, $3, $4, $5, $6)\nON CONFLICT (tenant_id, device_asset_id, queue, boot, reason, status) DO NOTHING;\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int2",
+        "Int8",
+        "Int2",
+        "Int2"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5e4548340a49105d872e67e8bed629776f13fd2dc13a60fbb21611ce66176155"
+}

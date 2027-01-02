@@ -1,0 +1,366 @@
+{
+  "protocol": "FleetIQ TCP",
+  "version": "2.0.0-rc.3",
+  "suite": "reset",
+  "assumptions": "Independent authorized sessions. E is queue 0 and T is queue 1. Packet names are local. Prior boot is the highest known original boot for this queue. See README for the step vocabulary.",
+  "packets": {
+    "first": {
+      "bytes": 29,
+      "hex": "00 00 00 00 00 00 00 11 F1 02 05 01 00 0A 01 01 00 00 00 0A 00 00 00 00 01 00 00 4B DD",
+      "expected": "request",
+      "queue": 1,
+      "reason": 1,
+      "reset_boot": 10,
+      "first_sequence": 0,
+      "ack": "first_ack"
+    },
+    "first_ack": {
+      "bytes": 30,
+      "hex": "00 00 00 00 00 00 00 12 F1 02 06 01 00 0B 01 01 00 00 00 0A 00 00 00 00 00 01 00 00 79 09",
+      "expected": "confirmed",
+      "echo_of": "first",
+      "status": 0
+    },
+    "replace": {
+      "bytes": 29,
+      "hex": "00 00 00 00 00 00 00 11 F1 02 05 01 00 0A 01 04 00 00 00 2A 00 00 00 00 01 00 00 3B CA",
+      "expected": "request",
+      "queue": 1,
+      "reason": 4,
+      "reset_boot": 42,
+      "first_sequence": 0,
+      "ack": "replace_ack"
+    },
+    "replace_ack": {
+      "bytes": 30,
+      "hex": "00 00 00 00 00 00 00 12 F1 02 06 01 00 0B 01 04 00 00 00 2A 00 00 00 00 00 01 00 00 77 39",
+      "expected": "confirmed",
+      "echo_of": "replace",
+      "status": 0
+    },
+    "event_reset": {
+      "bytes": 29,
+      "hex": "00 00 00 00 00 00 00 11 F1 02 05 01 00 0A 00 02 00 00 00 2A 00 00 00 00 01 00 00 D8 2E",
+      "expected": "request",
+      "queue": 0,
+      "reason": 2,
+      "reset_boot": 42,
+      "first_sequence": 0,
+      "ack": "event_reset_ack"
+    },
+    "event_reset_ack": {
+      "bytes": 30,
+      "hex": "00 00 00 00 00 00 00 12 F1 02 06 01 00 0B 00 02 00 00 00 2A 00 00 00 00 00 01 00 00 3C DA",
+      "expected": "confirmed",
+      "echo_of": "event_reset",
+      "status": 0
+    },
+    "newer": {
+      "bytes": 29,
+      "hex": "00 00 00 00 00 00 00 11 F1 02 05 01 00 0A 01 03 00 00 00 2C 00 00 00 00 01 00 00 87 7B",
+      "expected": "request",
+      "queue": 1,
+      "reason": 3,
+      "reset_boot": 44,
+      "first_sequence": 0,
+      "ack": "newer_ack"
+    },
+    "newer_ack": {
+      "bytes": 30,
+      "hex": "00 00 00 00 00 00 00 12 F1 02 06 01 00 0B 01 03 00 00 00 2C 00 00 00 00 00 01 00 00 03 45",
+      "expected": "confirmed",
+      "echo_of": "newer",
+      "status": 0
+    },
+    "changed_reason": {
+      "bytes": 29,
+      "hex": "00 00 00 00 00 00 00 11 F1 02 05 01 00 0A 01 02 00 00 00 2A 00 00 00 00 01 00 00 24 2A",
+      "expected": "request",
+      "queue": 1,
+      "reason": 2,
+      "reset_boot": 42,
+      "first_sequence": 0,
+      "ack": "changed_reason_ack"
+    },
+    "changed_reason_ack": {
+      "bytes": 30,
+      "hex": "00 00 00 00 00 00 00 12 F1 02 06 01 00 0B 01 02 00 00 00 2A 00 00 00 00 02 01 00 00 9F 26",
+      "expected": "conflict",
+      "echo_of": "changed_reason",
+      "status": 2
+    },
+    "overlap": {
+      "bytes": 29,
+      "hex": "00 00 00 00 00 00 00 11 F1 02 05 01 00 0A 01 05 00 00 00 27 00 00 00 00 01 00 00 E3 9A",
+      "expected": "request",
+      "queue": 1,
+      "reason": 5,
+      "reset_boot": 39,
+      "first_sequence": 0,
+      "ack": "overlap_ack"
+    },
+    "overlap_ack": {
+      "bytes": 30,
+      "hex": "00 00 00 00 00 00 00 12 F1 02 06 01 00 0B 01 05 00 00 00 27 00 00 00 00 02 01 00 00 2B E0",
+      "expected": "conflict",
+      "echo_of": "overlap",
+      "status": 2
+    },
+    "old_ack": {
+      "bytes": 30,
+      "hex": "00 00 00 00 00 00 00 12 F1 02 06 01 00 0B 01 04 00 00 00 2A 00 00 00 00 01 01 00 00 E7 38",
+      "expected": "superseded",
+      "echo_of": "replace",
+      "status": 1
+    },
+    "bad_queue": {
+      "bytes": 29,
+      "hex": "00 00 00 00 00 00 00 11 F1 02 05 01 00 0A 02 01 00 00 00 0A 00 00 00 00 01 00 00 0F D2",
+      "expected": "close_no_effect"
+    },
+    "bad_reason": {
+      "bytes": 29,
+      "hex": "00 00 00 00 00 00 00 11 F1 02 05 01 00 0A 00 06 00 00 00 2A 00 00 00 00 01 00 00 0D 6F",
+      "expected": "close_no_effect"
+    },
+    "zero_boot": {
+      "bytes": 29,
+      "hex": "00 00 00 00 00 00 00 11 F1 02 05 01 00 0A 00 01 00 00 00 00 00 00 00 00 01 00 00 1D D9",
+      "expected": "close_no_effect"
+    },
+    "nonzero_first": {
+      "bytes": 29,
+      "hex": "00 00 00 00 00 00 00 11 F1 02 05 01 00 0A 01 03 00 00 00 2A 00 00 00 01 01 00 00 71 7A",
+      "expected": "close_no_effect"
+    },
+    "short_body": {
+      "bytes": 28,
+      "hex": "00 00 00 00 00 00 00 10 F1 02 05 01 00 09 01 01 00 00 00 0A 00 00 00 01 00 00 59 2B",
+      "expected": "close_no_effect"
+    },
+    "extra_byte": {
+      "bytes": 30,
+      "hex": "00 00 00 00 00 00 00 12 F1 02 05 01 00 0B 01 01 00 00 00 0A 00 00 00 00 00 01 00 00 88 49",
+      "expected": "close_no_effect"
+    },
+    "two_items": {
+      "bytes": 41,
+      "hex": "00 00 00 00 00 00 00 1D F1 02 05 02 00 0A 01 01 00 00 00 0A 00 00 00 00 00 0A 00 02 00 00 00 2A 00 00 00 00 02 00 00 90 69",
+      "expected": "close_no_effect"
+    },
+    "unknown_status": {
+      "bytes": 30,
+      "hex": "00 00 00 00 00 00 00 12 F1 02 06 01 00 0B 01 04 00 00 00 2A 00 00 00 00 03 01 00 00 87 39",
+      "expected": "close_no_effect"
+    },
+    "short_ack": {
+      "bytes": 29,
+      "hex": "00 00 00 00 00 00 00 11 F1 02 06 01 00 0A 01 04 00 00 00 2A 00 00 00 00 01 00 00 3A 89",
+      "expected": "close_no_effect"
+    },
+    "first_data": {
+      "bytes": 69,
+      "hex": "00 00 00 00 00 00 00 39 F1 02 10 01 00 32 01 00 01 01 00 00 00 0A 00 00 00 00 00 00 01 8B CF E5 68 00 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 00 01 00 08 00 01 02 03 04 05 06 07 01 00 00 65 F6",
+      "expected": "accepted",
+      "description": "First record after first_ack. Initial position zero.",
+      "item_outcomes": [
+        "ACCEPTED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 01 00 00 00 0A 00 00 00 00 00 95 36 79 BD 7F E3 FD 49 71 D3 36 E0 7E 4F B8 BE 01 00 00 86 50"
+    },
+    "queued_during_hold": {
+      "bytes": 69,
+      "hex": "00 00 00 00 00 00 00 39 F1 02 10 01 00 32 01 00 01 01 00 00 00 2A 00 00 00 00 00 00 01 8B CF E5 68 00 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 00 01 00 08 00 01 02 03 04 05 06 07 01 00 00 9D CF",
+      "expected": "accepted",
+      "description": "Admit offline under boot 42. Transmit only after confirmation, even when current boot is 43.",
+      "item_outcomes": [
+        "ACCEPTED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 01 00 00 00 2A 00 00 00 00 00 71 FE 55 D0 90 38 F6 C4 31 4F 4D 14 F2 16 83 0A 01 00 00 B4 CB"
+    },
+    "unaffected_event": {
+      "bytes": 49,
+      "hex": "00 00 00 00 00 00 00 25 F1 02 11 01 00 1E 00 01 01 01 00 00 00 2A 00 00 00 60 00 00 01 8B CF E5 68 60 00 00 00 02 04 00 03 00 01 AB 01 00 00 A2 7B",
+      "expected": "accepted",
+      "description": "Profile event on the unaffected queue while T is held.",
+      "item_outcomes": [
+        "ACCEPTED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 2A 00 00 00 60 00 D1 5B F3 BB 01 0F AB 6D 43 5A 01 BC 71 C0 37 2A 01 00 00 70 B3"
+    },
+    "new_event_zero": {
+      "bytes": 49,
+      "hex": "00 00 00 00 00 00 00 25 F1 02 11 01 00 1E 00 01 01 01 00 00 00 2A 00 00 00 00 00 00 01 8B CF E5 68 00 00 00 00 02 04 00 03 00 01 AC 01 00 00 BA 70",
+      "expected": "accepted",
+      "description": "First new event after the E barrier was confirmed.",
+      "item_outcomes": [
+        "ACCEPTED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 2A 00 00 00 00 00 B4 0F E5 A2 BE D8 A8 DC 18 CA F6 DD 92 97 5D CC 01 00 00 FD D5"
+    },
+    "old_copy": {
+      "bytes": 69,
+      "hex": "00 00 00 00 00 00 00 39 F1 02 10 01 00 32 01 00 01 01 00 00 00 29 00 00 00 00 00 00 01 8B CF E5 68 00 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 00 01 00 08 00 01 02 03 04 05 06 07 01 00 00 6F 8C",
+      "expected": "accepted",
+      "description": "Earlier exact body, already accepted in boot 41. Historical replay retains its outcome after reset.",
+      "item_outcomes": [
+        "ACCEPTED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 01 00 00 00 29 00 00 00 00 00 C2 56 12 89 26 02 C0 84 3C FA 6E 32 27 E2 1E 7A 01 00 00 B3 3A"
+    }
+  },
+  "scenarios": [
+    {
+      "name": "first_contact",
+      "description": "A registered device, empty history. Queue while offline, then obtain confirmation before first transmission.",
+      "steps": [
+        "hold first",
+        "send first",
+        "ack first_ack",
+        "data first_data"
+      ]
+    },
+    {
+      "name": "repeat_after_power_cut",
+      "description": "First response is lost. After reboot, resend the original request on a new socket. One durable boundary only.",
+      "steps": [
+        "hold replace",
+        "send replace",
+        "lose",
+        "restart 43",
+        "send replace",
+        "ack replace_ack",
+        "data queued_during_hold"
+      ],
+      "prior_boot": {
+        "1": 41
+      }
+    },
+    {
+      "name": "newer_supersedes",
+      "description": "Reset boot 44 replaces the pending request for boot 42. Delayed response to 42 cannot open the queue. An old request after 44 earns SUPERSEDED.",
+      "steps": [
+        "hold replace",
+        "send replace",
+        "hold newer",
+        "send newer",
+        "ignore replace_ack",
+        "ack newer_ack",
+        "stale replace old_ack"
+      ],
+      "prior_boot": {
+        "1": 41
+      }
+    },
+    {
+      "name": "late_confirmation",
+      "description": "Hold must survive an old matching echo from a retired connection. Only the active socket counts.",
+      "steps": [
+        "hold replace",
+        "send replace",
+        "lose",
+        "restart 43",
+        "send replace",
+        "retired replace_ack",
+        "ack replace_ack"
+      ]
+    },
+    {
+      "name": "other_queue",
+      "description": "An E record is independently eligible during a T reset.",
+      "steps": [
+        "hold replace",
+        "data unaffected_event",
+        "send replace",
+        "ack replace_ack",
+        "data queued_during_hold"
+      ]
+    },
+    {
+      "name": "both_queues",
+      "description": "Reset both queues independently. A T confirmation leaves E held.",
+      "steps": [
+        "hold replace",
+        "hold event_reset",
+        "send replace",
+        "send event_reset",
+        "ack replace_ack",
+        "data queued_during_hold",
+        "ack event_reset_ack",
+        "data new_event_zero"
+      ]
+    },
+    {
+      "name": "prior_custody",
+      "description": "A single sequence number can appear on both sides of a confirmed boundary. Replaying a historical copy adds no new effect.",
+      "steps": [
+        "data old_copy",
+        "hold replace",
+        "send replace",
+        "ack replace_ack",
+        "data queued_during_hold",
+        "data old_copy"
+      ]
+    },
+    {
+      "name": "same_boot_conflict",
+      "description": "Changed reason after a confirmed TCP reset is a conflict. Keep the durable boundary.",
+      "steps": [
+        "hold replace",
+        "send replace",
+        "ack replace_ack",
+        "conflict changed_reason changed_reason_ack"
+      ]
+    },
+    {
+      "name": "overlap_with_history",
+      "description": "A new boundary at boot 39 would reclassify previously observed data in boot 41. Refuse.",
+      "steps": [
+        "conflict overlap overlap_ack"
+      ],
+      "prior_boot": {
+        "1": 41
+      }
+    },
+    {
+      "name": "mqtt_first",
+      "description": "An accepted MQTT queue.reset for T at boot 42 precedes TCP contact. Bind the first TCP request to that same boundary.",
+      "steps": [
+        "hold replace",
+        "send replace",
+        "ack replace_ack"
+      ],
+      "mqtt_boundary": {
+        "1": 42
+      }
+    },
+    {
+      "name": "temporary_failure",
+      "description": "A failed durable write sends no confirmation. Retry unchanged after reconnect.",
+      "steps": [
+        "hold replace",
+        "no_commit replace",
+        "restart 43",
+        "send replace",
+        "ack replace_ack"
+      ]
+    },
+    {
+      "name": "only_newest_known",
+      "description": "First request lost before commit. Send only the newer request on reconnect.",
+      "steps": [
+        "hold replace",
+        "no_commit replace",
+        "hold newer",
+        "restart 45",
+        "send newer",
+        "ack newer_ack"
+      ]
+    }
+  ]
+}

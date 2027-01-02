@@ -1,0 +1,871 @@
+{
+  "protocol": "FleetIQ TCP",
+  "version": "2.0.0-rc.3",
+  "suite": "acquisition",
+  "assumptions": "Synthetic independent authorized sessions unless prior, target or a scenario links examples. Examples assume successful durable commits when indicated. Each binding is [bus, source_slot, reference] sorted by bus for comparison only. null means unavailable. All hex is an application packet with valid CRC. Negative cases intentionally violate the specification.",
+  "scenarios": [
+    {
+      "name": "offline_switch",
+      "steps": [
+        "metadata_before",
+        "before_change",
+        "metadata_after",
+        "repacked_retry",
+        "combined_receipt"
+      ],
+      "expected": "The first commit succeeds but its receipt is lost. After reboot, rebuild without prior packet membership. Replayed 900 retains references 17 and 23. Record 901 carries 18 and 23. Two distinct commits in total."
+    },
+    {
+      "name": "different_slot",
+      "steps": [
+        "metadata_after",
+        "metadata_reassigned",
+        "before_change",
+        "before_receipt"
+      ],
+      "expected": "Current CAN0 slot 3 does not override historical CAN0 slot 1, even with the same reference number."
+    },
+    {
+      "name": "legacy_replay",
+      "steps": [
+        "metadata_after",
+        "legacy",
+        "legacy_receipt"
+      ],
+      "expected": "Both references remain unavailable and the original base digest matches."
+    },
+    {
+      "name": "unseen_reference",
+      "steps": [
+        "unresolved"
+      ],
+      "expected": "Preserve 0xFFFFFFFF without a lookup prerequisite."
+    },
+    {
+      "name": "capacity",
+      "steps": [
+        "fd_split",
+        "split_receipt"
+      ],
+      "expected": "Twelve and one samples. All payloads and references are preserved."
+    }
+  ],
+  "cases": [
+    {
+      "name": "metadata_before",
+      "type": "0x12",
+      "expected": "apply_snapshot",
+      "description": "Section 6 two_bus_meta, boot 41, connection 3, revision 1.",
+      "current": [
+        [
+          0,
+          1,
+          17
+        ],
+        [
+          1,
+          2,
+          23
+        ]
+      ],
+      "bytes": 124,
+      "hex": "00 00 00 00 00 00 00 70 F1 02 12 01 00 69 00 00 00 29 00 00 00 03 00 00 00 01 00 00 00 3D 02 01 00 08 43 41 4E 52 6F 76 65 72 02 00 0B 43 41 4E 52 6F 76 65 72 2D 48 35 03 00 06 70 72 6F 74 6F 31 04 00 08 30 2E 39 2E 33 30 2B 31 05 00 05 30 2E 32 2E 30 06 00 0C 6C 6F 63 6F 2B 62 61 74 74 65 72 79 10 00 07 00 01 01 00 00 00 11 10 00 07 01 02 01 00 00 00 17 01 00 00 CB EA"
+    },
+    {
+      "name": "metadata_after",
+      "type": "0x12",
+      "expected": "apply_snapshot",
+      "description": "New boot, current settings. No effect on either backlog record.",
+      "current": [
+        [
+          0,
+          1,
+          18
+        ],
+        [
+          1,
+          2,
+          23
+        ]
+      ],
+      "bytes": 124,
+      "hex": "00 00 00 00 00 00 00 70 F1 02 12 01 00 69 00 00 00 2A 00 00 00 01 00 00 00 01 00 00 00 3D 02 01 00 08 43 41 4E 52 6F 76 65 72 02 00 0B 43 41 4E 52 6F 76 65 72 2D 48 35 03 00 06 70 72 6F 74 6F 31 04 00 08 30 2E 39 2E 33 30 2B 31 05 00 05 30 2E 32 2E 30 06 00 0C 6C 6F 63 6F 2B 62 61 74 74 65 72 79 10 00 07 00 01 01 00 00 00 12 10 00 07 01 02 01 00 00 00 17 01 00 00 E2 8A"
+    },
+    {
+      "name": "metadata_reassigned",
+      "type": "0x12",
+      "expected": "apply_snapshot",
+      "description": "Slot 3 has its own scope even when its number for the configuration is also 17.",
+      "current": [
+        [
+          0,
+          3,
+          17
+        ],
+        [
+          1,
+          2,
+          23
+        ]
+      ],
+      "bytes": 124,
+      "hex": "00 00 00 00 00 00 00 70 F1 02 12 01 00 69 00 00 00 2A 00 00 00 01 00 00 00 02 00 00 00 3D 02 01 00 08 43 41 4E 52 6F 76 65 72 02 00 0B 43 41 4E 52 6F 76 65 72 2D 48 35 03 00 06 70 72 6F 74 6F 31 04 00 08 30 2E 39 2E 33 30 2B 31 05 00 05 30 2E 32 2E 30 06 00 0C 6C 6F 63 6F 2B 62 61 74 74 65 72 79 10 00 07 00 03 01 00 00 00 11 10 00 07 01 02 01 00 00 00 17 01 00 00 32 43"
+    },
+    {
+      "name": "before_change",
+      "type": "0x10",
+      "expected": "accept",
+      "description": "Same ID 0x301 on two buses. The references at capture are 17 and 23.",
+      "bindings": [
+        [
+          [
+            0,
+            1,
+            17
+          ],
+          [
+            1,
+            2,
+            23
+          ]
+        ]
+      ],
+      "bytes": 110,
+      "hex": "00 00 00 00 00 00 00 62 F1 02 10 01 00 5B 01 00 01 03 00 00 00 29 00 00 03 84 00 00 01 8B CF E5 68 00 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 00 07 00 08 00 11 22 33 44 55 66 77 03 00 17 01 02 01 00 00 03 01 00 00 00 02 00 04 00 08 88 99 AA BB CC DD EE 00 81 00 0C 00 01 00 00 00 11 01 02 00 00 00 17 01 00 00 C3 D2"
+    },
+    {
+      "name": "after_change",
+      "type": "0x10",
+      "expected": "accept",
+      "description": "CAN0 changed. CAN1 did not. The first CAN0 sample in this example counts one new observation.",
+      "bindings": [
+        [
+          [
+            0,
+            1,
+            18
+          ],
+          [
+            1,
+            2,
+            23
+          ]
+        ]
+      ],
+      "bytes": 110,
+      "hex": "00 00 00 00 00 00 00 62 F1 02 10 01 00 5B 01 00 01 03 00 00 00 29 00 00 03 85 00 00 01 8B CF E5 6B E8 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 00 01 00 08 10 11 22 33 44 55 66 77 03 00 17 01 02 01 00 00 03 01 00 00 00 02 00 03 00 08 98 99 AA BB CC DD EE 00 81 00 0C 00 01 00 00 00 12 01 02 00 00 00 17 01 00 00 FE 3E"
+    },
+    {
+      "name": "before_receipt",
+      "type": "0x20",
+      "expected": "match",
+      "description": "Match the exact referenced record bodies and outcomes.",
+      "target": "before_change",
+      "outcomes": [
+        0
+      ],
+      "bytes": 45,
+      "hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 01 00 00 00 29 00 00 03 84 00 67 E3 3A DC 6B 98 F9 02 74 E7 06 6D AF 13 CB 56 01 00 00 EA AA"
+    },
+    {
+      "name": "repacked_retry",
+      "type": "0x10",
+      "expected": "replay_then_accept",
+      "description": "The receipt for 900 was lost. After reboot the original outstanding list is unavailable. Rebuild the durable pending set and send 900 unchanged alongside 901.",
+      "prior": "before_change",
+      "bindings": [
+        [
+          [
+            0,
+            1,
+            17
+          ],
+          [
+            1,
+            2,
+            23
+          ]
+        ],
+        [
+          [
+            0,
+            1,
+            18
+          ],
+          [
+            1,
+            2,
+            23
+          ]
+        ]
+      ],
+      "bytes": 203,
+      "hex": "00 00 00 00 00 00 00 BF F1 02 10 02 00 5B 01 00 01 03 00 00 00 29 00 00 03 84 00 00 01 8B CF E5 68 00 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 00 07 00 08 00 11 22 33 44 55 66 77 03 00 17 01 02 01 00 00 03 01 00 00 00 02 00 04 00 08 88 99 AA BB CC DD EE 00 81 00 0C 00 01 00 00 00 11 01 02 00 00 00 17 00 5B 01 00 01 03 00 00 00 29 00 00 03 85 00 00 01 8B CF E5 6B E8 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 00 01 00 08 10 11 22 33 44 55 66 77 03 00 17 01 02 01 00 00 03 01 00 00 00 02 00 03 00 08 98 99 AA BB CC DD EE 00 81 00 0C 00 01 00 00 00 12 01 02 00 00 00 17 02 00 00 34 F5"
+    },
+    {
+      "name": "combined_receipt",
+      "type": "0x20",
+      "expected": "match",
+      "description": "Match the exact referenced record bodies and outcomes.",
+      "target": "repacked_retry",
+      "outcomes": [
+        0,
+        0
+      ],
+      "bytes": 73,
+      "hex": "00 00 00 00 00 00 00 3D F1 02 20 02 00 1A 01 00 00 00 29 00 00 03 84 00 67 E3 3A DC 6B 98 F9 02 74 E7 06 6D AF 13 CB 56 00 1A 01 00 00 00 29 00 00 03 85 00 54 95 DA 58 B0 72 CF 71 E1 6C 22 58 7A 6B D5 54 02 00 00 05 B4"
+    },
+    {
+      "name": "legacy",
+      "type": "0x10",
+      "expected": "accept",
+      "description": "The base two_buses packet remains byte-identical. Both references are unavailable.",
+      "bindings": [
+        [
+          [
+            0,
+            1,
+            null
+          ],
+          [
+            1,
+            2,
+            null
+          ]
+        ]
+      ],
+      "bytes": 99,
+      "hex": "00 00 00 00 00 00 00 57 F1 02 10 01 00 50 01 00 01 02 00 00 00 07 00 00 00 2A 00 00 01 8B CF E5 68 00 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 01 F4 00 08 13 F8 FE 57 A2 43 00 FF 03 00 1B 01 02 01 00 00 03 01 00 00 00 05 00 01 53 0C 00 01 02 03 04 05 06 07 08 09 0A 0B 01 00 00 CA DC"
+    },
+    {
+      "name": "legacy_receipt",
+      "type": "0x20",
+      "expected": "match",
+      "description": "Match the exact referenced record bodies and outcomes.",
+      "target": "legacy",
+      "outcomes": [
+        0
+      ],
+      "bytes": 45,
+      "hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 01 00 00 00 07 00 00 00 2A 00 FA C9 1A C5 75 DE 74 32 9B 83 BE 14 B9 A0 31 05 01 00 00 6F 53"
+    },
+    {
+      "name": "can0_only",
+      "type": "0x10",
+      "expected": "accept",
+      "description": "One six-byte entry and three TLV header bytes.",
+      "bindings": [
+        [
+          [
+            0,
+            1,
+            17
+          ]
+        ]
+      ],
+      "bytes": 78,
+      "hex": "00 00 00 00 00 00 00 42 F1 02 10 01 00 3B 01 00 01 02 00 00 00 29 00 00 03 86 00 00 01 8B CF E5 68 00 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 00 07 00 08 00 11 22 33 44 55 66 77 81 00 06 00 01 00 00 00 11 01 00 00 0F E3"
+    },
+    {
+      "name": "can1_only",
+      "type": "0x10",
+      "expected": "accept",
+      "description": "One reference to CAN1. Its only offset is zero.",
+      "bindings": [
+        [
+          [
+            1,
+            2,
+            23
+          ]
+        ]
+      ],
+      "bytes": 78,
+      "hex": "00 00 00 00 00 00 00 42 F1 02 10 01 00 3B 01 00 01 02 00 00 00 29 00 00 03 87 00 00 01 8B CF E5 68 00 00 00 00 02 03 00 17 01 02 01 00 00 03 01 00 00 00 00 00 04 00 08 88 99 AA BB CC DD EE 00 81 00 06 01 02 00 00 00 17 01 00 00 43 1A"
+    },
+    {
+      "name": "partial",
+      "type": "0x10",
+      "expected": "accept",
+      "description": "Only the CAN1 reference is available. The current snapshot cannot fill CAN0.",
+      "bindings": [
+        [
+          [
+            0,
+            1,
+            null
+          ],
+          [
+            1,
+            2,
+            23
+          ]
+        ]
+      ],
+      "bytes": 104,
+      "hex": "00 00 00 00 00 00 00 5C F1 02 10 01 00 55 01 00 01 03 00 00 00 29 00 00 03 88 00 00 01 8B CF E5 68 00 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 00 07 00 08 00 11 22 33 44 55 66 77 03 00 17 01 02 01 00 00 03 01 00 00 00 02 00 04 00 08 88 99 AA BB CC DD EE 00 81 00 06 01 02 00 00 00 17 01 00 00 99 F9"
+    },
+    {
+      "name": "arbitrary_order",
+      "type": "0x10",
+      "expected": "accept",
+      "description": "References precede the groups. Descending order is valid on receive.",
+      "bindings": [
+        [
+          [
+            0,
+            1,
+            17
+          ],
+          [
+            1,
+            2,
+            23
+          ]
+        ]
+      ],
+      "bytes": 110,
+      "hex": "00 00 00 00 00 00 00 62 F1 02 10 01 00 5B 01 00 01 03 00 00 00 29 00 00 03 89 00 00 01 8B CF E5 68 00 00 00 00 02 81 00 0C 01 02 00 00 00 17 00 01 00 00 00 11 03 00 17 01 02 01 00 00 03 01 00 00 00 02 00 04 00 08 88 99 AA BB CC DD EE 00 03 00 17 00 01 01 00 00 03 01 00 00 00 00 00 07 00 08 00 11 22 33 44 55 66 77 01 00 00 99 01"
+    },
+    {
+      "name": "cross_order",
+      "type": "0x10",
+      "expected": "accept",
+      "description": "Match by bus and slot even when entry and group order differ.",
+      "bindings": [
+        [
+          [
+            0,
+            1,
+            17
+          ],
+          [
+            1,
+            2,
+            23
+          ]
+        ]
+      ],
+      "bytes": 110,
+      "hex": "00 00 00 00 00 00 00 62 F1 02 10 01 00 5B 01 00 01 03 00 00 00 29 00 00 03 8A 00 00 01 8B CF E5 68 00 00 00 00 02 03 00 17 01 02 01 00 00 03 01 00 00 00 02 00 04 00 08 88 99 AA BB CC DD EE 00 81 00 0C 00 01 00 00 00 11 01 02 00 00 00 17 03 00 17 00 01 01 00 00 03 01 00 00 00 00 00 07 00 08 00 11 22 33 44 55 66 77 01 00 00 92 7B"
+    },
+    {
+      "name": "equal_numbers",
+      "type": "0x10",
+      "expected": "accept",
+      "description": "The same number in two independent bus and slot scopes.",
+      "bindings": [
+        [
+          [
+            0,
+            1,
+            17
+          ],
+          [
+            1,
+            2,
+            17
+          ]
+        ]
+      ],
+      "bytes": 110,
+      "hex": "00 00 00 00 00 00 00 62 F1 02 10 01 00 5B 01 00 01 03 00 00 00 29 00 00 03 8B 00 00 01 8B CF E5 68 00 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 00 07 00 08 00 11 22 33 44 55 66 77 03 00 17 01 02 01 00 00 03 01 00 00 00 02 00 04 00 08 88 99 AA BB CC DD EE 00 81 00 0C 00 01 00 00 00 11 01 02 00 00 00 11 01 00 00 B8 2E"
+    },
+    {
+      "name": "unresolved",
+      "type": "0x10",
+      "expected": "accept",
+      "description": "Unrecognized maximum nonzero value is retained even without metadata.",
+      "bindings": [
+        [
+          [
+            0,
+            1,
+            4294967295
+          ]
+        ]
+      ],
+      "bytes": 78,
+      "hex": "00 00 00 00 00 00 00 42 F1 02 10 01 00 3B 01 00 01 02 00 00 00 29 00 00 03 8C 00 00 01 8B CF E5 68 00 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 00 07 00 08 00 11 22 33 44 55 66 77 81 00 06 00 01 FF FF FF FF 01 00 00 EC 8B"
+    },
+    {
+      "name": "lowest_ref",
+      "type": "0x10",
+      "expected": "accept",
+      "description": "Minimum nonzero value.",
+      "bindings": [
+        [
+          [
+            0,
+            1,
+            1
+          ]
+        ]
+      ],
+      "bytes": 78,
+      "hex": "00 00 00 00 00 00 00 42 F1 02 10 01 00 3B 01 00 01 02 00 00 00 29 00 00 03 8D 00 00 01 8B CF E5 68 00 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 00 07 00 08 00 11 22 33 44 55 66 77 81 00 06 00 01 00 00 00 01 01 00 00 51 F3"
+    },
+    {
+      "name": "io_with_can",
+      "type": "0x10",
+      "expected": "accept",
+      "description": "Diagnostic LIST_ACTIVE is independent of the CAN reference.",
+      "bindings": [
+        [
+          [
+            0,
+            1,
+            17
+          ]
+        ]
+      ],
+      "bytes": 86,
+      "hex": "00 00 00 00 00 00 00 4A F1 02 10 01 00 43 01 00 01 03 00 00 00 29 00 00 03 8E 00 00 01 8B CF E5 68 00 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 00 07 00 08 00 11 22 33 44 55 66 77 02 00 05 D1 09 00 01 01 81 00 06 00 01 00 00 00 11 01 00 00 5E E3"
+    },
+    {
+      "name": "io_only",
+      "type": "0x10",
+      "expected": "accept",
+      "description": "No CAN groups and no references.",
+      "bindings": [
+        []
+      ],
+      "bytes": 51,
+      "hex": "00 00 00 00 00 00 00 27 F1 02 10 01 00 20 01 00 01 01 00 00 00 29 00 00 03 8F 00 00 01 8B CF E5 68 00 00 00 00 02 02 00 05 D1 09 00 01 01 01 00 00 D4 EB"
+    },
+    {
+      "name": "unknown_optional",
+      "type": "0x10",
+      "expected": "accept",
+      "description": "Preserve unrelated optional bytes.",
+      "bindings": [
+        [
+          [
+            0,
+            1,
+            17
+          ]
+        ]
+      ],
+      "bytes": 84,
+      "hex": "00 00 00 00 00 00 00 48 F1 02 10 01 00 41 01 00 01 03 00 00 00 29 00 00 03 90 00 00 01 8B CF E5 68 00 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 00 07 00 08 00 11 22 33 44 55 66 77 80 00 03 78 79 7A 81 00 06 00 01 00 00 00 11 01 00 00 3D 82"
+    },
+    {
+      "name": "changed",
+      "type": "0x10",
+      "expected": "quarantine_conflict",
+      "description": "CAN0 changed from 17 to 18 under the same identity.",
+      "prior": "before_change",
+      "bytes": 110,
+      "hex": "00 00 00 00 00 00 00 62 F1 02 10 01 00 5B 01 00 01 03 00 00 00 29 00 00 03 84 00 00 01 8B CF E5 68 00 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 00 07 00 08 00 11 22 33 44 55 66 77 03 00 17 01 02 01 00 00 03 01 00 00 00 02 00 04 00 08 88 99 AA BB CC DD EE 00 81 00 0C 00 01 00 00 00 12 01 02 00 00 00 17 01 00 00 D6 92"
+    },
+    {
+      "name": "changed_receipt",
+      "type": "0x20",
+      "expected": "match",
+      "description": "Match the exact referenced record bodies and outcomes.",
+      "target": "changed",
+      "outcomes": [
+        1
+      ],
+      "bytes": 45,
+      "hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 01 00 00 00 29 00 00 03 84 01 E8 5F 50 BE 2D 08 2C 81 5F 98 6B 13 BF D0 0D 6E 01 00 00 69 39"
+    },
+    {
+      "name": "removed",
+      "type": "0x10",
+      "expected": "quarantine_conflict",
+      "description": "Reference was removed under the same identity.",
+      "prior": "before_change",
+      "bytes": 95,
+      "hex": "00 00 00 00 00 00 00 53 F1 02 10 01 00 4C 01 00 01 02 00 00 00 29 00 00 03 84 00 00 01 8B CF E5 68 00 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 00 07 00 08 00 11 22 33 44 55 66 77 03 00 17 01 02 01 00 00 03 01 00 00 00 02 00 04 00 08 88 99 AA BB CC DD EE 00 01 00 00 CF F6"
+    },
+    {
+      "name": "removed_receipt",
+      "type": "0x20",
+      "expected": "match",
+      "description": "Match the exact referenced record bodies and outcomes.",
+      "target": "removed",
+      "outcomes": [
+        1
+      ],
+      "bytes": 45,
+      "hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 01 00 00 00 29 00 00 03 84 01 A6 7C 86 19 B8 57 72 DD 49 90 F7 64 E4 DA 2F EF 01 00 00 DE 3D"
+    },
+    {
+      "name": "reordered",
+      "type": "0x10",
+      "expected": "quarantine_conflict",
+      "description": "Same logical map, changed byte order under the same identity.",
+      "prior": "before_change",
+      "bytes": 110,
+      "hex": "00 00 00 00 00 00 00 62 F1 02 10 01 00 5B 01 00 01 03 00 00 00 29 00 00 03 84 00 00 01 8B CF E5 68 00 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 00 07 00 08 00 11 22 33 44 55 66 77 03 00 17 01 02 01 00 00 03 01 00 00 00 02 00 04 00 08 88 99 AA BB CC DD EE 00 81 00 0C 01 02 00 00 00 17 00 01 00 00 00 11 01 00 00 3F 47"
+    },
+    {
+      "name": "reordered_receipt",
+      "type": "0x20",
+      "expected": "match",
+      "description": "Match the exact referenced record bodies and outcomes.",
+      "target": "reordered",
+      "outcomes": [
+        1
+      ],
+      "bytes": 45,
+      "hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 01 00 00 00 29 00 00 03 84 01 23 68 8F 88 1E 1B 16 E1 46 D5 4C D3 6E 22 82 9E 01 00 00 FB 22"
+    },
+    {
+      "name": "added_to_legacy",
+      "type": "0x10",
+      "expected": "quarantine_conflict",
+      "description": "A retry cannot add settings to the queued base packet.",
+      "prior": "legacy",
+      "bytes": 114,
+      "hex": "00 00 00 00 00 00 00 66 F1 02 10 01 00 5F 01 00 01 03 00 00 00 07 00 00 00 2A 00 00 01 8B CF E5 68 00 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 01 F4 00 08 13 F8 FE 57 A2 43 00 FF 03 00 1B 01 02 01 00 00 03 01 00 00 00 05 00 01 53 0C 00 01 02 03 04 05 06 07 08 09 0A 0B 81 00 0C 00 01 00 00 00 11 01 02 00 00 00 17 01 00 00 55 73"
+    },
+    {
+      "name": "added_receipt",
+      "type": "0x20",
+      "expected": "match",
+      "description": "Match the exact referenced record bodies and outcomes.",
+      "target": "added_to_legacy",
+      "outcomes": [
+        1
+      ],
+      "bytes": 45,
+      "hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 01 00 00 00 07 00 00 00 2A 01 79 79 7B 1B 39 DB 8E 71 5F 0C E0 FF 6A 4B 5B FF 01 00 00 78 FA"
+    },
+    {
+      "name": "empty",
+      "type": "0x10",
+      "expected": "quarantined",
+      "description": "Empty extension.",
+      "bytes": 72,
+      "hex": "00 00 00 00 00 00 00 3C F1 02 10 01 00 35 01 00 01 02 00 00 00 29 00 00 03 98 00 00 01 8B CF E5 68 00 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 00 07 00 08 00 11 22 33 44 55 66 77 81 00 00 01 00 00 99 A8",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 01 00 00 00 29 00 00 03 98 01 77 1B 77 03 17 12 C5 76 88 6A E8 8B 64 DA 29 E0 01 00 00 32 CA"
+    },
+    {
+      "name": "short",
+      "type": "0x10",
+      "expected": "quarantined",
+      "description": "Length 5.",
+      "bytes": 77,
+      "hex": "00 00 00 00 00 00 00 41 F1 02 10 01 00 3A 01 00 01 02 00 00 00 29 00 00 03 98 00 00 01 8B CF E5 68 00 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 00 07 00 08 00 11 22 33 44 55 66 77 81 00 05 00 01 00 00 00 01 00 00 81 EB",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 01 00 00 00 29 00 00 03 98 01 7C B1 13 BB B6 81 46 EB 98 00 AC F5 C8 66 1F DC 01 00 00 E3 EA"
+    },
+    {
+      "name": "extra_byte",
+      "type": "0x10",
+      "expected": "quarantined",
+      "description": "Length 7.",
+      "bytes": 79,
+      "hex": "00 00 00 00 00 00 00 43 F1 02 10 01 00 3C 01 00 01 02 00 00 00 29 00 00 03 98 00 00 01 8B CF E5 68 00 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 00 07 00 08 00 11 22 33 44 55 66 77 81 00 07 00 01 00 00 00 11 00 01 00 00 33 54",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 01 00 00 00 29 00 00 03 98 01 C2 73 CD 1B 55 C0 3A AA E8 BC 0B 4D 06 02 DA DF 01 00 00 0C 50"
+    },
+    {
+      "name": "three_entries",
+      "type": "0x10",
+      "expected": "quarantined",
+      "description": "Length 18.",
+      "bytes": 116,
+      "hex": "00 00 00 00 00 00 00 68 F1 02 10 01 00 61 01 00 01 03 00 00 00 29 00 00 03 98 00 00 01 8B CF E5 68 00 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 00 07 00 08 00 11 22 33 44 55 66 77 03 00 17 01 02 01 00 00 03 01 00 00 00 02 00 04 00 08 88 99 AA BB CC DD EE 00 81 00 12 00 01 00 00 00 11 01 02 00 00 00 17 00 01 00 00 00 12 01 00 00 42 09",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 01 00 00 00 29 00 00 03 98 01 60 C5 24 9A C5 7C F0 31 9B 54 92 DE 7D 07 27 CC 01 00 00 1B FC"
+    },
+    {
+      "name": "zero",
+      "type": "0x10",
+      "expected": "quarantined",
+      "description": "Zero reference. Omit the unavailable entry.",
+      "bytes": 78,
+      "hex": "00 00 00 00 00 00 00 42 F1 02 10 01 00 3B 01 00 01 02 00 00 00 29 00 00 03 98 00 00 01 8B CF E5 68 00 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 00 07 00 08 00 11 22 33 44 55 66 77 81 00 06 00 01 00 00 00 00 01 00 00 CA BC",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 01 00 00 00 29 00 00 03 98 01 90 7B 90 F4 16 18 D5 B0 7D 58 4F 5D 75 08 27 1D 01 00 00 57 7B"
+    },
+    {
+      "name": "bad_bus",
+      "type": "0x10",
+      "expected": "quarantined",
+      "description": "Bus outside 0 and 1.",
+      "bytes": 78,
+      "hex": "00 00 00 00 00 00 00 42 F1 02 10 01 00 3B 01 00 01 02 00 00 00 29 00 00 03 98 00 00 01 8B CF E5 68 00 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 00 07 00 08 00 11 22 33 44 55 66 77 81 00 06 02 01 00 00 00 11 01 00 00 5A 93",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 01 00 00 00 29 00 00 03 98 01 AD 73 00 F1 30 C4 99 D0 79 07 CB 9E 0C F4 72 8A 01 00 00 7E D5"
+    },
+    {
+      "name": "zero_slot",
+      "type": "0x10",
+      "expected": "quarantined",
+      "description": "Slot zero.",
+      "bytes": 78,
+      "hex": "00 00 00 00 00 00 00 42 F1 02 10 01 00 3B 01 00 01 02 00 00 00 29 00 00 03 98 00 00 01 8B CF E5 68 00 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 00 07 00 08 00 11 22 33 44 55 66 77 81 00 06 00 00 00 00 00 11 01 00 00 4B B1",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 01 00 00 00 29 00 00 03 98 01 13 C9 55 FF DD 81 62 F1 0A 2F CD 31 1D 74 FB 96 01 00 00 B5 BB"
+    },
+    {
+      "name": "wrong_slot",
+      "type": "0x10",
+      "expected": "quarantined",
+      "description": "Wrong slot for the CAN0 group in this record.",
+      "bytes": 78,
+      "hex": "00 00 00 00 00 00 00 42 F1 02 10 01 00 3B 01 00 01 02 00 00 00 29 00 00 03 98 00 00 01 8B CF E5 68 00 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 00 07 00 08 00 11 22 33 44 55 66 77 81 00 06 00 02 00 00 00 11 01 00 00 A9 B0",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 01 00 00 00 29 00 00 03 98 01 63 D0 02 5C 84 A2 DC 4E 14 9D 00 09 EB 10 B1 AA 01 00 00 CC 18"
+    },
+    {
+      "name": "orphan",
+      "type": "0x10",
+      "expected": "quarantined",
+      "description": "CAN1 absent from the record.",
+      "bytes": 78,
+      "hex": "00 00 00 00 00 00 00 42 F1 02 10 01 00 3B 01 00 01 02 00 00 00 29 00 00 03 98 00 00 01 8B CF E5 68 00 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 00 07 00 08 00 11 22 33 44 55 66 77 81 00 06 01 02 00 00 00 17 01 00 00 C9 A3",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 01 00 00 00 29 00 00 03 98 01 AD D8 D3 6F 05 F6 94 2A 56 E0 1A 27 E3 76 BC C6 01 00 00 A4 E8"
+    },
+    {
+      "name": "without_can",
+      "type": "0x10",
+      "expected": "quarantined",
+      "description": "Diagnostics alone cannot carry a CAN reference.",
+      "bytes": 60,
+      "hex": "00 00 00 00 00 00 00 30 F1 02 10 01 00 29 01 00 01 02 00 00 00 29 00 00 03 98 00 00 01 8B CF E5 68 00 00 00 00 02 02 00 05 D1 09 00 01 01 81 00 06 00 01 00 00 00 11 01 00 00 A9 C2",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 01 00 00 00 29 00 00 03 98 01 D6 8E EF 8F 50 44 5F 34 41 30 3A C1 D1 AC 0C 33 01 00 00 0A 83"
+    },
+    {
+      "name": "duplicate_bus",
+      "type": "0x10",
+      "expected": "quarantined",
+      "description": "CAN0 repeated with the same reference.",
+      "bytes": 110,
+      "hex": "00 00 00 00 00 00 00 62 F1 02 10 01 00 5B 01 00 01 03 00 00 00 29 00 00 03 98 00 00 01 8B CF E5 68 00 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 00 07 00 08 00 11 22 33 44 55 66 77 03 00 17 01 02 01 00 00 03 01 00 00 00 02 00 04 00 08 88 99 AA BB CC DD EE 00 81 00 0C 00 01 00 00 00 11 00 01 00 00 00 11 01 00 00 F7 B5",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 01 00 00 00 29 00 00 03 98 01 F3 A9 FF 09 11 C1 E0 7C 31 98 AD D8 09 0C C8 92 01 00 00 48 E2"
+    },
+    {
+      "name": "two_configs",
+      "type": "0x10",
+      "expected": "quarantined",
+      "description": "Two configurations for CAN0 in one record.",
+      "bytes": 110,
+      "hex": "00 00 00 00 00 00 00 62 F1 02 10 01 00 5B 01 00 01 03 00 00 00 29 00 00 03 98 00 00 01 8B CF E5 68 00 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 00 07 00 08 00 11 22 33 44 55 66 77 03 00 17 01 02 01 00 00 03 01 00 00 00 02 00 04 00 08 88 99 AA BB CC DD EE 00 81 00 0C 00 01 00 00 00 11 00 01 00 00 00 12 01 00 00 07 B5",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 01 00 00 00 29 00 00 03 98 01 5E 35 8D 51 D5 A2 DC E8 37 31 F3 15 E7 2F 94 26 01 00 00 3F DA"
+    },
+    {
+      "name": "two_elements",
+      "type": "0x10",
+      "expected": "quarantined",
+      "description": "Repeated extension even with disjoint keys.",
+      "bytes": 113,
+      "hex": "00 00 00 00 00 00 00 65 F1 02 10 01 00 5E 01 00 01 04 00 00 00 29 00 00 03 98 00 00 01 8B CF E5 68 00 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 00 07 00 08 00 11 22 33 44 55 66 77 03 00 17 01 02 01 00 00 03 01 00 00 00 02 00 04 00 08 88 99 AA BB CC DD EE 00 81 00 06 00 01 00 00 00 11 81 00 06 01 02 00 00 00 17 01 00 00 AD 16",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 01 00 00 00 29 00 00 03 98 01 49 7A 8B 0E 58 8E 8E DA A6 28 64 F1 41 9F CA D7 01 00 00 7B 85"
+    },
+    {
+      "name": "overrun",
+      "type": "0x10",
+      "expected": "quarantined",
+      "description": "Truncated value inside an intact packet.",
+      "bytes": 77,
+      "hex": "00 00 00 00 00 00 00 41 F1 02 10 01 00 3A 01 00 01 02 00 00 00 29 00 00 03 98 00 00 01 8B CF E5 68 00 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 00 07 00 08 00 11 22 33 44 55 66 77 81 00 06 00 01 00 00 00 01 00 00 81 D8",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 01 00 00 00 29 00 00 03 98 01 18 51 E6 DF 64 D3 26 B2 52 71 DB 23 AD 87 69 75 01 00 00 EE AC"
+    },
+    {
+      "name": "wrong_count",
+      "type": "0x10",
+      "expected": "quarantined",
+      "description": "Extension omitted from the element count.",
+      "bytes": 110,
+      "hex": "00 00 00 00 00 00 00 62 F1 02 10 01 00 5B 01 00 01 02 00 00 00 29 00 00 03 84 00 00 01 8B CF E5 68 00 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 00 07 00 08 00 11 22 33 44 55 66 77 03 00 17 01 02 01 00 00 03 01 00 00 00 02 00 04 00 08 88 99 AA BB CC DD EE 00 81 00 0C 00 01 00 00 00 11 01 02 00 00 00 17 01 00 00 C2 7E",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 01 00 00 00 29 00 00 03 84 01 B0 65 35 51 F8 BA FF F8 B4 49 4F 53 62 10 4F B7 01 00 00 D2 91"
+    },
+    {
+      "name": "bad_second",
+      "type": "0x10",
+      "expected": "mixed",
+      "description": "Commit or replay the valid first item. Durably quarantine the second item without applying its contents. Return both outcomes.",
+      "bytes": 171,
+      "hex": "00 00 00 00 00 00 00 9F F1 02 10 02 00 5B 01 00 01 03 00 00 00 29 00 00 03 84 00 00 01 8B CF E5 68 00 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 00 07 00 08 00 11 22 33 44 55 66 77 03 00 17 01 02 01 00 00 03 01 00 00 00 02 00 04 00 08 88 99 AA BB CC DD EE 00 81 00 0C 00 01 00 00 00 11 01 02 00 00 00 17 00 3B 01 00 01 02 00 00 00 29 00 00 03 99 00 00 01 8B CF E5 68 00 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 00 07 00 08 00 11 22 33 44 55 66 77 81 00 06 01 02 00 00 00 17 02 00 00 30 6F",
+      "item_outcomes": [
+        "ACCEPTED",
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 73,
+      "receipt_hex": "00 00 00 00 00 00 00 3D F1 02 20 02 00 1A 01 00 00 00 29 00 00 03 84 00 67 E3 3A DC 6B 98 F9 02 74 E7 06 6D AF 13 CB 56 00 1A 01 00 00 00 29 00 00 03 99 01 93 A5 F5 5B A0 04 EC 8F E7 E1 15 BB DD 56 9E 47 02 00 00 A2 E8"
+    },
+    {
+      "name": "event",
+      "type": "0x11",
+      "expected": "quarantined",
+      "description": "This assignment is restricted to TELEMETRY.",
+      "bytes": 57,
+      "hex": "00 00 00 00 00 00 00 2D F1 02 11 01 00 26 00 00 01 02 00 00 00 07 00 00 03 9A 00 00 01 8B CF E5 68 00 00 00 00 02 04 00 02 00 01 81 00 06 00 01 00 00 00 11 01 00 00 5F 28",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 07 00 00 03 9A 01 AE 0C FE D7 65 9B AB AB 73 02 30 38 F8 9B 21 6F 01 00 00 16 A8"
+    },
+    {
+      "name": "fd_original_capacity",
+      "type": "0x10",
+      "expected": "accept",
+      "description": "Thirteen full-length samples from a sender without reference support.",
+      "bindings": [
+        [
+          [
+            0,
+            1,
+            null
+          ]
+        ]
+      ],
+      "bytes": 1037,
+      "hex": "00 00 00 00 00 00 04 01 F1 02 10 01 03 FA 01 00 01 01 00 00 00 29 00 00 03 A2 00 00 01 8B CF E5 68 00 00 00 00 02 03 03 DF 00 01 0D 18 FF 01 00 00 00 00 00 00 01 03 40 00 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 18 FF 01 01 00 00 00 00 00 01 03 40 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 40 18 FF 01 02 00 00 00 00 00 01 03 40 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 40 41 18 FF 01 03 00 00 00 00 00 01 03 40 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 40 41 42 18 FF 01 04 00 00 00 00 00 01 03 40 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 40 41 42 43 18 FF 01 05 00 00 00 00 00 01 03 40 05 06 07 08 09 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 40 41 42 43 44 18 FF 01 06 00 00 00 00 00 01 03 40 06 07 08 09 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 40 41 42 43 44 45 18 FF 01 07 00 00 00 00 00 01 03 40 07 08 09 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 40 41 42 43 44 45 46 18 FF 01 08 00 00 00 00 00 01 03 40 08 09 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 40 41 42 43 44 45 46 47 18 FF 01 09 00 00 00 00 00 01 03 40 09 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 40 41 42 43 44 45 46 47 48 18 FF 01 0A 00 00 00 00 00 01 03 40 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 40 41 42 43 44 45 46 47 48 49 18 FF 01 0B 00 00 00 00 00 01 03 40 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 40 41 42 43 44 45 46 47 48 49 4A 18 FF 01 0C 00 00 00 00 00 01 03 40 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 40 41 42 43 44 45 46 47 48 49 4A 4B 01 00 00 C0 2B"
+    },
+    {
+      "name": "fd_overflow",
+      "type": "0x10",
+      "expected": "close_no_receipt",
+      "description": "Adding nine bytes to 1018 exceeds the 1024-byte item bound.",
+      "bytes": 1046,
+      "hex": "00 00 00 00 00 00 04 0A F1 02 10 01 04 03 01 00 01 02 00 00 00 29 00 00 03 A3 00 00 01 8B CF E5 68 00 00 00 00 02 03 03 DF 00 01 0D 18 FF 01 00 00 00 00 00 00 01 03 40 00 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 18 FF 01 01 00 00 00 00 00 01 03 40 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 40 18 FF 01 02 00 00 00 00 00 01 03 40 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 40 41 18 FF 01 03 00 00 00 00 00 01 03 40 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 40 41 42 18 FF 01 04 00 00 00 00 00 01 03 40 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 40 41 42 43 18 FF 01 05 00 00 00 00 00 01 03 40 05 06 07 08 09 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 40 41 42 43 44 18 FF 01 06 00 00 00 00 00 01 03 40 06 07 08 09 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 40 41 42 43 44 45 18 FF 01 07 00 00 00 00 00 01 03 40 07 08 09 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 40 41 42 43 44 45 46 18 FF 01 08 00 00 00 00 00 01 03 40 08 09 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 40 41 42 43 44 45 46 47 18 FF 01 09 00 00 00 00 00 01 03 40 09 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 40 41 42 43 44 45 46 47 48 18 FF 01 0A 00 00 00 00 00 01 03 40 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 40 41 42 43 44 45 46 47 48 49 18 FF 01 0B 00 00 00 00 00 01 03 40 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 40 41 42 43 44 45 46 47 48 49 4A 18 FF 01 0C 00 00 00 00 00 01 03 40 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 40 41 42 43 44 45 46 47 48 49 4A 4B 81 00 06 00 01 00 00 00 11 01 00 00 0F 7F"
+    },
+    {
+      "name": "fd_split",
+      "type": "0x10",
+      "expected": "accept",
+      "description": "All thirteen samples preserved in two referenced records in one packet.",
+      "bindings": [
+        [
+          [
+            0,
+            1,
+            17
+          ]
+        ],
+        [
+          [
+            0,
+            1,
+            17
+          ]
+        ]
+      ],
+      "bytes": 1087,
+      "hex": "00 00 00 00 00 00 04 33 F1 02 10 02 03 B7 01 00 01 02 00 00 00 29 00 00 03 A4 00 00 01 8B CF E5 68 00 00 00 00 02 03 03 93 00 01 0C 18 FF 01 00 00 00 00 00 00 01 03 40 00 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 18 FF 01 01 00 00 00 00 00 01 03 40 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 40 18 FF 01 02 00 00 00 00 00 01 03 40 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 40 41 18 FF 01 03 00 00 00 00 00 01 03 40 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 40 41 42 18 FF 01 04 00 00 00 00 00 01 03 40 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 40 41 42 43 18 FF 01 05 00 00 00 00 00 01 03 40 05 06 07 08 09 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 40 41 42 43 44 18 FF 01 06 00 00 00 00 00 01 03 40 06 07 08 09 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 40 41 42 43 44 45 18 FF 01 07 00 00 00 00 00 01 03 40 07 08 09 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 40 41 42 43 44 45 46 18 FF 01 08 00 00 00 00 00 01 03 40 08 09 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 40 41 42 43 44 45 46 47 18 FF 01 09 00 00 00 00 00 01 03 40 09 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 40 41 42 43 44 45 46 47 48 18 FF 01 0A 00 00 00 00 00 01 03 40 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 40 41 42 43 44 45 46 47 48 49 18 FF 01 0B 00 00 00 00 00 01 03 40 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 40 41 42 43 44 45 46 47 48 49 4A 81 00 06 00 01 00 00 00 11 00 73 01 00 01 02 00 00 00 29 00 00 03 A5 00 00 01 8B CF E5 68 00 00 00 00 02 03 00 4F 00 01 01 18 FF 01 0C 00 00 00 00 00 01 03 40 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F 40 41 42 43 44 45 46 47 48 49 4A 4B 81 00 06 00 01 00 00 00 11 02 00 00 5C BB"
+    },
+    {
+      "name": "split_receipt",
+      "type": "0x20",
+      "expected": "match",
+      "description": "Match the exact referenced record bodies and outcomes.",
+      "target": "fd_split",
+      "outcomes": [
+        0,
+        0
+      ],
+      "bytes": 73,
+      "hex": "00 00 00 00 00 00 00 3D F1 02 20 02 00 1A 01 00 00 00 29 00 00 03 A4 00 C3 54 49 C6 AE EE B2 1B 2F FA A8 7C 6A B4 8D 0B 00 1A 01 00 00 00 29 00 00 03 A5 00 98 70 25 8A 2B 66 81 79 A2 76 58 7E 53 F2 51 83 02 00 00 0C 7B"
+    },
+    {
+      "name": "max_body",
+      "type": "0x10",
+      "expected": "accept",
+      "description": "Item boundary reached using an opaque optional element.",
+      "bindings": [
+        [
+          [
+            0,
+            1,
+            17
+          ]
+        ]
+      ],
+      "bytes": 1043,
+      "hex": "00 00 00 00 00 00 04 07 F1 02 10 01 04 00 01 00 01 03 00 00 00 29 00 00 03 A6 00 00 01 8B CF E5 68 00 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 00 07 00 08 00 11 22 33 44 55 66 77 81 00 06 00 01 00 00 00 11 80 03 C2 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 00 00 CE 24"
+    },
+    {
+      "name": "body_plus_one",
+      "type": "0x10",
+      "expected": "close_no_receipt",
+      "description": "One byte beyond the item boundary.",
+      "bytes": 1044,
+      "hex": "00 00 00 00 00 00 04 08 F1 02 10 01 04 01 01 00 01 03 00 00 00 29 00 00 03 A7 00 00 01 8B CF E5 68 00 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 00 07 00 08 00 11 22 33 44 55 66 77 81 00 06 00 01 00 00 00 11 80 03 C3 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 00 00 1C AB"
+    },
+    {
+      "name": "max_packet",
+      "type": "0x10",
+      "expected": "accept",
+      "description": "Packet boundary with two individually valid records.",
+      "bindings": [
+        [
+          [
+            0,
+            1,
+            17
+          ]
+        ],
+        [
+          [
+            0,
+            1,
+            17
+          ]
+        ]
+      ],
+      "bytes": 1280,
+      "hex": "00 00 00 00 00 00 04 F4 F1 02 10 02 04 00 01 00 01 03 00 00 00 29 00 00 03 A6 00 00 01 8B CF E5 68 00 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 00 07 00 08 00 11 22 33 44 55 66 77 81 00 06 00 01 00 00 00 11 80 03 C2 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 EB 01 00 01 03 00 00 00 29 00 00 03 A8 00 00 01 8B CF E5 68 00 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 00 07 00 08 00 11 22 33 44 55 66 77 81 00 06 00 01 00 00 00 11 80 00 AD 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 02 00 00 F9 62"
+    }
+  ]
+}
