@@ -41,3 +41,7 @@ wit-parser = { version = "=0.264.0", default-features = false, features = ["std"
 
 [lints]
 workspace = true
+
+[[bin]]
+name = "fleetiq-protocol-record"
+path = "src/bin/record.rs"

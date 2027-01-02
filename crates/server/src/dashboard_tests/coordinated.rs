@@ -152,9 +152,9 @@ async fn telemetry_batch_reuses_live_query_across_a_full_projection_rebuild(pool
     repo.rebuild(&tenant).await.unwrap();
     let targets=(0..100).rev().map(|n| json!({"asset_id":format!("unit-{n}"),"property_id":"electrical.voltage","version":1})).collect::<Vec<_>>();
     let request = json!({"mode":{"type":"live"},"targets":targets});
-    let (status, result) = batch(&router, QUERY, &request).await;
-    assert_eq!(status, StatusCode::OK);
-    let series = result["series"].as_array().unwrap();
+    let expected = batch(&router, QUERY, &request).await;
+    assert_eq!(expected.0, StatusCode::OK);
+    let series = expected.1["series"].as_array().unwrap();
     assert_eq!(series.len(), 100);
     for (n, item) in (0..100).rev().zip(series) {
         let c = &item["changes"][0];
@@ -162,4 +162,43 @@ async fn telemetry_batch_reuses_live_query_across_a_full_projection_rebuild(pool
         assert_eq!(c["binding_id"], format!("supply-{n}"));
         assert_eq!(c["value"]["value"], (100 + n).to_string());
     }
+    viewer_burst(&router, &request, &expected.1["series"]).await;
+    sqlx::query("DELETE FROM identity.tenant_action_grants WHERE action = 'telemetry.read'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (status, denied) = batch(&router, QUERY, &request).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert!(denied.get("series").is_none());
+    grant(&pool, "telemetry.read").await;
+    assert_eq!(
+        batch(&router, QUERY, &request).await.1["series"],
+        expected.1["series"]
+    );
+}
+
+async fn viewer_burst(router: &Router, request: &Value, expected: &Value) {
+    let mut group = tokio::task::JoinSet::new();
+    for _ in 0..50 {
+        let app = router.clone();
+        let query = request.clone();
+        group.spawn(async move { batch(&app, QUERY, &query).await });
+    }
+    let mut completed = 0;
+    while let Some(task) = group.join_next().await {
+        let (status, body) = task.unwrap();
+        match status {
+            StatusCode::OK => {
+                completed += 1;
+                assert_eq!(body["tenant_id"], "tenant-a");
+                assert_eq!(&body["series"], expected);
+            }
+            StatusCode::TOO_MANY_REQUESTS => assert!(body.get("series").is_none()),
+            unexpected => panic!("unexpected burst response {unexpected}"),
+        }
+    }
+    assert!(completed > 0);
+    let (status, denied) = batch(router, &QUERY.replace("tenant-a", "tenant-b"), request).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert!(denied.get("series").is_none());
 }

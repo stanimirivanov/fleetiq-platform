@@ -994,7 +994,7 @@ fn tenant_discovery_accepts_complete_grants_and_rejects_invalid_arrays()
     let actions = contract["components"]["schemas"]["TenantAction"]["enum"]
         .as_array()
         .expect("closed tenant action vocabulary");
-    assert_eq!(actions.len(), 19, "review changes to the action vocabulary");
+    assert_eq!(actions.len(), 20, "review changes to the action vocabulary");
     assert_eq!(
         contract["components"]["schemas"]["OperatorTenant"]["properties"]["actions"]["maxItems"],
         json!(actions.len()),
@@ -1110,6 +1110,15 @@ fn dashboard_package_commands_are_closed_by_action() -> Result<(), Box<dyn Error
     let mut cmd =
         json!({"action":"activate","asset_id":"loco","digest":"f".repeat(64),"generation":0});
     assert!(valid(&cmd)?);
+    let mut pinned = json!({"action":"export_pinned","revision":1,"digest":"a".repeat(64)});
+    assert!(valid(&pinned)?);
+    pinned["digest"] = json!("invalid");
+    assert!(!valid(&pinned)?);
+    assert!(!valid(&json!({"action":"export_pinned","revision":1}))?);
+    let mut layout = json!({"action":"save_layout","asset_id":"loco","layer":"personal","revision":0,"generation":1,"digest":"f".repeat(64),"edits":[{"panel":1,"field":"width","value":"wide"}]});
+    assert!(valid(&layout)?);
+    layout["actor_id"] = json!("other");
+    assert!(!valid(&layout)?);
     cmd["action"] = json!("retire");
     assert!(!valid(&cmd)?);
     cmd.as_object_mut().ok_or("command")?.remove("digest");

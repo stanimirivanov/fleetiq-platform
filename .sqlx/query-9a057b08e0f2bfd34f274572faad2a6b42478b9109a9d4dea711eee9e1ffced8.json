@@ -1,0 +1,38 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT h.revision\nFROM ingestion.record_route_heads h\nJOIN ingestion.record_device_grants g USING (tenant_id, device_asset_id, channel_id, revision)\nJOIN ingestion.record_route_revisions r USING (tenant_id, device_asset_id, channel_id, revision)\nJOIN ingestion.record_admissions a USING (tenant_id, admission_id)\nJOIN metadata.tenants t USING (tenant_id)\nJOIN metadata.communication_devices d USING (tenant_id, device_asset_id)\nWHERE t.is_active AND h.tenant_id = $1 AND h.device_asset_id = $2\n    AND h.channel_id = $3 AND h.revision = $4 AND g.device_id = $5\n    AND a.protocol_package_id = $6 AND a.protocol_package_version = $7\n    AND a.artifact_sha256 = $8 AND a.execution = $9\n    AND a.wit_world = $10 AND a.policy_version = $11\nFOR SHARE OF t, h, g, d;\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "revision",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.record_route_heads",
+            "name": "revision"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Int8",
+        "Text",
+        "Text",
+        "Text",
+        "Bytea",
+        "Bytea",
+        "Text",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "9a057b08e0f2bfd34f274572faad2a6b42478b9109a9d4dea711eee9e1ffced8"
+}

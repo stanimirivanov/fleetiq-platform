@@ -1,0 +1,260 @@
+[
+  {
+    "case": "partial",
+    "path": "/steps/0/actor",
+    "value": "unknown",
+    "reject": "actor",
+    "schema_valid": false
+  },
+  {
+    "case": "partial",
+    "path": "/steps/0/choice",
+    "value": null,
+    "reject": "choice",
+    "schema_valid": false
+  },
+  {
+    "case": "partial",
+    "path": "/steps/1/elapsed_ms",
+    "value": 0,
+    "reject": "order",
+    "schema_valid": true
+  },
+  {
+    "case": "partial",
+    "path": "/steps/1/order",
+    "value": 0,
+    "reject": "order",
+    "schema_valid": true
+  },
+  {
+    "case": "partial",
+    "path": "/steps/2/event_id",
+    "value": "e01",
+    "reject": "order",
+    "schema_valid": true
+  },
+  {
+    "case": "partial",
+    "path": "/steps/0/actor",
+    "value": "peer",
+    "reject": "actor",
+    "schema_valid": true
+  },
+  {
+    "case": "partial",
+    "path": "/steps/0/choice",
+    "value": "rolled_back",
+    "reject": "choice",
+    "schema_valid": true
+  },
+  {
+    "case": "partial",
+    "path": "/steps/2/expected/volatile/deadline_ms",
+    "value": 30002,
+    "reject": "state",
+    "schema_valid": true
+  },
+  {
+    "case": "partial",
+    "path": "/steps/2/expected/durable/next_unreleased",
+    "value": 802,
+    "reject": "state",
+    "schema_valid": true
+  },
+  {
+    "case": "partial",
+    "path": "/steps/2/record",
+    "value": "t800",
+    "reject": "guard",
+    "schema_valid": true
+  },
+  {
+    "case": "lost-confirmation",
+    "path": "/steps/0/expected/volatile/eligible",
+    "value": [
+      "t800"
+    ],
+    "reject": "state",
+    "schema_valid": true
+  },
+  {
+    "case": "lost-write",
+    "path": "/steps/0/expected/durable/accepted",
+    "value": [
+      "t800"
+    ],
+    "reject": "state",
+    "schema_valid": true
+  },
+  {
+    "case": "restart",
+    "path": "/steps/2/expected/volatile/wire",
+    "value": "t800",
+    "reject": "state",
+    "schema_valid": true
+  },
+  {
+    "case": "restart",
+    "path": "/steps/2/expected/durable/accepted",
+    "value": [],
+    "reject": "state",
+    "schema_valid": true
+  },
+  {
+    "case": "restart",
+    "path": "/steps/4/assertions",
+    "value": [],
+    "reject": "assertions",
+    "schema_valid": false
+  },
+  {
+    "case": "restart",
+    "path": "/steps/0/elapsed_ms",
+    "value": 30000,
+    "reject": "guard",
+    "schema_valid": true
+  },
+  {
+    "case": "partial-restart",
+    "path": "/steps/1/event_id",
+    "value": "a",
+    "reject": "order",
+    "schema_valid": true
+  },
+  {
+    "case": "partial-restart",
+    "path": "/steps/4/record",
+    "value": "t801",
+    "reject": "guard",
+    "schema_valid": true
+  },
+  {
+    "case": "restart",
+    "path": "/steps/0/transition",
+    "value": "invented",
+    "reject": "transition",
+    "schema_valid": false
+  },
+  {
+    "case": "restart",
+    "path": "/initial/volatile/deadline_ms",
+    "value": 7000,
+    "reject": "initial",
+    "schema_valid": true
+  },
+  {
+    "case": "restart",
+    "path": "/pins/wire",
+    "value": "2.0.0-rc.2",
+    "reject": "pins",
+    "schema_valid": false
+  },
+  {
+    "case": "restart",
+    "path": "/steps/1",
+    "value": {
+      "event_id": "e02",
+      "elapsed_ms": 2,
+      "order": 1,
+      "actor": "receiver",
+      "transition": "send",
+      "record": "t800",
+      "expected": {
+        "durable": {
+          "accepted": [
+            "t800"
+          ],
+          "released": [],
+          "next_unreleased": 800
+        },
+        "volatile": {
+          "outstanding": [
+            "t800"
+          ],
+          "eligible": [],
+          "uncertain": [],
+          "wire": "t800",
+          "deadline_ms": 30000
+        }
+      },
+      "assertions": [
+        "SAFE-001"
+      ]
+    },
+    "reject": "choice",
+    "schema_valid": false
+  },
+  {
+    "case": "lost-write",
+    "path": "/steps/1",
+    "value": {
+      "event_id": "e02",
+      "elapsed_ms": 2,
+      "order": 1,
+      "actor": "receiver",
+      "transition": "send",
+      "record": "t800",
+      "choice": "matching_digest",
+      "expected": {
+        "durable": {
+          "accepted": [
+            "t800"
+          ],
+          "released": [],
+          "next_unreleased": 800
+        },
+        "volatile": {
+          "outstanding": [
+            "t800"
+          ],
+          "eligible": [],
+          "uncertain": [],
+          "wire": "t800",
+          "deadline_ms": 30000
+        }
+      },
+      "assertions": [
+        "SAFE-001"
+      ]
+    },
+    "reject": "guard",
+    "schema_valid": true
+  },
+  {
+    "case": "lost-confirmation",
+    "path": "/steps/1",
+    "value": {
+      "event_id": "e02",
+      "elapsed_ms": 2,
+      "order": 1,
+      "actor": "receiver",
+      "transition": "send",
+      "record": "t800",
+      "choice": "matching_digest",
+      "expected": {
+        "durable": {
+          "accepted": [
+            "t800"
+          ],
+          "released": [],
+          "next_unreleased": 800
+        },
+        "volatile": {
+          "outstanding": [
+            "t800"
+          ],
+          "eligible": [],
+          "uncertain": [],
+          "wire": "t800",
+          "deadline_ms": 30000
+        }
+      },
+      "assertions": [
+        "SAFE-001"
+      ]
+    },
+    "reject": "guard",
+    "schema_valid": true
+  }
+]

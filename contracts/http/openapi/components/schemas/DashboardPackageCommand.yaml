@@ -17,7 +17,7 @@ oneOf:
     additionalProperties: false
     required: [action, revision, digest]
     properties:
-      action: {type: string, enum: [publish]}
+      action: {type: string, enum: [publish, export_pinned]}
       revision: {type: integer, minimum: 1, maximum: 4294967295}
       digest: {type: string, pattern: '^[0-9a-f]{64}$'}
   - type: object
@@ -62,3 +62,22 @@ oneOf:
       action: {type: string, enum: [retire, resolve]}
       asset_id: {$ref: ./AdministrationIdentifier.yaml}
       generation: {type: integer, minimum: 0, maximum: 4294967295}
+  - type: object
+    additionalProperties: false
+    required: [action, asset_id, layer, revision]
+    properties:
+      action: {type: string, enum: [layout]}
+      asset_id: {$ref: ./AdministrationIdentifier.yaml}
+      layer: {type: string, enum: [customer, personal]}
+      revision: {type: integer, minimum: 0, maximum: 4294967295}
+  - type: object
+    additionalProperties: false
+    required: [action, asset_id, layer, revision, generation, digest, edits]
+    properties:
+      action: {type: string, enum: [save_layout]}
+      asset_id: {$ref: ./AdministrationIdentifier.yaml}
+      layer: {type: string, enum: [customer, personal]}
+      revision: {type: integer, minimum: 0, maximum: 4294967294}
+      generation: {type: integer, minimum: 1, maximum: 4294967295}
+      digest: {type: string, pattern: '^[0-9a-f]{64}$'}
+      edits: {type: array, maxItems: 40, items: {$ref: ./DashboardLayoutEdit.yaml}}

@@ -65,6 +65,7 @@ async fn execute() -> Result<(), Box<dyn Error>> {
             }
         }
         ProcessCommand::IngestMqtt => fleetiq_server::run_mqtt_ingestion().await?,
+        ProcessCommand::BenchTcp => fleetiq_server::run_bench_tcp().await?,
         ProcessCommand::IngestTcp => {
             fleetiq_server::run_tcp_ingestion(fleetiq_server::TcpIngestionConfig::from_env()?)
                 .await?;

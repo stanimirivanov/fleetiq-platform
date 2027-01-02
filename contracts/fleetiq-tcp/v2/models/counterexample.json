@@ -1,0 +1,20 @@
+{
+  "invariant": "NoSkippedCopy",
+  "assertion": "SAFE-008",
+  "actions": [
+    ["Preflight", {}],
+    ["Commit", {"c": "t801", "result": "confirmed"}],
+    ["Send", {"c": "t801"}],
+    ["Match", {}],
+    ["Checkpoint", {"c": "t801"}]
+  ],
+  "scenario": "partial",
+  "prefix": [
+    {"transition": "commit", "record": "t801"},
+    {"transition": "send", "record": "t801"},
+    {"transition": "receive", "record": "t801"}
+  ],
+  "path": "/steps/2/expected/durable/next_unreleased",
+  "correct": 800,
+  "mutant": 802
+}

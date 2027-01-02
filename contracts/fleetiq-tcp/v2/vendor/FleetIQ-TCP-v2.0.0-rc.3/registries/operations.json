@@ -1,0 +1,291 @@
+{
+  "protocol": "FleetIQ TCP",
+  "version": "2.0.0-rc.3",
+  "encoding": "Fixed-width unsigned big-endian fields. Empty string means zero bytes. Arguments are key 8 of COMMAND. Success data follows the 11-byte RESULT header. Failures contain zero bytes of data. Existing COSE and embedded format rules apply.",
+  "eligibility": "For a fixed operation check required_mask. For conditional_masks select exactly one matching alternative. Reject missing or unknown discriminators. Require every bit of the selected mask on the current authorized connection and enforce the operation preconditions. Capability bits alone never grant permission.",
+  "capabilities": {
+    "0x00000001": "GNSS position",
+    "0x00000002": "Raw I/O",
+    "0x00000004": "Device alarm transitions",
+    "0x00000008": "Diagnostic measurements",
+    "0x00000010": "Acquisition configuration references",
+    "0x00000020": "STATUS snapshots",
+    "0x00000040": "Signed commands and results",
+    "0x00000080": "Exact CAN configuration read",
+    "0x00000100": "DIAG_GET",
+    "0x00000200": "SNAPSHOT_GET",
+    "0x00000400": "Native CAN configuration writes",
+    "0x00000800": "SETTING_GET",
+    "0x00001000": "SETTING_SET",
+    "0x00002000": "FOTA_POLL",
+    "0x00004000": "DEVICE_REBOOT",
+    "0x00008000": "Portable CAN read",
+    "0x00010000": "Portable CAN write",
+    "0x00020000": "EVERY_FRAME writes",
+    "0x00040000": "Independent format sampling writes",
+    "0x00080000": "Complete CAN acquisition limits inventory"
+  },
+  "operations": [
+    {
+      "opcode": "0x0001",
+      "name": "CAN_CONFIG_GET",
+      "required_mask": "0x000000D0",
+      "requires_trusted_utc": false,
+      "arguments": "bus:u8 slot:u8 ref:u32",
+      "success_data": "bus:u8 slot:u8 ref:u32 format:u16 data:bytes[1..1005]",
+      "meaning": "One exact acquisition configuration, including a historical reference if available.",
+      "return_formats": {
+        "0x0001": "CANRover native",
+        "0x0002": "Portable when supported and exact",
+        "unknown_nonzero": "Store opaquely"
+      },
+      "portable_read_mask": "0x000080D0"
+    },
+    {
+      "opcode": "0x0002",
+      "name": "DIAG_GET",
+      "required_mask": "0x00000148",
+      "requires_trusted_utc": true,
+      "arguments": "",
+      "success_data": "boot:u32 sequence:u32",
+      "meaning": "One new diagnostic-only TELEMETRY record queued durably on queue 1."
+    },
+    {
+      "opcode": "0x0003",
+      "name": "SNAPSHOT_GET",
+      "requires_trusted_utc": true,
+      "arguments": "type:u8",
+      "success_data": "type:u8 revision:u32",
+      "meaning": "Fresh METADATA or STATUS sent as a separate snapshot. STATUS additionally requires 0x20.",
+      "conditional_masks": [
+        {
+          "snapshot_type": "0x12",
+          "required_mask": "0x00000240"
+        },
+        {
+          "snapshot_type": "0x13",
+          "required_mask": "0x00000260"
+        }
+      ]
+    },
+    {
+      "opcode": "0x0100",
+      "name": "CAN_CONFIG_STAGE",
+      "requires_trusted_utc": true,
+      "arguments": "bus:u8 slot:u8 expected_ref:u32 format:u16 total:u16 first:bytes[min(total,512)]",
+      "success_data": "stored:u16",
+      "meaning": "One immutable prefix held for this session. Its command ID is the stage ID.",
+      "conditional_masks": [
+        {
+          "format": "0x0001",
+          "required_mask": "0x000004D0"
+        },
+        {
+          "format": "0x0002",
+          "every_frame": false,
+          "independent": false,
+          "required_mask": "0x000180D0"
+        },
+        {
+          "format": "0x0002",
+          "every_frame": true,
+          "independent": false,
+          "required_mask": "0x000380D0"
+        },
+        {
+          "format": "0x0002",
+          "every_frame": false,
+          "independent": true,
+          "required_mask": "0x000580D0"
+        },
+        {
+          "format": "0x0002",
+          "every_frame": true,
+          "independent": true,
+          "required_mask": "0x000780D0"
+        }
+      ],
+      "selector_source": "Complete intended object at the sender. Device checks available prefix at STAGE, then the whole object at APPLY."
+    },
+    {
+      "opcode": "0x0101",
+      "name": "CAN_CONFIG_APPLY",
+      "requires_trusted_utc": true,
+      "arguments": "stage_id:u64 tail:bytes[max(0,total-512)]",
+      "success_data": "bus:u8 slot:u8 effective_ref:u32",
+      "meaning": "Complete configuration validated, durable and active. Recheck source and expected reference before changing it.",
+      "conditional_masks": [
+        {
+          "format": "0x0001",
+          "required_mask": "0x000004D0"
+        },
+        {
+          "format": "0x0002",
+          "every_frame": false,
+          "independent": false,
+          "required_mask": "0x000180D0"
+        },
+        {
+          "format": "0x0002",
+          "every_frame": true,
+          "independent": false,
+          "required_mask": "0x000380D0"
+        },
+        {
+          "format": "0x0002",
+          "every_frame": false,
+          "independent": true,
+          "required_mask": "0x000580D0"
+        },
+        {
+          "format": "0x0002",
+          "every_frame": true,
+          "independent": true,
+          "required_mask": "0x000780D0"
+        }
+      ],
+      "selector_source": "Format from the successful stage on this socket. Reconstruct the complete object including the tail and recheck all gates before activation."
+    },
+    {
+      "opcode": "0x0200",
+      "name": "SETTING_GET",
+      "required_mask": "0x00000840",
+      "requires_trusted_utc": true,
+      "arguments": "key:u16",
+      "success_data": "key:u16 current:u32 minimum:u32 maximum:u32 writable:u8",
+      "meaning": "One supported scalar setting, inclusive bounds and writability."
+    },
+    {
+      "opcode": "0x0201",
+      "name": "SETTING_SET",
+      "required_mask": "0x00001840",
+      "requires_trusted_utc": true,
+      "arguments": "key:u16 expected:u32 desired:u32",
+      "success_data": "key:u16 effective:u32",
+      "meaning": "One guarded setting durable and effective. No silent clamping."
+    },
+    {
+      "opcode": "0x0300",
+      "name": "FOTA_POLL",
+      "required_mask": "0x00002040",
+      "requires_trusted_utc": true,
+      "arguments": "",
+      "success_data": "",
+      "meaning": "One ordinary update poll scheduled under device policy. May lead to download and reboot."
+    },
+    {
+      "opcode": "0x0301",
+      "name": "DEVICE_REBOOT",
+      "required_mask": "0x00004040",
+      "requires_trusted_utc": true,
+      "arguments": "",
+      "success_data": "boot:u32",
+      "meaning": "Reboot request accepted. The response names the boot accepting the request."
+    }
+  ],
+  "settings": [
+    {
+      "key": "0x0001",
+      "name": "TELEMETRY_BATCH_WINDOW_S",
+      "unit": "s"
+    },
+    {
+      "key": "0x0002",
+      "name": "STATUS_REFRESH_INTERVAL_S",
+      "unit": "s"
+    }
+  ],
+  "inventory": {
+    "required_if_advertised": "0x00080000",
+    "description": "When set require a complete valid inventory. For writes match the current bus and format, writable flag, binding and limits. Missing profile means no such write. When the inventory is absent use global features plus device checks. Historical reads remain independent."
+  },
+  "command": {
+    "encoding": "deterministic CBOR",
+    "cose_tag": 18,
+    "algorithm": -9,
+    "profile": "ESP256",
+    "signature_bytes": 64,
+    "key_ids": {
+      "01": "primary",
+      "02": "backup"
+    },
+    "external_aad_hex": "F10230",
+    "payload": {
+      "1": {
+        "name": "device_id",
+        "type": "tstr"
+      },
+      "2": {
+        "name": "boot",
+        "type": "u32"
+      },
+      "3": {
+        "name": "connection",
+        "type": "u32"
+      },
+      "4": {
+        "name": "command_id",
+        "type": "u64"
+      },
+      "5": {
+        "name": "issued_ms",
+        "type": "u64"
+      },
+      "6": {
+        "name": "expires_ms",
+        "type": "u64"
+      },
+      "7": {
+        "name": "operation",
+        "type": "u16"
+      },
+      "8": {
+        "name": "arguments",
+        "type": "bstr"
+      }
+    },
+    "max_validity_ms": 86400000
+  },
+  "result": {
+    "prefix": {
+      "bytes": 11,
+      "fields": [
+        {
+          "offset": 0,
+          "name": "command_id",
+          "type": "u64"
+        },
+        {
+          "offset": 8,
+          "name": "operation",
+          "type": "u16"
+        },
+        {
+          "offset": 10,
+          "name": "status",
+          "type": "u8"
+        }
+      ]
+    },
+    "statuses": {
+      "0x00": "OK",
+      "0x01": "MALFORMED",
+      "0x02": "UNSUPPORTED",
+      "0x04": "INVALID_ARGUMENT",
+      "0x05": "TIME_INVALID",
+      "0x06": "UNAVAILABLE",
+      "0x07": "REPLAY",
+      "0x08": "BUSY",
+      "0x0A": "INTERNAL_ERROR",
+      "0x0B": "NOT_FOUND",
+      "0x0C": "TOO_LARGE",
+      "0x0D": "CONFLICT"
+    }
+  },
+  "exact_reference_sources": [
+    "METADATA.CAN_DESCRIPTOR",
+    "TELEMETRY.CAN_CONFIG_REF",
+    "EVENT.LOSS_SOURCE",
+    "RESULT.CAN_CONFIG_APPLY.OK"
+  ]
+}

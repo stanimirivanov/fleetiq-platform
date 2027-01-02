@@ -259,9 +259,15 @@ pub(super) async fn read<A: RequestAuthenticator>(
     let Some(plan) = body.ok().and_then(|b| b.0.plan()) else {
         return Ok(invalid());
     };
-    let Ok(_permit) = ctx.frames.try_acquire() else {
+    let Some(slot) = ctx.frames.enter(plan.window.is_none()).await else {
         return Ok(budget::denied());
     };
+    if slot.waited {
+        let fresh = authorize(&ctx, &headers, tenant).await?;
+        if fresh.actor_id() != grant.actor_id() {
+            return Err(ProtectedRequestError::Forbidden);
+        }
+    }
     let work = async {
         let mut snapshot = ctx
             .current

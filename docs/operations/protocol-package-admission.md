@@ -77,3 +77,32 @@ and the [HTTP contract](../../contracts/http/README.md) for generated client inp
 Raw artifacts are addressed by `(tenant, SHA-256)`; identical releases share
 bytes only within one tenant. Admission foreign keys bind both the exact
 release and its digest, independently of the selected world/policy key.
+
+## Offline record reader qualification
+
+The platform owner can qualify a [record-v1 component](../../crates/protocol-wasm/wit/record/record.wit)
+on Linux. This independent world uses neither the HTTP admission endpoint
+nor the existing route table. Installing the worker enables no listener.
+P38 owns commissioning and separate tenant admission evidence.
+
+1. Build with `cargo build --locked -p fleetiq-protocol-wasm --bins`.
+   Run `cargo test --locked -p fleetiq-protocol-wasm --test record` for the
+   synthetic source-built component and released Teltonika compatibility.
+2. Feed the exact reviewed component on standard input to
+   `fleetiq-protocol-admission record-v1`. Exit 0 means the import-free
+   reader compiled and bound without invocation. Keep the reviewed release
+   ID, version, SHA-256, world, policy and execution fingerprint together.
+   Never regenerate trusted pins from a candidate at execution time.
+3. Use the fixed sibling `fleetiq-protocol-record` with cleared environment,
+   private pipes and one supervised child at a time. Send one SDK
+   `RecordRequest` with original bytes, independent pins and a single
+   host-delimited packet. Apply the existing process deadline and byte
+   ceilings. A successful child returns only a `PacketProposal`.
+   Compare the entire result to the host's `expected_packet` before use.
+   Use the host stream preflight for framing, CRC and phase checks before this
+   comparison. The worker cannot authorize a receipt or a database write.
+4. Discard the whole response on mismatch, excess output, timeout, bad exit
+   or cancellation. Exit 2 means rejection and 78 means unavailable.
+   Check the installed pair, policy and release evidence before retrying.
+   To roll back, disable record selection and keep unresolved evidence with
+   its matching reader. Never retry by changing the legacy world selector.

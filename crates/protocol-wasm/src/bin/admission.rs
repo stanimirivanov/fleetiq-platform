@@ -20,6 +20,13 @@ fn run() -> Result<(), WorkerFailure> {
     child::install_limits()?;
     let mut args = std::env::args_os().skip(1);
     let arg = args.next().ok_or(Unavailable)?;
+    if arg == "record-v1" && args.len() == 0 {
+        let bytes = child::read_request(ARTIFACT_BYTES.get() as u64)?;
+        return fleetiq_protocol_wasm::admit_record(&bytes).map_err(|failure| match failure {
+            fleetiq_protocol_wasm::ReplayExecutionError::Rejected => Rejected,
+            fleetiq_protocol_wasm::ReplayExecutionError::Unavailable => Unavailable,
+        });
+    }
     let world = arg
         .to_str()
         .and_then(WorkerWorld::parse)

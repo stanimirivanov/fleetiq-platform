@@ -1,0 +1,508 @@
+{
+  "protocol": "FleetIQ TCP",
+  "version": "2.0.0-rc.3",
+  "native": {
+    "format_id": "0x0001",
+    "name": "CANRover CANID v1",
+    "byte_order": "little-endian",
+    "header": {
+      "bytes": 40,
+      "fields": [
+        {
+          "offset": 0,
+          "name": "version",
+          "type": "u8"
+        },
+        {
+          "offset": 1,
+          "name": "bus",
+          "type": "u8"
+        },
+        {
+          "offset": 2,
+          "name": "entry_size",
+          "type": "u8"
+        },
+        {
+          "offset": 3,
+          "name": "count",
+          "type": "u8"
+        },
+        {
+          "offset": 4,
+          "name": "unmatched",
+          "type": "u8"
+        },
+        {
+          "offset": 5,
+          "name": "origin",
+          "type": "u8"
+        },
+        {
+          "offset": 6,
+          "name": "default_period",
+          "type": "u16"
+        },
+        {
+          "offset": 8,
+          "name": "template_version",
+          "type": "u32"
+        },
+        {
+          "offset": 12,
+          "name": "template_hash",
+          "type": "u32"
+        },
+        {
+          "offset": 16,
+          "name": "name",
+          "type": "24"
+        }
+      ]
+    },
+    "version": 1,
+    "entry": {
+      "bytes": 12,
+      "fields": [
+        {
+          "offset": 0,
+          "name": "kind",
+          "type": "u8"
+        },
+        {
+          "offset": 1,
+          "name": "flags",
+          "type": "u8"
+        },
+        {
+          "offset": 2,
+          "name": "period",
+          "type": "u16"
+        },
+        {
+          "offset": 4,
+          "name": "A",
+          "type": "u32"
+        },
+        {
+          "offset": 8,
+          "name": "B",
+          "type": "u32"
+        }
+      ]
+    },
+    "entry_16_suffix": {
+      "bytes": 4,
+      "fields": [
+        {
+          "offset": 0,
+          "name": "mode",
+          "type": "u8"
+        },
+        {
+          "offset": 1,
+          "name": "comparison_mask",
+          "type": "u8"
+        },
+        {
+          "offset": 2,
+          "name": "keepalive_s",
+          "type": "u16"
+        }
+      ]
+    },
+    "entry_capacity": {
+      "12": 80,
+      "16": 60
+    },
+    "unmatched": [
+      "LISTED",
+      "ALL"
+    ],
+    "origin": [
+      "TEMPLATE",
+      "MODIFIED_TEMPLATE",
+      "DEVICE"
+    ],
+    "kind": [
+      "EXACT",
+      "RANGE",
+      "MASK"
+    ],
+    "flags": {
+      "0x01": "EXTENDED_ID",
+      "0x02": "REJECT",
+      "0x0C": "FRAME_FORMAT"
+    },
+    "frame_format": {
+      "0x00": "EITHER",
+      "0x04": "CLASSICAL",
+      "0x08": "FD"
+    },
+    "mode": [
+      "PERIODIC",
+      "CHANGE"
+    ],
+    "period_unit_ms": 100,
+    "length_bytes": [
+      40,
+      1000
+    ]
+  },
+  "portable": {
+    "format_id": "0x0002",
+    "name": "FleetIQ CAN acquisition v1",
+    "byte_order": "big-endian",
+    "scope": "One bus and source slot. Configuration reference and format ID are carried by the containing operation.",
+    "capability_bits": {
+      "0x00008000": "Portable read",
+      "0x00010000": "Portable write",
+      "0x00020000": "EVERY_FRAME write support",
+      "0x00040000": "Write configuration with independent Classical CAN and CAN FD timed sample state"
+    },
+    "required_masks": {
+      "portable_read": "0x000080D0",
+      "portable_write": "0x000180D0",
+      "portable_write_every_frame": "0x000380D0",
+      "portable_write_separate": "0x000580D0",
+      "portable_write_every_frame_separate": "0x000780D0"
+    },
+    "length_bytes": [
+      14,
+      1005
+    ],
+    "header_fields": [
+      {
+        "offset": 0,
+        "name": "bus",
+        "type": "u8",
+        "range": [
+          0,
+          1
+        ]
+      },
+      {
+        "offset": 1,
+        "name": "source_slot",
+        "type": "u8",
+        "range": [
+          1,
+          255
+        ]
+      },
+      {
+        "offset": 2,
+        "name": "default_period",
+        "type": "u16",
+        "unit_ms": 100,
+        "range": [
+          1,
+          65535
+        ]
+      },
+      {
+        "offset": 4,
+        "name": "options",
+        "type": "u8",
+        "bit0": "Unmatched frames 0 DROP, 1 PERIODIC using the default period",
+        "bit1": "Timed sample state 0 shared between Classical CAN and CAN FD for a given width and ID, 1 independent per frame format",
+        "reserved_mask": "0xFC"
+      },
+      {
+        "offset": 5,
+        "name": "rule_count",
+        "type": "u8",
+        "range": [
+          1,
+          124
+        ]
+      }
+    ],
+    "rule_fields": [
+      {
+        "offset": 0,
+        "name": "selector",
+        "type": "u8"
+      },
+      {
+        "offset": 1,
+        "name": "action",
+        "type": "u8"
+      },
+      {
+        "offset": 2,
+        "name": "period",
+        "type": "u16",
+        "unit_ms": 100,
+        "zero": "inherit on timed actions, required zero otherwise"
+      },
+      {
+        "offset": 4,
+        "name": "A",
+        "type": "u32"
+      },
+      {
+        "offset": 8,
+        "name": "B",
+        "type": "u32",
+        "when": "RANGE or MASK"
+      }
+    ],
+    "selector": {
+      "kind_mask": "0x03",
+      "kind": {
+        "0": "EXACT",
+        "1": "RANGE",
+        "2": "MASK"
+      },
+      "width_mask": "0x04",
+      "width_bits": {
+        "0": 11,
+        "4": 29
+      },
+      "format_mask": "0x18",
+      "frame_formats": {
+        "0": "EITHER",
+        "8": "CLASSICAL",
+        "16": "FD"
+      },
+      "reserved_mask": "0xE0"
+    },
+    "action": {
+      "0": {
+        "name": "DROP",
+        "extra": []
+      },
+      "1": {
+        "name": "PERIODIC",
+        "extra": []
+      },
+      "2": {
+        "name": "CHANGE8",
+        "extra": [
+          "keepalive_s:u16",
+          "comparison_mask:u8"
+        ],
+        "comparison": "bit i selects data[i] for i < 8, all present bytes beyond 7 participate"
+      },
+      "3": {
+        "name": "CHANGE64",
+        "extra": [
+          "keepalive_s:u16",
+          "comparison_mask:u64"
+        ],
+        "comparison": "bit i selects data[i] for i < 64. Selector must permit FD."
+      },
+      "4": {
+        "name": "EVERY_FRAME",
+        "extra": []
+      }
+    },
+    "constraints": [
+      "Unsigned packed values. Reserved bits zero. Unassigned field codes invalid.",
+      "EXACT uses A only. RANGE uses inclusive A through B. MASK tests (id & B) == A with (A & B) == A. Both operands must fit the declared ID width.",
+      "First match on width, frame format and numeric predicate wins. Two EXACT rules for one width and numeric ID are permitted for disjoint formats only. EITHER overlaps both. Match 11-bit and 29-bit identifiers independently. Every frame uses its actual width and format flags.",
+      "CHANGE8 and CHANGE64 require nonzero keepalive in seconds and a nonzero mask. A change in length also triggers. Emit the entire latest raw frame.",
+      "All records require exact consumption of the stated rule count and byte length. No partial activation."
+    ],
+    "transport": {
+      "get": "0x0001",
+      "stage": "0x0100",
+      "apply": "0x0101",
+      "first_chunk_bytes": 512,
+      "max_tail_bytes": 493
+    }
+  },
+  "limits": {
+    "encoding": "Unsigned big-endian without padding. Each TLV uses tag:u8, length:u16, value[length]. Offsets begin at the first value byte.",
+    "metadata": {
+      "type": "0x12",
+      "inventory_bit": "0x00080000",
+      "tag": "0x83",
+      "name": "CAN_ACQUISITION_LIMITS",
+      "value_bytes": 26,
+      "key": [
+        "bus",
+        "config_format"
+      ],
+      "fields": [
+        {
+          "offset": 0,
+          "name": "bus",
+          "type": "u8",
+          "meaning": "CAN descriptor bus number, 0 or 1"
+        },
+        {
+          "offset": 1,
+          "name": "flags",
+          "type": "u8",
+          "meaning": "Profile flags"
+        },
+        {
+          "offset": 2,
+          "name": "config_format",
+          "type": "u16",
+          "meaning": "1 CANRover CANID v1, 2 portable v1. Zero reserved"
+        },
+        {
+          "offset": 4,
+          "name": "widths",
+          "type": "u8",
+          "meaning": "Supported identifier widths"
+        },
+        {
+          "offset": 5,
+          "name": "selectors",
+          "type": "u8",
+          "meaning": "Supported rule kinds"
+        },
+        {
+          "offset": 6,
+          "name": "actions",
+          "type": "u8",
+          "meaning": "Supported actions"
+        },
+        {
+          "offset": 7,
+          "name": "modes",
+          "type": "u8",
+          "meaning": "Available policies and timed state modes"
+        },
+        {
+          "offset": 8,
+          "name": "max_rules",
+          "type": "u8",
+          "meaning": "Total entries when no change rule is used"
+        },
+        {
+          "offset": 9,
+          "name": "max_rules_with_change",
+          "type": "u8",
+          "meaning": "Total entries if any CHANGE8 or CHANGE64 is used"
+        },
+        {
+          "offset": 10,
+          "name": "max_config_bytes",
+          "type": "u16",
+          "meaning": "Total serialized configuration, excluding command and result headers"
+        },
+        {
+          "offset": 12,
+          "name": "timed_slots",
+          "type": "u16",
+          "meaning": "Simultaneously available timed sampling slots on this bus"
+        },
+        {
+          "offset": 14,
+          "name": "period_min",
+          "type": "u16",
+          "meaning": "100 ms ticks"
+        },
+        {
+          "offset": 16,
+          "name": "period_max",
+          "type": "u16",
+          "meaning": "100 ms ticks"
+        },
+        {
+          "offset": 18,
+          "name": "period_step",
+          "type": "u16",
+          "meaning": "100 ms ticks, relative to period_min"
+        },
+        {
+          "offset": 20,
+          "name": "keepalive_min",
+          "type": "u16",
+          "meaning": "seconds"
+        },
+        {
+          "offset": 22,
+          "name": "keepalive_max",
+          "type": "u16",
+          "meaning": "seconds"
+        },
+        {
+          "offset": 24,
+          "name": "keepalive_step",
+          "type": "u16",
+          "meaning": "seconds, relative to keepalive_min"
+        }
+      ],
+      "masks": {
+        "flags": {
+          "0x01": "WRITABLE",
+          "0x02": "RESERVE_ALL_TIMED_KEYS",
+          "0x04": "NATIVE_ZERO_PERIOD"
+        },
+        "widths": {
+          "0x01": "11_BIT",
+          "0x02": "29_BIT"
+        },
+        "selectors": {
+          "0x01": "EXACT",
+          "0x02": "RANGE",
+          "0x04": "MASK"
+        },
+        "actions": {
+          "0x01": "DROP",
+          "0x02": "PERIODIC",
+          "0x04": "CHANGE8",
+          "0x08": "CHANGE64",
+          "0x10": "EVERY_FRAME"
+        },
+        "modes": {
+          "0x01": "PERIODIC_UNMATCHED",
+          "0x02": "INDEPENDENT_FORMATS",
+          "0x04": "SHARED_FORMATS"
+        }
+      },
+      "constraints": [
+        "One complete inventory for the same METADATA revision if the inventory bit is set. Absent bit means unknown detailed limits.",
+        "One or more entries per exposed bus with distinct nonzero format IDs. Each references a descriptor in this snapshot.",
+        "Device-wide masks and per-bus limits both apply. Profile flags cannot grant commands or change the negotiated protocol.",
+        "Concurrent quotas per bus. Alternative format limits on one bus are never additive.",
+        "min <= v <= max and (v - min) modulo step == 0. Keepalive triple is zero only when change sampling is unsupported.",
+        "No live fill measurements or throughput promises."
+      ]
+    },
+    "status_snapshot": {
+      "type": "0x13",
+      "tag": "0x84",
+      "name": "CAN_SAMPLER_USAGE",
+      "value_bytes": 5,
+      "key": [
+        "bus"
+      ],
+      "fields": [
+        {
+          "offset": 0,
+          "name": "bus",
+          "type": "u8"
+        },
+        {
+          "offset": 1,
+          "name": "used",
+          "type": "u16"
+        },
+        {
+          "offset": 3,
+          "name": "capacity",
+          "type": "u16"
+        }
+      ],
+      "constraints": [
+        "At most one per bus, independent of METADATA. Require used <= capacity.",
+        "Gauges at observation time. No inference of loss or historical configuration."
+      ]
+    },
+    "outcomes": {
+      "0x02": "UNSUPPORTED",
+      "0x04": "INVALID_ARGUMENT",
+      "0x06": "UNAVAILABLE",
+      "0x08": "BUSY",
+      "0x0C": "TOO_LARGE",
+      "0x0D": "CONFLICT"
+    }
+  }
+}

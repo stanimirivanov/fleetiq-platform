@@ -185,10 +185,24 @@ earlier evidence even in an empty bucket. Zoom to reduce truncation.
 Any reclaimed evidence for the resource conservatively withholds the
 window as archived. Use the existing history and restore paths for audit.
 
-Eight requests per server can enter the read stage concurrently. Statements
-have a two-second timeout and grouped work has an eight-second deadline.
+Eight requests per server can enter the read stage concurrently. When
+these slots are full, up to 42 additional authorized live reads can wait
+for at most 750 ms in arrival order. The waiting request holds no database
+connection. Expiry or a full queue returns HTTP 429. Cancellation releases
+the slot. Historical requests never wait for admission. Each queued read
+checks current access again before reading. All frames recheck the caller
+before delivery. Statements have a two-second timeout and grouped work
+after admission has an eight-second deadline.
 Window reads additionally use configured tenant history budgets. The response
 cap is 1 MiB. On 429 back off and reduce columns, scope or interval. Treat
 failed reads as interrupted evidence and discard data on denied access.
 Deploy the additive API before enabling Web controls. Revert Web first.
 No new migration, grants, worker or persisted cursor are required.
+
+For capacity qualification, record the number of active sessions, frame
+size, response distribution, 429 count, retries and terminal failures.
+Replay the Web HTTPS workload against the exact release server. A single
+router burst in the server tests checks response integrity and recovery,
+without certifying installed throughput or sustained memory use. Limits
+apply per server across tenants. If queueing degrades latency or fairness,
+restore the prior compatible binary and retain client backoff.

@@ -1,0 +1,32 @@
+{
+  "contract": "fleetiq-tcp-evidence-v1",
+  "run": "synthetic-01",
+  "scope": "synthetic",
+  "target": {
+    "id": "synthetic-device",
+    "firmware": "synthetic-firmware",
+    "settings_sha256": "e9d5800da38b0a6e90a7c25441551e745a68e87a68be50f7ff715e294a6007a4",
+    "server_build": "synthetic-server",
+    "manifest_sha256": "ba9852ad2c5635bc75555ac798a284919574c4ebf18bd884c6504a7f7146a6ad",
+    "transport": "tcp",
+    "trust": "isolated-loopback"
+  },
+  "frozen_at": 100,
+  "window_start": 200,
+  "window_end": 300,
+  "source": {
+    "synthetic": {
+      "fixture_sha256": "b05988da79a77e68ef5eb9f8d679d3a50a80d268a3f2676d115892621bbdb002"
+    }
+  },
+  "cases": [
+    {
+      "test": "R1",
+      "case": "delivery.short_identity",
+      "expected": "close-without-effects",
+      "expected_pending": [
+        "synthetic-copy-1"
+      ]
+    }
+  ]
+}

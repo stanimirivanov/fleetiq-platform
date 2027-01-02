@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO ingestion.tcp_bench_anchors (tenant_id, device_asset_id, copy_id, utc_ms, uptime_ms)\nVALUES ($1, $2, $3, $4, $5);\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int8",
+        "Numeric",
+        "Numeric"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "020aa0383ece0d8afbaaa69f51f7c49836fda3f9ab43c53bee3d241d8a67dc06"
+}
