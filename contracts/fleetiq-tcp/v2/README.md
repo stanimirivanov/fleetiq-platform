@@ -104,7 +104,9 @@ and update the pin alongside the reviewed changes. Keep the vendor pin intact.
 The [custody replay contract](behavior/README.md) defines virtual ordering,
 fault decisions, durable and volatile state, and independent reader fixtures.
 
-## Custody safety
+## Custody and continuity
 
-The [bounded TLA+ model](models/README.md) checks custody and release
-and connects a skipped checkpoint counterexample to portable replay.
+The [bounded TLA+ models](models/README.md) check custody and release
+and connect a skipped checkpoint counterexample to portable replay. They also
+check ownership, queue holds, retry rotation and transport switching, with
+separate safety and conditional progress runs.
