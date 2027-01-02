@@ -35,6 +35,7 @@ mod mutation_guard;
 mod operator_tenants;
 mod platform_access_administration;
 mod property_history;
+pub use property_history::delegated as delegated_history;
 mod protected_asset;
 mod protected_definitions;
 mod protected_device;
@@ -348,6 +349,8 @@ pub use mqtt_ingestion::{
     CanroverConsumer, CanroverCorrection, CanroverDeviceState, CanroverMetadata,
     CanroverStateReader, CanroverSubscriber, DeviceEvidence, run_mqtt_ingestion,
 };
+mod bench_tcp;
+pub use bench_tcp::run_bench_tcp;
 mod tcp_ingestion;
 pub use tcp_ingestion::{TcpIngestionConfig, TcpIngestionError, run_tcp_ingestion};
 
@@ -406,3 +409,7 @@ mod export_routes;
 
 #[cfg(test)]
 mod dashboard_tests;
+
+#[cfg(test)]
+#[path = "../tests/tcp_owner/fixture.rs"]
+mod tcp_fixture;

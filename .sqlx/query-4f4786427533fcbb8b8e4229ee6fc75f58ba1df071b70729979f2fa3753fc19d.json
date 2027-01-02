@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO identity.delegated_logins (\n                issuance,\n                session_digest,\n                trust_digest,\n                issuer,\n                authority_id,\n                subject,\n                actor_id,\n                roster_instance,\n                eligibility_revision,\n                issued_ms,\n                expires_ms,\n                closed)\n            SELECT $1,\n                $2,\n                $3,\n                $4,\n                m.authority_id,\n                m.subject,\n                a.actor_id,\n                $7,\n                $8,\n                $9,\n                $10,\n                FALSE\n            FROM identity.external_actor_identities AS m\n                INNER JOIN identity.actors AS a ON a.actor_id = m.actor_id\n            WHERE m.authority_id = $5\n                AND m.subject = $6\n                AND a.is_active FOR SHARE OF m,\n                a\n            ON CONFLICT\n                DO NOTHING\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Bytea",
+        "Bytea",
+        "Text",
+        "Text",
+        "Text",
+        "Bytea",
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4f4786427533fcbb8b8e4229ee6fc75f58ba1df071b70729979f2fa3753fc19d"
+}

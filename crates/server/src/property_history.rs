@@ -3,6 +3,7 @@ mod admission;
 mod budget;
 mod coordinated;
 mod cursor;
+pub mod delegated;
 pub(crate) mod dto;
 mod handlers;
 mod restored;

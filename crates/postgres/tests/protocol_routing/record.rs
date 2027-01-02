@@ -161,16 +161,7 @@ async fn disable_preserves_work_and_the_legacy_route(pool: PgPool) {
         .unwrap();
     let pin = service.authorize(&tenant, &route, b"DEV-01").await.unwrap();
     let custody = PostgresRecordCustody::new(pool.clone());
-    let suite: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../../contracts/fleetiq-tcp/v2/vendor/FleetIQ-TCP-v2.0.0-rc.3/vectors/delivery.json"
-    ))
-    .unwrap();
-    let packet: Vec<_> = suite["packets"]["t800"]["hex"]
-        .as_str()
-        .unwrap()
-        .split_whitespace()
-        .map(|b| u8::from_str_radix(b, 16).unwrap())
-        .collect();
+    let packet = telemetry();
     let copy = RecordCopy::new(&tenant, &route.device, &packet[14..64]).unwrap();
     let work = custody
         .accept(
@@ -289,4 +280,130 @@ async fn selection_serializes_and_rechecks_registration_and_authority(pool: PgPo
         .await
         .unwrap();
     assert!(service.authorize(&tenant, &route, b"DEV-01").await.is_err());
+}
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn socket_generation_orders_retries_cleanup_and_revocation(pool: PgPool) {
+    use fleetiq_postgres::PostgresTcpOwner;
+    let (route, package) = setup(&pool).await;
+    let tenant = TenantId::new("tenant-a").unwrap();
+    let service = RecordCommissioning::new(
+        PostgresProtocolRoutingRepository::new(pool.clone()),
+        Fixture,
+    );
+    let at = UnixTimeMillis::new(42);
+    let auth = || manager(&pool, &tenant);
+    let release = service.admit(auth().await, &package, at).await.unwrap();
+    let rev = service
+        .change(auth().await, &route, 0, Some(&release), at)
+        .await
+        .unwrap();
+    service
+        .grant(auth().await, &route, rev, "DEV-01", at)
+        .await
+        .unwrap();
+    let pin = service.authorize(&tenant, &route, b"DEV-01").await.unwrap();
+    let claim = || PostgresTcpOwner::claim(&pool, &tenant, &route, b"DEV-01", &pin);
+    let (a, b) = tokio::join!(claim(), claim());
+    let (a, b) = (a.unwrap(), b.unwrap());
+    let (old, new) = if a.generation() < b.generation() {
+        (a, b)
+    } else {
+        (b, a)
+    };
+    assert!(old.guard().await.is_err());
+    old.release().await.unwrap();
+    assert!(
+        PostgresTcpOwner::claim(&pool, &tenant, &route, b"DEV-02", &pin)
+            .await
+            .is_err()
+    );
+    assert!(
+        PostgresTcpOwner::claim(
+            &pool,
+            &TenantId::new("tenant-b").unwrap(),
+            &route,
+            b"DEV-01",
+            &pin
+        )
+        .await
+        .is_err()
+    );
+    new.guard().await.unwrap().commit().await.unwrap();
+    let body = telemetry();
+    let copy = RecordCopy::new(&tenant, &route.device, &body[14..64]).unwrap();
+    let proposal = Proposal {
+        period: Some(0),
+        received_at: at,
+        pin: pin.clone(),
+    };
+    assert!(old.custody().accept(copy, &proposal).await.is_err());
+    assert!(
+        PostgresRecordCustody::new(pool.clone())
+            .accept(copy, &proposal)
+            .await
+            .is_err()
+    );
+    let committed = new.custody().accept(copy, &proposal).await.unwrap();
+    // Lost reply: only a fresh owner can retry the exact committed outcome.
+    let next = claim().await.unwrap();
+    assert!(new.guard().await.is_err());
+    assert_eq!(
+        next.custody().accept(copy, &proposal).await.unwrap(),
+        committed
+    );
+    next.release().await.unwrap();
+    let last = claim().await.unwrap();
+    assert!(last.generation() > next.generation());
+    assert!(next.guard().await.is_err());
+    revoke_during_settlement(&pool, &last.custody(), copy, &proposal).await;
+    assert!(last.guard().await.is_err());
+    assert!(last.custody().accept(copy, &proposal).await.is_err());
+    assert!(claim().await.is_err());
+    assert_eq!(last.custody().lookup(copy).await.unwrap(), Some(committed));
+}
+
+fn telemetry() -> Vec<u8> {
+    let suite: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../contracts/fleetiq-tcp/v2/vendor/FleetIQ-TCP-v2.0.0-rc.3/vectors/delivery.json"
+    ))
+    .unwrap();
+    suite["packets"]["t800"]["hex"]
+        .as_str()
+        .unwrap()
+        .split_whitespace()
+        .map(|b| u8::from_str_radix(b, 16).unwrap())
+        .collect()
+}
+
+async fn revoke_during_settlement(
+    pool: &PgPool,
+    store: &PostgresRecordCustody,
+    copy: RecordCopy<'_>,
+    proposal: &Proposal,
+) {
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::raw_sql(include_str!("revoke.sql"))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let revoke = async {
+        loop {
+            let waiting: bool = sqlx::query_scalar(include_str!("blocked.sql"))
+                .fetch_one(&mut *tx)
+                .await
+                .unwrap();
+            if waiting {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+        tx.commit().await.unwrap();
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        let (decision, ()) = tokio::join!(store.accept(copy, proposal), revoke);
+        assert!(decision.is_err());
+    })
+    .await
+    .unwrap();
 }

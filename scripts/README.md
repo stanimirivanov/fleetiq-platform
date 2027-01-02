@@ -79,7 +79,7 @@ PostgreSQL 18 database. Deployment owns executable installation grants.
 
 | File | Caller, class and reason | Effects and failure controls |
 |---|---|---|
-| [images/qualify.mjs](images/qualify.mjs) | Unclassified, under review. PR CI and release both run this Node command. Locally use `pnpm qualify:image` for the same native Docker checks. | Builds one OCI artifact from source, tests transfer, scans and Compose runtime, cleans temporary resources and writes reports under `target/images` plus a directory output. Any failed check blocks publication. No registry login required. |
+| [images/qualify.mjs](images/qualify.mjs) | CI passes `--development` for a nonpublishable receipt. The default `pnpm qualify:image` requires full release checks including registry roundtrip. | Builds one OCI artifact from source, tests transfer, scans and Compose runtime, cleans temporary resources and writes reports under `target/images` plus a directory output. Any failed check blocks publication. No registry login required. |
 | [images/preflight.mjs](images/preflight.mjs) | Operation. Protected dispatch runs `node scripts/images/preflight.mjs` before qualification and in the initial authorization job. | Reads GitHub Actions, repository and PR evidence with `GITHUB_TOKEN` and `FLEETIQ_SOURCE_REVISION`. Rejects unauthorized or stale revisions before registry access. Writes `target/images/authorization.json` on success. |
 | [images/publish.mjs](images/publish.mjs) | Operation. Only [protected dispatch](../.github/workflows/publish-image.yml) runs `node scripts/images/publish.mjs` after GHCR login with packages write permission. | Requires the same token and revision plus `FLEETIQ_QUALIFICATION_DIR`. Pushes exact qualified bytes and verifies the registry digest. Failure retains reports and may leave remote writes. Follow [publication recovery](../docs/operations/image-publication.md). |
 
@@ -116,6 +116,15 @@ context above.
 | [images/publication.mjs](images/publication.mjs) | Registry publication and verification |
 | [images/resources.mjs](images/resources.mjs) | Docker resource ownership and cleanup |
 | [images/runtime.mjs](images/runtime.mjs) | Runtime checks |
+| [images/check-health.mjs](images/check-health.mjs) | Run node scripts/images/check-health.mjs to probe upstream readiness. |
+| [images/health.mjs](images/health.mjs) | Evaluate publisher, feed and scanner timestamps for recovery. |
+| [images/recovery.mjs](images/recovery.mjs) | Check stale-only Compose job evidence and verify the current reviewed PR head. |
+| [images/retry-health.mjs](images/retry-health.mjs) | Run node scripts/images/retry-health.mjs for read-only retry eligibility. |
+| [images/grype.mjs](images/grype.mjs) | Collect independent Grype evidence without granting release authority. |
+| [images/comparison.mjs](images/comparison.mjs) | Compare the two Debian inventories and vulnerability evidence without a fallback. |
+| [images/applicability.mjs](images/applicability.mjs) | Assess five Grype matches against reviewed OCI content without release authority. |
+| [images/coverage.mjs](images/coverage.mjs) | Check Debian and Cargo package coverage and run offline image secret detection. |
+| [images/decision.mjs](images/decision.mjs) | Enforce independent scanner evidence and allow proven Trivy expiry only in development. |
 | [images/scan.mjs](images/scan.mjs) | Image scan handling |
 | [images/source.mjs](images/source.mjs) | Source checks |
 | [images/transport.mjs](images/transport.mjs) | Image export and round trip |
@@ -140,6 +149,13 @@ shown below.
 | [images/tests/publication.test.mjs](images/tests/publication.test.mjs) | `pnpm test:images` |
 | [images/tests/rehearsal.mjs](images/tests/rehearsal.mjs) | [Local publication comparison](../docs/operations/image-publication.md#rehearse-verification-offline) with a cached Skopeo image and Rust example |
 | [images/tests/runtime-transfer.test.mjs](images/tests/runtime-transfer.test.mjs) | `pnpm test:images` |
+| [images/tests/health.test.mjs](images/tests/health.test.mjs) | Exercise database outage and recovery decisions with pnpm test:images. |
+| [images/tests/recovery.test.mjs](images/tests/recovery.test.mjs) | Check current head, dependency and failure restrictions with pnpm test:images. |
+| [images/tests/grype.test.mjs](images/tests/grype.test.mjs) | Verify advisory database and image binding and privacy with pnpm test:images. |
+| [images/tests/comparison.test.mjs](images/tests/comparison.test.mjs) | Check cross-scanner agreement, discrepancies and incomplete evidence with pnpm test:images. |
+| [images/tests/applicability.test.mjs](images/tests/applicability.test.mjs) | Verify advisory expiry, package identity and runtime drift with pnpm test:images. |
+| [images/tests/coverage.test.mjs](images/tests/coverage.test.mjs) | Reject incomplete package inventories and invalid image secret results with pnpm test:images. |
+| [images/tests/decision.test.mjs](images/tests/decision.test.mjs) | Exercise dual scanner failures and fallback restrictions with pnpm test:images. |
 | [images/tests/scan.test.mjs](images/tests/scan.test.mjs) | `pnpm test:images` |
 | [images/tests/vex.test.mjs](images/tests/vex.test.mjs) | Exercise VEX and runtime verification with `pnpm test:images` |
 | [tests/install-gitleaks.test.mjs](tests/install-gitleaks.test.mjs) | `node --test scripts/tests/install-gitleaks.test.mjs` on Linux with tar and gzip. See [bootstrap qualification](../docs/development/harness-protection.md#why-gitleaks-installation-stays-independent). |
