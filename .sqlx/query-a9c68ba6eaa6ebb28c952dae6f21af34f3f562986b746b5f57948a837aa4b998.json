@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO identity.actors (\n                actor_id)\n            VALUES\n                (\n                    'alpha'),\n                (\n                    'bravo')\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "a9c68ba6eaa6ebb28c952dae6f21af34f3f562986b746b5f57948a837aa4b998"
+}

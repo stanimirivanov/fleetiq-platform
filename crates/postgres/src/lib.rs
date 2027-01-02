@@ -10,13 +10,15 @@ mod error;
 mod history;
 mod identity;
 mod ingestion;
+pub use ingestion::PostgresTcpOwner;
+pub use ingestion::{BenchPlan, PostgresRecordCustody};
 mod metadata;
 mod observation_times;
 mod projection;
 pub use projection::{PostgresCurrentStateRepository, TelemetryGroup, TelemetryResource};
 
 pub use access::{
-    PostgresActorIdentityResolver, PostgresActorIdentityResolverError,
+    PostgresActorIdentityResolver, PostgresActorIdentityResolverError, PostgresLoginRegistry,
     PostgresPlatformAccessPolicy, PostgresPlatformAccessPolicyError, PostgresTenantAccessPolicy,
     PostgresTenantAccessPolicyError, PostgresTenantDiscoveryRepository,
 };

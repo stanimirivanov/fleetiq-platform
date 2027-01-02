@@ -77,6 +77,8 @@ export function validateContext(text) {
     "!packages/mqtt-gateway/src/lib.rs",
     "!packages/mqtt-gateway/src/component.rs",
     "!packages/mqtt-gateway/src/component/bindings.rs",
+    "!packages/fleetiq-tcp/",
+    "!packages/fleetiq-tcp/**",
     "!packages/teltonika/",
     "!packages/teltonika/**",
     "!migrations/",

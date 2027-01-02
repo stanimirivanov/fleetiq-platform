@@ -36,6 +36,7 @@
 | `fleetiq-canrover` | Adapter | Import-free FMS boot guest and native wire evidence checks |
 | `fleetiq-mqtt-gateway` | Adapter | Import-free synthetic gateway v1 payload decoder |
 | `fleetiq-teltonika` | Adapter | Bounded vendor wire parser and import-free Teltonika guest |
+| `fleetiq-tcp` | Adapter | Import-free rc.3 packet and record identity proposals |
 | `fleetiq-custom-protocol-example` | Tooling | Import-free, source-built custom protocol guest and authoring example |
 | `fleetiq-postgres-test-support` | Tooling | Local SQLx fixture timing, consumed only by PostgreSQL and server development dependencies |
 | `fleetiq-test-support` | Tooling | Shared Hegel settings, consumed only through development dependencies |
@@ -331,6 +332,10 @@ remains denied. The two existing fixed out-of-line bindings modules are
 `packages/mqtt-gateway/src/component/bindings.rs`, subject to owner review.
 [Proposed ADR 0171](../adr/0171-validate-canrover-boot-evidence.md) covers
 only `crates/canrover/src/component/bindings.rs` under the same review.
+[ADR 0187](../adr/0187-fleetiq-tcp-record-custody.md) isolates the record reader.
+Only `packages/fleetiq-tcp/src/component/bindings.rs` can generate its
+`record-v1` exports. It reuses the pinned wasm32-only `wit-bindgen` with
+the same features and no new third-party dependencies.
 
 `cargo xtask architecture` parses Rust attributes with Syn and rejects other
 allow/expect/cfg_attr allowances. The generated file must contain only the
@@ -470,3 +475,16 @@ lose original pair boundaries. Removing the profile removes the member,
 server and test edges, precise policy entries and generated
 module allowance. Follow the [replay upgrade procedure](../operations/protocol-replay.md#upgrades-and-compatibility)
 on adoption and rollback because the application lockfile changes.
+
+## Private history listener
+
+The server owns normal edges to the existing crates.io versions of
+tokio-rustls 0.26.6 (MIT OR Apache-2.0, Rust 1.71) and ring 0.17.14
+(Apache-2.0 AND ISC, Rust 1.66). Use the existing workspace Rustls ring
+provider and restrict this listener to TLS 1.3 with client authentication.
+A shared browser listener would extend its trust surface. Ring's HMAC
+authenticates complete, scoped page positions without server-side cursor
+storage. The native public position alone can be edited. No new package
+version or inner dependency is introduced. Keep both under the advisory
+and license gates. Removing this listener removes the direct ring edge
+and restores tokio-rustls to server test use only.

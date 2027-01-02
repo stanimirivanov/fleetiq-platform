@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO ingestion.tcp_decode_publications (tenant_id, device_asset_id, copy_id, revision)\nVALUES ($1, $2, $3, $4);\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int8",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "43c1733ce4d7eed7b2c39851095c507245b3253e3cd7c9cc488124a81feb4199"
+}

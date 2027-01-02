@@ -1,9 +1,10 @@
 import { mkdtempSync, readFileSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
+import { scanner } from "../grype.mjs";
 import { inspectLayout } from "../oci.mjs";
 import { hash, CHECKS } from "../policy.mjs";
-export function layoutFixture() {
+export function layoutFixture(overrides = {}) {
   const directory = mkdtempSync(join(tmpdir(), "fleetiq-image-oci-"));
   const root = resolve(directory);
   const parent = resolve(tmpdir());
@@ -31,6 +32,9 @@ export function layoutFixture() {
     architecture: "amd64",
     config: {
       User: "10001:10001",
+      Env: ["PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+        "SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt", "FLEETIQ_BIND_ADDRESS=0.0.0.0:8080", "LANG=C"],
+      ...overrides,
       Entrypoint: ["/usr/local/bin/fleetiq-server"],
       Cmd: ["serve", "--check-schema"],
       Labels: {
@@ -59,7 +63,7 @@ export function layoutFixture() {
           externalRefs: [
             {
               referenceType: "purl",
-              referenceLocator: "pkg:deb/debian/libc6@2.41",
+              referenceLocator: "pkg:deb/debian/libc6@2.41?arch=amd64",
             },
           ],
         },
@@ -143,7 +147,10 @@ export function evidenceFixture() {
     fingerprint: "sha256:" + "f".repeat(64),
   };
   const now = Date.parse("2026-10-18T12:00:00Z");
+  writeFileSync(join(fixture.directory, "Cargo.lock"), '[[package]]\nname = "serde"\nversion = "1.0.229"\nsource = "registry+https://github.com/rust-lang/crates.io-index"\n');
   const values = {
+    grype: { status: "unavailable", stage: "database", reason: "updater-network", scanner,
+      manifest: artifact.manifest, config: artifact.config },
     migrations: {
       format: "fleetiq-migrations.v1",
       checksum_algorithm: "sha384",
@@ -158,7 +165,7 @@ export function evidenceFixture() {
     scan: {
       SchemaVersion: 2,
       Metadata: { ImageID: artifact.config, OS: { Family: "debian" } },
-      Results: [{ Class: "os-pkgs", Packages: [{ Name: "libc6" }] }],
+      Results: [{ Class: "os-pkgs", Type: "debian", Packages: [{ Name: "libc6", Version: "2.41", Arch: "amd64" }] }],
     },
     scanner: {
       Version: "0.76.0",
@@ -175,6 +182,7 @@ export function evidenceFixture() {
     writeFileSync(join(reports, name + ".json"), artifact[name].bytes);
   const digest = (name) =>
     "sha256:" + hash(readFileSync(join(reports, name + ".json")));
+  const tool = JSON.parse(readFileSync("scripts/images/tools.json")).scanner;
   const receipt = {
     format: "fleetiq-image-qualification.v1",
     outcome: "passed",
@@ -186,7 +194,10 @@ export function evidenceFixture() {
       manifest: artifact.manifest,
     },
     checks: CHECKS,
-    scan: { outcome: "passed", digest: digest("scan") },
+    secrets: { outcome: "passed", tool, manifest: artifact.manifest, config: artifact.config },
+    scan: { outcome: "passed", tool, digest: digest("scan"),
+      decision: { primary: "trivy", trivyDatabaseDigest: "sha256:" + hash(JSON.stringify(values.scanner)),
+        grypeDigest: "sha256:" + hash(JSON.stringify(values.grype) + "\n") } },
     inventory: { count: 1, digest: digest("migrations") },
     sbom: { digest: digest("sbom") },
     provenance: { digest: digest("provenance") },

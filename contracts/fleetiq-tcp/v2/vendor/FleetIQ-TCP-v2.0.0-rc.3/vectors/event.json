@@ -1,0 +1,695 @@
+{
+  "protocol": "FleetIQ TCP",
+  "version": "2.0.0-rc.3",
+  "suite": "event",
+  "assumptions": "Each case is independent unless it specifies prior state. Authorized session. Packets exclude TLS and TCP. Each receipt example assumes durable commits and uses one allowed grouping and order. Invalid cases have correct CRCs except bad_crc.",
+  "cases": [
+    {
+      "name": "clock_anchor",
+      "description": "GNSS boot 7. Uptime 20000 ms corresponds to UTC 1700000000000 ms. Uptime 5000 ms maps to UTC 1699999985000 ms.",
+      "expected": "accepted",
+      "packet_bytes": 56,
+      "packet_hex": "00 00 00 00 00 00 00 2C F1 02 11 01 00 25 00 00 01 01 00 00 00 07 00 00 00 32 00 00 01 8B CF E5 68 00 00 00 00 00 04 00 0A 01 01 00 00 00 00 00 00 4E 20 01 00 00 C4 6B",
+      "expected_events": [
+        {
+          "boot": 7,
+          "sequence": 50,
+          "code": "0x0101",
+          "value_length": 10,
+          "tlv_hex": "04 00 0A 01 01 00 00 00 00 00 00 4E 20",
+          "digest_hex": "8A 04 37 97 B6 A4 94 41 B9 36 ED 6F A5 AC 54 A6"
+        }
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 07 00 00 00 32 00 8A 04 37 97 B6 A4 94 41 B9 36 ED 6F A5 AC 54 A6 01 00 00 45 E4"
+    },
+    {
+      "name": "queue_dropped",
+      "description": "Telemetry range 1000 through 1499. Capacity overwrite. Exact device count 500.",
+      "expected": "accepted",
+      "packet_bytes": 62,
+      "packet_hex": "00 00 00 00 00 00 00 32 F1 02 11 01 00 2B 00 01 01 01 00 00 00 07 00 00 00 33 00 00 01 8B CF E5 8F 10 00 00 00 0A 04 00 10 01 02 01 01 00 00 03 E8 00 00 05 DB 00 00 01 F4 01 00 00 16 AB",
+      "expected_events": [
+        {
+          "boot": 7,
+          "sequence": 51,
+          "code": "0x0102",
+          "value_length": 16,
+          "tlv_hex": "04 00 10 01 02 01 01 00 00 03 E8 00 00 05 DB 00 00 01 F4",
+          "digest_hex": "E9 16 DF 71 53 E0 59 9B 83 E0 85 B5 DB EC E8 DB"
+        }
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 07 00 00 00 33 00 E9 16 DF 71 53 E0 59 9B 83 E0 85 B5 DB EC E8 DB 01 00 00 75 63"
+    },
+    {
+      "name": "can_data_loss",
+      "description": "CAN1 sample buffer overflow. Three lost samples in 1000 ms, ending at 1700000011000 UTC ms.",
+      "expected": "accepted",
+      "packet_bytes": 58,
+      "packet_hex": "00 00 00 00 00 00 00 2E F1 02 11 01 00 27 00 01 01 01 00 00 00 07 00 00 00 34 00 00 01 8B CF E5 92 F8 00 00 00 0B 04 00 0C 01 03 01 02 00 00 00 03 00 00 03 E8 01 00 00 8A 73",
+      "expected_events": [
+        {
+          "boot": 7,
+          "sequence": 52,
+          "code": "0x0103",
+          "value_length": 12,
+          "tlv_hex": "04 00 0C 01 03 01 02 00 00 00 03 00 00 03 E8",
+          "digest_hex": "B4 12 61 E4 CA DB D1 9B FD 83 65 B9 74 1D 27 FB"
+        }
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 07 00 00 00 34 00 B4 12 61 E4 CA DB D1 9B FD 83 65 B9 74 1D 27 FB 01 00 00 82 6C"
+    },
+    {
+      "name": "record_error",
+      "description": "Unsupported local format for telemetry boot 6 sequence 999. Only event queue boot 7 sequence 53 is receipted.",
+      "expected": "accepted",
+      "packet_bytes": 58,
+      "packet_hex": "00 00 00 00 00 00 00 2E F1 02 11 01 00 27 00 01 01 01 00 00 00 07 00 00 00 35 00 00 01 8B CF E5 96 E0 00 00 00 0C 04 00 0C 01 04 01 02 00 00 00 06 00 00 03 E7 01 00 00 FE 2F",
+      "expected_events": [
+        {
+          "boot": 7,
+          "sequence": 53,
+          "code": "0x0104",
+          "value_length": 12,
+          "tlv_hex": "04 00 0C 01 04 01 02 00 00 00 06 00 00 03 E7",
+          "digest_hex": "1E 78 F5 4A 6B 4B EF 00 0F 10 5E 5D 0F A1 39 5B"
+        }
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 07 00 00 00 35 00 1E 78 F5 4A 6B 4B EF 00 0F 10 5E 5D 0F A1 39 5B 01 00 00 07 77"
+    },
+    {
+      "name": "four_records",
+      "description": "Four independent events in one packet. One possible combined receipt after all commits.",
+      "expected": "accepted",
+      "packet_bytes": 183,
+      "packet_hex": "00 00 00 00 00 00 00 AB F1 02 11 04 00 25 00 00 01 01 00 00 00 07 00 00 00 32 00 00 01 8B CF E5 68 00 00 00 00 00 04 00 0A 01 01 00 00 00 00 00 00 4E 20 00 2B 00 01 01 01 00 00 00 07 00 00 00 33 00 00 01 8B CF E5 8F 10 00 00 00 0A 04 00 10 01 02 01 01 00 00 03 E8 00 00 05 DB 00 00 01 F4 00 27 00 01 01 01 00 00 00 07 00 00 00 34 00 00 01 8B CF E5 92 F8 00 00 00 0B 04 00 0C 01 03 01 02 00 00 00 03 00 00 03 E8 00 27 00 01 01 01 00 00 00 07 00 00 00 35 00 00 01 8B CF E5 96 E0 00 00 00 0C 04 00 0C 01 04 01 02 00 00 00 06 00 00 03 E7 04 00 00 0B 04",
+      "expected_events": [
+        {
+          "boot": 7,
+          "sequence": 50,
+          "code": "0x0101",
+          "value_length": 10,
+          "tlv_hex": "04 00 0A 01 01 00 00 00 00 00 00 4E 20",
+          "digest_hex": "8A 04 37 97 B6 A4 94 41 B9 36 ED 6F A5 AC 54 A6"
+        },
+        {
+          "boot": 7,
+          "sequence": 51,
+          "code": "0x0102",
+          "value_length": 16,
+          "tlv_hex": "04 00 10 01 02 01 01 00 00 03 E8 00 00 05 DB 00 00 01 F4",
+          "digest_hex": "E9 16 DF 71 53 E0 59 9B 83 E0 85 B5 DB EC E8 DB"
+        },
+        {
+          "boot": 7,
+          "sequence": 52,
+          "code": "0x0103",
+          "value_length": 12,
+          "tlv_hex": "04 00 0C 01 03 01 02 00 00 00 03 00 00 03 E8",
+          "digest_hex": "B4 12 61 E4 CA DB D1 9B FD 83 65 B9 74 1D 27 FB"
+        },
+        {
+          "boot": 7,
+          "sequence": 53,
+          "code": "0x0104",
+          "value_length": 12,
+          "tlv_hex": "04 00 0C 01 04 01 02 00 00 00 06 00 00 03 E7",
+          "digest_hex": "1E 78 F5 4A 6B 4B EF 00 0F 10 5E 5D 0F A1 39 5B"
+        }
+      ],
+      "receipt_bytes": 129,
+      "receipt_hex": "00 00 00 00 00 00 00 75 F1 02 20 04 00 1A 00 00 00 00 07 00 00 00 32 00 8A 04 37 97 B6 A4 94 41 B9 36 ED 6F A5 AC 54 A6 00 1A 00 00 00 00 07 00 00 00 33 00 E9 16 DF 71 53 E0 59 9B 83 E0 85 B5 DB EC E8 DB 00 1A 00 00 00 00 07 00 00 00 34 00 B4 12 61 E4 CA DB D1 9B FD 83 65 B9 74 1D 27 FB 00 1A 00 00 00 00 07 00 00 00 35 00 1E 78 F5 4A 6B 4B EF 00 0F 10 5E 5D 0F A1 39 5B 04 00 00 0F BB"
+    },
+    {
+      "name": "repacked_retry",
+      "description": "Assume four_records arrived but only B and D receipts reached the device. Retry C then A. Their digests and outcomes stay the same.",
+      "expected": "accepted",
+      "packet_bytes": 97,
+      "packet_hex": "00 00 00 00 00 00 00 55 F1 02 11 02 00 27 00 01 01 01 00 00 00 07 00 00 00 34 00 00 01 8B CF E5 92 F8 00 00 00 0B 04 00 0C 01 03 01 02 00 00 00 03 00 00 03 E8 00 25 00 00 01 01 00 00 00 07 00 00 00 32 00 00 01 8B CF E5 68 00 00 00 00 00 04 00 0A 01 01 00 00 00 00 00 00 4E 20 02 00 00 00 5F",
+      "expected_events": [
+        {
+          "boot": 7,
+          "sequence": 52,
+          "code": "0x0103",
+          "value_length": 12,
+          "tlv_hex": "04 00 0C 01 03 01 02 00 00 00 03 00 00 03 E8",
+          "digest_hex": "B4 12 61 E4 CA DB D1 9B FD 83 65 B9 74 1D 27 FB"
+        },
+        {
+          "boot": 7,
+          "sequence": 50,
+          "code": "0x0101",
+          "value_length": 10,
+          "tlv_hex": "04 00 0A 01 01 00 00 00 00 00 00 4E 20",
+          "digest_hex": "8A 04 37 97 B6 A4 94 41 B9 36 ED 6F A5 AC 54 A6"
+        }
+      ],
+      "receipt_bytes": 73,
+      "receipt_hex": "00 00 00 00 00 00 00 3D F1 02 20 02 00 1A 00 00 00 00 07 00 00 00 34 00 B4 12 61 E4 CA DB D1 9B FD 83 65 B9 74 1D 27 FB 00 1A 00 00 00 00 07 00 00 00 32 00 8A 04 37 97 B6 A4 94 41 B9 36 ED 6F A5 AC 54 A6 02 00 00 33 B2"
+    },
+    {
+      "name": "ntp_long_uptime",
+      "description": "NTP pair at uptime 4294967297 ms after a 32-bit wrap. Synchronization age 7 s.",
+      "expected": "accepted",
+      "packet_bytes": 56,
+      "packet_hex": "00 00 00 00 00 00 00 2C F1 02 11 01 00 25 00 00 02 01 00 00 00 07 00 00 00 36 00 00 01 8B CF E5 68 00 00 00 00 07 04 00 0A 01 01 00 00 00 01 00 00 00 01 01 00 00 FD EB",
+      "expected_events": [
+        {
+          "boot": 7,
+          "sequence": 54,
+          "code": "0x0101",
+          "value_length": 10,
+          "tlv_hex": "04 00 0A 01 01 00 00 00 01 00 00 00 01",
+          "digest_hex": "F7 9F A3 74 E4 C6 81 E1 54 96 B7 BE B8 BA 1D DA"
+        }
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 07 00 00 00 36 00 F7 9F A3 74 E4 C6 81 E1 54 96 B7 BE B8 BA 1D DA 01 00 00 C5 6E"
+    },
+    {
+      "name": "covering_range",
+      "description": "Mixed causes. The interval spans 500 sequence positions. Exact local count unknown. Previously received records stand.",
+      "expected": "accepted",
+      "packet_bytes": 62,
+      "packet_hex": "00 00 00 00 00 00 00 32 F1 02 11 01 00 2B 00 01 01 01 00 00 00 07 00 00 00 37 00 00 01 8B CF E5 68 00 00 00 00 00 04 00 10 01 02 01 05 00 00 03 E8 00 00 05 DB 00 00 00 00 01 00 00 AE CC",
+      "expected_events": [
+        {
+          "boot": 7,
+          "sequence": 55,
+          "code": "0x0102",
+          "value_length": 16,
+          "tlv_hex": "04 00 10 01 02 01 05 00 00 03 E8 00 00 05 DB 00 00 00 00",
+          "digest_hex": "DC 62 C2 6B 3F 58 CE 49 24 CB E7 75 66 DA BC E4"
+        }
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 07 00 00 00 37 00 DC 62 C2 6B 3F 58 CE 49 24 CB E7 75 66 DA BC E4 01 00 00 9E F9"
+    },
+    {
+      "name": "sparse_range",
+      "description": "Two event records dropped among sequences 8 through 12. Do not mark the entire interval lost.",
+      "expected": "accepted",
+      "packet_bytes": 62,
+      "packet_hex": "00 00 00 00 00 00 00 32 F1 02 11 01 00 2B 00 01 01 01 00 00 00 07 00 00 00 38 00 00 01 8B CF E5 68 00 00 00 00 00 04 00 10 01 02 00 02 00 00 00 08 00 00 00 0C 00 00 00 02 01 00 00 3E 22",
+      "expected_events": [
+        {
+          "boot": 7,
+          "sequence": 56,
+          "code": "0x0102",
+          "value_length": 16,
+          "tlv_hex": "04 00 10 01 02 00 02 00 00 00 08 00 00 00 0C 00 00 00 02",
+          "digest_hex": "29 EC C6 C4 36 23 B1 A1 44 CD 0E 01 90 13 5E 62"
+        }
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 07 00 00 00 38 00 29 EC C6 C4 36 23 B1 A1 44 CD 0E 01 90 13 5E 62 01 00 00 08 7E"
+    },
+    {
+      "name": "one_record_at_u32_limit",
+      "description": "Singleton telemetry interval at the maximum sequence. Do not wrap to zero.",
+      "expected": "accepted",
+      "packet_bytes": 62,
+      "packet_hex": "00 00 00 00 00 00 00 32 F1 02 11 01 00 2B 00 01 01 01 00 00 00 07 00 00 00 39 00 00 01 8B CF E5 68 00 00 00 00 00 04 00 10 01 02 01 03 FF FF FF FF FF FF FF FF 00 00 00 01 01 00 00 16 1B",
+      "expected_events": [
+        {
+          "boot": 7,
+          "sequence": 57,
+          "code": "0x0102",
+          "value_length": 16,
+          "tlv_hex": "04 00 10 01 02 01 03 FF FF FF FF FF FF FF FF 00 00 00 01",
+          "digest_hex": "F0 A9 61 69 33 39 41 01 B9 54 7E 14 0D B8 11 AB"
+        }
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 07 00 00 00 39 00 F0 A9 61 69 33 39 41 01 B9 54 7E 14 0D B8 11 AB 01 00 00 67 ED"
+    },
+    {
+      "name": "overrun_unknown_count",
+      "description": "Boot-relative report from CAN0 at 18000 ms. Receive overrun observed. Both lost-frame count and interval start are unknown.",
+      "expected": "accepted",
+      "packet_bytes": 58,
+      "packet_hex": "00 00 00 00 00 00 00 2E F1 02 11 01 00 27 00 01 00 01 00 00 00 07 00 00 00 3A 00 00 00 00 00 00 46 50 FF FF FF FF 04 00 0C 01 03 00 01 00 00 00 00 FF FF FF FF 01 00 00 0A E9",
+      "expected_events": [
+        {
+          "boot": 7,
+          "sequence": 58,
+          "code": "0x0103",
+          "value_length": 12,
+          "tlv_hex": "04 00 0C 01 03 00 01 00 00 00 00 FF FF FF FF",
+          "digest_hex": "95 EB 7C EF E8 9B 8F 2B 40 9B 63 C0 87 0B CD C9"
+        }
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 07 00 00 00 3A 00 95 EB 7C EF E8 9B 8F 2B 40 9B 63 C0 87 0B CD C9 01 00 00 9F 64"
+    },
+    {
+      "name": "point_loss",
+      "description": "One frame lost at a known instant. Duration 0 is distinct from unknown.",
+      "expected": "accepted",
+      "packet_bytes": 58,
+      "packet_hex": "00 00 00 00 00 00 00 2E F1 02 11 01 00 27 00 01 01 01 00 00 00 07 00 00 00 3B 00 00 01 8B CF E5 68 00 00 00 00 00 04 00 0C 01 03 00 01 00 00 00 01 00 00 00 00 01 00 00 21 B7",
+      "expected_events": [
+        {
+          "boot": 7,
+          "sequence": 59,
+          "code": "0x0103",
+          "value_length": 12,
+          "tlv_hex": "04 00 0C 01 03 00 01 00 00 00 01 00 00 00 00",
+          "digest_hex": "9F 05 6B 30 B7 08 9D 46 DC 6C 7E A3 B2 81 0B DE"
+        }
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 07 00 00 00 3B 00 9F 05 6B 30 B7 08 9D 46 DC 6C 7E A3 B2 81 0B DE 01 00 00 3D DF"
+    },
+    {
+      "name": "same_queue_error",
+      "description": "Event 60 references an older event from boot 7, sequence 21. Local corruption.",
+      "expected": "accepted",
+      "packet_bytes": 58,
+      "packet_hex": "00 00 00 00 00 00 00 2E F1 02 11 01 00 27 00 01 01 01 00 00 00 07 00 00 00 3C 00 00 01 8B CF E5 68 00 00 00 00 00 04 00 0C 01 04 00 01 00 00 00 07 00 00 00 15 01 00 00 19 0C",
+      "expected_events": [
+        {
+          "boot": 7,
+          "sequence": 60,
+          "code": "0x0104",
+          "value_length": 12,
+          "tlv_hex": "04 00 0C 01 04 00 01 00 00 00 07 00 00 00 15",
+          "digest_hex": "64 B0 AC 2D 66 6E 57 D5 79 37 C2 92 94 CC C5 F3"
+        }
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 07 00 00 00 3C 00 64 B0 AC 2D 66 6E 57 D5 79 37 C2 92 94 CC C5 F3 01 00 00 E7 73"
+    },
+    {
+      "name": "optional_extension",
+      "description": "The extra TLV is outside the fixed event value. The digest covers both elements.",
+      "expected": "accepted",
+      "packet_bytes": 63,
+      "packet_hex": "00 00 00 00 00 00 00 33 F1 02 11 01 00 2C 00 01 01 02 00 00 00 07 00 00 00 3D 00 00 01 8B CF E5 68 00 00 00 00 00 04 00 0C 01 03 01 02 00 00 00 0C 00 00 23 28 80 00 02 AA BB 01 00 00 95 12",
+      "expected_events": [
+        {
+          "boot": 7,
+          "sequence": 61,
+          "code": "0x0103",
+          "value_length": 12,
+          "tlv_hex": "04 00 0C 01 03 01 02 00 00 00 0C 00 00 23 28",
+          "digest_hex": "3A 6B BE 04 6D 6F 23 A5 61 57 DB EE 7E A6 87 2A"
+        }
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 07 00 00 00 3D 00 3A 6B BE 04 6D 6F 23 A5 61 57 DB EE 7E A6 87 2A 01 00 00 2A 3C"
+    },
+    {
+      "name": "unknown_standard",
+      "description": "Unknown common event code. Preserve its bytes without applying any known event semantics.",
+      "expected": "accepted",
+      "packet_bytes": 49,
+      "packet_hex": "00 00 00 00 00 00 00 25 F1 02 11 01 00 1E 00 01 01 01 00 00 00 07 00 00 00 3E 00 00 01 8B CF E5 68 00 00 00 00 00 04 00 03 01 FE 11 01 00 00 E5 CC",
+      "expected_events": [
+        {
+          "boot": 7,
+          "sequence": 62,
+          "code": "0x01FE",
+          "value_length": 3,
+          "tlv_hex": "04 00 03 01 FE 11",
+          "digest_hex": "7A 9A CD 5B 0A ED 8A 21 0D C8 7A E6 7B E0 E0 E8"
+        }
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 07 00 00 00 3E 00 7A 9A CD 5B 0A ED 8A 21 0D C8 7A E6 7B E0 E0 E8 01 00 00 B2 87"
+    },
+    {
+      "name": "legacy_profile_event",
+      "description": "Original synthetic code 0x0001. Keep the two opaque bytes and reproduce the original receipt.",
+      "expected": "accepted",
+      "packet_bytes": 50,
+      "packet_hex": "00 00 00 00 00 00 00 26 F1 02 11 01 00 1F 00 01 01 01 00 00 00 07 00 00 00 2A 00 00 01 8B CF E5 68 00 00 00 00 02 04 00 04 00 01 01 02 01 00 00 76 0A",
+      "expected_events": [
+        {
+          "boot": 7,
+          "sequence": 42,
+          "code": "0x0001",
+          "value_length": 4,
+          "tlv_hex": "04 00 04 00 01 01 02",
+          "digest_hex": "43 48 6E A8 56 9A F8 B9 B3 20 13 E5 70 55 E1 85"
+        }
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 07 00 00 00 2A 00 43 48 6E A8 56 9A F8 B9 B3 20 13 E5 70 55 E1 85 01 00 00 4C 8E"
+    },
+    {
+      "name": "sixteen_records",
+      "description": "Sixteen CAN0 sample loss reports in one packet at the item-count limit.",
+      "expected": "accepted",
+      "packet_bytes": 673,
+      "packet_hex": "00 00 00 00 00 00 02 95 F1 02 11 10 00 27 00 01 01 01 00 00 00 07 00 00 00 64 00 00 01 8B CF E5 6B E8 00 00 00 01 04 00 0C 01 03 00 02 00 00 00 01 00 00 03 E8 00 27 00 01 01 01 00 00 00 07 00 00 00 65 00 00 01 8B CF E5 6F D0 00 00 00 02 04 00 0C 01 03 00 02 00 00 00 01 00 00 03 E8 00 27 00 01 01 01 00 00 00 07 00 00 00 66 00 00 01 8B CF E5 73 B8 00 00 00 03 04 00 0C 01 03 00 02 00 00 00 01 00 00 03 E8 00 27 00 01 01 01 00 00 00 07 00 00 00 67 00 00 01 8B CF E5 77 A0 00 00 00 04 04 00 0C 01 03 00 02 00 00 00 01 00 00 03 E8 00 27 00 01 01 01 00 00 00 07 00 00 00 68 00 00 01 8B CF E5 7B 88 00 00 00 05 04 00 0C 01 03 00 02 00 00 00 01 00 00 03 E8 00 27 00 01 01 01 00 00 00 07 00 00 00 69 00 00 01 8B CF E5 7F 70 00 00 00 06 04 00 0C 01 03 00 02 00 00 00 01 00 00 03 E8 00 27 00 01 01 01 00 00 00 07 00 00 00 6A 00 00 01 8B CF E5 83 58 00 00 00 07 04 00 0C 01 03 00 02 00 00 00 01 00 00 03 E8 00 27 00 01 01 01 00 00 00 07 00 00 00 6B 00 00 01 8B CF E5 87 40 00 00 00 08 04 00 0C 01 03 00 02 00 00 00 01 00 00 03 E8 00 27 00 01 01 01 00 00 00 07 00 00 00 6C 00 00 01 8B CF E5 8B 28 00 00 00 09 04 00 0C 01 03 00 02 00 00 00 01 00 00 03 E8 00 27 00 01 01 01 00 00 00 07 00 00 00 6D 00 00 01 8B CF E5 8F 10 00 00 00 0A 04 00 0C 01 03 00 02 00 00 00 01 00 00 03 E8 00 27 00 01 01 01 00 00 00 07 00 00 00 6E 00 00 01 8B CF E5 92 F8 00 00 00 0B 04 00 0C 01 03 00 02 00 00 00 01 00 00 03 E8 00 27 00 01 01 01 00 00 00 07 00 00 00 6F 00 00 01 8B CF E5 96 E0 00 00 00 0C 04 00 0C 01 03 00 02 00 00 00 01 00 00 03 E8 00 27 00 01 01 01 00 00 00 07 00 00 00 70 00 00 01 8B CF E5 9A C8 00 00 00 0D 04 00 0C 01 03 00 02 00 00 00 01 00 00 03 E8 00 27 00 01 01 01 00 00 00 07 00 00 00 71 00 00 01 8B CF E5 9E B0 00 00 00 0E 04 00 0C 01 03 00 02 00 00 00 01 00 00 03 E8 00 27 00 01 01 01 00 00 00 07 00 00 00 72 00 00 01 8B CF E5 A2 98 00 00 00 0F 04 00 0C 01 03 00 02 00 00 00 01 00 00 03 E8 00 27 00 01 01 01 00 00 00 07 00 00 00 73 00 00 01 8B CF E5 A6 80 00 00 00 10 04 00 0C 01 03 00 02 00 00 00 01 00 00 03 E8 10 00 00 F4 23",
+      "expected_events": [
+        {
+          "boot": 7,
+          "sequence": 100,
+          "code": "0x0103",
+          "value_length": 12,
+          "tlv_hex": "04 00 0C 01 03 00 02 00 00 00 01 00 00 03 E8",
+          "digest_hex": "A7 8B 30 B3 0D 27 29 49 D8 0E 7E B1 86 C8 6E 1C"
+        },
+        {
+          "boot": 7,
+          "sequence": 101,
+          "code": "0x0103",
+          "value_length": 12,
+          "tlv_hex": "04 00 0C 01 03 00 02 00 00 00 01 00 00 03 E8",
+          "digest_hex": "EB EB 7A E9 4D 81 F4 4A 84 7C FF E7 E9 5D 94 E8"
+        },
+        {
+          "boot": 7,
+          "sequence": 102,
+          "code": "0x0103",
+          "value_length": 12,
+          "tlv_hex": "04 00 0C 01 03 00 02 00 00 00 01 00 00 03 E8",
+          "digest_hex": "16 59 AF 72 6F AF C5 42 32 49 0C AA A6 20 1F D6"
+        },
+        {
+          "boot": 7,
+          "sequence": 103,
+          "code": "0x0103",
+          "value_length": 12,
+          "tlv_hex": "04 00 0C 01 03 00 02 00 00 00 01 00 00 03 E8",
+          "digest_hex": "64 A1 84 29 4B 2D 77 E9 00 6D 73 32 46 C3 1C DB"
+        },
+        {
+          "boot": 7,
+          "sequence": 104,
+          "code": "0x0103",
+          "value_length": 12,
+          "tlv_hex": "04 00 0C 01 03 00 02 00 00 00 01 00 00 03 E8",
+          "digest_hex": "11 2D 3D D0 DF 53 29 71 D4 E2 63 4B 04 6C 16 BB"
+        },
+        {
+          "boot": 7,
+          "sequence": 105,
+          "code": "0x0103",
+          "value_length": 12,
+          "tlv_hex": "04 00 0C 01 03 00 02 00 00 00 01 00 00 03 E8",
+          "digest_hex": "E2 36 BC 8D E8 1C CB 54 64 73 1C 00 0A 98 2D 77"
+        },
+        {
+          "boot": 7,
+          "sequence": 106,
+          "code": "0x0103",
+          "value_length": 12,
+          "tlv_hex": "04 00 0C 01 03 00 02 00 00 00 01 00 00 03 E8",
+          "digest_hex": "D7 0C 69 2F E7 B2 EA 77 F4 47 05 D1 32 67 C4 7B"
+        },
+        {
+          "boot": 7,
+          "sequence": 107,
+          "code": "0x0103",
+          "value_length": 12,
+          "tlv_hex": "04 00 0C 01 03 00 02 00 00 00 01 00 00 03 E8",
+          "digest_hex": "51 87 A6 4A 6A CC 88 4F C3 4E 60 22 4C 79 94 C9"
+        },
+        {
+          "boot": 7,
+          "sequence": 108,
+          "code": "0x0103",
+          "value_length": 12,
+          "tlv_hex": "04 00 0C 01 03 00 02 00 00 00 01 00 00 03 E8",
+          "digest_hex": "92 F9 AF C8 DF 02 09 F3 05 A7 F5 7D 40 33 99 CF"
+        },
+        {
+          "boot": 7,
+          "sequence": 109,
+          "code": "0x0103",
+          "value_length": 12,
+          "tlv_hex": "04 00 0C 01 03 00 02 00 00 00 01 00 00 03 E8",
+          "digest_hex": "0A 5B E6 42 98 CC 3D FE 4B 43 BA 8F 3C C8 FF 75"
+        },
+        {
+          "boot": 7,
+          "sequence": 110,
+          "code": "0x0103",
+          "value_length": 12,
+          "tlv_hex": "04 00 0C 01 03 00 02 00 00 00 01 00 00 03 E8",
+          "digest_hex": "21 EE 55 85 9C B3 A8 E3 4C 97 3D 78 CB 36 9C 1F"
+        },
+        {
+          "boot": 7,
+          "sequence": 111,
+          "code": "0x0103",
+          "value_length": 12,
+          "tlv_hex": "04 00 0C 01 03 00 02 00 00 00 01 00 00 03 E8",
+          "digest_hex": "99 48 12 C4 55 AA 9E 1F B7 93 99 ED EA BB 5C 57"
+        },
+        {
+          "boot": 7,
+          "sequence": 112,
+          "code": "0x0103",
+          "value_length": 12,
+          "tlv_hex": "04 00 0C 01 03 00 02 00 00 00 01 00 00 03 E8",
+          "digest_hex": "6D 0D D7 9C 1B B6 EB 19 5E FD BA 8E B3 9E EC 1F"
+        },
+        {
+          "boot": 7,
+          "sequence": 113,
+          "code": "0x0103",
+          "value_length": 12,
+          "tlv_hex": "04 00 0C 01 03 00 02 00 00 00 01 00 00 03 E8",
+          "digest_hex": "27 52 EE A9 8F A5 F9 CF 63 12 34 E6 A5 FA 11 63"
+        },
+        {
+          "boot": 7,
+          "sequence": 114,
+          "code": "0x0103",
+          "value_length": 12,
+          "tlv_hex": "04 00 0C 01 03 00 02 00 00 00 01 00 00 03 E8",
+          "digest_hex": "03 B4 48 FE 5A A3 57 B8 85 4F 9D 72 11 05 47 BB"
+        },
+        {
+          "boot": 7,
+          "sequence": 115,
+          "code": "0x0103",
+          "value_length": 12,
+          "tlv_hex": "04 00 0C 01 03 00 02 00 00 00 01 00 00 03 E8",
+          "digest_hex": "4B 41 41 E5 05 29 9C D9 EC 9C 06 FB 65 C0 4C 33"
+        }
+      ],
+      "receipt_bytes": 465,
+      "receipt_hex": "00 00 00 00 00 00 01 C5 F1 02 20 10 00 1A 00 00 00 00 07 00 00 00 64 00 A7 8B 30 B3 0D 27 29 49 D8 0E 7E B1 86 C8 6E 1C 00 1A 00 00 00 00 07 00 00 00 65 00 EB EB 7A E9 4D 81 F4 4A 84 7C FF E7 E9 5D 94 E8 00 1A 00 00 00 00 07 00 00 00 66 00 16 59 AF 72 6F AF C5 42 32 49 0C AA A6 20 1F D6 00 1A 00 00 00 00 07 00 00 00 67 00 64 A1 84 29 4B 2D 77 E9 00 6D 73 32 46 C3 1C DB 00 1A 00 00 00 00 07 00 00 00 68 00 11 2D 3D D0 DF 53 29 71 D4 E2 63 4B 04 6C 16 BB 00 1A 00 00 00 00 07 00 00 00 69 00 E2 36 BC 8D E8 1C CB 54 64 73 1C 00 0A 98 2D 77 00 1A 00 00 00 00 07 00 00 00 6A 00 D7 0C 69 2F E7 B2 EA 77 F4 47 05 D1 32 67 C4 7B 00 1A 00 00 00 00 07 00 00 00 6B 00 51 87 A6 4A 6A CC 88 4F C3 4E 60 22 4C 79 94 C9 00 1A 00 00 00 00 07 00 00 00 6C 00 92 F9 AF C8 DF 02 09 F3 05 A7 F5 7D 40 33 99 CF 00 1A 00 00 00 00 07 00 00 00 6D 00 0A 5B E6 42 98 CC 3D FE 4B 43 BA 8F 3C C8 FF 75 00 1A 00 00 00 00 07 00 00 00 6E 00 21 EE 55 85 9C B3 A8 E3 4C 97 3D 78 CB 36 9C 1F 00 1A 00 00 00 00 07 00 00 00 6F 00 99 48 12 C4 55 AA 9E 1F B7 93 99 ED EA BB 5C 57 00 1A 00 00 00 00 07 00 00 00 70 00 6D 0D D7 9C 1B B6 EB 19 5E FD BA 8E B3 9E EC 1F 00 1A 00 00 00 00 07 00 00 00 71 00 27 52 EE A9 8F A5 F9 CF 63 12 34 E6 A5 FA 11 63 00 1A 00 00 00 00 07 00 00 00 72 00 03 B4 48 FE 5A A3 57 B8 85 4F 9D 72 11 05 47 BB 00 1A 00 00 00 00 07 00 00 00 73 00 4B 41 41 E5 05 29 9C D9 EC 9C 06 FB 65 C0 4C 33 10 00 00 AA D2"
+    },
+    {
+      "name": "zero_code",
+      "description": "Code zero is illegal.",
+      "expected": "quarantined",
+      "packet_bytes": 48,
+      "packet_hex": "00 00 00 00 00 00 00 24 F1 02 11 01 00 1D 00 01 01 01 00 00 00 07 00 00 00 5A 00 00 01 8B CF E5 68 00 00 00 00 00 04 00 02 00 00 01 00 00 24 BC",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 07 00 00 00 5A 01 C5 B3 93 C5 DE C2 76 F8 22 93 92 AC 77 F2 12 53 01 00 00 41 17"
+    },
+    {
+      "name": "short_code",
+      "description": "Incomplete two-byte code.",
+      "expected": "quarantined",
+      "packet_bytes": 47,
+      "packet_hex": "00 00 00 00 00 00 00 23 F1 02 11 01 00 1C 00 01 01 01 00 00 00 07 00 00 00 5A 00 00 01 8B CF E5 68 00 00 00 00 00 04 00 01 01 01 00 00 7C 41",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 07 00 00 00 5A 01 B3 8D DB 20 3C A8 8A 66 60 4C 61 63 1C 39 D0 63 01 00 00 66 4E"
+    },
+    {
+      "name": "short_anchor",
+      "description": "Only four uptime bytes.",
+      "expected": "quarantined",
+      "packet_bytes": 52,
+      "packet_hex": "00 00 00 00 00 00 00 28 F1 02 11 01 00 21 00 01 01 01 00 00 00 07 00 00 00 5A 00 00 01 8B CF E5 68 00 00 00 00 00 04 00 06 01 01 00 00 4E 20 01 00 00 A8 5C",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 07 00 00 00 5A 01 38 92 2C 0B CD 2D 25 8C 03 06 90 9D DA 64 A0 5A 01 00 00 11 93"
+    },
+    {
+      "name": "relative_anchor",
+      "description": "The header lacks UTC.",
+      "expected": "quarantined",
+      "packet_bytes": 56,
+      "packet_hex": "00 00 00 00 00 00 00 2C F1 02 11 01 00 25 00 01 00 01 00 00 00 07 00 00 00 5A 00 00 00 00 00 00 4E 20 FF FF FF FF 04 00 0A 01 01 00 00 00 00 00 00 4E 20 01 00 00 BB D5",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 07 00 00 00 5A 01 E9 90 7B 2C AC 0A A8 6B 20 EB BB 63 EF A4 B3 F2 01 00 00 8A 0C"
+    },
+    {
+      "name": "reverse_range",
+      "description": "First sequence exceeds last.",
+      "expected": "quarantined",
+      "packet_bytes": 62,
+      "packet_hex": "00 00 00 00 00 00 00 32 F1 02 11 01 00 2B 00 01 01 01 00 00 00 07 00 00 00 5A 00 00 01 8B CF E5 68 00 00 00 00 00 04 00 10 01 02 01 01 00 00 00 05 00 00 00 04 00 00 00 01 01 00 00 A9 29",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 07 00 00 00 5A 01 29 8D 41 A2 0B F4 00 73 38 97 E8 0F FF 03 87 25 01 00 00 CE 13"
+    },
+    {
+      "name": "count_above_span",
+      "description": "Three reported drops in a range of two.",
+      "expected": "quarantined",
+      "packet_bytes": 62,
+      "packet_hex": "00 00 00 00 00 00 00 32 F1 02 11 01 00 2B 00 01 01 01 00 00 00 07 00 00 00 5A 00 00 01 8B CF E5 68 00 00 00 00 00 04 00 10 01 02 01 01 00 00 00 04 00 00 00 05 00 00 00 03 01 00 00 DD 78",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 07 00 00 00 5A 01 4F 08 63 52 3E 4E 18 12 4A 88 6A CE 2C B9 B1 2B 01 00 00 F0 D8"
+    },
+    {
+      "name": "bad_queue",
+      "description": "Target queue 2 is undefined.",
+      "expected": "quarantined",
+      "packet_bytes": 62,
+      "packet_hex": "00 00 00 00 00 00 00 32 F1 02 11 01 00 2B 00 01 01 01 00 00 00 07 00 00 00 5A 00 00 01 8B CF E5 68 00 00 00 00 00 04 00 10 01 02 02 01 00 00 00 01 00 00 00 02 00 00 00 01 01 00 00 1B 2B",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 07 00 00 00 5A 01 42 A9 01 FF 25 F6 B0 51 60 8B 22 62 C9 2F 9B FF 01 00 00 06 8F"
+    },
+    {
+      "name": "drop_includes_self",
+      "description": "The range includes its own reporting event.",
+      "expected": "quarantined",
+      "packet_bytes": 62,
+      "packet_hex": "00 00 00 00 00 00 00 32 F1 02 11 01 00 2B 00 01 01 01 00 00 00 07 00 00 00 5A 00 00 01 8B CF E5 68 00 00 00 00 00 04 00 10 01 02 00 00 00 00 00 59 00 00 00 5A 00 00 00 01 01 00 00 68 26",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 07 00 00 00 5A 01 2C E4 AE D3 27 4F 36 A3 86 72 B2 C8 F8 53 B0 EC 01 00 00 88 02"
+    },
+    {
+      "name": "unknown_drop_reason",
+      "description": "Reserved drop reason.",
+      "expected": "quarantined",
+      "packet_bytes": 62,
+      "packet_hex": "00 00 00 00 00 00 00 32 F1 02 11 01 00 2B 00 01 01 01 00 00 00 07 00 00 00 5A 00 00 01 8B CF E5 68 00 00 00 00 00 04 00 10 01 02 01 06 00 00 00 01 00 00 00 03 00 00 00 02 01 00 00 FC 6F",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 07 00 00 00 5A 01 6F 33 BF 7C 99 23 2F A0 0D E0 8B 9B CB E9 E0 6E 01 00 00 53 6E"
+    },
+    {
+      "name": "bad_bus",
+      "description": "Bus 2 is undefined.",
+      "expected": "quarantined",
+      "packet_bytes": 58,
+      "packet_hex": "00 00 00 00 00 00 00 2E F1 02 11 01 00 27 00 01 01 01 00 00 00 07 00 00 00 5A 00 00 01 8B CF E5 68 00 00 00 00 00 04 00 0C 01 03 02 01 00 00 00 04 00 00 00 14 01 00 00 85 73",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 07 00 00 00 5A 01 6A 52 E8 45 CE EF 2E 2C 40 5A ED AB 07 60 DE 9A 01 00 00 3E 5D"
+    },
+    {
+      "name": "bad_loss_kind",
+      "description": "Unknown count unit.",
+      "expected": "quarantined",
+      "packet_bytes": 58,
+      "packet_hex": "00 00 00 00 00 00 00 2E F1 02 11 01 00 27 00 01 01 01 00 00 00 07 00 00 00 5A 00 00 01 8B CF E5 68 00 00 00 00 00 04 00 0C 01 03 01 00 00 00 00 01 00 00 00 14 01 00 00 51 2D",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 07 00 00 00 5A 01 22 40 E4 31 01 7A 0F B4 3E E9 EF F6 37 94 18 79 01 00 00 AB 7A"
+    },
+    {
+      "name": "interval_before_boot",
+      "description": "A boot-relative observation cannot begin before boot.",
+      "expected": "quarantined",
+      "packet_bytes": 58,
+      "packet_hex": "00 00 00 00 00 00 00 2E F1 02 11 01 00 27 00 01 00 01 00 00 00 07 00 00 00 5A 00 00 00 00 00 00 00 1E FF FF FF FF 04 00 0C 01 03 01 02 00 00 00 01 00 00 00 1F 01 00 00 64 42",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 07 00 00 00 5A 01 84 0F 58 FB D3 94 63 56 D4 E6 56 43 6B 24 FD 27 01 00 00 70 CE"
+    },
+    {
+      "name": "bad_target_boot",
+      "description": "Zero is not a valid target boot.",
+      "expected": "quarantined",
+      "packet_bytes": 58,
+      "packet_hex": "00 00 00 00 00 00 00 2E F1 02 11 01 00 27 00 01 01 01 00 00 00 07 00 00 00 5A 00 00 01 8B CF E5 68 00 00 00 00 00 04 00 0C 01 04 01 01 00 00 00 00 00 00 00 14 01 00 00 8E 88",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 07 00 00 00 5A 01 82 1E 1E B9 FD 46 00 96 0B 3E B7 7F 74 1F 97 91 01 00 00 74 29"
+    },
+    {
+      "name": "self_reference",
+      "description": "The event references itself.",
+      "expected": "quarantined",
+      "packet_bytes": 58,
+      "packet_hex": "00 00 00 00 00 00 00 2E F1 02 11 01 00 27 00 01 01 01 00 00 00 07 00 00 00 5A 00 00 01 8B CF E5 68 00 00 00 00 00 04 00 0C 01 04 00 01 00 00 00 07 00 00 00 5A 01 00 00 65 B8",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 07 00 00 00 5A 01 A3 91 E8 F2 E0 3E 88 92 51 CA A8 62 BF 28 06 0F 01 00 00 0C C4"
+    },
+    {
+      "name": "bad_error_reason",
+      "description": "Reserved record error reason.",
+      "expected": "quarantined",
+      "packet_bytes": 58,
+      "packet_hex": "00 00 00 00 00 00 00 2E F1 02 11 01 00 27 00 01 01 01 00 00 00 07 00 00 00 5A 00 00 01 8B CF E5 68 00 00 00 00 00 04 00 0C 01 04 01 05 00 00 00 06 00 00 03 E7 01 00 00 CD 7D",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 07 00 00 00 5A 01 62 94 85 3A CB 71 FC 96 63 AD 01 7E 5B 42 04 AE 01 00 00 55 68"
+    },
+    {
+      "name": "trailing_error_byte",
+      "description": "A fixed value has an extra byte.",
+      "expected": "quarantined",
+      "packet_bytes": 59,
+      "packet_hex": "00 00 00 00 00 00 00 2F F1 02 11 01 00 28 00 01 01 01 00 00 00 07 00 00 00 5A 00 00 01 8B CF E5 68 00 00 00 00 00 04 00 0D 01 04 01 02 00 00 00 06 00 00 03 E7 00 01 00 00 1E 0D",
+      "item_outcomes": [
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 45,
+      "receipt_hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 00 00 00 00 07 00 00 00 5A 01 85 FB 55 4C 0C F3 5D 7D 31 0C 49 BE 14 25 C3 02 01 00 00 82 AA"
+    },
+    {
+      "name": "bad_second_item",
+      "description": "Commit or replay the valid first item. Durably quarantine the second item without applying its contents. Return both outcomes.",
+      "expected": "mixed",
+      "packet_bytes": 97,
+      "packet_hex": "00 00 00 00 00 00 00 55 F1 02 11 02 00 25 00 00 01 01 00 00 00 07 00 00 00 32 00 00 01 8B CF E5 68 00 00 00 00 00 04 00 0A 01 01 00 00 00 00 00 00 4E 20 00 27 00 01 01 01 00 00 00 07 00 00 00 5A 00 00 01 8B CF E5 68 00 00 00 00 00 04 00 0C 01 03 02 01 00 00 00 03 00 00 03 E8 02 00 00 BB 2A",
+      "item_outcomes": [
+        "ACCEPTED",
+        "QUARANTINED"
+      ],
+      "receipt_bytes": 73,
+      "receipt_hex": "00 00 00 00 00 00 00 3D F1 02 20 02 00 1A 00 00 00 00 07 00 00 00 32 00 8A 04 37 97 B6 A4 94 41 B9 36 ED 6F A5 AC 54 A6 00 1A 00 00 00 00 07 00 00 00 5A 01 B4 9D A6 70 DC 82 8C BA F9 0D 2B AE 48 DB CF 49 02 00 00 28 33"
+    },
+    {
+      "name": "bad_crc",
+      "description": "Low CRC bit flipped.",
+      "expected": "close_without_receipt",
+      "packet_bytes": 58,
+      "packet_hex": "00 00 00 00 00 00 00 2E F1 02 11 01 00 27 00 01 01 01 00 00 00 07 00 00 00 34 00 00 01 8B CF E5 92 F8 00 00 00 0B 04 00 0C 01 03 01 02 00 00 00 03 00 00 03 E8 01 00 00 8A 72"
+    }
+  ]
+}

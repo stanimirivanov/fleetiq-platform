@@ -1,0 +1,103 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT h.revision, a.protocol_package_id, a.protocol_package_version, a.artifact_sha256,\n    a.wit_world, a.policy_version, a.execution\nFROM ingestion.record_route_heads h\nJOIN ingestion.record_device_grants g USING (tenant_id, device_asset_id, channel_id, revision)\nJOIN ingestion.record_route_revisions r USING (tenant_id, device_asset_id, channel_id, revision)\nJOIN ingestion.record_admissions a USING (tenant_id, admission_id)\nJOIN metadata.tenants t USING (tenant_id)\nJOIN metadata.communication_devices d USING (tenant_id, device_asset_id)\nWHERE t.is_active AND h.tenant_id = $1 AND h.device_asset_id = $2\n    AND h.channel_id = $3 AND g.device_id = $4;\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "revision",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.record_route_heads",
+            "name": "revision"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "protocol_package_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ingestion.record_admissions",
+            "name": "protocol_package_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "protocol_package_version",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ingestion.record_admissions",
+            "name": "protocol_package_version"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "artifact_sha256",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "ingestion.record_admissions",
+            "name": "artifact_sha256"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "wit_world",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ingestion.record_admissions",
+            "name": "wit_world"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "policy_version",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "ingestion.record_admissions",
+            "name": "policy_version"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "execution",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "ingestion.record_admissions",
+            "name": "execution"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "df5911f2ce580846d47303a5998e9c21cad597ed6b61a8bf5f2df10dc7f3b46d"
+}

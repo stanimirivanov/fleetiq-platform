@@ -200,3 +200,5 @@ introducing a new record.
 | [0184](0184-correct-canrover-decoded-revisions.md) | Correct CANRover decoded revisions | Proposed |
 | [0185](0185-attribute-canrover-observations.md) | Attribute CANRover observations | Proposed |
 | [0186](0186-inspect-canrover-recovery.md) | Inspect CANRover recovery | Proposed |
+| [0187](0187-fleetiq-tcp-record-custody.md) | Separate FleetIQ TCP record custody from frame acceptance | Accepted |
+| [0188](0188-bind-delegated-logins.md) | Bind each synthetic specialist issuance to its original actor | Proposed |

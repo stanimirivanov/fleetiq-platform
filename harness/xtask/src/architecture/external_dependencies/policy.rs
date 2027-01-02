@@ -69,6 +69,12 @@ pub(super) const PACKAGE_POLICIES: &[ExternalPackagePolicy] = &[
         build: NONE,
     },
     ExternalPackagePolicy {
+        name: "fleetiq-tcp",
+        normal: &["wit-bindgen"],
+        development: NONE,
+        build: NONE,
+    },
+    ExternalPackagePolicy {
         name: "fleetiq-mqtt",
         normal: &["getrandom", "rumqttc-v5-next", "tokio"],
         development: &["flume", "hegeltest", "rcgen", "tokio", "tokio-rustls"],
@@ -185,6 +191,7 @@ pub(super) const PACKAGE_POLICIES: &[ExternalPackagePolicy] = &[
             "getrandom",
             "openidconnect",
             "reqwest",
+            "ring",
             "serde",
             "serde_json",
             "sha2",
@@ -192,6 +199,7 @@ pub(super) const PACKAGE_POLICIES: &[ExternalPackagePolicy] = &[
             "subtle",
             "time",
             "tokio",
+            "tokio-rustls",
             "url",
         ],
         development: &[
@@ -200,7 +208,6 @@ pub(super) const PACKAGE_POLICIES: &[ExternalPackagePolicy] = &[
             "object_store",
             "rcgen",
             "tokio",
-            "tokio-rustls",
             "tower",
         ],
         build: NONE,

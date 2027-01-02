@@ -1,0 +1,48 @@
+name: Trivy database health
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  health:
+    outputs:
+      result: ${{ steps.probe.outputs.health }}
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - name: Check publisher, collection and database
+        id: probe
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/images/check-health.mjs
+  retry:
+    needs: health
+    if: github.event_name == 'schedule' && github.ref == 'refs/heads/main'
+    concurrency: trivy-recovery
+    permissions:
+      contents: read
+      actions: write
+      pull-requests: read
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - name: Retry eligible stale database failures
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROBE_RESULT: ${{ needs.health.outputs.result }}
+        run: node scripts/images/retry-health.mjs --apply

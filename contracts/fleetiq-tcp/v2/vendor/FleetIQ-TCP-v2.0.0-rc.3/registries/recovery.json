@@ -1,0 +1,296 @@
+{
+  "protocol": "FleetIQ TCP",
+  "version": "2.0.0-rc.3",
+  "section": "§§3.3–3.4, 5.2–5.3, 5.9–5.12, 6.7, 8.3–8.4",
+  "timers": {
+    "receipt_wait_s": 30,
+    "assembly_s": 30,
+    "idle_ping_s": 120,
+    "reconnect_cap_s": 900,
+    "policy": "Configurable recommended starting values. Reset confirmation uses a separate deadline with the receipt duration."
+  },
+  "control": {
+    "authorized_after": "WELCOME.accept",
+    "queue": {
+      "0": "EVENT",
+      "1": "TELEMETRY"
+    },
+    "items": 1,
+    "request": {
+      "type": "0x05",
+      "name": "QUEUE_RESET",
+      "bytes": 10,
+      "fields": [
+        {
+          "offset": 0,
+          "name": "queue",
+          "type": "u8"
+        },
+        {
+          "offset": 1,
+          "name": "reason",
+          "type": "u8"
+        },
+        {
+          "offset": 2,
+          "name": "reset_boot",
+          "type": "u32"
+        },
+        {
+          "offset": 6,
+          "name": "first_sequence",
+          "type": "u32"
+        }
+      ]
+    },
+    "ack": {
+      "type": "0x06",
+      "name": "QUEUE_RESET_ACK",
+      "bytes": 11,
+      "fields": [
+        {
+          "offset": 0,
+          "name": "queue",
+          "type": "u8"
+        },
+        {
+          "offset": 1,
+          "name": "reason",
+          "type": "u8"
+        },
+        {
+          "offset": 2,
+          "name": "reset_boot",
+          "type": "u32"
+        },
+        {
+          "offset": 6,
+          "name": "first_sequence",
+          "type": "u32"
+        },
+        {
+          "offset": 10,
+          "name": "status",
+          "type": "u8"
+        }
+      ],
+      "echo_request_bytes": 10,
+      "status": {
+        "0x00": "CONFIRMED",
+        "0x01": "SUPERSEDED",
+        "0x02": "CONFLICT"
+      }
+    },
+    "reasons": {
+      "0x00": "OTHER",
+      "0x01": "INITIALIZE",
+      "0x02": "ERASED",
+      "0x03": "REFORMATTED",
+      "0x04": "REPLACED",
+      "0x05": "ALLOCATION_STATE_LOST"
+    },
+    "reset_boot_range": [
+      1,
+      4294967295
+    ],
+    "first_sequence": 0,
+    "scope": [
+      "tenant",
+      "device",
+      "queue",
+      "reset_boot"
+    ],
+    "in_flight_per_queue": 1,
+    "release_if": "CONFIRMED, exact echo and same active authorized connection with that request pending",
+    "durability": "Persist before allocation or send. Store boundary before confirming. Retain latest reset even after confirmation.",
+    "negative_ack": "Hold the queue across reconnects and restarts. Stop automatic transmission of the refused declaration pending reconciliation or explicit local service."
+  },
+  "custody": {
+    "identity_prefix_bytes": 12,
+    "identity_offsets": {
+      "queue": 0,
+      "boot": 4,
+      "sequence": 8
+    },
+    "queue_by_type": {
+      "0x10": 1,
+      "0x11": 0
+    },
+    "minimum_valid_record_header_bytes": 24,
+    "packet_fatal": [
+      "session",
+      "direction",
+      "version",
+      "framing",
+      "crc",
+      "item_boundaries",
+      "item_count",
+      "unreadable_identity",
+      "invalid_queue_or_boot",
+      "duplicate_full_identity"
+    ],
+    "permanent_record_failure": "QUARANTINED",
+    "temporary_failure": "NO_RECEIPT",
+    "exact_retry": "ORIGINAL_OUTCOME"
+  },
+  "stuck": {
+    "recommended_qualifying_connections": 5,
+    "recommended_retry_interval_s": 3600,
+    "diagnostic": "0xD603",
+    "proof": "A different record obtains a matching terminal receipt after an isolated failed send. Once per failed connection.",
+    "outstanding_data_packets": 1,
+    "scope": "device",
+    "queues": [
+      0,
+      1
+    ],
+    "selection": "round_robin_eligible",
+    "singleton": true,
+    "initial_eligibility_after_mark_s": 3600,
+    "failed_retry_limit": 1,
+    "rolling_window_s": 3600,
+    "failure_clock_origin": "lost_connection_or_timeout",
+    "includes_interrupted_write": true,
+    "advance_after_failure": true,
+    "success_wait_s": 0,
+    "ordinary_traffic_blocked": false,
+    "preserve_across": [
+      "reconnect",
+      "restart"
+    ],
+    "uncertain_elapsed_wait_from_recovery_s": 3600,
+    "reconnect_backoff_reset_shortens_wait": false,
+    "counts_initial_or_isolation_failures": false
+  },
+  "switch": {
+    "reencode_pending": false,
+    "automatic_forced_switch": false,
+    "scope": [
+      "tenant",
+      "device",
+      "queue",
+      "reset_boot"
+    ],
+    "gap_coverage": [
+      "MQTT.accepted",
+      "MQTT.quarantined",
+      "TCP.accepted",
+      "TCP.quarantined"
+    ],
+    "forced_switch_event": "0x0102",
+    "forced_switch_reason": 4,
+    "clear_evidence_on": "matching ACCEPTED for the report",
+    "legacy_mqtt_range_width": "upper_bound",
+    "boundary_by_route": {
+      "working": "may_defer_until_both_drained",
+      "down": "fix_at_operator_request",
+      "fails_while_deferred": "fix_at_failure"
+    },
+    "new_assignment_before_boundary": "old",
+    "new_assignment_after_boundary": "new_held_until_cutover",
+    "drain_includes": [
+      "backlog",
+      "in_flight",
+      "stuck"
+    ],
+    "boundary_immutable": true,
+    "forced_switch_requires_separate_authorization": true,
+    "max_unresolved_forced_per_queue": 1,
+    "quarantined_report": "retain_evidence_block_second_and_service"
+  },
+  "reconnect": {
+    "reset_failure_counter_on": "any_new_terminal_match",
+    "match_requires": [
+      "valid_packet",
+      "current_authorized_socket",
+      "outstanding_identity",
+      "exact_digest"
+    ],
+    "outcomes": [
+      "ACCEPTED",
+      "QUARANTINED"
+    ],
+    "partial_batch_resets": true,
+    "no_progress": [
+      "duplicate_only",
+      "unmatched",
+      "malformed",
+      "retired_socket",
+      "WELCOME",
+      "PONG",
+      "QUEUE_RESET_ACK"
+    ],
+    "independent": [
+      "remaining_receipt_deadline",
+      "stuck_rotation",
+      "stuck_wait",
+      "proof_count"
+    ]
+  },
+  "onboarding": {
+    "intact_no_pending_reset": "continue_without_reset",
+    "acknowledged_empty": "preserve_next",
+    "known_mqtt_boundary_pending": "declare_original_boot",
+    "unknown_required_boundary": "reconcile",
+    "genuinely_new": "INITIALIZE",
+    "previously_used_blank_indeterminate_cause": "ERASED",
+    "read_error_alone": "hold_and_reconcile"
+  },
+  "gaps": {
+    "scope": [
+      "tenant",
+      "device",
+      "queue",
+      "numbering_period"
+    ],
+    "coverage": "verified_terminal_across_transports",
+    "baseline_by_history": {
+      "observed_from_reset": "zero",
+      "original_no_reset": "first_valid_oldest",
+      "commissioned_late": "first_valid_oldest",
+      "unexpected_history_loss": "suspend_and_recover",
+      "uncertain": "suspend_and_recover"
+    },
+    "late_start_requires": "explicit_receiver_commissioning",
+    "skipped_prefix": "unknown",
+    "persist_provenance": true,
+    "advance_on_new_status": false,
+    "infer_custody": false,
+    "observations_required": 2,
+    "test": "successive_eligible_STATUS.oldest_strictly_greater",
+    "result": "provisional"
+  },
+  "service": {
+    "after": [
+      "SUPERSEDED",
+      "CONFLICT"
+    ],
+    "requires": [
+      "current_matching_refusal",
+      "reconciliation_exhausted",
+      "explicit_local_operator",
+      "trusted_identity",
+      "verified_local_high_water",
+      "verified_fleetiq_high_water"
+    ],
+    "boot_rule": "actual_new_boot_strictly_above_both_verified_limits",
+    "boot_max": 4294967295,
+    "unknown_or_exhausted": "hold",
+    "automatic_retirement": false,
+    "replacement_reason": "OTHER",
+    "replacement_reason_code": "0x00",
+    "first_sequence": 0,
+    "retired_records": "preserve_evidence_never_relabel_or_transmit",
+    "durable_before_release_or_allocation": [
+      "decision",
+      "refusal",
+      "held_evidence",
+      "replacement_declaration"
+    ],
+    "unreportable_loss": "LOSS_REPORT_INCOMPLETE",
+    "reporting_scope": "through_reporting_boot",
+    "release_new_period": "durable_matching_CONFIRMED",
+    "another_refusal": "hold_and_reconcile"
+  },
+  "examples": "../vectors/continuity.json"
+}

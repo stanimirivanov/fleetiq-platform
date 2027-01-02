@@ -1,0 +1,612 @@
+{
+  "protocol": "FleetIQ TCP",
+  "version": "2.0.0-rc.3",
+  "suite": "command",
+  "assumptions": "Independent examples after authenticated WELCOME on the stated socket and a fresh eligible METADATA. Default expected request is get_17 for result-only examples unless overridden. The device has UTC unless specified. Scenarios start independently and list any state changes in uppercase. All signatures use a disposable test key. The public verification key is supplied for offline checks only.",
+  "state": {
+    "did": "CR1-000017",
+    "boot": 42,
+    "connection": 1,
+    "last_command_id": "500",
+    "now_ms": 1700000000000,
+    "active_can0_ref": 18,
+    "expected_key": "00 01 00 00 00 11",
+    "command_key_id": "01",
+    "verification_key_pem": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAER44m95nrh09d4HQoEWhpIxvfaPFx\ngThbopw/3GSAMj9+aagAjYPrKSJQOXwj1leeTCiw/MlTpjTeVMTw7IylBg==\n-----END PUBLIC KEY-----\n"
+  },
+  "scenarios": [
+    {
+      "name": "in_parallel",
+      "steps": [
+        "metadata_ready",
+        "telemetry_900",
+        "get_17",
+        "ping",
+        "pong",
+        "found_17",
+        "receipt_900"
+      ],
+      "expected": "One successful lookup. Only the matching telemetry receipt releases sequence 900."
+    },
+    {
+      "name": "lost_result",
+      "steps": [
+        "get_17",
+        "TIMEOUT",
+        "next_id",
+        "found_17"
+      ],
+      "expected": "501 times out. The late result for 501 leaves 502 pending."
+    },
+    {
+      "name": "duplicate",
+      "steps": [
+        "get_17",
+        "found_17",
+        "get_17"
+      ],
+      "expected": "Second delivery returns REPLAY without another lookup."
+    },
+    {
+      "name": "reconnect",
+      "steps": [
+        "get_17",
+        "DISCONNECT",
+        "NEW_CONNECTION_2",
+        "get_17"
+      ],
+      "expected": "Old signed command is ignored. No automatic replay."
+    },
+    {
+      "name": "missing_clock",
+      "steps": [
+        "UTC_UNKNOWN",
+        "get_17"
+      ],
+      "expected": "Current session and durable counter permit this exact read."
+    },
+    {
+      "name": "no_counter",
+      "steps": [
+        "COUNTER_UNAVAILABLE",
+        "get_17"
+      ],
+      "expected": "Return UNAVAILABLE without dispatch."
+    },
+    {
+      "name": "history_missing",
+      "steps": [
+        "get_17",
+        "rc_not_found"
+      ],
+      "expected": "No assignment of current reference 18 to historical reference 17."
+    },
+    {
+      "name": "no_capability",
+      "steps": [
+        "metadata_legacy",
+        "telemetry_900",
+        "receipt_900"
+      ],
+      "expected": "Telemetry continues. Do not send COMMAND."
+    },
+    {
+      "name": "stale_success",
+      "steps": [
+        "get_17",
+        "wrong_reference"
+      ],
+      "expected": "A result for 18 cannot satisfy the read for 17."
+    }
+  ],
+  "cases": [
+    {
+      "name": "metadata_ready",
+      "type": "0x12",
+      "expected": "can_send",
+      "description": "New connection advertises commands, exact configuration reads and acquisition references. Current CAN0 ref 18.",
+      "bytes": 124,
+      "hex": "00 00 00 00 00 00 00 70 F1 02 12 01 00 69 00 00 00 2A 00 00 00 01 00 00 00 01 00 00 00 FD 02 01 00 08 43 41 4E 52 6F 76 65 72 02 00 0B 43 41 4E 52 6F 76 65 72 2D 48 35 03 00 06 70 72 6F 74 6F 31 04 00 08 30 2E 39 2E 33 30 2B 31 05 00 05 30 2E 32 2E 30 06 00 0C 6C 6F 63 6F 2B 62 61 74 74 65 72 79 10 00 07 00 01 01 00 00 00 12 10 00 07 01 02 01 00 00 00 17 01 00 00 93 4A"
+    },
+    {
+      "name": "metadata_legacy",
+      "type": "0x12",
+      "expected": "suppress",
+      "description": "Previous METADATA assignments only. Ordinary telemetry is still eligible.",
+      "bytes": 124,
+      "hex": "00 00 00 00 00 00 00 70 F1 02 12 01 00 69 00 00 00 2A 00 00 00 01 00 00 00 01 00 00 00 3D 02 01 00 08 43 41 4E 52 6F 76 65 72 02 00 0B 43 41 4E 52 6F 76 65 72 2D 48 35 03 00 06 70 72 6F 74 6F 31 04 00 08 30 2E 39 2E 33 30 2B 31 05 00 05 30 2E 32 2E 30 06 00 0C 6C 6F 63 6F 2B 62 61 74 74 65 72 79 10 00 07 00 01 01 00 00 00 12 10 00 07 01 02 01 00 00 00 17 01 00 00 E2 8A"
+    },
+    {
+      "name": "metadata_general",
+      "type": "0x12",
+      "expected": "suppress",
+      "description": "Command envelope only. No CAN_CONFIG_GET capability.",
+      "bytes": 124,
+      "hex": "00 00 00 00 00 00 00 70 F1 02 12 01 00 69 00 00 00 2A 00 00 00 01 00 00 00 01 00 00 00 7D 02 01 00 08 43 41 4E 52 6F 76 65 72 02 00 0B 43 41 4E 52 6F 76 65 72 2D 48 35 03 00 06 70 72 6F 74 6F 31 04 00 08 30 2E 39 2E 33 30 2B 31 05 00 05 30 2E 32 2E 30 06 00 0C 6C 6F 63 6F 2B 62 61 74 74 65 72 79 10 00 07 00 01 01 00 00 00 12 10 00 07 01 02 01 00 00 00 17 01 00 00 0D CB"
+    },
+    {
+      "name": "metadata_no_ref",
+      "type": "0x12",
+      "expected": "suppress",
+      "description": "Incomplete set of command capabilities. No acquisition references.",
+      "bytes": 124,
+      "hex": "00 00 00 00 00 00 00 70 F1 02 12 01 00 69 00 00 00 2A 00 00 00 01 00 00 00 01 00 00 00 ED 02 01 00 08 43 41 4E 52 6F 76 65 72 02 00 0B 43 41 4E 52 6F 76 65 72 2D 48 35 03 00 06 70 72 6F 74 6F 31 04 00 08 30 2E 39 2E 33 30 2B 31 05 00 05 30 2E 32 2E 30 06 00 0C 6C 6F 63 6F 2B 62 61 74 74 65 72 79 10 00 07 00 01 01 00 00 00 00 10 00 07 01 02 01 00 00 00 00 01 00 00 90 AC"
+    },
+    {
+      "name": "get_17",
+      "type": "0x30",
+      "expected": "dispatch",
+      "description": "Read CAN0 slot 1 reference 17. Current reference is 18.",
+      "bytes": 149,
+      "hex": "00 00 00 00 00 00 00 89 F1 02 30 01 00 82 D2 84 46 A2 01 28 04 41 01 A0 58 34 A8 01 6A 43 52 31 2D 30 30 30 30 31 37 02 18 2A 03 01 04 19 01 F5 05 1B 00 00 01 8B CF E5 68 00 06 1B 00 00 01 8B CF E6 52 60 07 01 08 46 00 01 00 00 00 11 58 40 E7 0B 1E 09 12 5F 52 12 36 9E 66 F2 17 21 BE 1F B4 06 65 75 4D 76 94 3A F1 55 0D 45 91 13 8D 3E 3C 67 D9 B7 C6 89 E0 7A D3 83 35 74 36 6F 19 3C 8C 0B 4C FE E7 BD A6 1A F6 DF 88 A8 70 CC 88 72 01 00 00 2F 39"
+    },
+    {
+      "name": "found_17",
+      "type": "0x31",
+      "expected": "resolve",
+      "description": "One periodic standard CAN ID 0x301 in the exact requested configuration.",
+      "bytes": 90,
+      "hex": "00 00 00 00 00 00 00 4E F1 02 31 01 00 47 00 00 00 00 00 00 01 F5 00 01 00 00 01 00 00 00 11 00 01 01 00 0C 01 00 02 32 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 04 00 00 01 03 00 00 00 00 00 00 01 00 00 D4 61"
+    },
+    {
+      "name": "max_periodic",
+      "type": "0x31",
+      "expected": "resolve",
+      "description": "A full 1000-byte CANRover list of 80 periodic entries.",
+      "bytes": 1038,
+      "hex": "00 00 00 00 00 00 04 02 F1 02 31 01 03 FB 00 00 00 00 00 00 01 F5 00 01 00 00 01 00 00 00 11 00 01 01 00 0C 50 00 02 32 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 04 00 00 01 03 00 00 00 00 00 00 00 04 00 00 02 03 00 00 00 00 00 00 00 04 00 00 03 03 00 00 00 00 00 00 00 04 00 00 04 03 00 00 00 00 00 00 00 04 00 00 05 03 00 00 00 00 00 00 00 04 00 00 06 03 00 00 00 00 00 00 00 04 00 00 07 03 00 00 00 00 00 00 00 04 00 00 08 03 00 00 00 00 00 00 00 04 00 00 09 03 00 00 00 00 00 00 00 04 00 00 0A 03 00 00 00 00 00 00 00 04 00 00 0B 03 00 00 00 00 00 00 00 04 00 00 0C 03 00 00 00 00 00 00 00 04 00 00 0D 03 00 00 00 00 00 00 00 04 00 00 0E 03 00 00 00 00 00 00 00 04 00 00 0F 03 00 00 00 00 00 00 00 04 00 00 10 03 00 00 00 00 00 00 00 04 00 00 11 03 00 00 00 00 00 00 00 04 00 00 12 03 00 00 00 00 00 00 00 04 00 00 13 03 00 00 00 00 00 00 00 04 00 00 14 03 00 00 00 00 00 00 00 04 00 00 15 03 00 00 00 00 00 00 00 04 00 00 16 03 00 00 00 00 00 00 00 04 00 00 17 03 00 00 00 00 00 00 00 04 00 00 18 03 00 00 00 00 00 00 00 04 00 00 19 03 00 00 00 00 00 00 00 04 00 00 1A 03 00 00 00 00 00 00 00 04 00 00 1B 03 00 00 00 00 00 00 00 04 00 00 1C 03 00 00 00 00 00 00 00 04 00 00 1D 03 00 00 00 00 00 00 00 04 00 00 1E 03 00 00 00 00 00 00 00 04 00 00 1F 03 00 00 00 00 00 00 00 04 00 00 20 03 00 00 00 00 00 00 00 04 00 00 21 03 00 00 00 00 00 00 00 04 00 00 22 03 00 00 00 00 00 00 00 04 00 00 23 03 00 00 00 00 00 00 00 04 00 00 24 03 00 00 00 00 00 00 00 04 00 00 25 03 00 00 00 00 00 00 00 04 00 00 26 03 00 00 00 00 00 00 00 04 00 00 27 03 00 00 00 00 00 00 00 04 00 00 28 03 00 00 00 00 00 00 00 04 00 00 29 03 00 00 00 00 00 00 00 04 00 00 2A 03 00 00 00 00 00 00 00 04 00 00 2B 03 00 00 00 00 00 00 00 04 00 00 2C 03 00 00 00 00 00 00 00 04 00 00 2D 03 00 00 00 00 00 00 00 04 00 00 2E 03 00 00 00 00 00 00 00 04 00 00 2F 03 00 00 00 00 00 00 00 04 00 00 30 03 00 00 00 00 00 00 00 04 00 00 31 03 00 00 00 00 00 00 00 04 00 00 32 03 00 00 00 00 00 00 00 04 00 00 33 03 00 00 00 00 00 00 00 04 00 00 34 03 00 00 00 00 00 00 00 04 00 00 35 03 00 00 00 00 00 00 00 04 00 00 36 03 00 00 00 00 00 00 00 04 00 00 37 03 00 00 00 00 00 00 00 04 00 00 38 03 00 00 00 00 00 00 00 04 00 00 39 03 00 00 00 00 00 00 00 04 00 00 3A 03 00 00 00 00 00 00 00 04 00 00 3B 03 00 00 00 00 00 00 00 04 00 00 3C 03 00 00 00 00 00 00 00 04 00 00 3D 03 00 00 00 00 00 00 00 04 00 00 3E 03 00 00 00 00 00 00 00 04 00 00 3F 03 00 00 00 00 00 00 00 04 00 00 40 03 00 00 00 00 00 00 00 04 00 00 41 03 00 00 00 00 00 00 00 04 00 00 42 03 00 00 00 00 00 00 00 04 00 00 43 03 00 00 00 00 00 00 00 04 00 00 44 03 00 00 00 00 00 00 00 04 00 00 45 03 00 00 00 00 00 00 00 04 00 00 46 03 00 00 00 00 00 00 00 04 00 00 47 03 00 00 00 00 00 00 00 04 00 00 48 03 00 00 00 00 00 00 00 04 00 00 49 03 00 00 00 00 00 00 00 04 00 00 4A 03 00 00 00 00 00 00 00 04 00 00 4B 03 00 00 00 00 00 00 00 04 00 00 4C 03 00 00 00 00 00 00 00 04 00 00 4D 03 00 00 00 00 00 00 00 04 00 00 4E 03 00 00 00 00 00 00 00 04 00 00 4F 03 00 00 00 00 00 00 00 04 00 00 50 03 00 00 00 00 00 00 01 00 00 ED D0"
+    },
+    {
+      "name": "max_change",
+      "type": "0x31",
+      "expected": "resolve",
+      "description": "A full 1000-byte CANRover list of 60 on-change entries.",
+      "bytes": 1038,
+      "hex": "00 00 00 00 00 00 04 02 F1 02 31 01 03 FB 00 00 00 00 00 00 01 F5 00 01 00 00 01 00 00 00 11 00 01 01 00 10 3C 00 02 32 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 04 00 00 01 03 00 00 00 00 00 00 01 FF 78 00 00 04 00 00 02 03 00 00 00 00 00 00 01 FF 78 00 00 04 00 00 03 03 00 00 00 00 00 00 01 FF 78 00 00 04 00 00 04 03 00 00 00 00 00 00 01 FF 78 00 00 04 00 00 05 03 00 00 00 00 00 00 01 FF 78 00 00 04 00 00 06 03 00 00 00 00 00 00 01 FF 78 00 00 04 00 00 07 03 00 00 00 00 00 00 01 FF 78 00 00 04 00 00 08 03 00 00 00 00 00 00 01 FF 78 00 00 04 00 00 09 03 00 00 00 00 00 00 01 FF 78 00 00 04 00 00 0A 03 00 00 00 00 00 00 01 FF 78 00 00 04 00 00 0B 03 00 00 00 00 00 00 01 FF 78 00 00 04 00 00 0C 03 00 00 00 00 00 00 01 FF 78 00 00 04 00 00 0D 03 00 00 00 00 00 00 01 FF 78 00 00 04 00 00 0E 03 00 00 00 00 00 00 01 FF 78 00 00 04 00 00 0F 03 00 00 00 00 00 00 01 FF 78 00 00 04 00 00 10 03 00 00 00 00 00 00 01 FF 78 00 00 04 00 00 11 03 00 00 00 00 00 00 01 FF 78 00 00 04 00 00 12 03 00 00 00 00 00 00 01 FF 78 00 00 04 00 00 13 03 00 00 00 00 00 00 01 FF 78 00 00 04 00 00 14 03 00 00 00 00 00 00 01 FF 78 00 00 04 00 00 15 03 00 00 00 00 00 00 01 FF 78 00 00 04 00 00 16 03 00 00 00 00 00 00 01 FF 78 00 00 04 00 00 17 03 00 00 00 00 00 00 01 FF 78 00 00 04 00 00 18 03 00 00 00 00 00 00 01 FF 78 00 00 04 00 00 19 03 00 00 00 00 00 00 01 FF 78 00 00 04 00 00 1A 03 00 00 00 00 00 00 01 FF 78 00 00 04 00 00 1B 03 00 00 00 00 00 00 01 FF 78 00 00 04 00 00 1C 03 00 00 00 00 00 00 01 FF 78 00 00 04 00 00 1D 03 00 00 00 00 00 00 01 FF 78 00 00 04 00 00 1E 03 00 00 00 00 00 00 01 FF 78 00 00 04 00 00 1F 03 00 00 00 00 00 00 01 FF 78 00 00 04 00 00 20 03 00 00 00 00 00 00 01 FF 78 00 00 04 00 00 21 03 00 00 00 00 00 00 01 FF 78 00 00 04 00 00 22 03 00 00 00 00 00 00 01 FF 78 00 00 04 00 00 23 03 00 00 00 00 00 00 01 FF 78 00 00 04 00 00 24 03 00 00 00 00 00 00 01 FF 78 00 00 04 00 00 25 03 00 00 00 00 00 00 01 FF 78 00 00 04 00 00 26 03 00 00 00 00 00 00 01 FF 78 00 00 04 00 00 27 03 00 00 00 00 00 00 01 FF 78 00 00 04 00 00 28 03 00 00 00 00 00 00 01 FF 78 00 00 04 00 00 29 03 00 00 00 00 00 00 01 FF 78 00 00 04 00 00 2A 03 00 00 00 00 00 00 01 FF 78 00 00 04 00 00 2B 03 00 00 00 00 00 00 01 FF 78 00 00 04 00 00 2C 03 00 00 00 00 00 00 01 FF 78 00 00 04 00 00 2D 03 00 00 00 00 00 00 01 FF 78 00 00 04 00 00 2E 03 00 00 00 00 00 00 01 FF 78 00 00 04 00 00 2F 03 00 00 00 00 00 00 01 FF 78 00 00 04 00 00 30 03 00 00 00 00 00 00 01 FF 78 00 00 04 00 00 31 03 00 00 00 00 00 00 01 FF 78 00 00 04 00 00 32 03 00 00 00 00 00 00 01 FF 78 00 00 04 00 00 33 03 00 00 00 00 00 00 01 FF 78 00 00 04 00 00 34 03 00 00 00 00 00 00 01 FF 78 00 00 04 00 00 35 03 00 00 00 00 00 00 01 FF 78 00 00 04 00 00 36 03 00 00 00 00 00 00 01 FF 78 00 00 04 00 00 37 03 00 00 00 00 00 00 01 FF 78 00 00 04 00 00 38 03 00 00 00 00 00 00 01 FF 78 00 00 04 00 00 39 03 00 00 00 00 00 00 01 FF 78 00 00 04 00 00 3A 03 00 00 00 00 00 00 01 FF 78 00 00 04 00 00 3B 03 00 00 00 00 00 00 01 FF 78 00 00 04 00 00 3C 03 00 00 00 00 00 00 01 FF 78 00 01 00 00 A4 75"
+    },
+    {
+      "name": "unknown_format_max",
+      "type": "0x31",
+      "expected": "opaque",
+      "description": "A synthetic unassigned encoding fills the 1024-byte item. Leave interpretation unresolved.",
+      "bytes": 1043,
+      "hex": "00 00 00 00 00 00 04 07 F1 02 31 01 04 00 00 00 00 00 00 00 01 F5 00 01 00 00 01 00 00 00 11 FF FE 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 00 00 F2 94"
+    },
+    {
+      "name": "wrong_reference",
+      "type": "0x31",
+      "expected": "invalid_result",
+      "description": "The device substituted the current reference. Cannot resolve 17.",
+      "bytes": 90,
+      "hex": "00 00 00 00 00 00 00 4E F1 02 31 01 00 47 00 00 00 00 00 00 01 F5 00 01 00 00 01 00 00 00 12 00 01 01 00 0C 01 00 02 32 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 04 00 00 01 03 00 00 00 00 00 00 01 00 00 54 6C"
+    },
+    {
+      "name": "wrong_slot",
+      "type": "0x31",
+      "expected": "invalid_result",
+      "description": "Same numeric reference, different slot.",
+      "bytes": 90,
+      "hex": "00 00 00 00 00 00 00 4E F1 02 31 01 00 47 00 00 00 00 00 00 01 F5 00 01 00 00 02 00 00 00 11 00 01 01 00 0C 01 00 02 32 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 04 00 00 01 03 00 00 00 00 00 00 01 00 00 90 62"
+    },
+    {
+      "name": "wrong_bus",
+      "type": "0x31",
+      "expected": "invalid_result",
+      "description": "Same reference on a different bus.",
+      "bytes": 90,
+      "hex": "00 00 00 00 00 00 00 4E F1 02 31 01 00 47 00 00 00 00 00 00 01 F5 00 01 00 01 01 00 00 00 11 00 01 01 01 0C 01 00 02 32 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 04 00 00 01 03 00 00 00 00 00 00 01 00 00 8D 10"
+    },
+    {
+      "name": "embedded_bus_mismatch",
+      "type": "0x31",
+      "expected": "invalid_result",
+      "description": "The inner profile disagrees with the verified key.",
+      "bytes": 90,
+      "hex": "00 00 00 00 00 00 00 4E F1 02 31 01 00 47 00 00 00 00 00 00 01 F5 00 01 00 00 01 00 00 00 11 00 01 01 01 0C 01 00 02 32 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 04 00 00 01 03 00 00 00 00 00 00 01 00 00 4D ED"
+    },
+    {
+      "name": "incomplete_data",
+      "type": "0x31",
+      "expected": "invalid_result",
+      "description": "A shortened profile record must never establish the configuration.",
+      "bytes": 89,
+      "hex": "00 00 00 00 00 00 00 4D F1 02 31 01 00 46 00 00 00 00 00 00 01 F5 00 01 00 00 01 00 00 00 11 00 01 01 00 0C 01 00 02 32 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 04 00 00 01 03 00 00 00 00 00 01 00 00 F3 CC"
+    },
+    {
+      "name": "no_blob",
+      "type": "0x31",
+      "expected": "invalid_result",
+      "description": "The successful response is missing configuration data.",
+      "bytes": 38,
+      "hex": "00 00 00 00 00 00 00 1A F1 02 31 01 00 13 00 00 00 00 00 00 01 F5 00 01 00 00 01 00 00 00 11 00 01 01 00 00 73 BA"
+    },
+    {
+      "name": "zero_format",
+      "type": "0x31",
+      "expected": "invalid_result",
+      "description": "Zero format is invalid.",
+      "bytes": 90,
+      "hex": "00 00 00 00 00 00 00 4E F1 02 31 01 00 47 00 00 00 00 00 00 01 F5 00 01 00 00 01 00 00 00 11 00 00 01 00 0C 01 00 02 32 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 04 00 00 01 03 00 00 00 00 00 00 01 00 00 7E C5"
+    },
+    {
+      "name": "wrong_id",
+      "type": "0x31",
+      "expected": "ignore",
+      "description": "Late response to an earlier command.",
+      "bytes": 90,
+      "hex": "00 00 00 00 00 00 00 4E F1 02 31 01 00 47 00 00 00 00 00 00 01 F4 00 01 00 00 01 00 00 00 11 00 01 01 00 0C 01 00 02 32 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 04 00 00 01 03 00 00 00 00 00 00 01 00 00 44 50"
+    },
+    {
+      "name": "wrong_operation",
+      "type": "0x31",
+      "expected": "ignore",
+      "description": "Operation differs from the outstanding one.",
+      "bytes": 90,
+      "hex": "00 00 00 00 00 00 00 4E F1 02 31 01 00 47 00 00 00 00 00 00 01 F5 00 02 00 00 01 00 00 00 11 00 01 01 00 0C 01 00 02 32 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 04 00 00 01 03 00 00 00 00 00 00 01 00 00 D4 A2"
+    },
+    {
+      "name": "unsolicited",
+      "type": "0x31",
+      "expected": "ignore",
+      "description": "No outstanding command.",
+      "pending": false,
+      "bytes": 90,
+      "hex": "00 00 00 00 00 00 00 4E F1 02 31 01 00 47 00 00 00 00 00 00 01 F5 00 01 00 00 01 00 00 00 11 00 01 01 00 0C 01 00 02 32 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 04 00 00 01 03 00 00 00 00 00 00 01 00 00 D4 61"
+    },
+    {
+      "name": "status_with_data",
+      "type": "0x31",
+      "expected": "invalid_result",
+      "description": "All error bodies must end after the status.",
+      "bytes": 31,
+      "hex": "00 00 00 00 00 00 00 13 F1 02 31 01 00 0C 00 00 00 00 00 00 01 F5 00 01 0B 01 01 00 00 59 D3"
+    },
+    {
+      "name": "unknown_status",
+      "type": "0x31",
+      "expected": "unknown_failure",
+      "description": "Unknown nonzero status with no data.",
+      "bytes": 30,
+      "hex": "00 00 00 00 00 00 00 12 F1 02 31 01 00 0B 00 00 00 00 00 00 01 F5 00 01 BF 01 00 00 54 A0"
+    },
+    {
+      "name": "rc_malformed",
+      "type": "0x31",
+      "expected": "error_1",
+      "description": "Terminal outcome without result data.",
+      "pending_op": 1,
+      "bytes": 30,
+      "hex": "00 00 00 00 00 00 00 12 F1 02 31 01 00 0B 00 00 00 00 00 00 01 F5 00 01 01 01 00 00 F4 D1"
+    },
+    {
+      "name": "rc_unsupported",
+      "type": "0x31",
+      "expected": "error_2",
+      "description": "Terminal outcome without result data.",
+      "pending_op": 17767,
+      "bytes": 30,
+      "hex": "00 00 00 00 00 00 00 12 F1 02 31 01 00 0B 00 00 00 00 00 00 01 F5 45 67 02 01 00 00 17 24"
+    },
+    {
+      "name": "rc_invalid_argument",
+      "type": "0x31",
+      "expected": "error_4",
+      "description": "Terminal outcome without result data.",
+      "pending_op": 1,
+      "bytes": 30,
+      "hex": "00 00 00 00 00 00 00 12 F1 02 31 01 00 0B 00 00 00 00 00 00 01 F5 00 01 04 01 00 00 A4 D2"
+    },
+    {
+      "name": "rc_time_invalid",
+      "type": "0x31",
+      "expected": "error_5",
+      "description": "Terminal outcome without result data.",
+      "pending_op": 1,
+      "bytes": 30,
+      "hex": "00 00 00 00 00 00 00 12 F1 02 31 01 00 0B 00 00 00 00 00 00 01 F5 00 01 05 01 00 00 34 D3"
+    },
+    {
+      "name": "rc_unavailable",
+      "type": "0x31",
+      "expected": "error_6",
+      "description": "Terminal outcome without result data.",
+      "pending_op": 1,
+      "bytes": 30,
+      "hex": "00 00 00 00 00 00 00 12 F1 02 31 01 00 0B 00 00 00 00 00 00 01 F5 00 01 06 01 00 00 C4 D3"
+    },
+    {
+      "name": "rc_replay",
+      "type": "0x31",
+      "expected": "error_7",
+      "description": "Terminal outcome without result data.",
+      "pending_op": 1,
+      "bytes": 30,
+      "hex": "00 00 00 00 00 00 00 12 F1 02 31 01 00 0B 00 00 00 00 00 00 01 F5 00 01 07 01 00 00 54 D2"
+    },
+    {
+      "name": "rc_busy",
+      "type": "0x31",
+      "expected": "error_8",
+      "description": "Terminal outcome without result data.",
+      "pending_op": 1,
+      "bytes": 30,
+      "hex": "00 00 00 00 00 00 00 12 F1 02 31 01 00 0B 00 00 00 00 00 00 01 F5 00 01 08 01 00 00 A4 D7"
+    },
+    {
+      "name": "rc_internal_error",
+      "type": "0x31",
+      "expected": "error_10",
+      "description": "Terminal outcome without result data.",
+      "pending_op": 1,
+      "bytes": 30,
+      "hex": "00 00 00 00 00 00 00 12 F1 02 31 01 00 0B 00 00 00 00 00 00 01 F5 00 01 0A 01 00 00 C4 D6"
+    },
+    {
+      "name": "rc_not_found",
+      "type": "0x31",
+      "expected": "error_11",
+      "description": "Terminal outcome without result data.",
+      "pending_op": 1,
+      "bytes": 30,
+      "hex": "00 00 00 00 00 00 00 12 F1 02 31 01 00 0B 00 00 00 00 00 00 01 F5 00 01 0B 01 00 00 54 D7"
+    },
+    {
+      "name": "rc_too_large",
+      "type": "0x31",
+      "expected": "error_12",
+      "description": "Terminal outcome without result data.",
+      "pending_op": 1,
+      "bytes": 30,
+      "hex": "00 00 00 00 00 00 00 12 F1 02 31 01 00 0B 00 00 00 00 00 00 01 F5 00 01 0C 01 00 00 64 D5"
+    },
+    {
+      "name": "next_id",
+      "type": "0x30",
+      "expected": "dispatch",
+      "description": "A fresh read on the same connection.",
+      "bytes": 149,
+      "hex": "00 00 00 00 00 00 00 89 F1 02 30 01 00 82 D2 84 46 A2 01 28 04 41 01 A0 58 34 A8 01 6A 43 52 31 2D 30 30 30 30 31 37 02 18 2A 03 01 04 19 01 F6 05 1B 00 00 01 8B CF E5 68 00 06 1B 00 00 01 8B CF E6 52 60 07 01 08 46 00 01 00 00 00 11 58 40 28 BE 90 7F 5C 78 87 92 8C E0 13 0B 0F 06 6D 23 23 77 1A A7 E2 25 70 69 14 97 9B 8A 0E 27 E4 DC F4 96 9D 21 8E 90 76 53 7A AF 6E 02 0F CA FC 55 64 23 17 6F 8F 26 BD 8B D2 D4 30 91 CF 14 87 93 01 00 00 E2 8B"
+    },
+    {
+      "name": "get_can1",
+      "type": "0x30",
+      "expected": "dispatch",
+      "description": "Request CAN1 slot 2 reference 23.",
+      "bytes": 149,
+      "hex": "00 00 00 00 00 00 00 89 F1 02 30 01 00 82 D2 84 46 A2 01 28 04 41 01 A0 58 34 A8 01 6A 43 52 31 2D 30 30 30 30 31 37 02 18 2A 03 01 04 19 01 F5 05 1B 00 00 01 8B CF E5 68 00 06 1B 00 00 01 8B CF E6 52 60 07 01 08 46 01 02 00 00 00 17 58 40 A0 39 9D 67 13 F7 54 DF A8 97 09 84 B6 12 59 CE 51 AE 1F C4 19 DD EE D5 B7 C8 9D F7 80 E3 63 73 7B 14 83 A0 41 DD 4B C5 CB D4 45 D0 27 81 FB 0C CA DB D9 CC 90 C8 52 3E 9C 8C CB E5 31 96 69 77 01 00 00 E2 37"
+    },
+    {
+      "name": "found_can1",
+      "type": "0x31",
+      "expected": "resolve",
+      "description": "Verify the CAN1 binding.",
+      "pending_key": "01 02 00 00 00 17",
+      "bytes": 90,
+      "hex": "00 00 00 00 00 00 00 4E F1 02 31 01 00 47 00 00 00 00 00 00 01 F5 00 01 00 01 02 00 00 00 17 00 01 01 01 0C 01 00 02 32 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 04 00 00 01 03 00 00 00 00 00 00 01 00 00 89 0A"
+    },
+    {
+      "name": "max_id",
+      "type": "0x30",
+      "expected": "dispatch",
+      "description": "Maximum command number. Never wrap.",
+      "bytes": 155,
+      "hex": "00 00 00 00 00 00 00 8F F1 02 30 01 00 88 D2 84 46 A2 01 28 04 41 01 A0 58 3A A8 01 6A 43 52 31 2D 30 30 30 30 31 37 02 18 2A 03 01 04 1B FF FF FF FF FF FF FF FF 05 1B 00 00 01 8B CF E5 68 00 06 1B 00 00 01 8B CF E6 52 60 07 01 08 46 00 01 00 00 00 11 58 40 C1 E0 D2 E8 4E 6A 64 CD 6E 5C 8F 5D DF F9 4A 7D 2F 94 22 DB B0 1C 62 DB E2 73 45 F6 68 6C 07 E0 09 39 DA 9A 6B 85 9D F4 52 A4 77 16 00 BE 53 B4 9A CC DB AB 2F A9 F5 BE B7 FA 62 34 AC 13 CD 4A 01 00 00 4F 4C"
+    },
+    {
+      "name": "wrong_device",
+      "type": "0x30",
+      "expected": "silent",
+      "description": "Signature valid but signed device identity differs.",
+      "bytes": 149,
+      "hex": "00 00 00 00 00 00 00 89 F1 02 30 01 00 82 D2 84 46 A2 01 28 04 41 01 A0 58 34 A8 01 6A 43 52 31 2D 30 30 30 30 31 38 02 18 2A 03 01 04 19 01 F5 05 1B 00 00 01 8B CF E5 68 00 06 1B 00 00 01 8B CF E6 52 60 07 01 08 46 00 01 00 00 00 11 58 40 F3 26 E9 A2 66 FA 89 E3 71 61 CA 87 6D AE D4 73 1C C3 6F 04 1C 55 AE 37 3E DC 6E 18 5B D6 40 02 68 29 41 99 E1 ED 2E BA EA 89 14 B4 15 06 FB 8E A7 8D 53 37 FD FC 08 11 0A CE 26 8E AF B2 D9 34 01 00 00 57 44"
+    },
+    {
+      "name": "wrong_boot",
+      "type": "0x30",
+      "expected": "silent",
+      "description": "Earlier boot.",
+      "bytes": 149,
+      "hex": "00 00 00 00 00 00 00 89 F1 02 30 01 00 82 D2 84 46 A2 01 28 04 41 01 A0 58 34 A8 01 6A 43 52 31 2D 30 30 30 30 31 37 02 18 29 03 01 04 19 01 F5 05 1B 00 00 01 8B CF E5 68 00 06 1B 00 00 01 8B CF E6 52 60 07 01 08 46 00 01 00 00 00 11 58 40 58 79 76 23 7B 6C 48 26 26 CF BA 36 58 E6 92 F1 AA 3E F0 10 EB 38 B9 F6 8A C1 81 27 A5 C6 5D 2F EE EB 06 32 7B 15 4C 14 91 2B 9E D0 1B F9 B6 7F 34 4A 20 40 2F 30 07 F7 4A 0D 99 B8 6D 8B D8 E1 01 00 00 33 D7"
+    },
+    {
+      "name": "wrong_connection",
+      "type": "0x30",
+      "expected": "silent",
+      "description": "Signed request is for another connection.",
+      "bytes": 149,
+      "hex": "00 00 00 00 00 00 00 89 F1 02 30 01 00 82 D2 84 46 A2 01 28 04 41 01 A0 58 34 A8 01 6A 43 52 31 2D 30 30 30 30 31 37 02 18 2A 03 02 04 19 01 F5 05 1B 00 00 01 8B CF E5 68 00 06 1B 00 00 01 8B CF E6 52 60 07 01 08 46 00 01 00 00 00 11 58 40 0A 51 35 B0 AE 98 D8 FE DE D6 59 A6 53 A0 62 B3 B1 C4 31 C0 8D E9 BA 9B C0 0D CB 80 C5 F7 19 A0 A4 4C AC 2E 00 1F 69 A4 8B C6 84 81 0F 32 E6 C0 4A 43 6A DA E5 E3 3E 9C E9 75 38 4D 79 AA 03 12 01 00 00 60 7A"
+    },
+    {
+      "name": "unknown_key",
+      "type": "0x30",
+      "expected": "silent",
+      "description": "Unprovisioned command key ID.",
+      "bytes": 149,
+      "hex": "00 00 00 00 00 00 00 89 F1 02 30 01 00 82 D2 84 46 A2 01 28 04 41 02 A0 58 34 A8 01 6A 43 52 31 2D 30 30 30 30 31 37 02 18 2A 03 01 04 19 01 F5 05 1B 00 00 01 8B CF E5 68 00 06 1B 00 00 01 8B CF E6 52 60 07 01 08 46 00 01 00 00 00 11 58 40 F7 9D FC 7F 86 3E 5E 92 09 E8 A4 4F 16 75 35 42 63 00 B1 D6 D8 31 3D 34 37 61 82 E6 06 D6 17 7E F6 14 96 8E 6E 39 CE AD CC 74 4F 83 FF A5 4D CC D1 31 D8 36 6C 01 26 DF 63 61 14 55 C8 91 4A 78 01 00 00 F4 84"
+    },
+    {
+      "name": "expired",
+      "type": "0x30",
+      "expected": "error_5",
+      "description": "Expiry is exclusive.",
+      "bytes": 149,
+      "hex": "00 00 00 00 00 00 00 89 F1 02 30 01 00 82 D2 84 46 A2 01 28 04 41 01 A0 58 34 A8 01 6A 43 52 31 2D 30 30 30 30 31 37 02 18 2A 03 01 04 19 01 F5 05 1B 00 00 01 8B CF E5 64 18 06 1B 00 00 01 8B CF E5 68 00 07 01 08 46 00 01 00 00 00 11 58 40 A7 D4 DB D6 40 93 8E 74 A9 EB C8 14 00 5F 79 E5 CA 90 55 3D F0 5D 8A 60 82 EF A3 71 0A 0D E9 B9 18 44 CD EA BA F8 1B F0 43 9A DD 39 34 DA DF 9F 8F 60 3D 4B B9 DA C4 27 D8 DB E7 1B 01 91 E2 4F 01 00 00 1C 3D"
+    },
+    {
+      "name": "early",
+      "type": "0x30",
+      "expected": "error_5",
+      "description": "Request not yet valid.",
+      "bytes": 149,
+      "hex": "00 00 00 00 00 00 00 89 F1 02 30 01 00 82 D2 84 46 A2 01 28 04 41 01 A0 58 34 A8 01 6A 43 52 31 2D 30 30 30 30 31 37 02 18 2A 03 01 04 19 01 F5 05 1B 00 00 01 8B CF E5 68 01 06 1B 00 00 01 8B CF E6 52 60 07 01 08 46 00 01 00 00 00 11 58 40 6D BD 09 04 A8 D0 E1 2C D5 5E CE 3B 7E 9C 35 5B 14 CB 27 69 C3 45 CA 5C 34 0C 72 A3 15 9B 46 F0 EA FC 3F EF A0 3F CF 1E 2C C1 8B 69 F4 84 EC FC 05 43 CA 74 78 D7 28 7A 5B 5F F7 E4 78 B1 5F E3 01 00 00 BF 33"
+    },
+    {
+      "name": "over_day",
+      "type": "0x30",
+      "expected": "error_5",
+      "description": "Validity exceeds 24 h.",
+      "bytes": 149,
+      "hex": "00 00 00 00 00 00 00 89 F1 02 30 01 00 82 D2 84 46 A2 01 28 04 41 01 A0 58 34 A8 01 6A 43 52 31 2D 30 30 30 30 31 37 02 18 2A 03 01 04 19 01 F5 05 1B 00 00 01 8B CF E5 68 00 06 1B 00 00 01 8B D5 0B C4 01 07 01 08 46 00 01 00 00 00 11 58 40 81 B1 A6 47 17 DF B9 F3 15 24 96 0A 23 AA 28 CE 3C 5C A7 86 86 1F B3 3F 4B 4B 27 B4 B2 EA D1 90 7E 8C 32 12 2F 45 38 E5 C3 19 7B BE A8 2C CB 6F 1A B8 F7 CA 23 B2 AD 73 A3 12 68 E2 17 E0 AB CC 01 00 00 0B 5B"
+    },
+    {
+      "name": "exact_day",
+      "type": "0x30",
+      "expected": "dispatch",
+      "description": "Maximum validity at issue time.",
+      "bytes": 149,
+      "hex": "00 00 00 00 00 00 00 89 F1 02 30 01 00 82 D2 84 46 A2 01 28 04 41 01 A0 58 34 A8 01 6A 43 52 31 2D 30 30 30 30 31 37 02 18 2A 03 01 04 19 01 F5 05 1B 00 00 01 8B CF E5 68 00 06 1B 00 00 01 8B D5 0B C4 00 07 01 08 46 00 01 00 00 00 11 58 40 F9 B9 87 B5 69 E2 6A A3 A1 19 22 3E 6C 62 8B D4 7F 2C 09 3F D2 92 CB 36 BA 41 E3 BA BB 91 BD 06 90 DF 2E 12 7E 85 6F A4 31 8C C5 F1 40 B5 4D 08 11 05 37 D7 2D 3D 4F AB A3 A1 B1 D7 63 0E F1 B8 01 00 00 BD DD"
+    },
+    {
+      "name": "old_id",
+      "type": "0x30",
+      "expected": "error_7",
+      "description": "Stored high-water mark already equals this ID.",
+      "bytes": 149,
+      "hex": "00 00 00 00 00 00 00 89 F1 02 30 01 00 82 D2 84 46 A2 01 28 04 41 01 A0 58 34 A8 01 6A 43 52 31 2D 30 30 30 30 31 37 02 18 2A 03 01 04 19 01 F4 05 1B 00 00 01 8B CF E5 68 00 06 1B 00 00 01 8B CF E6 52 60 07 01 08 46 00 01 00 00 00 11 58 40 F1 9F 07 5F 2F 7D F2 59 AD D5 81 A3 E5 8E 69 29 7A 4C 2D BA 50 0A CB E0 A0 3E 43 B3 84 5B 79 9D C3 31 0C C4 C8 67 A9 59 76 FF 76 5E 08 62 9C 36 EA 04 77 F4 10 37 04 83 E4 9E CE B4 AD 97 FA 19 01 00 00 EF 51"
+    },
+    {
+      "name": "zero_ref",
+      "type": "0x30",
+      "expected": "error_4",
+      "description": "No latest-value wildcard.",
+      "bytes": 149,
+      "hex": "00 00 00 00 00 00 00 89 F1 02 30 01 00 82 D2 84 46 A2 01 28 04 41 01 A0 58 34 A8 01 6A 43 52 31 2D 30 30 30 30 31 37 02 18 2A 03 01 04 19 01 F5 05 1B 00 00 01 8B CF E5 68 00 06 1B 00 00 01 8B CF E6 52 60 07 01 08 46 00 01 00 00 00 00 58 40 7A BB DE 21 48 FE 31 B2 D2 CC 56 4E 58 2A BF D3 74 35 B4 8C 9C 92 BF 7F D7 E1 0B 26 A7 7A 2A 18 CB E3 47 49 DF 97 AE FE 48 E4 03 70 7A 59 9C 80 1E 2F 86 54 E4 5D F7 67 14 1A 6F 50 8C A0 B4 1D 01 00 00 DA 9C"
+    },
+    {
+      "name": "zero_slot",
+      "type": "0x30",
+      "expected": "error_4",
+      "description": "Slot zero is unassigned.",
+      "bytes": 149,
+      "hex": "00 00 00 00 00 00 00 89 F1 02 30 01 00 82 D2 84 46 A2 01 28 04 41 01 A0 58 34 A8 01 6A 43 52 31 2D 30 30 30 30 31 37 02 18 2A 03 01 04 19 01 F5 05 1B 00 00 01 8B CF E5 68 00 06 1B 00 00 01 8B CF E6 52 60 07 01 08 46 00 00 00 00 00 11 58 40 EC 88 51 93 5A A1 FE 31 7D 80 4F 1D 65 7B BC 86 7E E0 18 45 FF 73 39 54 14 0D 73 46 65 4C ED 46 02 8F 1B A1 50 B0 D6 C9 36 55 7A C4 2F EC A6 D4 9D 8A FA 7C 01 49 A0 D5 76 74 6D C4 BC D2 3F 37 01 00 00 D6 76"
+    },
+    {
+      "name": "other_bus",
+      "type": "0x30",
+      "expected": "error_4",
+      "description": "Bus 2 is reserved.",
+      "bytes": 149,
+      "hex": "00 00 00 00 00 00 00 89 F1 02 30 01 00 82 D2 84 46 A2 01 28 04 41 01 A0 58 34 A8 01 6A 43 52 31 2D 30 30 30 30 31 37 02 18 2A 03 01 04 19 01 F5 05 1B 00 00 01 8B CF E5 68 00 06 1B 00 00 01 8B CF E6 52 60 07 01 08 46 02 01 00 00 00 11 58 40 E6 B5 DB B1 8C 59 10 9F 7D 07 5B F2 54 2D 62 04 A5 79 94 43 70 7C C8 30 35 C4 E9 0C 6F 18 EE 06 55 4C 22 04 F4 7A 8E E2 63 35 10 DF 3C 53 0F A7 E3 5A 92 E0 78 92 71 8D 71 EF 6C EB F7 1E DD CA 01 00 00 00 73"
+    },
+    {
+      "name": "short_arguments",
+      "type": "0x30",
+      "expected": "error_4",
+      "description": "One byte missing.",
+      "bytes": 148,
+      "hex": "00 00 00 00 00 00 00 88 F1 02 30 01 00 81 D2 84 46 A2 01 28 04 41 01 A0 58 33 A8 01 6A 43 52 31 2D 30 30 30 30 31 37 02 18 2A 03 01 04 19 01 F5 05 1B 00 00 01 8B CF E5 68 00 06 1B 00 00 01 8B CF E6 52 60 07 01 08 45 00 01 00 00 00 58 40 A9 A2 94 36 BC 4C B9 98 46 46 96 C4 EF A3 D5 58 2F 9A 6C 69 1B E2 58 83 B8 B8 F6 2D D8 50 D2 B7 E8 A7 52 69 CF FF 3D 35 29 6D 83 71 F1 AA 0C C0 08 AC AA A1 78 20 F7 51 4D D7 87 89 7F E6 B4 00 01 00 00 FB 76"
+    },
+    {
+      "name": "unsupported_operation",
+      "type": "0x30",
+      "expected": "error_2",
+      "description": "Valid but unassigned operation.",
+      "bytes": 151,
+      "hex": "00 00 00 00 00 00 00 8B F1 02 30 01 00 84 D2 84 46 A2 01 28 04 41 01 A0 58 36 A8 01 6A 43 52 31 2D 30 30 30 30 31 37 02 18 2A 03 01 04 19 01 F5 05 1B 00 00 01 8B CF E5 68 00 06 1B 00 00 01 8B CF E6 52 60 07 19 45 67 08 46 00 01 00 00 00 11 58 40 08 A6 20 1A 13 83 2A 7C 5D 2D D3 C4 11 7F 20 70 6D 12 B2 FF 44 61 11 7F 25 EC 5A 31 57 41 CC 98 28 C5 F8 AA 15 6C 4A 59 48 62 08 B7 EE DF 07 7C 6E F9 16 CE 53 3E 5F 07 7B FB 74 AA BA D8 CC 3B 01 00 00 34 8E"
+    },
+    {
+      "name": "zero_operation",
+      "type": "0x30",
+      "expected": "error_1",
+      "description": "Reserved operation code.",
+      "bytes": 149,
+      "hex": "00 00 00 00 00 00 00 89 F1 02 30 01 00 82 D2 84 46 A2 01 28 04 41 01 A0 58 34 A8 01 6A 43 52 31 2D 30 30 30 30 31 37 02 18 2A 03 01 04 19 01 F5 05 1B 00 00 01 8B CF E5 68 00 06 1B 00 00 01 8B CF E6 52 60 07 00 08 46 00 01 00 00 00 11 58 40 82 1A DE E0 96 20 65 42 EA 3A EE 51 7A 30 CC 98 F1 98 7C F3 19 23 C1 3C 33 1C 2F D8 36 B9 89 16 4B 9F DE CF 62 92 5B AD FF FB 34 B0 2C 05 10 82 A1 D6 12 AD 32 5A FB 5F 0B 3D CE 0D 94 A1 68 E0 01 00 00 44 C0"
+    },
+    {
+      "name": "zero_id",
+      "type": "0x30",
+      "expected": "silent",
+      "description": "Unusable command identity.",
+      "bytes": 147,
+      "hex": "00 00 00 00 00 00 00 87 F1 02 30 01 00 80 D2 84 46 A2 01 28 04 41 01 A0 58 32 A8 01 6A 43 52 31 2D 30 30 30 30 31 37 02 18 2A 03 01 04 00 05 1B 00 00 01 8B CF E5 68 00 06 1B 00 00 01 8B CF E6 52 60 07 01 08 46 00 01 00 00 00 11 58 40 08 B9 C4 5C 6A 18 F3 A6 6F 44 F8 2D 25 C9 6C F3 59 11 27 B3 65 08 E0 45 B2 A2 36 8C 10 FA 2C 2F 37 05 AF 41 3A 4F 3E 0D AA 73 6B D4 51 CE 0B 6D FE 8B 36 76 96 22 CD 84 F9 A6 93 69 01 AD BA DF 01 00 00 19 24"
+    },
+    {
+      "name": "unsigned",
+      "type": "0x30",
+      "expected": "silent",
+      "description": "No COSE signature.",
+      "bytes": 25,
+      "hex": "00 00 00 00 00 00 00 0D F1 02 30 01 00 06 00 01 00 00 00 11 01 00 00 19 59"
+    },
+    {
+      "name": "invalid_signature",
+      "type": "0x30",
+      "expected": "silent",
+      "description": "Signature check fails in an otherwise intact frame.",
+      "bytes": 149,
+      "hex": "00 00 00 00 00 00 00 89 F1 02 30 01 00 82 D2 84 46 A2 01 28 04 41 01 A0 58 34 A8 01 6A 43 52 31 2D 30 30 30 30 31 37 02 18 2A 03 01 04 19 01 F5 05 1B 00 00 01 8B CF E5 68 00 06 1B 00 00 01 8B CF E6 52 60 07 01 08 46 00 01 00 00 00 11 58 40 E7 0B 1E 09 12 5F 52 12 36 9E 66 F2 17 21 BE 1F B4 06 65 75 4D 76 94 3A F1 55 0D 45 91 13 8D 3E 3C 67 D9 B7 C6 89 E0 7A D3 83 35 74 36 6F 19 3C 8C 0B 4C FE E7 BD A6 1A F6 DF 88 A8 70 CC 88 73 01 00 00 BF 38"
+    },
+    {
+      "name": "two_commands",
+      "type": "0x30",
+      "expected": "close",
+      "description": "Only one item is allowed.",
+      "bytes": 281,
+      "hex": "00 00 00 00 00 00 01 0D F1 02 30 02 00 82 D2 84 46 A2 01 28 04 41 01 A0 58 34 A8 01 6A 43 52 31 2D 30 30 30 30 31 37 02 18 2A 03 01 04 19 01 F5 05 1B 00 00 01 8B CF E5 68 00 06 1B 00 00 01 8B CF E6 52 60 07 01 08 46 00 01 00 00 00 11 58 40 E7 0B 1E 09 12 5F 52 12 36 9E 66 F2 17 21 BE 1F B4 06 65 75 4D 76 94 3A F1 55 0D 45 91 13 8D 3E 3C 67 D9 B7 C6 89 E0 7A D3 83 35 74 36 6F 19 3C 8C 0B 4C FE E7 BD A6 1A F6 DF 88 A8 70 CC 88 72 00 82 D2 84 46 A2 01 28 04 41 01 A0 58 34 A8 01 6A 43 52 31 2D 30 30 30 30 31 37 02 18 2A 03 01 04 19 01 F6 05 1B 00 00 01 8B CF E5 68 00 06 1B 00 00 01 8B CF E6 52 60 07 01 08 46 00 01 00 00 00 11 58 40 28 BE 90 7F 5C 78 87 92 8C E0 13 0B 0F 06 6D 23 23 77 1A A7 E2 25 70 69 14 97 9B 8A 0E 27 E4 DC F4 96 9D 21 8E 90 76 53 7A AF 6E 02 0F CA FC 55 64 23 17 6F 8F 26 BD 8B D2 D4 30 91 CF 14 87 93 02 00 00 9F 9E"
+    },
+    {
+      "name": "two_results",
+      "type": "0x31",
+      "expected": "close",
+      "description": "Only one item is allowed.",
+      "bytes": 163,
+      "hex": "00 00 00 00 00 00 00 97 F1 02 31 02 00 47 00 00 00 00 00 00 01 F5 00 01 00 00 01 00 00 00 11 00 01 01 00 0C 01 00 02 32 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 04 00 00 01 03 00 00 00 00 00 00 00 47 00 00 00 00 00 00 01 F6 00 01 00 00 01 00 00 00 11 00 01 01 00 0C 01 00 02 32 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 04 00 00 01 03 00 00 00 00 00 00 02 00 00 E8 6E"
+    },
+    {
+      "name": "oversize_body",
+      "type": "0x31",
+      "expected": "close",
+      "description": "1025-byte item with a correct outer CRC.",
+      "bytes": 1044,
+      "hex": "00 00 00 00 00 00 04 08 F1 02 31 01 04 01 00 00 00 00 00 00 01 F5 00 01 00 00 01 00 00 00 11 FF FE 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 00 00 03 1F"
+    },
+    {
+      "name": "short_header",
+      "type": "0x31",
+      "expected": "close",
+      "description": "Only ten bytes of the mandatory result header.",
+      "bytes": 29,
+      "hex": "00 00 00 00 00 00 00 11 F1 02 31 01 00 0A 00 00 00 00 00 00 01 F5 00 01 01 00 00 53 B3"
+    },
+    {
+      "name": "bad_crc",
+      "type": "0x30",
+      "expected": "close",
+      "description": "Bad CRC at the framing layer.",
+      "bytes": 149,
+      "hex": "00 00 00 00 00 00 00 89 F1 02 30 01 00 82 D2 84 46 A2 01 28 04 41 01 A0 58 34 A8 01 6A 43 52 31 2D 30 30 30 30 31 37 02 18 2A 03 01 04 19 01 F5 05 1B 00 00 01 8B CF E5 68 00 06 1B 00 00 01 8B CF E6 52 60 07 01 08 46 00 01 00 00 00 11 58 40 E7 0B 1E 09 12 5F 52 12 36 9E 66 F2 17 21 BE 1F B4 06 65 75 4D 76 94 3A F1 55 0D 45 91 13 8D 3E 3C 67 D9 B7 C6 89 E0 7A D3 83 35 74 36 6F 19 3C 8C 0B 4C FE E7 BD A6 1A F6 DF 88 A8 70 CC 88 72 01 00 00 2F 38"
+    },
+    {
+      "name": "telemetry_900",
+      "type": "0x10",
+      "expected": "pending_receipt",
+      "description": "Unchanged queued telemetry from the previous boot.",
+      "bytes": 110,
+      "hex": "00 00 00 00 00 00 00 62 F1 02 10 01 00 5B 01 00 01 03 00 00 00 29 00 00 03 84 00 00 01 8B CF E5 68 00 00 00 00 02 03 00 17 00 01 01 00 00 03 01 00 00 00 00 00 07 00 08 00 11 22 33 44 55 66 77 03 00 17 01 02 01 00 00 03 01 00 00 00 02 00 04 00 08 88 99 AA BB CC DD EE 00 81 00 0C 00 01 00 00 00 11 01 02 00 00 00 17 01 00 00 C3 D2"
+    },
+    {
+      "name": "receipt_900",
+      "type": "0x20",
+      "expected": "release_900",
+      "description": "Only this matching receipt releases record 900.",
+      "bytes": 45,
+      "hex": "00 00 00 00 00 00 00 21 F1 02 20 01 00 1A 01 00 00 00 29 00 00 03 84 00 67 E3 3A DC 6B 98 F9 02 74 E7 06 6D AF 13 CB 56 01 00 00 EA AA"
+    },
+    {
+      "name": "ping",
+      "type": "0x03",
+      "expected": "heartbeat",
+      "description": "Base protocol heartbeat.",
+      "bytes": 23,
+      "hex": "00 00 00 00 00 00 00 0B F1 02 03 01 00 04 01 23 45 67 01 00 00 EC BE"
+    },
+    {
+      "name": "pong",
+      "type": "0x04",
+      "expected": "heartbeat",
+      "description": "Base protocol heartbeat.",
+      "bytes": 23,
+      "hex": "00 00 00 00 00 00 00 0B F1 02 04 01 00 04 01 23 45 67 01 00 00 DC 98"
+    }
+  ]
+}

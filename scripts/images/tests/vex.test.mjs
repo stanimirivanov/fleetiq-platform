@@ -1,12 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { readFileSync, mkdirSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ImageToolFailure } from "../failure.mjs";
 import { scanRuntime } from "../scan.mjs";
 import { validateEvidence } from "../publication.mjs";
 import { evidenceFixture, layoutFixture } from "./fixtures.mjs";
+import { hash } from "../policy.mjs";
 import { verifyApplicationLayer } from "../locale-proof.mjs";
 import { localeStatement, eligibleFinding, assessScan, recordVex, verifyVex } from "../vex.mjs";
 
@@ -101,7 +102,7 @@ test("application layers cannot introduce locale data, links or conversion impor
     const elf = "\x7fELF\0libc.so.6\0";
     const layer = () => execFileSync("tar", ["-cf", "-", "usr"], { cwd: f.directory });
     writeFileSync(path, elf);
-    verifyApplicationLayer(layer(), 0);
+    assert.equal(verifyApplicationLayer(layer(), 0), hash(Buffer.from(elf)));
     assert.throws(() => verifyApplicationLayer(layer(), 1));
     for (const name of ["setlocale", "newlocale", "uselocale", "wcrtomb", "wcsrtombs", "iconv_open"]) {
       writeFileSync(path, elf + name + "\0");
@@ -163,5 +164,31 @@ test("publication rejects an exception attached to a clean scan", () => {
       /Unexpected VEX/);
   } finally {
     f.cleanup();
+  }
+});
+
+test("locale proof checks each Dockerfile application layer in copy order", () => {
+  const dockerfile = readFileSync("Dockerfile", "utf8");
+  const paths = [...dockerfile.matchAll(/^COPY --from=builder \/tmp\/\S+ \/(usr\/\S+)/gmu)]
+    .map((match) => match[1]);
+  assert.equal(paths.at(-1), "usr/share/fleetiq/migrations.json");
+  for (const [index, path] of paths.entries()) {
+    const f = layoutFixture();
+    try {
+      const file = join(f.directory, path);
+      mkdirSync(join(file, ".."), { recursive: true });
+      const layer = () => execFileSync("tar", ["-cf", "-", "usr"], { cwd: f.directory });
+      const elf = "\x7fELF\0libc.so.6\0";
+      const executable = index < paths.length - 1;
+      writeFileSync(file, executable ? elf : "{}");
+      verifyApplicationLayer(layer(), index);
+      assert.throws(() => verifyApplicationLayer(layer(), index + 1));
+      if (executable) {
+        writeFileSync(file, elf + "setlocale\0");
+        assert.throws(() => verifyApplicationLayer(layer(), index), /reassessment/);
+      }
+    } finally {
+      f.cleanup();
+    }
   }
 });

@@ -1,7 +1,9 @@
 //! Thin HTTP adapter for protected immutable history; no semantic resolution.
+mod admission;
 mod budget;
 mod coordinated;
 mod cursor;
+pub mod delegated;
 pub(crate) mod dto;
 mod handlers;
 mod restored;
@@ -18,7 +20,7 @@ use std::sync::Arc;
 struct Context<A> {
     guard: crate::mutation_guard::MutationGuard,
     current: fleetiq_postgres::PostgresCurrentStateRepository,
-    frames: tokio::sync::Semaphore,
+    frames: admission::Frames,
     summaries: fleetiq_history::summary_read::NumericSummaryService<
         fleetiq_postgres::PostgresNumericSummaries,
     >,
@@ -45,7 +47,7 @@ pub(crate) fn router<A: RequestAuthenticator + 'static>(
             get(handlers::find::<A>).fallback(protected_method_not_allowed))
         .with_state(Arc::new(Context {
             guard, current:fleetiq_postgres::PostgresCurrentStateRepository::new(pool.clone()),
-            frames:tokio::sync::Semaphore::new(8),
+            frames:admission::Frames::new(),
             summaries: fleetiq_history::summary_read::NumericSummaryService::new(fleetiq_postgres::PostgresNumericSummaries::new(pool.clone())),
             authentication, authorization: TenantAuthorizationService::new(PostgresTenantAccessPolicy::new(pool.clone())),
             budgets: fleetiq_postgres::PostgresHistoryBudgets::new(pool.clone()),

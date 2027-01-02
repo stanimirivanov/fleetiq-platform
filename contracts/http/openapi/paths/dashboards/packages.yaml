@@ -6,12 +6,21 @@ post:
     Bound JSON to 131072 bytes and the exact offline UTF-8 file to 60000 bytes.
     Status returns revision evidence. Review and approve require dashboards.review
     and a separate reviewer. Publish requires dashboards.publish and the reviewed digest.
-    Export requires dashboards.distribute. Approve pins a separately authenticated publisher
+    Export and export_pinned require dashboards.distribute and a published revision.
+    The latter also requires the exact reviewed digest and returns the same exported file.
+    A mismatched digest, missing revision or unpublished revision returns 409 without a file.
+    Approve pins a separately authenticated publisher
     and SHA-256 digest. Equipment commands also require metadata.read.
     Inspect and install require dashboards.install, with an empty reason indicating compatibility.
     Library, preview, activate, rollback and retire require dashboards.assign.
     Changes compare the last generation. Resolve reads an exact generation or latest for zero.
     A null selection at generation zero means never assigned. A later null means retired.
+    Layout reads an exact revision or latest for zero. An untouched layer returns zero
+    revision and generation, null digest and manifest and empty edits. Save_layout
+    compares the active assignment generation and digest and last layout revision.
+    Submit all overrides, at most once per panel and field. Empty edits reset the layer.
+    Customer writes require dashboards.assign. Personal access requires dashboards.personalize
+    and addresses only the authenticated caller's widths.
   security:
   - bearerAuth: []
   - cookieAuth: []

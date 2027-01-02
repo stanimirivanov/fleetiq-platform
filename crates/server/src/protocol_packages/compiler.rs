@@ -39,6 +39,23 @@ impl ProtocolCompiler for IsolatedCompiler {
         artifact: &ProtocolArtifact,
         world: ProtocolAdmissionWorld,
     ) -> Result<(), ProtocolCompilerError> {
+        self.compile(artifact, world.as_str()).await
+    }
+}
+impl fleetiq_ingestion::record_routes::RecordCompiler for IsolatedCompiler {
+    async fn validate_record(
+        &self,
+        artifact: &ProtocolArtifact,
+    ) -> Result<(), ProtocolCompilerError> {
+        self.compile(artifact, "record-v1").await
+    }
+}
+impl IsolatedCompiler {
+    async fn compile(
+        &self,
+        artifact: &ProtocolArtifact,
+        world: &'static str,
+    ) -> Result<(), ProtocolCompilerError> {
         let permit = self
             .slots
             .clone()
@@ -71,13 +88,13 @@ fn worker_path() -> Option<PathBuf> {
 }
 async fn run_worker(
     executable: PathBuf,
-    world: ProtocolAdmissionWorld,
+    world: &'static str,
     bytes: Vec<u8>,
     cancelled: oneshot::Receiver<()>,
     timeout: Duration,
 ) -> Result<(), ProtocolCompilerError> {
     let mut command = Command::new(executable);
-    command.arg(world.as_str());
+    command.arg(world);
     supervise(command, bytes, cancelled, timeout).await
 }
 

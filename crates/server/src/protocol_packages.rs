@@ -95,3 +95,17 @@ impl<A: RequestAuthenticator, V> State<A, V> {
             })
     }
 }
+
+/// Compose the dedicated record-v1 management API once per host.
+/// Uses the installed isolated worker and never registers an HTTP route.
+pub fn record_commissioning(
+    pool: PgPool,
+) -> fleetiq_ingestion::record_routes::RecordCommissioning<
+    fleetiq_postgres::PostgresProtocolRoutingRepository,
+    impl fleetiq_ingestion::record_routes::RecordCompiler,
+> {
+    fleetiq_ingestion::record_routes::RecordCommissioning::new(
+        fleetiq_postgres::PostgresProtocolRoutingRepository::new(pool),
+        IsolatedCompiler::new(),
+    )
+}

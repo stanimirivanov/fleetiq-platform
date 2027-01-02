@@ -65,6 +65,9 @@ export function validateTools(tools) {
   }
 }
 export function validateDockerfile(text, rust) {
+  const env = text.split(" AS runtime\n").at(-1).match(/^\s*ENV[ \t].+$/gmi);
+  ensure(env?.map(line => line.trim()).join("\n") === "ENV FLEETIQ_BIND_ADDRESS=0.0.0.0:8080\nENV LANG=C",
+    "Runtime requires the reviewed C locale and environment.");
   const from = [...text.matchAll(/^FROM ([^ ]+) AS ([^ \r\n]+)$/gm)];
   ensure(
     from.length === 3 &&
@@ -111,6 +114,11 @@ export function validateDockerfile(text, rust) {
   );
   ensure(/^USER 10001:10001$/m.test(text), "Runtime must be nonroot.");
   ensure(
+    text.includes("cp target/release/fleetiq-protocol-record /tmp/fleetiq-protocol-record") &&
+      text.includes("COPY --from=builder /tmp/fleetiq-protocol-record /usr/local/bin/fleetiq-protocol-record"),
+    "Production must package the fixed isolated record executor.",
+  );
+  ensure(
     text.includes("cp target/release/fleetiq-protocol-live /tmp/fleetiq-protocol-live") &&
       text.includes("COPY --from=builder /tmp/fleetiq-protocol-live /usr/local/bin/fleetiq-protocol-live"),
     "Production must package the fixed isolated live executor.",
@@ -137,7 +145,14 @@ export function validateDockerfile(text, rust) {
     "Image build must use locked offline SQLx compilation.",
   );
 }
+export function validateEnvironment(config) {
+  ensure(JSON.stringify(config.config.Env) === JSON.stringify([
+      "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+      "SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt", "FLEETIQ_BIND_ADDRESS=0.0.0.0:8080", "LANG=C",
+    ]) && !config.config.Volumes, "Unreviewed runtime environment or volume.");
+}
 export function validateRuntime(config, revision) {
+  validateEnvironment(config);
   ensure(
     config.os === "linux" && config.architecture === "amd64",
     "Unsupported runtime platform.",
@@ -160,6 +175,10 @@ export function validateRuntime(config, revision) {
   );
 }
 export function validateScan(scan, database, now = Date.now(), expectedConfig) {
+  validateFindings(scan, expectedConfig);
+  validateDatabase(database, now);
+}
+export function validateFindings(scan, expectedConfig) {
   if (expectedConfig)
     ensure(
       scan.Metadata?.ImageID === expectedConfig,
@@ -185,19 +204,27 @@ export function validateScan(scan, database, now = Date.now(), expectedConfig) {
       "High/critical runtime vulnerability.",
     );
   }
+}
+export function validateDatabase(database, now) {
+  ensure(databaseFresh(database, now), "Vulnerability database is stale or unavailable.");
+}
+export function databaseTime(value) {
+  const ms = Date.parse(value);
+  ensure(typeof value === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/.test(value) &&
+    Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 19) === value.slice(0, 19),
+    "Vulnerability database is stale or unavailable.");
+  return ms;
+}
+export function databaseFresh(database, now) {
   ensure(
     database.Version === "0.76.0" && database.VulnerabilityDB?.Version === 2,
     "Unexpected vulnerability scanner/database.",
   );
-  const updated = Date.parse(database.VulnerabilityDB.UpdatedAt);
-  const next = Date.parse(database.VulnerabilityDB.NextUpdate);
-  ensure(
-    Number.isFinite(updated) &&
-      now >= updated &&
-      now - updated <= 86_400_000 &&
-      next > now,
-    "Vulnerability database is stale or unavailable.",
-  );
+  const updated = databaseTime(database.VulnerabilityDB.UpdatedAt);
+  const next = databaseTime(database.VulnerabilityDB.NextUpdate);
+  ensure(Number.isFinite(now) && updated <= now && next > updated,
+    "Vulnerability database is stale or unavailable.");
+  return now - updated <= 86_400_000 && next > now;
 }
 export function validateQualification(record, revision) {
   ensure(

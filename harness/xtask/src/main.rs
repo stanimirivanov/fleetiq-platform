@@ -11,6 +11,7 @@ mod verification;
 use std::{env, process::ExitCode};
 
 fn main() -> ExitCode {
+    let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
     match cli::parse(env::args().skip(1)) {
         Ok(cli::Command::Architecture) => run_architecture_check(),
         #[cfg(target_os = "linux")]
@@ -21,18 +22,22 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
+        Ok(cli::Command::ExecutionPreflight(args)) => {
+            verification_result(verification::execution::check(root, &args))
+        }
+        Ok(cli::Command::ExecutionPins) => verification_result(verification::execution::pins(root)),
         Ok(cli::Command::Repository) => run_repository_check(),
-        Ok(cli::Command::MqttReport {
-            directory,
-            plan,
-            authorization,
-        }) => verification_result(verification::mqtt::run(
-            std::path::Path::new(&directory),
-            &plan,
-            authorization.as_deref(),
+        Ok(cli::Command::TcpReport(args)) => verification_result(verification::tcp::run(
+            &args.directory,
+            &args.plan,
+            args.pin.as_deref(),
+        )),
+        Ok(cli::Command::MqttReport(args)) => verification_result(verification::mqtt::run(
+            &args.directory,
+            &args.plan,
+            args.pin.as_deref(),
         )),
         Ok(cli::Command::Executables { base }) => {
-            let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
             verification_result(executables::check(root, &base))
         }
         Ok(cli::Command::Migrations { base }) => run_migration_check(&base),
@@ -63,36 +68,24 @@ fn main() -> ExitCode {
         Ok(cli::Command::PilotPostgresTemplates { fail_fixture }) => {
             verification::postgres_fixtures::pilot::run(fail_fixture)
         }
-        Ok(cli::Command::Fizzbee) => {
-            let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
-            verification_result(verification::fizzbee::run(root))
-        }
-        Ok(cli::Command::AppIsolation) => {
-            let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
-            verification_result(verification::app_isolation(root))
-        }
+        Ok(cli::Command::Fizzbee) => verification_result(verification::fizzbee::run(root)),
+        Ok(cli::Command::AppIsolation) => verification_result(verification::app_isolation(root)),
         Ok(cli::Command::VerifyList) => verification_result(verification::list()),
         Ok(cli::Command::VerifyPrePush) => verification_result(verification::pre_push()),
-        Ok(cli::Command::VerifyCi { write }) => {
-            let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
-            verification_result(if write {
-                verification::ci::write(root)
-            } else {
-                verification::ci::check(root)
-            })
-        }
+        Ok(cli::Command::VerifyCi { write }) => verification_result(if write {
+            verification::ci::write(root)
+        } else {
+            verification::ci::check(root)
+        }),
         Ok(cli::Command::Verify {
             group,
             base,
             serial,
-        }) => {
-            let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
-            match verification::run(root, group, base.as_deref(), serial) {
-                Ok(true) => ExitCode::SUCCESS,
-                Ok(false) => ExitCode::FAILURE,
-                Err(error) => verification_result(Err(error)),
-            }
-        }
+        }) => match verification::run(root, group, base.as_deref(), serial) {
+            Ok(true) => ExitCode::SUCCESS,
+            Ok(false) => ExitCode::FAILURE,
+            Err(error) => verification_result(Err(error)),
+        },
         Ok(cli::Command::Help) => {
             print_usage();
             ExitCode::SUCCESS
@@ -202,6 +195,9 @@ fn print_usage() {
          Usage:\n\
            cargo xtask architecture           Verify dependency ownership and inherited lints\n\
            cargo xtask nightly-models SEED   Run bounded property and PostgreSQL replay on Linux\n\
+           cargo xtask execution-preflight DIR PLAN_SHA256 [PROOF_SHA256]  Check reader compatibility\n\
+           cargo xtask execution-pins         Print candidate lock and ledger digests\n\
+           cargo xtask tcp-report DIR PLAN_SHA256 [REVIEW_SHA256]  Validate FleetIQ TCP report on stdin\n\
            cargo xtask mqtt-report DIR PLAN_SHA256 [AUTH_SHA256]  Validate MQTT report on stdin\n\
            cargo xtask repository             Verify documentation and repository policy\n\
            cargo xtask executables --base REV  Verify executable registrations\n\

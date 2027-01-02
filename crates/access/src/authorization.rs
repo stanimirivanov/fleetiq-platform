@@ -51,6 +51,8 @@ pub enum TenantAction {
     InstallDashboards,
     /// Assign or retire installed dashboards on equipment.
     AssignDashboards,
+    /// Manage only the caller's panel widths.
+    PersonalizeDashboards,
 }
 
 /// Read saved dashboard definitions independently of telemetry.
@@ -115,6 +117,14 @@ pub struct AssignDashboards;
 impl sealed::Sealed for AssignDashboards {}
 impl TenantActionMarker for AssignDashboards {
     const ACTION: TenantAction = TenantAction::AssignDashboards;
+}
+
+/// Manage only the caller's panel widths.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct PersonalizeDashboards;
+impl sealed::Sealed for PersonalizeDashboards {}
+impl TenantActionMarker for PersonalizeDashboards {
+    const ACTION: TenantAction = TenantAction::PersonalizeDashboards;
 }
 
 mod sealed {

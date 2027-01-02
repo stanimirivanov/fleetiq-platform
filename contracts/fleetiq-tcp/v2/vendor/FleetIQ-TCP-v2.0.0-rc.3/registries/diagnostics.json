@@ -1,0 +1,600 @@
+{
+  "protocol": "FleetIQ TCP",
+  "version": "2.0.0-rc.3",
+  "namespace": "0xD000–0xDFFF",
+  "packet_type": "0x10",
+  "element_tag": "0x02",
+  "encoding": "Big-endian id:u16, size:u16, value[size]. Signed integers are two’s complement. Display value = raw / divisor. Ranges apply to the raw integer. Enum values are decimal. The complete type range applies unless narrowed by an enum or raw_range_inclusive. Preserve u64 exactly.",
+  "availability": "All fields optional. Omit unavailable readings. No duplicate ID. COUNTER_EPOCH is required for comparing counter readings, not for individual observations.",
+  "entries": [
+    {
+      "id": "0xD000",
+      "name": "COUNTER_EPOCH",
+      "type": "u32",
+      "bytes": 4,
+      "kind": "context",
+      "unit": "generation",
+      "divisor": 1,
+      "meaning": "Continuity marker shared by the device counters within this boot. Zero is valid."
+    },
+    {
+      "id": "0xD001",
+      "name": "UPTIME_MS",
+      "type": "u64",
+      "bytes": 8,
+      "kind": "gauge",
+      "unit": "ms",
+      "divisor": 1,
+      "meaning": "Monotonic time since this boot at observation."
+    },
+    {
+      "id": "0xD002",
+      "name": "RESET_CAUSE",
+      "type": "u8",
+      "bytes": 1,
+      "kind": "enum",
+      "unit": "code",
+      "divisor": 1,
+      "meaning": "Primary cause of this boot.",
+      "values": {
+        "0": "other",
+        "1": "power_on",
+        "2": "watchdog",
+        "3": "software",
+        "4": "low_power_wake",
+        "5": "reset_pin"
+      }
+    },
+    {
+      "id": "0xD003",
+      "name": "SUPPLY_MV",
+      "type": "u32",
+      "bytes": 4,
+      "kind": "gauge",
+      "unit": "mV",
+      "divisor": 1,
+      "meaning": "External supply voltage at the device input."
+    },
+    {
+      "id": "0xD004",
+      "name": "BACKUP_BATTERY_MV",
+      "type": "u32",
+      "bytes": 4,
+      "kind": "gauge",
+      "unit": "mV",
+      "divisor": 1,
+      "meaning": "Voltage at the internal backup battery."
+    },
+    {
+      "id": "0xD005",
+      "name": "MCU_TEMPERATURE",
+      "type": "i16",
+      "bytes": 2,
+      "kind": "gauge",
+      "unit": "°C",
+      "divisor": 100,
+      "meaning": "MCU sensor temperature. One raw unit is 0.01 °C."
+    },
+    {
+      "id": "0xD006",
+      "name": "DEVICE_HEALTH",
+      "type": "u8",
+      "bytes": 1,
+      "kind": "enum",
+      "unit": "code",
+      "divisor": 1,
+      "meaning": "Current health using the STATUS codes.",
+      "values": {
+        "0": "unknown",
+        "1": "operational",
+        "2": "degraded",
+        "3": "fault",
+        "4": "maintenance"
+      }
+    },
+    {
+      "id": "0xD100",
+      "name": "CAN0_STATE",
+      "type": "u8",
+      "bytes": 1,
+      "kind": "enum",
+      "unit": "code",
+      "divisor": 1,
+      "meaning": "Controller state using the STATUS codes. Acquisition list presence is separate.",
+      "values": {
+        "0": "unknown",
+        "1": "closed",
+        "2": "active",
+        "3": "error_passive",
+        "4": "bus_off",
+        "5": "open_failed"
+      }
+    },
+    {
+      "id": "0xD101",
+      "name": "CAN0_RX_FRAMES",
+      "type": "u64",
+      "bytes": 8,
+      "kind": "counter",
+      "unit": "frames",
+      "divisor": 1,
+      "meaning": "Frames delivered from the receive path to the device CAN monitor before sampling."
+    },
+    {
+      "id": "0xD102",
+      "name": "CAN0_SAMPLES",
+      "type": "u64",
+      "bytes": 8,
+      "kind": "counter",
+      "unit": "samples",
+      "divisor": 1,
+      "meaning": "Samples handed out by the sampler before transport."
+    },
+    {
+      "id": "0xD103",
+      "name": "CAN0_BUS_OFF_ENTRIES",
+      "type": "u32",
+      "bytes": 4,
+      "kind": "counter",
+      "unit": "transitions",
+      "divisor": 1,
+      "meaning": "Transitions into bus-off."
+    },
+    {
+      "id": "0xD104",
+      "name": "CAN0_RX_OVERRUN_INDICATIONS",
+      "type": "u32",
+      "bytes": 4,
+      "kind": "counter",
+      "unit": "indications",
+      "divisor": 1,
+      "meaning": "Receive overflow indications, including individual ring drops. One indication may cover several lost frames."
+    },
+    {
+      "id": "0xD105",
+      "name": "CAN0_TEC",
+      "type": "u8",
+      "bytes": 1,
+      "kind": "gauge",
+      "unit": "register value",
+      "divisor": 1,
+      "meaning": "Current transmit error counter. This value can fall."
+    },
+    {
+      "id": "0xD106",
+      "name": "CAN0_REC",
+      "type": "u8",
+      "bytes": 1,
+      "kind": "gauge",
+      "unit": "register value",
+      "divisor": 1,
+      "meaning": "Current receive error counter. This value can fall."
+    },
+    {
+      "id": "0xD107",
+      "name": "CAN0_SAMPLER_REJECTIONS",
+      "type": "u32",
+      "bytes": 4,
+      "kind": "counter",
+      "unit": "frames",
+      "divisor": 1,
+      "meaning": "Frames rejected because the sampler had no available slot. Excludes intentional filtering."
+    },
+    {
+      "id": "0xD108",
+      "name": "CAN0_RECOVERY_ATTEMPTS",
+      "type": "u32",
+      "bytes": 4,
+      "kind": "counter",
+      "unit": "attempts",
+      "divisor": 1,
+      "meaning": "Controller recovery requests accepted by the driver."
+    },
+    {
+      "id": "0xD109",
+      "name": "CAN0_LIST_ACTIVE",
+      "type": "u8",
+      "bytes": 1,
+      "kind": "enum",
+      "unit": "code",
+      "divisor": 1,
+      "meaning": "Presence of an active CAN acquisition list.",
+      "values": {
+        "0": "absent",
+        "1": "present"
+      }
+    },
+    {
+      "id": "0xD200",
+      "name": "CAN1_STATE",
+      "type": "u8",
+      "bytes": 1,
+      "kind": "enum",
+      "unit": "code",
+      "divisor": 1,
+      "meaning": "Controller state using the STATUS codes. Acquisition list presence is separate.",
+      "values": {
+        "0": "unknown",
+        "1": "closed",
+        "2": "active",
+        "3": "error_passive",
+        "4": "bus_off",
+        "5": "open_failed"
+      }
+    },
+    {
+      "id": "0xD201",
+      "name": "CAN1_RX_FRAMES",
+      "type": "u64",
+      "bytes": 8,
+      "kind": "counter",
+      "unit": "frames",
+      "divisor": 1,
+      "meaning": "Frames delivered from the receive path to the device CAN monitor before sampling."
+    },
+    {
+      "id": "0xD202",
+      "name": "CAN1_SAMPLES",
+      "type": "u64",
+      "bytes": 8,
+      "kind": "counter",
+      "unit": "samples",
+      "divisor": 1,
+      "meaning": "Samples handed out by the sampler before transport."
+    },
+    {
+      "id": "0xD203",
+      "name": "CAN1_BUS_OFF_ENTRIES",
+      "type": "u32",
+      "bytes": 4,
+      "kind": "counter",
+      "unit": "transitions",
+      "divisor": 1,
+      "meaning": "Transitions into bus-off."
+    },
+    {
+      "id": "0xD204",
+      "name": "CAN1_RX_OVERRUN_INDICATIONS",
+      "type": "u32",
+      "bytes": 4,
+      "kind": "counter",
+      "unit": "indications",
+      "divisor": 1,
+      "meaning": "Receive overflow indications, including individual ring drops. One indication may cover several lost frames."
+    },
+    {
+      "id": "0xD205",
+      "name": "CAN1_TEC",
+      "type": "u8",
+      "bytes": 1,
+      "kind": "gauge",
+      "unit": "register value",
+      "divisor": 1,
+      "meaning": "Current transmit error counter. This value can fall."
+    },
+    {
+      "id": "0xD206",
+      "name": "CAN1_REC",
+      "type": "u8",
+      "bytes": 1,
+      "kind": "gauge",
+      "unit": "register value",
+      "divisor": 1,
+      "meaning": "Current receive error counter. This value can fall."
+    },
+    {
+      "id": "0xD207",
+      "name": "CAN1_SAMPLER_REJECTIONS",
+      "type": "u32",
+      "bytes": 4,
+      "kind": "counter",
+      "unit": "frames",
+      "divisor": 1,
+      "meaning": "Frames rejected because the sampler had no available slot. Excludes intentional filtering."
+    },
+    {
+      "id": "0xD208",
+      "name": "CAN1_RECOVERY_ATTEMPTS",
+      "type": "u32",
+      "bytes": 4,
+      "kind": "counter",
+      "unit": "attempts",
+      "divisor": 1,
+      "meaning": "Controller recovery requests accepted by the driver."
+    },
+    {
+      "id": "0xD209",
+      "name": "CAN1_LIST_ACTIVE",
+      "type": "u8",
+      "bytes": 1,
+      "kind": "enum",
+      "unit": "code",
+      "divisor": 1,
+      "meaning": "Presence of an active CAN acquisition list.",
+      "values": {
+        "0": "absent",
+        "1": "present"
+      }
+    },
+    {
+      "id": "0xD300",
+      "name": "CELL_REGISTRATION",
+      "type": "u8",
+      "bytes": 1,
+      "kind": "enum",
+      "unit": "code",
+      "divisor": 1,
+      "meaning": "Cellular network registration.",
+      "values": {
+        "0": "unregistered",
+        "1": "home",
+        "2": "roaming"
+      }
+    },
+    {
+      "id": "0xD301",
+      "name": "CELL_ACCESS",
+      "type": "u8",
+      "bytes": 1,
+      "kind": "enum",
+      "unit": "code",
+      "divisor": 1,
+      "meaning": "Current radio technology. Prefer the specific technology if known.",
+      "values": {
+        "0": "other",
+        "1": "GSM",
+        "2": "UMTS",
+        "3": "LTE_FDD",
+        "4": "LTE_TDD",
+        "5": "LTE_M",
+        "6": "NB_IoT",
+        "7": "NR",
+        "8": "LTE_unspecified"
+      }
+    },
+    {
+      "id": "0xD302",
+      "name": "RSSI",
+      "type": "i16",
+      "bytes": 2,
+      "kind": "gauge",
+      "unit": "dBm",
+      "divisor": 1,
+      "meaning": "Received signal strength in whole dBm."
+    },
+    {
+      "id": "0xD303",
+      "name": "RSRP",
+      "type": "i16",
+      "bytes": 2,
+      "kind": "gauge",
+      "unit": "dBm",
+      "divisor": 1,
+      "meaning": "Reference signal received power in whole dBm."
+    },
+    {
+      "id": "0xD304",
+      "name": "RSRQ",
+      "type": "i16",
+      "bytes": 2,
+      "kind": "gauge",
+      "unit": "dB",
+      "divisor": 10,
+      "meaning": "Reference signal received quality. One raw unit is 0.1 dB."
+    },
+    {
+      "id": "0xD305",
+      "name": "SINR",
+      "type": "i16",
+      "bytes": 2,
+      "kind": "gauge",
+      "unit": "dB",
+      "divisor": 10,
+      "meaning": "Signal to interference and noise ratio. One raw unit is 0.1 dB."
+    },
+    {
+      "id": "0xD306",
+      "name": "MODEM_RECOVERY_STEPS",
+      "type": "u32",
+      "bytes": 4,
+      "kind": "counter",
+      "unit": "steps",
+      "divisor": 1,
+      "meaning": "Modem recovery actions initiated, counting each step once."
+    },
+    {
+      "id": "0xD307",
+      "name": "ACCEPTED_TCP_SESSIONS",
+      "type": "u32",
+      "bytes": 4,
+      "kind": "counter",
+      "unit": "sessions",
+      "divisor": 1,
+      "meaning": "FleetIQ TCP sessions accepted by WELCOME 0x00. Count a connection once."
+    },
+    {
+      "id": "0xD400",
+      "name": "EVENT_QUEUE_PENDING",
+      "type": "u32",
+      "bytes": 4,
+      "kind": "gauge",
+      "unit": "records",
+      "divisor": 1,
+      "meaning": "Exact records still held awaiting a terminal receipt at observation time. Omit an estimate."
+    },
+    {
+      "id": "0xD401",
+      "name": "EVENT_QUEUE_FILL",
+      "type": "u8",
+      "bytes": 1,
+      "kind": "gauge",
+      "unit": "%",
+      "divisor": 1,
+      "meaning": "Occupied fraction of the allocated queue capacity, rounded down to whole percent.",
+      "raw_range_inclusive": [
+        0,
+        100
+      ]
+    },
+    {
+      "id": "0xD402",
+      "name": "EVENT_QUEUE_OLDEST_AGE_S",
+      "type": "u32",
+      "bytes": 4,
+      "kind": "gauge",
+      "unit": "s",
+      "divisor": 1,
+      "meaning": "Age of the oldest pending record. Omit for an empty queue or unavailable age.",
+      "raw_range_inclusive": [
+        0,
+        4294967294
+      ]
+    },
+    {
+      "id": "0xD403",
+      "name": "EVENT_QUEUE_DROPPED",
+      "type": "u32",
+      "bytes": 4,
+      "kind": "counter",
+      "unit": "records",
+      "divisor": 1,
+      "meaning": "Exact count of locally dropped queue records. Never substitute a covering sequence range."
+    },
+    {
+      "id": "0xD500",
+      "name": "TELEMETRY_QUEUE_PENDING",
+      "type": "u32",
+      "bytes": 4,
+      "kind": "gauge",
+      "unit": "records",
+      "divisor": 1,
+      "meaning": "Exact records still held awaiting a terminal receipt at observation time. Omit an estimate."
+    },
+    {
+      "id": "0xD501",
+      "name": "TELEMETRY_QUEUE_FILL",
+      "type": "u8",
+      "bytes": 1,
+      "kind": "gauge",
+      "unit": "%",
+      "divisor": 1,
+      "meaning": "Occupied fraction of the allocated queue capacity, rounded down to whole percent.",
+      "raw_range_inclusive": [
+        0,
+        100
+      ]
+    },
+    {
+      "id": "0xD502",
+      "name": "TELEMETRY_QUEUE_OLDEST_AGE_S",
+      "type": "u32",
+      "bytes": 4,
+      "kind": "gauge",
+      "unit": "s",
+      "divisor": 1,
+      "meaning": "Age of the oldest pending record. Omit for an empty queue or unavailable age.",
+      "raw_range_inclusive": [
+        0,
+        4294967294
+      ]
+    },
+    {
+      "id": "0xD503",
+      "name": "TELEMETRY_QUEUE_DROPPED",
+      "type": "u32",
+      "bytes": 4,
+      "kind": "counter",
+      "unit": "records",
+      "divisor": 1,
+      "meaning": "Exact count of locally dropped queue records. Never substitute a covering sequence range."
+    },
+    {
+      "id": "0xD600",
+      "name": "QUEUE_STORAGE_CAPACITY",
+      "type": "u64",
+      "bytes": 8,
+      "kind": "gauge",
+      "unit": "bytes",
+      "divisor": 1,
+      "meaning": "Usable storage allocated to durable queues, counting shared capacity once."
+    },
+    {
+      "id": "0xD601",
+      "name": "QUEUE_STORAGE_FREE",
+      "type": "u64",
+      "bytes": 8,
+      "kind": "gauge",
+      "unit": "bytes",
+      "divisor": 1,
+      "meaning": "Unused bytes in that storage at observation time."
+    },
+    {
+      "id": "0xD602",
+      "name": "QUEUE_SEQUENCE_SPAN",
+      "type": "u64",
+      "bytes": 8,
+      "kind": "gauge",
+      "unit": "positions",
+      "divisor": 1,
+      "meaning": "Sum of next minus oldest for both queues. Includes holes. Omit unless both boundaries are available."
+    },
+    {
+      "id": "0xD603",
+      "name": "STUCK_RECORDS",
+      "type": "u32",
+      "bytes": 4,
+      "kind": "gauge",
+      "unit": "records",
+      "divisor": 1,
+      "meaning": "Current stuck records across both queues. Count each marked identity once, including while waiting for the device-wide rotation. Exclude general outages."
+    },
+    {
+      "id": "0xD604",
+      "name": "QUARANTINED_RECORDS",
+      "type": "u32",
+      "bytes": 4,
+      "kind": "counter",
+      "unit": "records",
+      "divisor": 1,
+      "meaning": "Records the device released after a matching quarantined receipt across both queues. Count once per record."
+    },
+    {
+      "id": "0xD700",
+      "name": "NTP_AGE_S",
+      "type": "u32",
+      "bytes": 4,
+      "kind": "gauge",
+      "unit": "s",
+      "divisor": 1,
+      "meaning": "Elapsed whole seconds since the latest valid NTP synchronization.",
+      "raw_range_inclusive": [
+        0,
+        4294967294
+      ]
+    },
+    {
+      "id": "0xD701",
+      "name": "GNSS_AGE_S",
+      "type": "u32",
+      "bytes": 4,
+      "kind": "gauge",
+      "unit": "s",
+      "divisor": 1,
+      "meaning": "Elapsed whole seconds since the latest valid GNSS synchronization.",
+      "raw_range_inclusive": [
+        0,
+        4294967294
+      ]
+    },
+    {
+      "id": "0xD702",
+      "name": "GNSS_MINUS_NTP_MS",
+      "type": "i32",
+      "bytes": 4,
+      "kind": "gauge",
+      "unit": "ms",
+      "divisor": 1,
+      "meaning": "GNSS UTC minus NTP UTC evaluated at one instant. Positive means GNSS is ahead."
+    }
+  ]
+}

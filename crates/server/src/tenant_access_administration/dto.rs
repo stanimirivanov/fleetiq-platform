@@ -46,6 +46,8 @@ pub(super) enum Action {
     InstallDashboards,
     #[serde(rename = "dashboards.assign")]
     AssignDashboards,
+    #[serde(rename = "dashboards.personalize")]
+    PersonalizeDashboards,
     #[serde(rename = "operations.manage")]
     ManageOperations,
 }
@@ -70,6 +72,7 @@ impl From<Action> for TenantAction {
             Action::DistributeDashboards => Self::DistributeDashboards,
             Action::InstallDashboards => Self::InstallDashboards,
             Action::AssignDashboards => Self::AssignDashboards,
+            Action::PersonalizeDashboards => Self::PersonalizeDashboards,
             Action::ManageOperations => Self::ManageOperations,
         }
     }
@@ -95,6 +98,7 @@ impl From<TenantAction> for Action {
             TenantAction::DistributeDashboards => Self::DistributeDashboards,
             TenantAction::InstallDashboards => Self::InstallDashboards,
             TenantAction::AssignDashboards => Self::AssignDashboards,
+            TenantAction::PersonalizeDashboards => Self::PersonalizeDashboards,
             TenantAction::ManageOperations => Self::ManageOperations,
         }
     }

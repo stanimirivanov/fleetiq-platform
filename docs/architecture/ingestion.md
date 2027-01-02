@@ -89,6 +89,10 @@ the receiving host can restage it.
 
 ## Durability and retries
 
+The proposed [FleetIQ TCP record path](../adr/0187-fleetiq-tcp-record-custody.md)
+uses a separate reader and per-copy settlement. The current frame path below
+remains unchanged.
+
 An accepted message is an immutable fact containing a stable message identity,
 tenant and device identity, pinned package release, receipt time, and exact wire
 bytes. The caller assigns its identity before append. First append and an exact
