@@ -1,0 +1,38 @@
+{
+  "profile": "synthetic-only",
+  "stage": ["Allocate", "Sign", "Dispatch", "Reserve", "Execute", "Result"],
+  "apply": ["Allocate", "Sign", "Dispatch"],
+  "readback": ["Metadata", "Allocate", "Sign", "Dispatch", "Reserve", "Execute", "Result"],
+  "cases": {
+    "lost-before-reservation": {
+      "beforeLoss": [],
+      "loss": "Disconnect(FALSE)",
+      "consumed": 700,
+      "observed": 18
+    },
+    "power-loss-before-activation": {
+      "beforeLoss": ["Reserve"],
+      "loss": "Disconnect(TRUE)",
+      "consumed": 701,
+      "observed": 18
+    },
+    "activation-result-lost": {
+      "beforeLoss": ["Reserve", "Execute"],
+      "loss": "Disconnect(FALSE)",
+      "consumed": 701,
+      "observed": 19
+    },
+    "power-loss-after-activation": {
+      "beforeLoss": ["Reserve", "Execute"],
+      "loss": "Disconnect(TRUE)",
+      "consumed": 701,
+      "observed": 19
+    },
+    "concurrent-edit": {
+      "beforeLoss": ["Reserve", "Edit"],
+      "loss": "Disconnect(FALSE)",
+      "consumed": 701,
+      "observed": 23
+    }
+  }
+}
