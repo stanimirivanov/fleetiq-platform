@@ -59,13 +59,13 @@ test("the OCI runtime excludes locale overrides and injected volumes", () => {
   }
 });
 
-// Digests from the independently inspected January 1 release build, in OCI copy order.
+// Digests from the independently inspected January 2 release build, in OCI copy order.
 const binaries = [
-  "6759d51f20cc3729ff34ae859b5e07bee36904ee6c574a4aea1267d3a72e3c6e",
-  "b8a850e857ed96321fa1a4ea576703faad2d9433ad644219f626c49ab61c5371",
-  "d8b079789339c57157b807d9a3b0c5b6aec2d6d7f63a46598c5c7685602ec6ac",
-  "385fd3f61f8a68d1a90e65a93692c89d73c10c683033ba24d75bf2053400797c",
-  "17ba228adebb89eb2732dafb67e92c8668bee25ed6e20a07e4dc61ffd516b453",
+  "4a0e59565cf29cfee66aa9f9a7cbdde6ae43ae4657f95c64270aebb7b9d7962f",
+  "b2e51dd7c9ff1d1355d3b2fe2013b175b4c53aa7f06e85cf02e388eca2c505a6",
+  "b86f1120e1c47b6a3b0b82d6128ae86cdcc9cd7dc50c3bced896f74df95dcece",
+  "c486e99369e1f4b5f47e1afba7157ccae2aadb7d18ea92a90aa78c9f1f04b605",
+  "400c84b95734747a721eb64edc90bf0f015df52355e6ccca09083c0711b9c2a6",
 ];
 
 test("the advisory document binds the reviewed executables, package and manifest", () => {

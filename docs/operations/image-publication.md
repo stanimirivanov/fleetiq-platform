@@ -450,16 +450,14 @@ program can contain new static code even without new dynamic imports.
 The executable fingerprint hashes the five lowercase SHA-256 hex strings
 in Dockerfile order joined by LF without a trailing newline.
 
-**Synthetic TCP #861** (source `44295ea713d3`). The stack changes custody,
-alarm history and record processing. Cargo manifests and lockfile match
-`cfc10553`. The independent Grype scan reproduced the CI package inventory
-and findings. In the clean pinned BuildKit build only the server and record
-worker changed from the reviewed #813 image.
-The isolated linux/amd64 rebuild matched all 274 runtime ELF libraries.
+**Dependency review #836** (source `e694e99c`, 2 January 2027).
+The async-trait update changes a Rust procedural macro. Its source adds
+no native build step. The five program digests changed.
+The clean pinned BuildKit rebuild and CI agreed on Grype inventory and
+findings. All 274 runtime ELF libraries and five executables were inspected.
 Only libc defined the catalog functions. No program imported them.
 No catalog files, C++ runtime linkage or affected template inputs were
-identified. Native builds still use ring and Wasmtime. The existing
-expiry and deployment restrictions remain in force.
+identified. Existing expiry dates and deployment restrictions still apply.
 
 Missing proof, drift or expiry at **2027-01-31 00:00 UTC** leaves the
 assessment `under_investigation`. Never refresh pins or dates mechanically.
