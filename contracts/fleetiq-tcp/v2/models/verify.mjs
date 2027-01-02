@@ -14,11 +14,14 @@ const regression = JSON.parse(readFileSync(new URL('counterexample.json', import
 const work = mkdtempSync(join(tmpdir(), 'fleetiq-tlc-'));
 
 function check(profile, status, module = 'Custody') {
+  const dump = profile === 'Commands'
+    ? ['dot,actionlabels', join(work, 'Commands.dot')]
+    : [join(work, profile)];
   const result = spawnSync('java', [
     '-Xmx512m', '-XX:+UseParallelGC', '-cp', jar, 'tlc2.TLC',
     '-workers', '1', '-fp', '0', '-seed', '42', '-noGenerateSpecTE',
     '-metadir', join(work, profile), '-dumpTrace', 'json', join(work, profile + '.json'),
-    '-dump', join(work, profile), '-config', profile + '.cfg', module,
+    '-dump', ...dump, '-config', profile + '.cfg', module,
   ], { cwd: import.meta.dirname, encoding: 'utf8', timeout: 120_000 });
   if (result.error) throw result.error;
   assert.equal(result.status, status, result.stdout + result.stderr);
@@ -26,7 +29,89 @@ function check(profile, status, module = 'Custody') {
   return result.stdout;
 }
 
+function commands() {
+  const output = check('Commands', 0, 'Commands');
+  assert.match(output, /473 distinct states found, 0 states left on queue\./);
+
+  // Follow actual TLC edges. Fingerprints are opaque strings, not JS numbers.
+  const nodes = new Map();
+  const edges = new Map();
+  const graph = readFileSync(join(work, 'Commands.dot'), 'utf8');
+  for (const line of graph.split('\n')) {
+    const edge = line.match(/^(-?\d+) -> (-?\d+) \[label="([^"]+)"/);
+    if (edge) {
+      const [, from, to, action] = edge;
+      assert.equal(edges.get(from + ':' + action) ?? to, to, 'Ambiguous edge ' + action);
+      edges.set(from + ':' + action, to);
+    } else {
+      const node = line.match(/^(-?\d+) \[label=("(?:\\.|[^"\\])*")/);
+      if (node) nodes.set(node[1], JSON.parse(node[2]).split('\n'));
+    }
+  }
+  assert.equal(nodes.size, 473);
+  function expect(id, facts) {
+    for (const [name, value] of Object.entries(facts)) {
+      assert(nodes.get(id).includes('/\\ ' + name + ' = ' + value), name + ' at ' + id);
+    }
+    return id;
+  }
+  function follow(id, ...steps) {
+    for (const action of steps) {
+      const next = edges.get(id + ':' + action);
+      assert(nodes.has(next), 'Missing ' + action + ' from ' + id);
+      id = next;
+    }
+    return id;
+  }
+  let cuts = 0;
+  for (const [id, facts] of nodes) {
+    if (facts.includes('/\\ crashAt = ""')) {
+      const phase = facts.find(line => line.startsWith('/\\ phase = ')).split(' = ')[1];
+      expect(follow(id, 'Disconnect(TRUE)'), { stage: 0, approved: 'FALSE', crashAt: phase });
+      cuts++;
+    }
+  }
+  assert.equal(cuts, 125);
+  const initial = op => [...nodes].find(([, facts]) =>
+    facts.includes('/\\ journal = <<>>') && facts.includes('/\\ socket = 1') &&
+    facts.includes('/\\ phase = "ready"') && facts.includes('/\\ op = "' + op + '"'))[0];
+  const cases = JSON.parse(readFileSync(new URL('s07.json', import.meta.url)));
+  assert.equal(cases.profile, 'synthetic-only');
+  assert.equal(Object.keys(cases.cases).length, 5);
+  const staged = expect(follow(initial('stage'), ...cases.stage), { stage: 700, active: 18 });
+  expect(follow(staged, 'Disconnect(TRUE)'), { stage: 0, phase: '"blocked"' });
+  const sent = follow(staged, ...cases.apply);
+  const paths = new Set();
+  for (const [name, scenario] of Object.entries(cases.cases)) {
+    assert(['Disconnect(TRUE)', 'Disconnect(FALSE)'].includes(scenario.loss));
+    const lost = follow(sent, ...scenario.beforeLoss, scenario.loss);
+    paths.add(lost);
+    expect(lost, { phase: '"unknown"', unknown: '{701}', stage: 0, socket: 2,
+      consumed: scenario.consumed, active: scenario.observed });
+    const read = follow(lost, ...cases.readback);
+    expect(read, { phase: '"observed"', unknown: '{701}', consumed: 702,
+      key: scenario.observed, observed: scenario.observed });
+    assert.equal(edges.has(read + ':Reapprove'), scenario.observed === 18);
+    console.log('S07', name, 'observed', scenario.observed);
+  }
+  assert.equal(paths.size, 5);
+  const lost = follow(sent, 'Disconnect(FALSE)');
+  const fresh = follow(lost, ...cases.readback, 'Reapprove', ...cases.stage);
+  expect(fresh, { stage: 703, unknown: '{701}' });
+  expect(follow(fresh, ...cases.apply, 'Reserve', 'Execute', 'Disconnect(TRUE)'),
+    { consumed: 704, observed: 0, unknown: '{701, 704}', active: 19 });
+  expect(follow(lost, ...cases.readback.slice(0, -1), 'Disconnect(TRUE)'),
+    { phase: '"blocked"', observed: 0, unknown: '{701}' });
+  expect(follow(initial('reboot'), ...cases.apply, 'Reserve', 'Execute', 'Disconnect(FALSE)'),
+    { phase: '"unknown"', unknown: '{700}', consumed: 700 });
+  console.log('Checked', cuts, 'crash cuts');
+  for (const [profile, invariant] of [['Retry', 'NoBlindRetry'], ['Inherit', 'LocalStage']]) {
+    assert(check(profile, 12, 'Commands').includes('Invariant ' + invariant + ' is violated.'));
+  }
+}
+
 try {
+  commands();
   const small = check('Small', 0);
   assert.match(small, /Model checking completed\. No error has been found\./);
   assert.match(small, /7 distinct states generated/);

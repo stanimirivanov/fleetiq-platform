@@ -11,6 +11,9 @@ The verifier also checks that deliberately weakened cases fail as expected.
 and [rc.3 §§5.2–5.5](../vendor/FleetIQ-TCP-v2.0.0-rc.3/SPECIFICATION.md).
 The [portable traces](../behavior/README.md) start after packet preflight.
 
+See the [command model](commands.md) for the optional, synthetic-only
+activation and readback scenarios checked in the same run.
+
 ## Run the checks
 
 Use Node.js 22.12 or later and Java (checked with OpenJDK 25.0.5.1).
