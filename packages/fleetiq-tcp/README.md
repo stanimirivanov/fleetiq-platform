@@ -21,6 +21,37 @@ acknowledge. A readable 12–23 byte persistent body retains its identity for
 later content validation. Follow [ADR 0187](../../docs/adr/0187-fleetiq-tcp-record-custody.md)
 for exact-copy lookup, quarantine and post-commit receipts.
 
+## Deterministic receiver
+
+Use one [Session](../../crates/ingestion/src/tcp_session.rs) per socket
+with a unique nonzero ID. The default profile is disabled. Control allows
+the handshake and heartbeat. Records additionally requests settlement of
+individual EVENT and TELEMETRY items. No listener is activated here.
+
+Pass monotonic elapsed milliseconds to `step`. Respect `capacity` on reads,
+reconcile `deadline` after every step and deliver a wake at expiry. A partial
+packet expires 30 seconds after its first byte by default. Expiration wins
+ties. Supply EOF explicitly. On replacement or cancellation, retire pending
+operations in effect order and discard volatile state. Preserve committed work.
+
+Execute effects in the runtime. Use the ticket to fetch the original packet
+and correlate completions. Authenticate HELLO and obtain an owner before
+acceptance. Recheck the owner before storage and each write. Use whole-packet
+preflight and exact custody as described below. An uncertain commit withholds
+the affected receipt. Report a write complete only after the entire reply.
+On an interrupted write cancel the session. A later socket starts fresh.
+
+Run `cargo test --locked -p fleetiq-ingestion --test tcp_session -- --nocapture`
+to print the [saved replay](../../crates/ingestion/tests/tcp_session/session.trace).
+This receiver-only fixture uses rc.3 base and delivery bytes, the Records
+profile, elapsed origin zero and an empty single-copy store. Every decision is
+explicit. Rows sort by elapsed milliseconds, numeric order and unique ASCII
+event ID. The fourth field gives the input and optional originating request ID.
+After the separator come owner, available bytes, deadline, durable t800 count
+and ordered effects. Zero denotes absent owner or timer. The scheduler checks
+both insertion orders. This local trace supplements the independent
+[portable custody model](../../contracts/fleetiq-tcp/v2/behavior/README.md).
+
 ## Telemetry evidence
 
 Pass the isolated proposal to `CheckedPacket::telemetry`. The host checks

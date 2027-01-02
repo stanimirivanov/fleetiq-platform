@@ -206,3 +206,6 @@ fn r12_rejects_downgrade_and_changes_of_major_or_phase() {
 
 #[path = "stream/telemetry.rs"]
 mod telemetry;
+
+#[path = "stream/events.rs"]
+mod events;

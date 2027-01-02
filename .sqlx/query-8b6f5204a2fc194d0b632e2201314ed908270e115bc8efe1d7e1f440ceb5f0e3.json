@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT generation\nFROM ingestion.tcp_session_owners\nWHERE tenant_id = $1 AND device_asset_id = $2 AND channel_id = $3\n    AND revision = $4 AND generation = $5 AND active\nFOR SHARE;\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "generation",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingestion.tcp_session_owners",
+            "name": "generation"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "8b6f5204a2fc194d0b632e2201314ed908270e115bc8efe1d7e1f440ceb5f0e3"
+}

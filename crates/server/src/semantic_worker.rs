@@ -45,14 +45,22 @@ async fn run_until(
             .prepare(&pool)
             .await
             .map_err(SemanticWorkerRunError::Schema)?;
-        let worker = SemanticWorker::new(
-            PostgresSemanticWorkRepository::new(pool.clone()),
-            PostgresDecodedObservationView::new(pool.clone()),
-            PostgresSignalBindingRepository::new(pool.clone()),
-            PostgresDefinitionRepository::new(pool.clone()),
-        );
+        let worker = semantic_worker(&pool);
+        let bench = (std::env::var("FLEETIQ_BENCH_PROFILE").as_deref() == Ok("isolated-catalogue"))
+            .then(|| fleetiq_postgres::PostgresRecordCustody::new(pool.clone()));
         tokio::pin!(shutdown);
         loop {
+            if let Some(publisher) = &bench {
+                tokio::select! {
+                    biased;
+                    () = &mut shutdown => break,
+                    result = publisher.publish_bench_once() => {
+                        if result.is_err() {
+                            eprintln!("bench publication failed; work retained for retry");
+                        }
+                    }
+                }
+            }
             let turn = tokio::select! {
                 biased;
                 ()=&mut shutdown => break,
@@ -111,4 +119,20 @@ impl Error for SemanticWorkerRunError {
             Self::Schema(e) => Some(e),
         }
     }
+}
+
+pub(crate) fn semantic_worker(
+    pool: &sqlx::PgPool,
+) -> SemanticWorker<
+    PostgresSemanticWorkRepository,
+    PostgresDecodedObservationView,
+    PostgresSignalBindingRepository,
+    PostgresDefinitionRepository,
+> {
+    SemanticWorker::new(
+        PostgresSemanticWorkRepository::new(pool.clone()),
+        PostgresDecodedObservationView::new(pool.clone()),
+        PostgresSignalBindingRepository::new(pool.clone()),
+        PostgresDefinitionRepository::new(pool.clone()),
+    )
 }
