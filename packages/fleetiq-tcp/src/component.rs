@@ -70,12 +70,9 @@ fn parse(bytes: &[u8]) -> Option<Packet> {
                     sequence,
                 })
             }
-            (1, 1, 3..=32)
-            | (3 | 4, 1, 4)
-            | (5, 1, 10)
-            | (0x12, 1, 17..)
-            | (0x13, 1, 26..)
-            | (0x31, 1, 11..) => None,
+            (1, 1, 3..=32) | (3 | 4, 1, 4) | (5, 1, 10) | (0x12 | 0x13, 1, _) | (0x31, 1, 11..) => {
+                None
+            }
             _ => return None,
         };
         items.push(Item { offset, size, key });

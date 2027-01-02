@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO ingestion.tcp_decode_revisions (\n    tenant_id, device_asset_id, copy_id, revision, assignment, samples, winner_ms, alarm_active, recorded_at\n)\nSELECT $1, $2, $3, $4, $5, $6, $7, $8,\n    greatest(clock_timestamp(), max(recorded_at) + INTERVAL '1 microsecond')\nFROM ingestion.tcp_decode_revisions\nWHERE tenant_id = $1 AND device_asset_id = $2 AND copy_id = $3\nHAVING coalesce(max(revision), 0) = $4 - 1\nRETURNING revision;\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "revision",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "ingestion.tcp_decode_revisions",
+            "name": "revision"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int8",
+        "Int4",
+        "Int8",
+        "Jsonb",
+        "Int8",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "72623891a7a408bc37443b09dd55a52e499fb0f207a5fd933df0ec7a39f99048"
+}

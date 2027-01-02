@@ -1,11 +1,17 @@
-# FleetIQ TCP bounded custody model
+# FleetIQ TCP bounded custody and continuity models
+
+## TL;DR
+
+Run the offline verifier to check custody, ownership, reset holds, retry
+rotation and switching. Progress requires eventual stability and service.
+The verifier also checks that deliberately weakened cases fail as expected.
 
 [Custody.tla](Custody.tla) checks safety for the record handoff in
 [ADR 0187](../../../../docs/adr/0187-fleetiq-tcp-record-custody.md)
 and [rc.3 §§5.2–5.5](../vendor/FleetIQ-TCP-v2.0.0-rc.3/SPECIFICATION.md).
 The [portable traces](../behavior/README.md) start after packet preflight.
 
-## Run both checks
+## Run the checks
 
 Use Node.js 22.12 or later and Java (checked with OpenJDK 25.0.5.1).
 Download the official [TLA+ tools 1.8.0 jar](https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar)
@@ -25,7 +31,7 @@ missing witness states or a different counterexample fail the run.
 The Rust regression runs in the existing harness without Java. Run TLC
 separately for model changes.
 
-## Bounds and assumptions
+## Custody bounds and assumptions
 
 One authorized session at a time, one tenant, device, telemetry queue and
 numbering period, two boots, two positions, five exact copy tokens and at
@@ -65,7 +71,7 @@ without retry in this bound. There are no fairness or progress assumptions.
 Concurrent owners, queue resets, timers, storage corruption, cryptographic
 operations and liveness are outside this model.
 
-## Results and regression
+## Custody results and regression
 
 [Small.cfg](Small.cfg) exhausted 430 distinct states (975 generated,
 depth 17, zero left) with TLC build 2026.12.31.144741. The state predicates
@@ -85,3 +91,61 @@ because receipt requires a send and send requires proof. Only the expected
 cursor changes from 800 to 802. The Rust reader must accept the original
 prefix and reject the mutation. Carry this case forward when integrating
 the production deterministic runner.
+
+## Ownership, reset and recovery
+
+[Continuity.tla](Continuity.tla) composes four decisions for one registered
+device under [rc.3 §§3.1, 3.4 and 5.9–5.11](../vendor/FleetIQ-TCP-v2.0.0-rc.3/SPECIFICATION.md).
+The same transitions run in the safety and progress checks. The model
+starts after authorization with a pending operator request to switch from
+TCP to MQTT. It abstracts the custody model's exact-copy proof and matched
+checkpoint into `Commit` and `Receive`. The two models run independently.
+This check concerns the protocol, not the implementation of a listener.
+
+| Decision | Finite abstraction | Required behavior |
+|---|---|---|
+| Ownership | Two authorized generations, one possible refused attempt and one replacement or restart | Refusal preserves the first owner. Handover retires the command attempt and temporary stage. Late work cannot commit, issue a receipt or advance release. |
+| Period | One held EVENT declaration and an optional superseding declaration before allocation. Each boot token denotes one entire fixed request. | Only an exact current confirmation opens EVENT. The receiver can persist a boundary before the reply arrives. A late confirmation from another socket or boot cannot open the hold. TELEMETRY can still progress. |
+| Scheduling | One item in flight, one EVENT and two TELEMETRY originals | Only the matched item leaves the journal. Ordinary 801 can complete before 800. Lost proof leaves the original retryable. |
+| Transport | One indivisible cut for both queues, three old TCP originals and one new MQTT item | Only a fixed cut with both old queues drained permits activation. After activation a late TCP lookup returns prior evidence and an MQTT encoding of that identity conflicts. Neither changes custody. |
+
+The two initial profiles exercise different histories. In `reset` the
+EVENT item stands for work in the period finally selected. Supersession
+is possible only before confirmation and before fixing the cut. In
+`rotation` both periods are confirmed and EVENT and 800 are already marked
+stuck and individually eligible. They alternate, skipping released items.
+Failure or interruption consumes a turn and starts a shared wait. Each
+`Tick` advances 1,800 elapsed seconds. Two ticks represent the full hour.
+A restart preserves known remaining time or restarts an uncertain active
+wait at two ticks. Ordinary 801 remains eligible during the wait.
+
+### Safety and conditional progress
+
+[Safety.cfg](Safety.cfg) assumes no fairness. Invariants check authorization,
+period holds, proof before release and route identity. Step properties check
+the worker generation, monotonic evidence, rotation, cooldown and exact
+release. The runner requires reachable witnesses for partial progress,
+stale confirmations, both replay outcomes and interrupted work.
+
+[Progress.cfg](Progress.cfg) checks eventual release of all four originals
+under two weak fairness assumptions. `Stabilize` eventually ends faults,
+replacement and further reset loss. A continuously enabled `Drive` must
+eventually run. This includes timely service of the clock, successful
+boundary decisions, a fixed switch, retry, durable processing and delivery.
+After stabilization there is finite work, no new arrivals, no repeated
+failure and no cycle of useful steps that can starve another item.
+[Unfair.cfg](Unfair.cfg) removes these assumptions and must fail the
+progress property. No completion deadline follows from this result.
+
+Both positive runs exhausted 13,200 distinct states (39,914 generated,
+none left) using the pinned jar. [Stale.cfg](Stale.cfg) disables only the
+commit generation comparison. TLC must report action property `Fencing`
+violated with exit 13. The [saved regression](stale-generation.json)
+checks the three actions and observed post-states. Generation one prepares
+EVENT, generation two replaces it, then the old worker writes TCP evidence.
+A compile error or another failed property cannot satisfy this regression.
+
+The bound excludes negative reset reconciliation, surviving ambiguous
+periods, loss of stuck marks, threshold counting, simultaneous data batches,
+operator discard, recurring outages after stabilization and unlimited input.
+Use the separate custody model for multi-item proof and checkpoint ordering.

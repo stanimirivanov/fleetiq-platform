@@ -109,6 +109,7 @@ export function inspectLayout(layout, revision) {
     runtime: image,
     config: manifest.config.digest,
     provenance,
+    builder: sboms.find(s => s.json.predicate?.name === "sbom-builder"),
     sbom,
   };
 }

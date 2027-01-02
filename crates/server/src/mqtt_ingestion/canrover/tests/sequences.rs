@@ -907,3 +907,32 @@ async fn canrover_diagnostics_distinguish_open_and_confirmed_drops_from_loss(poo
     assert_eq!(limited["checks"]["items"].as_array().unwrap().len(), 8);
     assert_eq!(limited["outbox_head"]["loss_ring"], "t");
 }
+
+use crate::tcp_fixture as tcp;
+
+#[sqlx::test(migrator = "fleetiq_postgres::MIGRATOR")]
+async fn mqtt_first_binds_original_boundary_on_tcp_upgrade(pool: PgPool) {
+    use fleetiq_ingestion::tcp_reset::{Decision, Declaration};
+    let (mapping, policy) = provision(&pool).await;
+    let mut host = Commissioning::new("lab".into(), vec![]).unwrap();
+    let mut live = application_connection(&pool, &mut host, &mapping, &policy).await;
+    let mut event = RESET.to_vec();
+    event.splice(3..6, [0x18, 42]);
+    let receipt = live.commit(delivery(&event, 100)).await.unwrap().1.unwrap();
+    assert!(receipt.windows(8).any(|s| s == b"accepted"));
+    tcp::admit(&pool).await;
+    let owner = tcp::claim(&pool).await;
+    let request = |name| Declaration::parse(&tcp::reset(name)[14..24]).unwrap();
+    assert_eq!(
+        owner.reset(request("overlap")).await.unwrap(),
+        Decision::Superseded
+    );
+    assert_eq!(
+        owner.reset(request("replace")).await.unwrap(),
+        Decision::Confirmed
+    );
+    assert_eq!(
+        owner.reset(request("changed_reason")).await.unwrap(),
+        Decision::Conflict
+    );
+}

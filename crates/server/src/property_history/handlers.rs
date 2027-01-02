@@ -16,7 +16,7 @@ use fleetiq_domain::{
     TenantId, UnixTimeMillis,
 };
 use fleetiq_history::PropertyHistoryQuery;
-fn history_error(
+pub(super) fn history_error(
     e: &fleetiq_postgres::PostgresRepositoryError,
 ) -> Result<Response, ProtectedRequestError> {
     if matches!(

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO identity.delegated_logins (\n                issuance,\n                closed)\n            VALUES (\n                $1,\n                TRUE)\n            ON CONFLICT (\n                issuance)\n                DO UPDATE SET\n                    closed = TRUE\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "607372728494b7171c503469a5a4b4b3d737b1cba19d7ec6ac810cf1fe9a5410"
+}

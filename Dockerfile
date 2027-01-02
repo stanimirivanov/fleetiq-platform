@@ -64,6 +64,7 @@ COPY --from=builder /tmp/fleetiq-protocol-live /usr/local/bin/fleetiq-protocol-l
 COPY --from=builder /tmp/migrations.json /usr/share/fleetiq/migrations.json
 
 ENV FLEETIQ_BIND_ADDRESS=0.0.0.0:8080
+ENV LANG=C
 
 ARG SOURCE_REVISION=development
 LABEL org.opencontainers.image.source="https://github.com/stanimirivanov/fleetiq-platform" \

@@ -24,7 +24,8 @@ use super::*;
 // Its connection schedules add development-only Hegel and Flume.
 // The CANRover adapter adds generated exports, native SHA-256 and test-only Hegel.
 // FleetIQ TCP reuses the wasm32-only generator without a native dependency.
-const REVIEWED_EXTERNAL_EDGES: usize = 96 + 3 + 1;
+// Delegated history adds ring and moves tokio-rustls from dev to normal.
+const REVIEWED_EXTERNAL_EDGES: usize = 96 + 3 + 1 + 1;
 
 #[test]
 fn record_guest_adds_only_wasm32_bindings() {
@@ -41,7 +42,7 @@ fn record_guest_adds_only_wasm32_bindings() {
         "wit-bindgen",
         DependencyClass::Normal
     )));
-    assert_eq!(edges.len(), 99);
+    assert_eq!(edges.len(), REVIEWED_EXTERNAL_EDGES - 1);
 }
 
 #[test]

@@ -1,7 +1,10 @@
 //! Single-copy custody. No receipt is constructed by this adapter.
+mod catalogue;
+pub use catalogue::BenchPlan;
 use fleetiq_domain::UnixTimeMillis;
 use fleetiq_ingestion::{
     ProtocolChannelId,
+    tcp_catalogue::BenchAnchor,
     tcp_custody::{
         Acceptance, Claim, Disposition, Proposal, Reason, RecordCopy, RecordCustody, RoutePin,
         Withheld,
@@ -14,16 +17,47 @@ use sqlx::{PgConnection, PgPool};
 #[derive(Clone, Debug)]
 pub struct PostgresRecordCustody {
     pool: PgPool,
+    owner: Option<super::PostgresTcpOwner>,
 }
 
 impl PostgresRecordCustody {
-    /// Share the bounded application pool.
+    /// Offline recovery only. Socket handlers must use [`crate::PostgresTcpOwner::custody`].
     #[must_use]
     pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+        Self { pool, owner: None }
+    }
+
+    pub(super) fn fenced(pool: PgPool, owner: super::PostgresTcpOwner) -> Self {
+        Self {
+            pool,
+            owner: Some(owner),
+        }
+    }
+
+    async fn fence(&self, db: &mut PgConnection, packet: &[Claim<'_>]) -> Result<(), Withheld> {
+        if let Some(owner) = &self.owner {
+            return owner.fence(db, packet).await;
+        }
+        let copy = packet.first().ok_or(Withheld)?.copy;
+        let tenant = copy.tenant().as_str();
+        let device = copy.device().as_str();
+        // Serialize offline qualification against the first claim. Once a
+        // device has had a socket, even disconnect cannot reopen this path.
+        sqlx::query_file!("src/ingestion/tcp_owner/offline.sql", tenant, device)
+            .fetch_one(&mut *db)
+            .await
+            .map_err(|_| Withheld)?;
+        if sqlx::query_file!("src/ingestion/tcp_owner/unused.sql", tenant, device)
+            .fetch_optional(&mut *db)
+            .await
+            .map_err(|_| Withheld)?
+            .is_some()
+        {
+            return Err(Withheld);
+        }
+        Ok(())
     }
 }
-
 async fn exact(
     db: &mut PgConnection,
     copy: RecordCopy<'_>,
@@ -116,7 +150,7 @@ impl RecordCustody for PostgresRecordCustody {
         proposal: &Proposal,
     ) -> Result<Acceptance, Withheld> {
         match self
-            .commit_item(&[Claim::valid(copy, proposal)], 0, false)
+            .commit_item(&[Claim::valid(copy, proposal)], 0, false, None)
             .await?
         {
             Disposition::Accepted { work, .. } => Ok(*work),
@@ -125,7 +159,57 @@ impl RecordCustody for PostgresRecordCustody {
     }
 
     async fn settle(&self, packet: &[Claim<'_>], index: usize) -> Result<Disposition, Withheld> {
-        self.commit_item(packet, index, true).await
+        self.commit_item(packet, index, true, None).await
+    }
+}
+
+enum BenchEvidence<'a> {
+    Samples(&'a BenchPlan<'a>),
+    Anchor(&'a BenchAnchor<'a>),
+}
+
+impl BenchEvidence<'_> {
+    async fn append(
+        self,
+        db: &mut PgConnection,
+        copy: RecordCopy<'_>,
+        work: &Acceptance,
+    ) -> Result<(), Withheld> {
+        match self {
+            Self::Samples(plan) => {
+                plan.append(db, copy, &work.pin, work.work_id, 1).await?;
+            }
+            Self::Anchor(anchor) => {
+                let (utc, uptime) = anchor.pair(copy.body()).ok_or(Withheld)?;
+                sqlx::query_file!(
+                    "src/ingestion/tcp_custody/anchor.sql",
+                    copy.tenant().as_str(),
+                    copy.device().as_str(),
+                    work.work_id,
+                    bigdecimal::BigDecimal::from(utc),
+                    bigdecimal::BigDecimal::from(uptime)
+                )
+                .execute(db)
+                .await
+                .map_err(|_| Withheld)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+impl PostgresRecordCustody {
+    /// Record the verified clock pair only with its accepted bench event.
+    /// # Errors
+    /// Withhold on mismatched evidence or failed custody.
+    pub async fn settle_anchor(
+        &self,
+        packet: &[Claim<'_>],
+        index: usize,
+        anchor: &BenchAnchor<'_>,
+    ) -> Result<Disposition, Withheld> {
+        self.commit_item(packet, index, true, Some(BenchEvidence::Anchor(anchor)))
+            .await
     }
 }
 
@@ -135,6 +219,7 @@ impl PostgresRecordCustody {
         packet: &[Claim<'_>],
         index: usize,
         allow_quarantine: bool,
+        plan: Option<BenchEvidence<'_>>,
     ) -> Result<Disposition, Withheld> {
         let claim = Claim::packet_member(packet, index)?;
         let copy = claim.copy;
@@ -150,22 +235,16 @@ impl PostgresRecordCustody {
             .execute(&mut *tx)
             .await
             .map_err(|_| Withheld)?;
-        // ADR 0187: share the MQTT device lock. A separate statement after
-        // waiting sees the winner even when the previous snapshot was empty.
-        sqlx::query!(
-            "SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))",
-            tenant,
-            device
-        )
-        .execute(&mut *tx)
-        .await
-        .map_err(|_| Withheld)?;
-
+        self.fence(&mut tx, packet).await?;
+        super::tcp_owner::reset::lock_history(&mut tx, tenant, device).await?;
         if let Some(prior) = outcome(&mut tx, copy).await? {
             tx.rollback().await.map_err(|_| Withheld)?;
             return Ok(prior);
         }
         let period = verified_period(claim)?;
+        if let Some(owner) = &self.owner {
+            owner.check_periods(&mut tx, key.queue, packet).await?;
+        }
         let mut bodies = vec![copy.body().to_vec()];
         for item in packet {
             let other = item.copy.identity();
@@ -226,6 +305,9 @@ impl PostgresRecordCustody {
             quarantine(&mut tx, claim, period, reason).await?
         } else {
             let work = accept(&mut tx, copy, claim.proposal, period).await?;
+            if let Some(evidence) = plan {
+                evidence.append(&mut tx, copy, &work).await?;
+            }
             Disposition::Accepted {
                 digest: copy.digest(),
                 work: Box::new(work),
