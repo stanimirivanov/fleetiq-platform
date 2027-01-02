@@ -56,3 +56,6 @@ mod companion;
 
 #[path = "fleetiq_tcp_contract/behavior.rs"]
 mod behavior;
+
+#[path = "fleetiq_tcp_contract/security.rs"]
+mod security;
