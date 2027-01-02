@@ -450,9 +450,10 @@ program can contain new static code even without new dynamic imports.
 The executable fingerprint hashes the five lowercase SHA-256 hex strings
 in Dockerfile order joined by LF without a trailing newline.
 
-**Dependency review #838** (source `e46552c4`, 2 January 2027).
-Parquet 60.3 adds arrow-bit-utils without enabling Arrow or compression.
-Neither updated crate introduces a native source file.
+**Dependency review #839** (source `ea5614ca`, 2 January 2027).
+Tokio 1.55.1 and Mio 1.2.6 retain the workspace feature selections.
+The additional windows-link version targets Windows. The independent
+scan retried scanner setup against the same immutable OCI layout.
 The clean pinned BuildKit rebuild and CI agreed on Grype inventory and
 findings. All 274 runtime ELF libraries and five executables were inspected.
 Only libc defined the catalog functions. No program imported them.
